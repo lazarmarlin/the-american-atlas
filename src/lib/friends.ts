@@ -272,10 +272,13 @@ export const removeFriend = createServerFn({ method: "POST" })
         where (from_id = ${context.userId} and to_id = ${friendId}) or (from_id = ${friendId} and to_id = ${context.userId})
       )
     `;
-    await sql`
+    const gone = await sql<{ image: string | null }>`
       delete from messages
       where (from_id = ${context.userId} and to_id = ${friendId}) or (from_id = ${friendId} and to_id = ${context.userId})
+      returning image
     `;
+    // Their photos and voice notes in R2 go too.
+    await (await import("@/lib/files.server")).dropFiles(gone.map((row) => row.image));
     await sql`
       delete from message_reads
       where (user_id = ${context.userId} and thread = ${friendId}) or (user_id = ${friendId} and thread = ${context.userId})

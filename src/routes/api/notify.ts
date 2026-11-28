@@ -20,7 +20,10 @@ export const Route = createFileRoute("/api/notify")({
         const me = owner[0]?.user_id;
         if (!me) return new Response(null, { status: 401 });
         const { unreadFor, reactionNotices } = await import("@/lib/messages");
-        const [summary, reactions] = await Promise.all([unreadFor(me), reactionNotices(me)]);
+        // Meanwhile, a little of the R2 chores (moving old files over, the weekly sweep): phones ask
+        // this every so often in the background, so it needs no scheduler. Nothing when R2 isn't set up.
+        const { fileChores } = await import("@/lib/file-chores.server");
+        const [summary, reactions] = await Promise.all([unreadFor(me), reactionNotices(me), fileChores(sql, 2000)]);
         return Response.json(
           {
             likes: summary.likes,
