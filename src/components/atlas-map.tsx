@@ -160,6 +160,8 @@ type Props = {
    * their icon (still tapped to open), GPS stops a small dot of their own.
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
+  /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
+  huntMarks?: { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -342,6 +344,7 @@ function dotFeatures(items: Mark[]) {
 }
 
 const EMPTY_SPOTS: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[] = [];
+const EMPTY_HUNT: { id: string; lat: number; lon: number; kind: "tracks" | "fresh"; feet: number }[] = [];
 
 export type MapPad = { top: number; left: number; right: number; bottom: number };
 const NO_PAD: MapPad = { top: 0, left: 0, right: 0, bottom: 0 };
@@ -405,6 +408,7 @@ export function AtlasMap({
   spotlight = null,
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
+  huntMarks = EMPTY_HUNT,
   onGroupStop,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -1734,6 +1738,39 @@ export function AtlasMap({
       })),
     });
   }, [groupSpots, ready]);
+
+  // Cryptid Hunt's tracks: soft areas sized in feet (so they keep their size on the ground as you zoom).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    if (!map.getSource("hunt-marks")) {
+      if (!huntMarks.length) return;
+      map.addSource("hunt-marks", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "hunt-areas",
+        type: "circle",
+        source: "hunt-marks",
+        paint: {
+          // Pixels for its size in feet: feet * 0.3048 * 2^zoom / (78271.5 * cos(lat)), given at zoom 10 and grown ×2 a level.
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, ["get", "r10"], 20, ["*", ["get", "r10"], 1024]],
+          "circle-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
+          "circle-opacity": ["match", ["get", "kind"], "fresh", 0.22, 0.14],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
+          "circle-stroke-opacity": 0.7,
+          "circle-pitch-alignment": "map",
+        },
+      });
+    }
+    (map.getSource("hunt-marks") as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: huntMarks.map((m) => ({
+        type: "Feature" as const,
+        properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)) },
+        geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
+      })),
+    });
+  }, [huntMarks, ready]);
 
   // Driving: place icons and dots about twice the size, so they're easy to hit with a finger.
   const sizeBase = useRef(new Map<string, unknown>());

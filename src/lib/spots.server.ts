@@ -69,7 +69,7 @@ function nameOf(kind: string, tags: Record<string, string>) {
   return (name || SPOT_KINDS[kind] || "Place").slice(0, 80);
 }
 
-function endpoints() {
+export function overpassEndpoints() {
   // Tests point this at a stand-in.
   const only = env("OVERPASS_URL");
   if (only) return [{ url: only, headers: {} as Record<string, string> }];
@@ -93,7 +93,7 @@ export async function lookUpSpots(box: [number, number, number, number], inside:
   const query = `[out:json][timeout:30][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
   let elements: Element[] | null = null;
   let last = "";
-  for (const ep of endpoints()) {
+  for (const ep of overpassEndpoints()) {
     try {
       const res = await fetch(ep.url, {
         method: "POST",

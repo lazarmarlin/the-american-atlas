@@ -1,0 +1,502 @@
+/**
+ * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
+ * the specimen card, and the field guide.
+ */
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
+import { BookOpen, Footprints, Loader2, X } from "lucide-react";
+import {
+  CREATURES,
+  HUNT_KIND_NAMES,
+  HUNT_MAX_MPH,
+  SIGHT_FEET,
+  TRACKS_MILES,
+  WHEN_NAMES,
+  creatureById,
+  feetBetween,
+  huntTilesNear,
+  specimenRank,
+  spawnsFor,
+  tracksArea,
+  windowOf,
+  type Body,
+  type Creature,
+  type HuntSpot,
+  type Spawn,
+  type Specimen,
+} from "@/lib/cryptids";
+import { useBackClose } from "@/lib/sheet-back";
+import { STATE_NAMES } from "@/lib/state-names";
+
+export type HuntMark = { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number };
+
+type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
+
+const spotCache = new Map<string, HuntSpot[]>();
+
+/** The hunt: watches your location closely (only while it's open), and works out what's near. */
+export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks: HuntMark[]) => void; onFirstFix?: (lat: number, lon: number) => void; onClose: () => void }) {
+  const [fix, setFix] = useState<Fix | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tiles, setTiles] = useState<Record<string, HuntSpot[] | null>>({});
+  const [tick, setTick] = useState(0);
+  const [guide, setGuide] = useState(false);
+  const [caught, setCaught] = useState<Specimen | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [mine, setMine] = useState<Specimen[] | null>(null);
+  useBackClose(onClose, !guide && !caught);
+
+  // High-accuracy location only while the hunt is open.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("This device can't share a location.");
+      return;
+    }
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        setError(null);
+        setFix({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+          mph: pos.coords.speed != null && Number.isFinite(pos.coords.speed) ? pos.coords.speed * 2.237 : null,
+          at: pos.timestamp || Date.now(),
+        });
+      },
+      (err) => setError(err.code === 1 ? "Location is blocked. Allow it for The American Atlas to hunt." : "Couldn't read your location. Step outside or try again."),
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 30_000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, []);
+
+  // Over to you on the map, once.
+  const centered = useRef(false);
+  useEffect(() => {
+    if (!fix || centered.current) return;
+    centered.current = true;
+    onFirstFix?.(fix.lat, fix.lon);
+  }, [fix, onFirstFix]);
+
+  // A new window every two hours: check every half minute.
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    import("@/lib/hunt").then(({ mySpecimens }) => mySpecimens()).then(setMine).catch(() => setMine([]));
+  }, []);
+
+  // Hunt spots for the tiles within a mile (looked up the first time, then kept).
+  const wanted = fix ? huntTilesNear(fix.lat, fix.lon).join(",") : "";
+  useEffect(() => {
+    if (!wanted) return;
+    const need = wanted.split(",").filter((t) => !spotCache.has(t));
+    const known = Object.fromEntries(wanted.split(",").filter((t) => spotCache.has(t)).map((t) => [t, spotCache.get(t)!]));
+    setTiles((cur) => ({ ...cur, ...known }));
+    if (!need.length) return;
+    let live = true;
+    let tries = 0;
+    const ask = () => {
+      import("@/lib/hunt")
+        .then(({ huntSpots }) => huntSpots({ data: { tiles: need } }))
+        .then((got) => {
+          if (!live) return;
+          for (const [t, spots] of Object.entries(got)) if (spots) spotCache.set(t, spots);
+          setTiles((cur) => ({ ...cur, ...got }));
+          // Still being looked up (OpenStreetMap was slow): try again in a bit.
+          if (Object.values(got).some((s) => s == null) && tries++ < 3) window.setTimeout(ask, 20_000);
+        })
+        .catch(() => live && setNote("Couldn't load hunt spots. Check your connection."));
+    };
+    ask();
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+
+  const { huntStateOf } = useStates();
+  const win = windowOf(Date.now());
+  const spawns = useMemo(() => {
+    if (!huntStateOf) return [] as (Spawn & { tile: string })[];
+    const out: (Spawn & { tile: string })[] = [];
+    for (const [tile, spots] of Object.entries(tiles)) {
+      if (!spots) continue;
+      for (const s of spawnsFor(spots, win, huntStateOf, Date.now())) out.push({ ...s, tile });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tiles, win, tick, huntStateOf]);
+
+  const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.lat.toFixed(5)},${s.lon.toFixed(5)}|${windowOf(s.caughtAt)}`)), [mine]);
+  const near = useMemo(() => {
+    if (!fix) return [];
+    return spawns
+      .filter((s) => !caughtHere.has(`${s.spot[3].toFixed(5)},${s.spot[4].toFixed(5)}|${s.window}`))
+      .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
+      .filter((s) => s.feet <= TRACKS_MILES * 5280)
+      .sort((a, b) => a.feet - b.feet);
+  }, [spawns, fix, caughtHere]);
+
+  // Tracks on the map: a wide area a little off the spot, and a tighter one once you're close.
+  useEffect(() => {
+    onMarks(
+      near.map((s) => {
+        const area = tracksArea(s);
+        if (s.feet < 800) {
+          const lat = s.spot[3] + (area.lat - s.spot[3]) * 0.3;
+          const lon = s.spot[4] + (area.lon - s.spot[4]) * 0.3;
+          return { id: s.spot[0], kind: "fresh" as const, lat, lon, feet: 260 };
+        }
+        return { id: s.spot[0], kind: "tracks" as const, lat: area.lat, lon: area.lon, feet: area.feet };
+      }),
+    );
+  }, [near, onMarks]);
+  useEffect(() => () => onMarks([]), [onMarks]);
+
+  const here = near.find((s) => s.feet <= SIGHT_FEET + Math.min(50, Math.max(0, (fix?.accuracy ?? 0) * 3.28 - 30)));
+  const closest = near[0];
+  const tooFast = fix?.mph != null && fix.mph > HUNT_MAX_MPH;
+  const loading = Boolean(fix) && Object.keys(tiles).length === 0;
+
+  async function catchIt(spawn: Spawn & { tile: string }) {
+    if (!fix || busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const county = await countyName(spawn.spot[3], spawn.spot[4]).catch(() => "");
+      const { catchCryptid } = await import("@/lib/hunt");
+      const specimen = await catchCryptid({
+        data: { spot: spawn.spot[0], tile: spawn.tile, lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county },
+      });
+      setMine((cur) => [specimen, ...(cur ?? [])]);
+      setCaught(specimen);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "It got away.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  let status: string;
+  if (error) status = error;
+  else if (!fix) status = "Finding you…";
+  else if (loading) status = "Looking for hunt spots around you…";
+  else if (tooFast) status = "Slow down: no hunting above 15 mph.";
+  else if (here) status = "Something's here…";
+  else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
+  else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
+
+  return (
+    <>
+      <div className="pointer-events-none absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+150px)] z-[6] flex justify-center">
+        <div role="status" className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface/95 p-3 shadow-md backdrop-blur-sm">
+          <div className="flex items-center gap-3">
+            <span className={"grid size-10 shrink-0 place-items-center rounded-full " + (here ? "bg-accent text-accent-ink" : "bg-elevated")}>
+              <Footprints className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
+              <p className="truncate text-sm text-muted">{status}</p>
+            </div>
+            <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="grid size-10 place-items-center rounded-full border border-line">
+              <BookOpen className="size-5" />
+            </button>
+            <button type="button" aria-label="Stop hunting" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+              <X className="size-5" />
+            </button>
+          </div>
+          {here && !tooFast ? (
+            <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
+              <CreatureArt creature={here.creature} size={56} hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium">Something {sizeWord(here.creature)} near the {(HUNT_KIND_NAMES[here.spot[1]] ?? "spot").toLowerCase()}</p>
+                <p className="text-xs text-muted">{here.spot[2] || "Right here"}</p>
+              </div>
+              <button type="button" disabled={busy} onClick={() => void catchIt(here)} className="flex h-11 items-center gap-2 rounded-full bg-accent px-4 text-[15px] font-semibold text-accent-ink disabled:opacity-60">
+                {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+                Catch it
+              </button>
+            </div>
+          ) : null}
+          {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+        </div>
+      </div>
+      {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
+      {guide ? <FieldGuide specimens={mine ?? []} onClose={() => setGuide(false)} /> : null}
+    </>
+  );
+}
+
+function useStates() {
+  const [mod, setMod] = useState<{ huntStateOf: ((lat: number, lon: number) => string | null) | null }>({ huntStateOf: null });
+  useEffect(() => {
+    import("@/lib/hunt-states").then((m) => setMod({ huntStateOf: m.huntStateOf })).catch(() => undefined);
+  }, []);
+  return mod;
+}
+
+async function countyName(lat: number, lon: number) {
+  const [{ huntStateOf }, { loadCounties }, { countyContaining }] = await Promise.all([import("@/lib/hunt-states"), import("@/lib/atlas-model"), import("@/lib/counties")]);
+  const state = huntStateOf(lat, lon);
+  if (!state) return "";
+  const rows = await loadCounties(state);
+  return countyContaining(lat, lon, rows as never)?.name ?? "";
+}
+
+function warmth(feet: number) {
+  if (feet < 400) return "Hot";
+  if (feet < 1200) return "Warm";
+  return "Cold";
+}
+
+function distanceText(feet: number) {
+  return feet < 1000 ? `${Math.round(feet / 50) * 50} ft` : `${(feet / 5280).toFixed(1)} mi`;
+}
+
+function bearing(from: { lat: number; lon: number }, spot: HuntSpot) {
+  const dy = spot[3] - from.lat;
+  const dx = (spot[4] - from.lon) * Math.cos((from.lat * Math.PI) / 180);
+  const deg = (Math.atan2(dx, dy) * 180) / Math.PI;
+  return ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((deg + 360) % 360) / 45) % 8];
+}
+
+function sizeWord(c: Creature) {
+  if (c.tier === "legendary") return "enormous";
+  return c.body === "small" || c.body === "glow" ? "small" : "big";
+}
+
+function shortDate(ms: number) {
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+const TIER_NAMES = { common: "Common", regional: "Regional legend", legendary: "Legendary" } as const;
+
+/** The card that comes up when you catch one. */
+function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: () => void }) {
+  useBackClose(onClose);
+  const creature = creatureById.get(specimen.kind);
+  if (!creature) return null;
+  return createPortal(
+    <div role="dialog" aria-label={`You caught a ${creature.name}`} className="fixed inset-0 z-[70] grid place-items-center bg-black/55 p-6" onClick={onClose}>
+      <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border-4 bg-surface p-4 shadow-2xl" style={{ borderColor: creature.color }} onClick={(e) => e.stopPropagation()}>
+        <p className="text-center text-xs font-semibold tracking-wide text-muted uppercase">{TIER_NAMES[creature.tier]}</p>
+        <div className="mx-auto mt-2 grid size-40 place-items-center rounded-2xl" style={{ background: `${creature.color}22` }}>
+          <CreatureArt creature={creature} size={140} albino={specimen.notable?.kind === "Albino"} />
+        </div>
+        <h2 className="mt-3 text-center font-serif text-2xl leading-tight">{specimen.notable ? `“${specimen.notable.nickname}”` : creature.name}</h2>
+        {specimen.notable ? <p className="text-center text-sm font-medium" style={{ color: creature.color }}>{`${specimen.notable.kind} ${creature.name}`}</p> : null}
+        <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          {[specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].map((t) => (
+            <span key={t} className="rounded-full bg-elevated px-2.5 py-1 text-xs font-medium">{t}</span>
+          ))}
+        </div>
+        <p className="mt-3 text-center text-sm text-muted">
+          {specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]}
+          {specimen.county ? ` · ${specimen.county}` : ""}
+          {specimen.state ? `, ${specimen.state}` : ""}
+          <br />
+          {shortDate(specimen.caughtAt)}
+        </p>
+        <button type="button" onClick={onClose} className="mt-4 h-11 w-full rounded-full bg-accent text-[15px] font-semibold text-accent-ink">
+          Into the field guide
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Every creature, silhouettes until seen; tap one for its stack, range and legend. */
+export function FieldGuide({ specimens, onClose }: { specimens: Specimen[]; onClose: () => void }) {
+  const [open, setOpen] = useState<Creature | null>(null);
+  useBackClose(onClose, !open);
+  const byKind = useMemo(() => {
+    const map = new Map<string, Specimen[]>();
+    for (const s of specimens) map.set(s.kind, [...(map.get(s.kind) ?? []), s]);
+    for (const list of map.values()) list.sort((a, b) => specimenRank(b) - specimenRank(a));
+    return map;
+  }, [specimens]);
+  const groups: [string, Creature[]][] = [
+    ["Legendary", CREATURES.filter((c) => c.tier === "legendary")],
+    ["Regional legends", CREATURES.filter((c) => c.tier === "regional").sort((a, b) => (a.states?.[0] ?? "").localeCompare(b.states?.[0] ?? ""))],
+    ["Everywhere", CREATURES.filter((c) => c.tier === "common")],
+  ];
+  const seen = CREATURES.filter((c) => byKind.has(c.id)).length;
+  return createPortal(
+    <div role="dialog" aria-label="Field guide" className="fixed inset-0 z-[65] flex flex-col bg-bg">
+      <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-serif text-2xl leading-tight">Field guide</h2>
+          <p className="text-sm text-muted">{seen} of {CREATURES.length} seen · {specimens.length} {specimens.length === 1 ? "specimen" : "specimens"}</p>
+        </div>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 pb-10">
+        {groups.map(([title, list]) => (
+          <section key={title} className="mt-4">
+            <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
+            <ul className="mt-2 grid grid-cols-3 gap-2">
+              {list.map((c) => {
+                const have = byKind.get(c.id);
+                return (
+                  <li key={c.id}>
+                    <button type="button" onClick={() => setOpen(c)} aria-label={have ? c.name : `Unknown creature${c.states ? ` (${c.states.join(", ")})` : ""}`} className="flex w-full flex-col items-center rounded-xl border border-line bg-surface p-2">
+                      <CreatureArt creature={c} size={64} hidden={!have} />
+                      <span className="mt-1 line-clamp-2 min-h-8 text-center text-xs leading-4">{have ? c.name : "???"}</span>
+                      <span className="text-[11px] text-faint">{have ? `×${have.length}` : c.states ? c.states.join(", ") : c.tier === "legendary" ? "One spot" : "Anywhere"}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {open ? <CreaturePage creature={open} specimens={byKind.get(open.id) ?? []} onClose={() => setOpen(null)} /> : null}
+    </div>,
+    document.body,
+  );
+}
+
+function CreaturePage({ creature, specimens, onClose }: { creature: Creature; specimens: Specimen[]; onClose: () => void }) {
+  useBackClose(onClose);
+  const seen = specimens.length > 0;
+  const states = [...new Set(specimens.map((s) => s.state).filter(Boolean))];
+  const counties = [...new Set(specimens.filter((s) => s.county).map((s) => `${s.county}, ${s.state}`))];
+  return (
+    <div role="dialog" aria-label={seen ? creature.name : "Unknown creature"} className="fixed inset-0 z-[66] flex flex-col bg-bg">
+      <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
+        <h2 className="min-w-0 flex-1 truncate font-serif text-2xl leading-tight">{seen ? creature.name : "???"}</h2>
+        <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 pb-10">
+        <div className="mx-auto mt-4 grid size-44 place-items-center rounded-2xl" style={{ background: seen ? `${creature.color}22` : undefined }}>
+          <CreatureArt creature={creature} size={150} hidden={!seen} />
+        </div>
+        <p className="mt-2 text-center text-sm font-medium text-muted">{TIER_NAMES[creature.tier]}</p>
+        <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-muted">Where</dt>
+          <dd>{creature.states ? creature.states.map((s) => STATE_NAMES[s] ?? s).join(", ") : creature.tier === "legendary" ? "One real spot" : "Anywhere"}</dd>
+          <dt className="text-muted">Habitat</dt>
+          <dd>{creature.tier === "legendary" ? "Its home turf" : creature.habitats.map((h) => HUNT_KIND_NAMES[h]).join(", ")}</dd>
+          <dt className="text-muted">When</dt>
+          <dd>{WHEN_NAMES[creature.when]}</dd>
+        </dl>
+        {seen ? <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p> : <p className="mt-4 text-sm text-muted">Catch one to read its legend.</p>}
+        {seen ? (
+          <>
+            <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Range · {states.length} {states.length === 1 ? "state" : "states"}, {counties.length} {counties.length === 1 ? "county" : "counties"}</h3>
+            <p className="mt-1 text-sm">{counties.join(" · ") || states.join(", ")}</p>
+            <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Your specimens · {specimens.length}</h3>
+            <ul className="mt-2 grid gap-1.5">
+              {specimens.map((s, i) => (
+                <li key={s.id} className={"flex items-center gap-3 rounded-xl border p-2 " + (i === 0 ? "border-accent bg-accent/5" : "border-line")}>
+                  <CreatureArt creature={creature} size={36} albino={s.notable?.kind === "Albino"} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{s.notable ? `“${s.notable.nickname}” · ${s.notable.kind}` : `${s.traits.size} · ${s.traits.markings} · ${s.traits.temperament}`}</p>
+                    <p className="truncate text-xs text-faint">{(s.spotName || HUNT_KIND_NAMES[s.spotKind]) + (s.county ? ` · ${s.county}` : "") + (s.state ? `, ${s.state}` : "")} · {shortDate(s.caughtAt)}</p>
+                  </div>
+                  {i === 0 ? <span className="text-[11px] font-semibold text-accent">Best</span> : null}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder creature art by body type (the real art comes from the art pass). Hidden: a silhouette. */
+export function CreatureArt({ creature, size, hidden = false, albino = false }: { creature: Creature; size: number; hidden?: boolean; albino?: boolean }) {
+  const fill = hidden ? "var(--color-line, #8a857a)" : albino ? "#f1ede4" : creature.color;
+  const eye = hidden ? "transparent" : creature.body === "winged" ? "#ff3b2f" : "#ffe58a";
+  return (
+    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true">
+      <g fill={fill} stroke={albino && !hidden ? "#c9c1b0" : "none"} strokeWidth={albino ? 1 : 0}>{BODIES[creature.body](eye)}</g>
+      {hidden ? (
+        <text x="32" y="40" textAnchor="middle" fontSize="20" fontWeight="700" fill="var(--color-faint, #aaa)">
+          ?
+        </text>
+      ) : null}
+    </svg>
+  );
+}
+
+const BODIES: Record<Body, (eye: string) => ReactElement> = {
+  biped: (eye) => (
+    <>
+      <ellipse cx="32" cy="16" rx="8" ry="9" />
+      <path d="M20 26c3-3 21-3 24 0l3 16c0 2-2 3-4 2l-2-8-1 22h-6l-2-14-2 14h-6l-1-22-2 8c-2 1-4 0-4-2z" />
+      <circle cx="29" cy="15" r="1.4" fill={eye} />
+      <circle cx="35" cy="15" r="1.4" fill={eye} />
+    </>
+  ),
+  beast: (eye) => (
+    <>
+      <path d="M8 38c0-8 8-14 20-14h14c6 0 10 2 12 6l4-4 2 2-3 6c1 3 1 6 0 8l-4 2v10h-5l-1-8H22l-2 8h-5l-1-10c-4-1-6-3-6-6z" />
+      <path d="M14 26l-4-8 6 5zm8-3l-1-9 4 8zm8-1l2-9 1 9z" />
+      <circle cx="50" cy="31" r="1.4" fill={eye} />
+    </>
+  ),
+  serpent: (eye) => (
+    <>
+      <path d="M6 46c4-10 10-10 12 0 2-10 8-10 10 0 2-10 8-10 10 0" fill="none" stroke="currentColor" strokeWidth="0" />
+      <path d="M4 48c3-12 11-12 14 0h-4c-1-6-5-6-6 0zm14 0c3-12 11-12 14 0h-4c-1-6-5-6-6 0zm14 0c2-20 8-30 18-30 6 0 9 4 9 7-4 0-7 1-9 4-3 5-5 12-6 19z" />
+      <circle cx="54" cy="22" r="1.4" fill={eye} />
+      <rect x="2" y="48" width="60" height="3" rx="1.5" opacity="0.35" />
+    </>
+  ),
+  winged: (eye) => (
+    <>
+      <path d="M32 18c-4 0-6 3-6 7v12l-4 18h5l3-12h4l3 12h5l-4-18V25c0-4-2-7-6-7z" />
+      <path d="M26 24C18 16 8 18 2 26c6-1 10 1 12 4 2-3 6-2 8 0zm12 0c8-8 18-6 24 2-6-1-10 1-12 4-2-3-6-2-8 0z" />
+      <circle cx="29.5" cy="23" r="1.8" fill={eye} />
+      <circle cx="34.5" cy="23" r="1.8" fill={eye} />
+    </>
+  ),
+  small: (eye) => (
+    <>
+      <path d="M14 22l6 6m30-6l-6 6" stroke="currentColor" strokeWidth="0" />
+      <path d="M12 18l10 10M52 18L42 28" />
+      <path d="M12 16l12 10-4 2zm40 0L40 26l4 2z" />
+      <ellipse cx="32" cy="40" rx="15" ry="14" />
+      <path d="M22 52l-2 6h5l2-5zm20 0l2 6h-5l-2-5z" />
+      <circle cx="26" cy="37" r="3" fill={eye} />
+      <circle cx="38" cy="37" r="3" fill={eye} />
+    </>
+  ),
+  glow: () => (
+    <>
+      <circle cx="32" cy="32" r="22" opacity="0.18" />
+      <circle cx="32" cy="32" r="14" opacity="0.35" />
+      <circle cx="32" cy="32" r="8" />
+      <circle cx="30" cy="30" r="2.5" fill="#fff" opacity="0.8" />
+    </>
+  ),
+  hound: (eye) => (
+    <>
+      <path d="M10 34c0-6 6-10 14-10h16l6-8 4 2 2 6 6 4-2 4h-6l-2 4v18h-5l-2-12H24l-2 12h-5l-1-14c-4-1-6-3-6-6z" />
+      <path d="M6 30l4 4-2 2z" />
+      <circle cx="50" cy="24" r="1.4" fill={eye} />
+    </>
+  ),
+  hopper: (eye) => (
+    <>
+      <path d="M22 8l2 8m-6-6l4 6m14-8l-2 8m6-6l-4 6" stroke="currentColor" strokeWidth="0" />
+      <path d="M20 4l2 3 1-3 1 4 1 7-2 1zm20 0l-2 3-1-3-1 4-1 7 2 1z" />
+      <ellipse cx="24" cy="20" rx="3" ry="8" transform="rotate(-12 24 20)" />
+      <ellipse cx="36" cy="20" rx="3" ry="8" transform="rotate(12 36 20)" />
+      <ellipse cx="30" cy="32" rx="8" ry="7" />
+      <path d="M22 38c4-4 16-4 20 2 4 6 2 14-4 16H20c-4 0-6-3-4-6l6-4z" />
+      <circle cx="27" cy="31" r="1.4" fill={eye} />
+      <circle cx="33" cy="31" r="1.4" fill={eye} />
+    </>
+  ),
+};

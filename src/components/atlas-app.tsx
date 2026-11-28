@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
-import { Award, Car, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Award, Car, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCurrentUser, useCurrentUserState } from "@/lib/auth/use-current-user";
 import {
   loadMeta,
@@ -31,6 +31,8 @@ import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracki
 import { startChatChecks, useChat } from "@/lib/chat-store";
 import { onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
+import type { HuntMark } from "@/components/cryptid-hunt";
+const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
 import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
 import { FriendFaces } from "@/components/friend-faces";
 import { ChatCamera } from "@/components/chat-camera";
@@ -364,6 +366,12 @@ function AtlasShell() {
   );
   // The game map (only while a game's on the map): its own look, the everyday places, a card at the top.
   const [gameMap, setGameMap] = useState(false);
+  // Cryptid Hunt: open (watching your location closely) and its tracks on the map.
+  const [hunting, setHunting] = useState(false);
+  const [huntMarks, setHuntMarks] = useState<HuntMark[]>([]);
+  const huntCenter = useCallback((lat: number, lon: number) => {
+    setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: [[lon - 0.004, lat - 0.004], [lon + 0.004, lat + 0.004]], maxZoom: 16 }));
+  }, []);
   const gameOn = gameMap && Boolean(squaresView?.game);
   const [spotFeatures, setSpotFeatures] = useState<{ board: string; features: GeoJSON.Feature[] } | null>(null);
   useEffect(() => {
@@ -2904,6 +2912,7 @@ function AtlasShell() {
               tripRoutes={tripRoutes?.routes ?? EMPTY_ROUTES}
               topInset={topInset}
               groupSpots={groupDots}
+              huntMarks={hunting ? huntMarks : undefined}
               onGroupStop={(id) => setGroupPick(group?.spots.find((s) => s.id === id) ?? null)}
               onAway={setMapAway}
               onView={(zoom, base) => {
@@ -2915,6 +2924,11 @@ function AtlasShell() {
         ) : (
           <div className="grid h-full place-items-center px-6 text-center text-muted">{error ?? "Unfolding the atlas…"}</div>
         )}
+        {hunting ? (
+          <Suspense fallback={null}>
+            <CryptidHunt onMarks={setHuntMarks} onFirstFix={huntCenter} onClose={() => setHunting(false)} />
+          </Suspense>
+        ) : null}
         {gameOn && squaresView?.paused && squaresOnMap ? (
           <GamePaused
             state={squaresView}
@@ -3170,6 +3184,23 @@ function AtlasShell() {
                       <Car className="size-5" />
                     </span>
                     <span className="mt-0.5 max-w-full truncate rounded-full bg-surface/90 px-1.5 text-[10px] leading-4 text-ink">Drive</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={hunting}
+                    aria-label={hunting ? "Stop the cryptid hunt" : "Cryptid Hunt"}
+                    onClick={() => {
+                      setGhostOpen(false);
+                      setMailOpen(false);
+                      setSheet(8);
+                      setHunting((on) => !on);
+                    }}
+                    className="relative flex w-14 shrink-0 flex-col items-center select-none"
+                  >
+                    <span className={"grid size-11 place-items-center rounded-full border shadow-sm backdrop-blur-sm " + (hunting ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface/95")}>
+                      <Footprints className="size-5" />
+                    </span>
+                    <span className="mt-0.5 max-w-full truncate rounded-full bg-surface/90 px-1.5 text-[10px] leading-4 text-ink">Hunt</span>
                   </button>
                   {squaresView?.game ? (
                     <button
