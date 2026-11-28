@@ -199,7 +199,7 @@ export const finishHuntTile = createServerFn({ method: "POST" })
     }
     const text = await files.readText(data.up);
     if (text == null) throw new Error("The upload didn't arrive.");
-    if (text.length > 1_500_000) throw new Error("That upload is too big.");
+    if (text.length > 4_000_000) throw new Error("That upload is too big.");
     let spots: HuntSpot[];
     try {
       spots = checkUpload(data.tile, text);
