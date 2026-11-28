@@ -90,27 +90,34 @@ export function overpassEndpoints() {
 /**
  * Send a query to Overpass: overpass.ch first (with the key), then the
  * public servers, 40 seconds each. Shared by City squares and Cryptid Hunt.
+ * With `budgetMs`, all the tries together stop by then. The error lists what
+ * each server said.
  */
-export async function askOverpass(query: string, who: string): Promise<Element[]> {
-  let last = "";
+export async function askOverpass(query: string, who: string, budgetMs?: number): Promise<Element[]> {
+  const until = budgetMs ? Date.now() + budgetMs : Infinity;
+  const tried: string[] = [];
   for (const ep of overpassEndpoints()) {
+    const left = until - Date.now();
+    if (left < 3_000) break;
+    const host = new URL(ep.url).host;
     try {
       const res = await fetch(ep.url, {
         method: "POST",
         body: new URLSearchParams({ data: query }),
         headers: { "User-Agent": `TheAmericanAtlas/1.0 (${who})`, ...ep.headers },
-        signal: AbortSignal.timeout(40_000),
+        signal: AbortSignal.timeout(Math.min(40_000, left)),
       });
       const text = await res.text();
-      if (!res.ok) throw new Error(`${res.status}`);
+      if (!res.ok) throw new Error(`${res.status} ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)}`);
       const json = JSON.parse(text) as { elements?: Element[]; remark?: string };
       if (!json.elements) throw new Error(json.remark ?? "no elements");
       return json.elements;
     } catch (err) {
-      last = String((err as Error)?.message ?? err);
+      const e = err as Error;
+      tried.push(`${host}: ${e?.name === "TimeoutError" || e?.name === "AbortError" ? "timed out" : String(e?.message ?? err).slice(0, 80)}`);
     }
   }
-  throw new Error(`Couldn't reach OpenStreetMap (${last})`);
+  throw new Error(`Couldn't reach OpenStreetMap (${tried.join("; ") || "out of time"})`);
 }
 
 /** Everything of those kinds inside the box [south, west, north, east], tidied: one per spot (a bridge in segments is one). */
