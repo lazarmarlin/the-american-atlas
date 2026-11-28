@@ -194,8 +194,8 @@ export function tracksArea(spawn: Spawn): { lat: number; lon: number; feet: numb
   return { lat, lon, feet: 900 };
 }
 
-/** z12 map tiles (about 6 miles across, 4–5 in most of the US): hunt spots are looked up and kept a tile at a time. */
-export const HUNT_TILE_ZOOM = 12;
+/** z10 map tiles (about 24 miles across, 18–20 in most of the US): hunt spots are looked up (by a phone) and kept a tile at a time. */
+export const HUNT_TILE_ZOOM = 10;
 export function huntTile(lat: number, lon: number) {
   const n = 2 ** HUNT_TILE_ZOOM;
   const x = Math.floor(((lon + 180) / 360) * n);
