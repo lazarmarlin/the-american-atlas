@@ -133,6 +133,14 @@ export const listBadgeProgress = createServerFn({ method: "GET" })
       }),
     );
     const views = badgeViewsFromMarks(rows.filter((row) => row !== null));
+    // The Cryptids group, from your Cryptid Hunt catches.
+    try {
+      const { cryptidBadges } = await import("@/lib/cryptids");
+      const caught = await sql<{ kind: string; state: string; notable: unknown }>`select kind, state, notable from cryptid_specimens where user_id = ${context.userId}`;
+      if (caught.length) views.push(...cryptidBadges(caught));
+    } catch {
+      // Before the tables are there.
+    }
     const earnedIds = views.filter((badge) => badge.earned).map((badge) => badge.id);
     const existing = await sql<{ badge_id: string }>`
       select badge_id from earned_badges where user_id = ${context.userId}
