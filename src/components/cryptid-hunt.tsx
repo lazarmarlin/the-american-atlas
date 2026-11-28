@@ -109,8 +109,9 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           for (const [t, spots] of Object.entries(got)) if (spots) spotCache.set(t, spots);
           setTiles((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v)) }));
           const reasons = [...new Set(Object.values(why))];
-          // Say what's wrong once it's more than a hiccup.
-          setNote(reasons.length && tries >= 1 ? reasons.join(" · ") : null);
+          // Say what's wrong once it's more than a hiccup ("Looking up this area…" is no problem).
+          const problems = reasons.filter((r) => !r.startsWith("Looking up"));
+          setNote(problems.length && tries >= 1 ? problems.join(" · ") : null);
           // Some still being looked up: ask again shortly.
           if (Object.values(got).some((v) => v == null) && tries++ < 30) timer = window.setTimeout(ask, reasons.length ? 6_000 : 3_000);
         })
@@ -196,7 +197,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   let status: string;
   if (error) status = error;
   else if (!fix) status = "Finding you…";
-  else if (loading) status = "Looking for hunt spots around you…";
+  else if (loading) status = "Looking for hunt spots around you (the first time in an area takes a moment)…";
   else if (tooFast) status = "Slow down: no hunting above 15 mph.";
   else if (here) status = "Something's here…";
   else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
