@@ -1,30 +1,31 @@
 /**
  * Cryptid Hunt's hunt spots from OpenStreetMap: the Overpass query for one
- * map tile, and turning its answer into spots. Runs on the phone (which asks
- * overpass.ch and uploads the result); the server checks what comes back.
+ * map tile (asked on the server, through the same code as City squares), and
+ * turning its answer into spots.
  */
 import { feetBetween, huntTileBox, type HuntKind, type HuntSpot } from "@/lib/cryptids";
 
-const ASKS: string[] = [
-  'nwr["highway"="trailhead"]',
-  'nwr["tourism"="picnic_site"]',
-  'nwr["tourism"="viewpoint"]',
-  'nwr["leisure"="slipway"]',
-  'nwr["man_made"="pier"]',
-  'nwr["leisure"="fishing"]',
-  'nwr["leisure"="park"]["name"]',
-  'nwr["landuse"="cemetery"]',
-  'nwr["amenity"="grave_yard"]',
-  'nwr["historic"="ruins"]',
-  'way["bridge"="yes"]["highway"~"^(footway|path|pedestrian|cycleway)$"]',
-  'nwr["amenity"="library"]',
-  'nwr["amenity"~"^(school|kindergarten)$"]',
+/** Each kind: the Overpass statement and how many to ask for at most (as City squares asks). */
+const ASKS: [string, number][] = [
+  ['nwr["highway"="trailhead"]', 600],
+  ['nwr["tourism"="picnic_site"]', 600],
+  ['nwr["tourism"="viewpoint"]', 400],
+  ['nwr["leisure"="slipway"]', 300],
+  ['nwr["man_made"="pier"]', 300],
+  ['nwr["leisure"="fishing"]', 200],
+  ['nwr["leisure"="park"]["name"]', 1500],
+  ['nwr["landuse"="cemetery"]', 500],
+  ['nwr["amenity"="grave_yard"]', 300],
+  ['nwr["historic"="ruins"]', 200],
+  ['way["bridge"="yes"]["highway"~"^(footway|path|pedestrian|cycleway)$"]', 600],
+  ['nwr["amenity"="library"]', 300],
+  ['nwr["amenity"~"^(school|kindergarten)$"]', 3000],
 ];
 
-/** The Overpass query for a tile (everything above, with centers and tags). */
+/** The Overpass query for a tile, built the way City squares builds its own. */
 export function huntQuery(tile: string) {
   const [s, w, n, e] = huntTileBox(tile).map((v) => Math.round(v * 1e5) / 1e5);
-  return `[out:json][timeout:60][bbox:${s},${w},${n},${e}];(${ASKS.join(";")};);out center tags;`;
+  return `[out:json][timeout:30][bbox:${s},${w},${n},${e}];` + ASKS.map(([stmt, max]) => `${stmt};out center tags ${max};`).join("");
 }
 
 type Element = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };

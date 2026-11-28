@@ -108,45 +108,30 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       const left = wanted.split(",").filter((t) => !spotCache.has(t));
       if (!left.length || !live) return;
       try {
-        const { huntTiles, finishHuntTile } = await import("@/lib/hunt");
-        const phone = await import("@/lib/hunt-phone");
-        const plan = await huntTiles({ data: { tiles: left } });
+        const { huntSpots } = await import("@/lib/hunt");
+        const { links, why } = await huntSpots({ data: { tiles: left } });
         if (!live) return;
-        let waiting = false;
         let problem: string | null = null;
-        // Areas already mapped: straight from R2.
+        // Each area's spots straight from its file on R2.
         await Promise.all(
-          Object.entries(plan.tiles).map(async ([tile, step]) => {
-            if ("url" in step) {
-              try {
-                got(tile, await phone.downloadTile(step.url));
-              } catch (err) {
-                problem = err instanceof Error ? err.message : "Couldn't download an area.";
-                waiting = true;
-              }
-            } else if ("wait" in step) waiting = true;
+          Object.entries(links).map(async ([tile, url]) => {
+            if (!url) return;
+            try {
+              const res = await fetch(url);
+              if (!res.ok) throw new Error(`Couldn't download the area (${res.status})`);
+              const list = (await res.json()) as unknown;
+              got(tile, Array.isArray(list) ? (list as HuntSpot[]) : []);
+            } catch (err) {
+              problem = err instanceof Error ? err.message : "Couldn't download an area.";
+            }
           }),
         );
-        // A new area: this phone maps it (asks overpass.ch, uploads to R2, the server checks it).
-        for (const [tile, step] of Object.entries(plan.tiles)) {
-          if (!("lookup" in step) || !plan.overpass || !live) continue;
-          setMapping(true);
-          try {
-            const spots = await phone.lookUpTile(tile, plan.overpass);
-            await phone.uploadTile(step.lookup.upload, spots);
-            await finishHuntTile({ data: { tile, up: step.lookup.up } });
-            got(tile, spots);
-          } catch (err) {
-            problem = err instanceof Error ? err.message : "Couldn't map this area.";
-            await finishHuntTile({ data: { tile, up: step.lookup.up, failed: problem } }).catch(() => undefined);
-            waiting = true;
-          } finally {
-            if (live) setMapping(false);
-          }
-        }
         if (!live) return;
+        const reasons = [...new Set(Object.values(why))].filter((r) => !r.startsWith("Looking up") && !r.startsWith("Next area"));
+        problem ??= reasons.length ? reasons.join(" · ") : null;
         setNote(problem);
-        if ((waiting || wanted.split(",").some((t) => !spotCache.has(t))) && tries++ < 40) timer = window.setTimeout(() => void ask(), problem ? 8_000 : 3_000);
+        setMapping(Object.values(why).some((r) => r.startsWith("Looking up")));
+        if (wanted.split(",").some((t) => !spotCache.has(t)) && tries++ < 40) timer = window.setTimeout(() => void ask(), problem ? 8_000 : 3_000);
       } catch (err) {
         if (!live) return;
         const msg = err instanceof Error ? err.message : String(err);
