@@ -40,7 +40,7 @@ function readSpots(value: unknown): HuntSpot[] {
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
-async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean): Promise<HuntSpot[] | null> {
+async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean, freshOnly = false): Promise<HuntSpot[] | null> {
   const rows = await sql<{ spots: unknown; looked: number | null; tried: number | null }>`
     select spots, (extract(epoch from looked_at) * 1000)::float8 as looked, (extract(epoch from tried_at) * 1000)::float8 as tried
     from cryptid_spots where tile = ${tile}
@@ -48,7 +48,9 @@ async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean): Promise<Hun
   const row = rows[0];
   const saved = row?.spots != null ? readSpots(row.spots) : null;
   const fresh = row?.looked != null && Date.now() - Number(row.looked) < KEEP_MS;
-  if ((saved && fresh) || !lookUp) return saved;
+  if (saved && fresh) return saved;
+  if (freshOnly) return null;
+  if (!lookUp) return saved;
   if (row?.tried != null && Date.now() - Number(row.tried) < RETRY_MS) return saved;
   await sql`
     insert into cryptid_spots (tile, tried_at) values (${tile}, now())
@@ -64,7 +66,11 @@ async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean): Promise<Hun
   }
 }
 
-/** Hunt spots for up to four tiles (the ones within a mile of you). null: not looked up yet (try again soon). */
+/**
+ * Hunt spots for the tiles within a mile of you. Tiles already kept come
+ * back at once; at most one new tile is looked up per call (a lookup can
+ * take a while), and the others come back null: ask again.
+ */
 export const huntSpots = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
@@ -76,11 +82,25 @@ export const huntSpots = createServerFn({ method: "POST" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const out: Record<string, HuntSpot[] | null> = {};
-    await Promise.all(
-      data.tiles.map(async (tile) => {
+    let lookedUp = false;
+    for (const tile of data.tiles) {
+      try {
+        const kept = await spotsOfTile(sql, tile, false, true);
+        if (kept) {
+          out[tile] = kept;
+          continue;
+        }
+        if (lookedUp) {
+          out[tile] = null;
+          continue;
+        }
+        lookedUp = true;
         out[tile] = await spotsOfTile(sql, tile, true);
-      }),
-    );
+      } catch (err) {
+        console.error("huntSpots", tile, err);
+        out[tile] = null;
+      }
+    }
     return out;
   });
 

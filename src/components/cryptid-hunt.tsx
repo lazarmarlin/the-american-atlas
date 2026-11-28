@@ -98,21 +98,33 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     if (!need.length) return;
     let live = true;
     let tries = 0;
+    let timer = 0;
     const ask = () => {
+      const left = wanted.split(",").filter((t) => !spotCache.has(t));
+      if (!left.length) return;
       import("@/lib/hunt")
-        .then(({ huntSpots }) => huntSpots({ data: { tiles: need } }))
+        .then(({ huntSpots }) => huntSpots({ data: { tiles: left } }))
         .then((got) => {
           if (!live) return;
+          setNote(null);
           for (const [t, spots] of Object.entries(got)) if (spots) spotCache.set(t, spots);
-          setTiles((cur) => ({ ...cur, ...got }));
-          // Still being looked up (OpenStreetMap was slow): try again in a bit.
-          if (Object.values(got).some((s) => s == null) && tries++ < 3) window.setTimeout(ask, 20_000);
+          setTiles((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v)) }));
+          // Some still being looked up: ask again shortly.
+          if (Object.values(got).some((v) => v == null) && tries++ < 20) timer = window.setTimeout(ask, 3_000);
         })
-        .catch(() => live && setNote("Couldn't load hunt spots. Check your connection."));
+        .catch((err) => {
+          if (!live) return;
+          console.warn("hunt spots", err);
+          if (tries++ < 20) {
+            setNote("Still looking for hunt spots…");
+            timer = window.setTimeout(ask, 8_000);
+          } else setNote("Couldn't load hunt spots. Check your connection.");
+        });
     };
     ask();
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
   }, [wanted]);
 

@@ -1,7 +1,7 @@
 /**
  * Cryptid Hunt's hunt spots: public places from OpenStreetMap (trailheads,
  * overlooks, piers and boat ramps, parks, cemeteries, ruins, footbridges,
- * libraries), looked up a z10 tile at a time and kept for everyone.
+ * libraries), looked up a z12 tile at a time and kept for everyone.
  * Nothing within 500 feet of a school.
  */
 import { feetBetween, huntTileBox, type HuntKind, type HuntSpot } from "@/lib/cryptids";
@@ -36,16 +36,19 @@ function kindOf(t: Record<string, string>): HuntKind | "school" | null {
 
 export async function lookUpHuntSpots(tile: string): Promise<HuntSpot[]> {
   const [s, w, n, e] = huntTileBox(tile).map((v) => Math.round(v * 1e5) / 1e5);
-  const query = `[out:json][timeout:40][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
+  const query = `[out:json][timeout:20][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
   let elements: Element[] | null = null;
   let last = "";
+  // A server call can't run long: about 22 seconds for all the tries together.
+  const deadline = Date.now() + 22_000;
   for (const ep of overpassEndpoints()) {
+    if (Date.now() > deadline - 3_000) break;
     try {
       const res = await fetch(ep.url, {
         method: "POST",
         body: new URLSearchParams({ data: query }),
         headers: { "User-Agent": "TheAmericanAtlas/1.0 (cryptid hunt)", ...ep.headers },
-        signal: AbortSignal.timeout(45_000),
+        signal: AbortSignal.timeout(Math.max(3_000, deadline - Date.now())),
       });
       const text = await res.text();
       if (!res.ok) throw new Error(`${res.status}`);
