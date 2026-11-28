@@ -121,6 +121,8 @@ import {
 } from "@/lib/vault";
 
 import { DriveQuiz, useDriveGames } from "@/components/drive-games";
+// Keeps the Atlas Test build's server functions on the deployed server (see the file).
+import "@/lib/test-build-fns";
 
 const AtlasMap = lazy(() => import("@/components/atlas-map").then((mod) => ({ default: mod.AtlasMap })));
 
