@@ -135,12 +135,15 @@ async function deckOf(sql: Sql, board: string): Promise<Deck | null> {
 }
 
 /** [osm id, kind, name, lat, lon] */
-export type GameSpot = [string, string, string, number, number];
+/** [osm id, kind, name, lat, lon, look?] (see spots.server.ts) */
+export type GameSpot = [string, string, string, number, number] | [string, string, string, number, number, string];
 
 function readSpots(raw: unknown): GameSpot[] {
   const list = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
   if (!Array.isArray(list)) return [];
-  return list.filter((p): p is GameSpot => Array.isArray(p) && p.length === 5 && typeof p[0] === "string" && Number.isFinite(p[3]) && Number.isFinite(p[4]));
+  return list.filter(
+    (p): p is GameSpot => Array.isArray(p) && (p.length === 5 || (p.length === 6 && typeof p[5] === "string")) && typeof p[0] === "string" && Number.isFinite(p[3]) && Number.isFinite(p[4]),
+  );
 }
 
 /** Everyone's visits in a game: square, who, when (ms). */
@@ -810,9 +813,11 @@ export const loadSpots = createServerFn({ method: "POST" })
     const rows = await sql<{ spots: unknown; tried: number | null }>`
       select spots, (extract(epoch from spots_at) * 1000)::float8 as tried from square_games where board_id = ${data.id}
     `;
-    if (rows[0]?.spots != null) return { spots: readSpots(rows[0].spots) };
+    const saved = rows[0]?.spots != null ? readSpots(rows[0].spots) : null;
+    // Looked up before ball fields got their sport (each its own picture): looked up again once.
+    if (saved && !saved.some((spot) => spot[1] === "ball" && spot.length < 6)) return { spots: saved };
     const tried = rows[0]?.tried == null ? 0 : Number(rows[0].tried);
-    if (Date.now() - tried < 10 * 60_000) return { spots: null };
+    if (Date.now() - tried < 10 * 60_000) return { spots: saved };
     await sql`update square_games set spots_at = now() where board_id = ${data.id}`;
     const grid = gridOf(game);
     const box: [number, number, number, number] = [latOf(grid.y0 + grid.h, grid.zoom), lonOf(grid.x0, grid.zoom), latOf(grid.y0, grid.zoom), lonOf(grid.x0 + grid.w, grid.zoom)];
@@ -822,7 +827,7 @@ export const loadSpots = createServerFn({ method: "POST" })
       await sql`update square_games set spots = ${JSON.stringify(spots)}::jsonb where board_id = ${data.id}`;
       return { spots };
     } catch {
-      return { spots: null };
+      return { spots: saved };
     }
   });
 
