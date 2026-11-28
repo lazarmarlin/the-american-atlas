@@ -170,16 +170,7 @@ export async function listFiles(after: string | null, max = 500): Promise<{ keys
   return { keys, next: truncated && keys.length ? keys[keys.length - 1]!.key : null };
 }
 
-// --- Plain keys (Cryptid Hunt's area files): the server decides the key.
-
-/** A signed PUT for one key, for the phone to upload straight to R2. */
-export async function signedPut(key: string, seconds = 600): Promise<string> {
-  const files = r2();
-  if (!files) throw new Error("Cloudflare R2 isn't set up on this server.");
-  const url = new URL(urlFor(files.base, key));
-  url.searchParams.set("X-Amz-Expires", String(seconds));
-  return (await files.client.sign(url.toString(), { method: "PUT", aws: { signQuery: true } })).url;
-}
+// --- Plain keys (Cryptid Hunt's area files, written by the server).
 
 /** A key's contents as text (null if it isn't there). */
 export async function readText(key: string): Promise<string | null> {

@@ -5,8 +5,6 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { env } from "@/lib/env.server";
-import { TILE_MAX_SPOTS } from "@/lib/hunt-osm";
 import {
   DAILY_CAP,
   HUNT_MAX_MPH,
@@ -15,7 +13,6 @@ import {
   feetBetween,
   HUNT_TILE_ZOOM,
   huntTile,
-  huntTileBox,
   rollTraits,
   spawnsFor,
   windowOf,
@@ -30,12 +27,11 @@ import {
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
 const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
 const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"];
-/** An area's file is kept a month, then looked up again by the next phone there. */
+/** An area's spots are kept a month (for everyone), then looked up again. A lookup in progress holds the area 50 seconds. */
 const KEEP_MS = 30 * 86_400_000;
-/** A phone looking an area up holds it this long (others wait), then anyone may. */
-const CLAIM_MS = 90_000;
+const HOLD_MS = 50_000;
 
-/** Where an area's spots are kept on R2 (written only by the server, after checking an upload). */
+/** Where an area's spots are kept on R2. */
 const tileKey = (tile: string) => `hunt/tiles/${HUNT_TILE_ZOOM}/${tile}.json`;
 
 function readSpots(value: unknown): HuntSpot[] {
@@ -58,7 +54,6 @@ function ensureTables(sql: Sql) {
     await sql`create table if not exists cryptid_spots (tile text primary key, spots jsonb, looked_at timestamptz, tried_at timestamptz)`;
     await sql`alter table cryptid_spots add column if not exists error text`;
     await sql`alter table cryptid_spots add column if not exists file_key text`;
-    await sql`alter table cryptid_spots add column if not exists claimed_by text`;
     await sql`alter table cryptid_spots add column if not exists spots_n integer`;
     await sql`
       create table if not exists cryptid_specimens (
@@ -82,148 +77,87 @@ async function openSql() {
   return sql;
 }
 
-/** overpass.ch with the server's key in the path (its documented form); a stand-in in tests. */
-function overpassUrl(): string | null {
-  const only = env("OVERPASS_URL");
-  if (only) return only;
-  const key = env("OVERPASS_KEY");
-  return key ? `https://api.overpass.ch/v1/${encodeURIComponent(key)}/interpreter` : null;
+type Row = { file_key: string | null; looked: number | null; tried: number | null; error: string | null };
+
+async function tileRow(sql: Sql, tile: string): Promise<Row | undefined> {
+  const rows = await sql<Row>`
+    select file_key, error, (extract(epoch from looked_at) * 1000)::float8 as looked, (extract(epoch from tried_at) * 1000)::float8 as tried
+    from cryptid_spots where tile = ${tile}
+  `;
+  return rows[0];
 }
 
-export type TilePlan = { url: string } | { lookup: { upload: string; up: string } } | { wait: string };
+/** Look an area up with the same Overpass code as City squares, and save its spots to R2. */
+async function lookUp(sql: Sql, tile: string): Promise<{ key: string | null; why?: string }> {
+  await sql`
+    insert into cryptid_spots (tile, tried_at) values (${tile}, now())
+    on conflict (tile) do update set tried_at = now()
+  `;
+  try {
+    const [{ askOverpass }, { huntQuery, spotsFromOverpass }, { writeText }] = await Promise.all([
+      import("@/lib/spots.server"),
+      import("@/lib/hunt-osm"),
+      import("@/lib/files.server"),
+    ]);
+    const spots = spotsFromOverpass(tile, await askOverpass(huntQuery(tile), "cryptid hunt"));
+    const key = tileKey(tile);
+    await writeText(key, JSON.stringify(spots));
+    await sql`update cryptid_spots set file_key = ${key}, spots_n = ${spots.length}, looked_at = now(), error = null, tried_at = null where tile = ${tile}`;
+    tileCache.delete(tile);
+    return { key };
+  } catch (err) {
+    const why = String((err as Error)?.message ?? err).slice(0, 300);
+    await sql`update cryptid_spots set error = ${why}, tried_at = null where tile = ${tile}`.catch(() => undefined);
+    return { key: null, why };
+  }
+}
 
 /**
- * For the areas within a mile of you: a link to each area's spots on R2, or
- * (for one new area per ask) the job of looking it up: ask overpass.ch,
- * upload the spots to `upload`, then call finishHuntTile. Areas someone else
- * is looking up come back as wait. `overpass` (with the key) only comes with
- * a lookup, and only to a signed-in phone.
+ * Hunt spots for the areas within a mile of you: a link to each area's file
+ * on R2 (download it straight from there). One new area is looked up per ask
+ * (others come back null: ask again); `why` says what went wrong.
  */
-export const huntTiles = createServerFn({ method: "POST" })
+export const huntSpots = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const tiles = ((input ?? {}) as { tiles?: unknown }).tiles;
     if (!Array.isArray(tiles) || !tiles.length || tiles.length > 5) throw new Error("Unknown areas");
     return { tiles: tiles.map(String).filter((t) => TILE_RE.test(t)).slice(0, 5) };
   })
-  .handler(async ({ context, data }): Promise<{ tiles: Record<string, TilePlan>; overpass?: string }> => {
+  .handler(async ({ data }): Promise<{ links: Record<string, string | null>; why: Record<string, string> }> => {
     const sql = await openSql();
-    const files = await import("@/lib/files.server");
-    if (!files.filesOn()) throw new Error("Cloudflare R2 isn't set up on this server.");
-    const out: Record<string, TilePlan> = {};
-    let overpass: string | undefined;
+    const { filesOn, linkTo } = await import("@/lib/files.server");
+    if (!filesOn()) throw new Error("Cloudflare R2 isn't set up on this server.");
+    const links: Record<string, string | null> = {};
+    const why: Record<string, string> = {};
+    let lookedUp = false;
     for (const tile of data.tiles) {
-      const rows = await sql<{ file_key: string | null; looked: number | null; tried: number | null; claimed_by: string | null; error: string | null }>`
-        select file_key, claimed_by, error, (extract(epoch from looked_at) * 1000)::float8 as looked, (extract(epoch from tried_at) * 1000)::float8 as tried
-        from cryptid_spots where tile = ${tile}
-      `;
-      const row = rows[0];
+      const row = await tileRow(sql, tile);
       const fresh = row?.file_key && row.looked != null && Date.now() - Number(row.looked) < KEEP_MS;
       if (fresh) {
-        out[tile] = { url: await files.linkTo(row.file_key!) };
+        links[tile] = await linkTo(row.file_key!);
         continue;
       }
-      const claimed = row?.tried != null && Date.now() - Number(row.tried) < CLAIM_MS;
-      if (claimed && row?.claimed_by !== context.userId) {
-        out[tile] = { wait: "Someone nearby is mapping this area…" };
+      const busy = row?.tried != null && Date.now() - Number(row.tried) < HOLD_MS;
+      if (lookedUp || busy) {
+        links[tile] = row?.file_key ? await linkTo(row.file_key) : null;
+        if (!links[tile]) why[tile] = busy ? "Looking up this area…" : "Next area after this one…";
         continue;
       }
-      // One lookup at a time per phone (overpass.ch takes one query at a time).
-      if (overpass) {
-        out[tile] = { wait: "Next area after this one…" };
-        continue;
-      }
-      const url = overpassUrl();
-      if (!url) throw new Error("The server has no OVERPASS_KEY secret.");
-      await sql`
-        insert into cryptid_spots (tile, tried_at, claimed_by) values (${tile}, now(), ${context.userId})
-        on conflict (tile) do update set tried_at = now(), claimed_by = ${context.userId}
-      `;
-      const up = `hunt/up/${crypto.randomUUID()}.json`;
-      out[tile] = { lookup: { upload: await files.signedPut(up, 600), up } };
-      overpass = url;
+      lookedUp = true;
+      const got = await lookUp(sql, tile);
+      const key = got.key ?? row?.file_key ?? null;
+      links[tile] = key ? await linkTo(key) : null;
+      if (!links[tile] && got.why) why[tile] = got.why;
     }
-    return { tiles: out, ...(overpass ? { overpass } : {}) };
-  });
-
-/** What a phone uploaded, checked: real-looking spots, all inside the area. */
-function checkUpload(tile: string, text: string): HuntSpot[] {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new Error("That upload isn't readable.");
-  }
-  if (!Array.isArray(raw)) throw new Error("That upload isn't a list of spots.");
-  if (raw.length > TILE_MAX_SPOTS) throw new Error("Too many spots for one area.");
-  const [s, w, n, e] = huntTileBox(tile);
-  const pad = 0.0005;
-  const seen = new Set<string>();
-  const out: HuntSpot[] = [];
-  for (const p of raw) {
-    if (!Array.isArray(p) || p.length !== 5) throw new Error("A spot in that upload isn't right.");
-    const [id, kind, name, lat, lon] = p as unknown[];
-    if (typeof id !== "string" || !SPOT_RE.test(id) || !KINDS.includes(kind as HuntKind) || typeof name !== "string" || name.length > 80) throw new Error("A spot in that upload isn't right.");
-    if (typeof lat !== "number" || typeof lon !== "number" || lat < s - pad || lat > n + pad || lon < w - pad || lon > e + pad) throw new Error("A spot in that upload is outside the area.");
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push([id, kind as HuntKind, [...name].filter((c) => c.charCodeAt(0) >= 32).join(""), Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5]);
-  }
-  return out;
-}
-
-/**
- * The phone uploaded an area's spots (or couldn't: `failed` says why). The
- * server reads the upload, checks it, writes the area's file itself and
- * points everyone at it.
- */
-export const finishHuntTile = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((input: unknown) => {
-    const row = (input ?? {}) as Record<string, unknown>;
-    const tile = String(row.tile ?? "");
-    const up = String(row.up ?? "");
-    if (!TILE_RE.test(tile)) throw new Error("Unknown area");
-    if (row.failed == null && !/^hunt\/up\/[0-9a-f-]{36}\.json$/.test(up)) throw new Error("Unknown upload");
-    return { tile, up, failed: row.failed == null ? null : String(row.failed).slice(0, 200) };
-  })
-  .handler(async ({ context, data }): Promise<{ url: string; count: number } | { ok: true }> => {
-    const sql = await openSql();
-    const files = await import("@/lib/files.server");
-    const rows = await sql<{ claimed_by: string | null }>`select claimed_by from cryptid_spots where tile = ${data.tile}`;
-    if (rows[0]?.claimed_by !== context.userId) throw new Error("That area wasn't yours to map.");
-    if (data.failed) {
-      await sql`update cryptid_spots set error = ${data.failed}, tried_at = null, claimed_by = null where tile = ${data.tile}`;
-      if (data.up) await files.dropKey(data.up).catch(() => undefined);
-      return { ok: true };
-    }
-    const text = await files.readText(data.up);
-    if (text == null) throw new Error("The upload didn't arrive.");
-    if (text.length > 4_000_000) throw new Error("That upload is too big.");
-    let spots: HuntSpot[];
-    try {
-      spots = checkUpload(data.tile, text);
-    } finally {
-      await files.dropKey(data.up).catch(() => undefined);
-    }
-    const key = tileKey(data.tile);
-    await files.writeText(key, JSON.stringify(spots));
-    await sql`
-      update cryptid_spots set file_key = ${key}, looked_at = now(), spots_n = ${spots.length}, error = null, tried_at = null, claimed_by = null
-      where tile = ${data.tile}
-    `;
-    tileCache.delete(data.tile);
-    return { url: await files.linkTo(key), count: spots.length };
+    return { links, why };
   });
 
 /** Areas' spots read back from R2 on the server (to check catches), kept a while per server instance. */
 const tileCache = new Map<string, { at: number; looked: number; spots: HuntSpot[] }>();
 
 async function serverSpots(sql: Sql, tile: string): Promise<HuntSpot[] | null> {
-  const rows = await sql<{ file_key: string | null; looked: number | null }>`
-    select file_key, (extract(epoch from looked_at) * 1000)::float8 as looked from cryptid_spots where tile = ${tile}
-  `;
-  const row = rows[0];
+  const row = await tileRow(sql, tile);
   if (!row?.file_key) return null;
   const hit = tileCache.get(tile);
   if (hit && hit.looked === Number(row.looked) && Date.now() - hit.at < 10 * 60_000) return hit.spots;
@@ -371,7 +305,7 @@ export const devHuntSpots = createServerFn({ method: "POST" })
     await writeText(key, JSON.stringify(data.spots));
     await sql`
       insert into cryptid_spots (tile, file_key, looked_at, spots_n) values (${data.tile}, ${key}, now(), ${data.spots.length})
-      on conflict (tile) do update set file_key = excluded.file_key, looked_at = now(), spots_n = excluded.spots_n, tried_at = null, claimed_by = null
+      on conflict (tile) do update set file_key = excluded.file_key, looked_at = now(), spots_n = excluded.spots_n, tried_at = null
     `;
     tileCache.delete(data.tile);
     return { ok: true };
