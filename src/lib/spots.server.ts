@@ -27,7 +27,7 @@ export function ballLook(tags: Record<string, string>): string {
   return "field";
 }
 
-type Element = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
+export type Element = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
 
 /** Each kind: the Overpass statement and how many to ask for at most. */
 const ASKS: [string, string, number][] = [
@@ -87,31 +87,37 @@ export function overpassEndpoints() {
   ];
 }
 
-/** Everything of those kinds inside the box [south, west, north, east], tidied: one per spot (a bridge in segments is one). */
-export async function lookUpSpots(box: [number, number, number, number], inside: (lat: number, lon: number) => boolean): Promise<Spot[]> {
-  const [s, w, n, e] = box.map((v) => Math.round(v * 1e5) / 1e5);
-  const query = `[out:json][timeout:30][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
-  let elements: Element[] | null = null;
+/**
+ * Send a query to Overpass: overpass.ch first (with the key), then the
+ * public servers, 40 seconds each. Shared by City squares and Cryptid Hunt.
+ */
+export async function askOverpass(query: string, who: string): Promise<Element[]> {
   let last = "";
   for (const ep of overpassEndpoints()) {
     try {
       const res = await fetch(ep.url, {
         method: "POST",
         body: new URLSearchParams({ data: query }),
-        headers: { "User-Agent": "TheAmericanAtlas/1.0 (city squares)", ...ep.headers },
+        headers: { "User-Agent": `TheAmericanAtlas/1.0 (${who})`, ...ep.headers },
         signal: AbortSignal.timeout(40_000),
       });
       const text = await res.text();
       if (!res.ok) throw new Error(`${res.status}`);
       const json = JSON.parse(text) as { elements?: Element[]; remark?: string };
       if (!json.elements) throw new Error(json.remark ?? "no elements");
-      elements = json.elements;
-      break;
+      return json.elements;
     } catch (err) {
       last = String((err as Error)?.message ?? err);
     }
   }
-  if (!elements) throw new Error(`Couldn't reach OpenStreetMap (${last})`);
+  throw new Error(`Couldn't reach OpenStreetMap (${last})`);
+}
+
+/** Everything of those kinds inside the box [south, west, north, east], tidied: one per spot (a bridge in segments is one). */
+export async function lookUpSpots(box: [number, number, number, number], inside: (lat: number, lon: number) => boolean): Promise<Spot[]> {
+  const [s, w, n, e] = box.map((v) => Math.round(v * 1e5) / 1e5);
+  const query = `[out:json][timeout:30][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
+  const elements = await askOverpass(query, "city squares");
   const byKind = new Map<string, Spot[]>();
   const seen = new Set<string>();
   for (const el of elements) {
