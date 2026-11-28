@@ -103,22 +103,24 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       const left = wanted.split(",").filter((t) => !spotCache.has(t));
       if (!left.length) return;
       import("@/lib/hunt")
-        .then(({ huntSpots }) => huntSpots({ data: { tiles: left } }))
-        .then((got) => {
+        .then(({ loadHuntSpots }) => loadHuntSpots({ data: { tiles: left } }))
+        .then(({ spots: got, why }) => {
           if (!live) return;
-          setNote(null);
           for (const [t, spots] of Object.entries(got)) if (spots) spotCache.set(t, spots);
           setTiles((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v)) }));
+          const reasons = [...new Set(Object.values(why))];
+          // Say what's wrong once it's more than a hiccup.
+          setNote(reasons.length && tries >= 1 ? reasons.join(" · ") : null);
           // Some still being looked up: ask again shortly.
-          if (Object.values(got).some((v) => v == null) && tries++ < 20) timer = window.setTimeout(ask, 3_000);
+          if (Object.values(got).some((v) => v == null) && tries++ < 30) timer = window.setTimeout(ask, reasons.length ? 6_000 : 3_000);
         })
         .catch((err) => {
           if (!live) return;
-          console.warn("hunt spots", err);
-          if (tries++ < 20) {
-            setNote("Still looking for hunt spots…");
+          const msg = err instanceof Error ? err.message : String(err);
+          if (tries++ < 30) {
+            setNote(tries > 1 ? `Still looking for hunt spots… (${msg.slice(0, 120)})` : "Still looking for hunt spots…");
             timer = window.setTimeout(ask, 8_000);
-          } else setNote("Couldn't load hunt spots. Check your connection.");
+          } else setNote(`Couldn't load hunt spots: ${msg.slice(0, 160)}`);
         });
     };
     ask();
