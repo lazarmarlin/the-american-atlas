@@ -28,7 +28,7 @@ const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
 const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"];
 /** Kept a month. A lookup in progress holds a tile for 40 seconds (so two phones don't both ask); after that anyone may try again. */
 const KEEP_MS = 30 * 86_400_000;
-const HOLD_MS = 40_000;
+const HOLD_MS = 45_000;
 
 function readSpots(value: unknown): HuntSpot[] {
   const list = typeof value === "string" ? JSON.parse(value) : value;
@@ -139,7 +139,18 @@ export const loadHuntSpots = createServerFn({ method: "POST" })
           continue;
         }
         lookedUp = true;
-        const got = await spotsOfTile(sql, tile, true);
+        // Answer within about 8 seconds whatever happens: a slower lookup carries on
+        // after the answer (and is kept for the next ask).
+        const job = spotsOfTile(sql, tile, true);
+        const late = Symbol("late");
+        const got = await Promise.race([job, new Promise<typeof late>((done) => setTimeout(() => done(late), 8_000))]);
+        if (got === late) {
+          const { waitUntil } = await import("@vercel/functions");
+          waitUntil(job.catch(() => undefined));
+          spots[tile] = null;
+          why[tile] = "Looking up this area…";
+          continue;
+        }
         spots[tile] = got.spots;
         if (!got.spots && got.why) why[tile] = got.why;
       } catch (err) {

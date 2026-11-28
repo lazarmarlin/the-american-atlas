@@ -186,6 +186,9 @@ export default defineConfig(({ command, isPreview }) => ({
             // manifest + head-tag middleware). Nitro v3 defaults serverDir to
             // false, so removing this silently unwires /?install=1 on deploys.
             serverDir: "./server",
+            // Server calls may run up to a minute (a first OpenStreetMap lookup can be slow);
+            // without this, Vercel's default can be as short as 10 seconds.
+            vercel: { functions: { maxDuration: 60 } },
           }),
         ]
       : []),
