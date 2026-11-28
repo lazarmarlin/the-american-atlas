@@ -49,7 +49,7 @@ function kindOf(t: Record<string, string>): HuntKind | "school" | null {
 
 export async function lookUpHuntSpots(tile: string): Promise<HuntSpot[]> {
   const [s, w, n, e] = huntTileBox(tile).map((v) => Math.round(v * 1e5) / 1e5);
-  const query = `[out:json][timeout:20][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
+  const query = `[out:json][timeout:25][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
   const ep = huntEndpoint();
   let elements: Element[];
   try {
@@ -58,7 +58,7 @@ export async function lookUpHuntSpots(tile: string): Promise<HuntSpot[]> {
       body: new URLSearchParams({ data: query }),
       headers: { "User-Agent": "TheAmericanAtlas/1.0 (cryptid hunt)" },
       // A server call can't run long.
-      signal: AbortSignal.timeout(22_000),
+      signal: AbortSignal.timeout(30_000),
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`${res.status} ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)}`);
