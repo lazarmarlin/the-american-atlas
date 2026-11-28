@@ -100,7 +100,7 @@ export type ChatMessage = {
   id: string;
   fromId: string;
   fromName: string;
-  kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker";
+  kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker" | "video" | "file";
   body: string;
   thumb: string;
   at: number;
@@ -116,6 +116,8 @@ export type ChatMessage = {
   poll?: ChatPoll | null;
   where?: ChatWhere | null;
   sticker?: ChatSticker | null;
+  /** A video or a file: its name, type and size (and a video's length and shape). */
+  media?: ChatMedia | null;
   reply?: ChatReply | null;
   reactions?: ChatReaction;
   /** Stuck to the top of this chat. */
@@ -130,6 +132,56 @@ export type Thread = { kind: "friend" | "group"; id: string };
 
 /** A sticker; the "you" ones carry the sender's map avatar as it was when sent. */
 export type ChatSticker = { id: string; icon: string; color: string };
+
+/**
+ * A video or a file sent in a chat. The phone shrinks a video (720p MP4) and
+ * packs a file with gzip when that saves room (gz), then uploads it straight
+ * to R2; `bytes` is what's stored, `size` the file as it was picked.
+ */
+export type ChatMedia = { name: string; type: string; size: number; bytes: number; seconds?: number; w?: number; h?: number; gz?: boolean };
+
+/** Most a video or a file can be once shrunk or packed. */
+export const MEDIA_LIMIT = { video: 100 * 1024 * 1024, file: 50 * 1024 * 1024 } as const;
+const MEDIA_REF = { video: /^video\/[0-9a-f-]{36}\.(mp4|webm)$/, file: /^file\/[0-9a-f-]{36}\.[a-z0-9]{1,10}$/ } as const;
+/** Files nobody should be handed in a chat. */
+const RISKY_EXT = new Set(["exe", "apk", "bat", "cmd", "com", "msi", "scr", "vbs", "ps1", "jar", "dll", "sh", "app", "dmg"]);
+
+function extOf(name: string) {
+  const m = /\.([a-z0-9]{1,10})$/i.exec(name.trim());
+  return m ? m[1]!.toLowerCase() : "";
+}
+
+function cleanMedia(kind: "video" | "file", value: unknown): ChatMedia {
+  const row = (value ?? {}) as Record<string, unknown>;
+  const name = [...String(row.name ?? "")].filter((c) => c.charCodeAt(0) >= 32 && c !== "/" && c !== "\\").join("").trim().slice(0, 120) || (kind === "video" ? "Video" : "File");
+  if (kind === "file" && RISKY_EXT.has(extOf(name))) throw new Error("That kind of file can't be sent.");
+  const num = (v: unknown, max: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.min(max, Math.round(n)) : undefined;
+  };
+  return {
+    name,
+    type: String(row.type ?? "").slice(0, 100).replace(/[^\w.+/;=-]/g, "") || "application/octet-stream",
+    size: num(row.size, 4e9) ?? 0,
+    bytes: 0,
+    ...(kind === "video" ? { seconds: num(row.seconds, 3600), w: num(row.w, 8000), h: num(row.h, 8000) } : { gz: row.gz === true }),
+  };
+}
+
+export function readMedia(body: string): ChatMedia | null {
+  try {
+    const row = JSON.parse(body) as ChatMedia;
+    return row && typeof row.name === "string" ? row : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What an app from before videos and files shows instead. */
+function mediaFallback(kind: string, body: string) {
+  const media = readMedia(body);
+  return kind === "video" ? "🎥 Sent a video (update the app to watch it)" : `📎 ${media?.name ?? "A file"} (update the app to open it)`;
+}
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -218,7 +270,7 @@ export async function namesFor(sql: Sql, ids: string[]) {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-const KINDS = ["link", "photo", "place", "trip", "trail", "here", "day", "voice", "board", "poll", "where", "sticker"] as const;
+const KINDS = ["link", "photo", "place", "trip", "trail", "here", "day", "voice", "board", "poll", "where", "sticker", "video", "file"] as const;
 function kindOf(value: unknown): ChatMessage["kind"] {
   return (KINDS as readonly unknown[]).includes(value) ? (value as ChatMessage["kind"]) : "text";
 }
@@ -319,6 +371,8 @@ type Mark = (typeof MARKS)[number];
 function quoteOf(kind: ChatMessage["kind"], body: string) {
   if (kind === "photo") return body.trim().slice(0, 80) || "Photo";
   if (kind === "voice") return "Voice note";
+  if (kind === "video") return "Video";
+  if (kind === "file") return readMedia(body)?.name || "A file";
   if (kind === "link") return "Google Photos";
   if (kind === "place") return readPlace(body)?.name || "A place";
   if (kind === "trip") return readTrip(body)?.name || "A trip";
@@ -491,13 +545,14 @@ async function listRows(sql: Sql, userId: string, thread: Thread): Promise<Row[]
 export const listThread = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { thread?: unknown; have?: unknown };
+    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown };
     // Photo messages whose preview the phone already has: their preview isn't sent again,
     // so checking for new messages every few seconds stays small.
     const have = Array.isArray(row.have) ? row.have.filter((id): id is string => typeof id === "string").slice(0, 500) : [];
-    return { thread: parseThread(row.thread), have: new Set(have) };
+    // An app that shows videos and files says so; older ones get a line of text for those.
+    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true };
   })
-  .handler(async ({ context, data: { thread, have } }): Promise<ChatMessage[]> => {
+  .handler(async ({ context, data: { thread, have, media } }): Promise<ChatMessage[]> => {
     const sql = await openThread(context.userId, thread);
     const rows = (await listRows(sql, context.userId, thread)).reverse();
     const names = await namesFor(sql, [...new Set(rows.map((row) => row.from_id))]);
@@ -559,7 +614,10 @@ export const listThread = createServerFn({ method: "POST" })
     const pinId = pinRows[0]?.message_id ?? "";
     const byId = new Map(rows.map((row) => [row.id, row]));
     return rows.map((row) => {
-      const kind = kindOf(row.kind);
+      const raw = kindOf(row.kind);
+      const isMedia = raw === "video" || raw === "file";
+      const kind = isMedia && !media ? "text" : raw;
+      if (isMedia && !media) row = { ...row, body: mediaFallback(raw, row.body), thumb: null };
       const at = toMs(row.created_at);
       const marks = reactionRows.filter((item) => item.message_id === row.id);
       const reactions = emptyReactions();
@@ -583,7 +641,7 @@ export const listThread = createServerFn({ method: "POST" })
         fromId: row.from_id,
         fromName: names.get(row.from_id) ?? "Friend",
         kind,
-        body: kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" ? "" : row.body || "",
+        body: kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" ? "" : row.body || "",
         thumb: have.has(row.id) ? "" : row.thumb || "",
         at,
         lat: row.lat ?? null,
@@ -598,6 +656,7 @@ export const listThread = createServerFn({ method: "POST" })
         poll: kind === "poll" ? pollOf(row) : null,
         where: kind === "where" ? whereOf(row) : null,
         sticker: kind === "sticker" ? readSticker(row.body) : null,
+        media: kind === "video" || kind === "file" ? readMedia(row.body) : null,
         reply,
         reactions,
         pinned: row.id === pinId,
@@ -621,6 +680,8 @@ function parseSend(input: unknown) {
     body: "",
     thumb: "",
     image: "",
+    /** A video's or file's key in R2 (uploaded by the phone, see startUpload). */
+    ref: "",
     lat: null as number | null,
     lon: null as number | null,
     takenAt: null as number | null,
@@ -636,6 +697,16 @@ function parseSend(input: unknown) {
       lon: num(row.lon, 180),
       takenAt: taken && taken > 0 ? Math.round(taken) : null,
       body: String(row.body ?? "").trim().slice(0, 140),
+    };
+  }
+  if (kind === "video" || kind === "file") {
+    const ref = String(row.ref ?? "");
+    if (!MEDIA_REF[kind].test(ref)) throw new Error("That upload isn't right. Try again.");
+    return {
+      ...base,
+      ref,
+      thumb: kind === "video" && row.thumb ? jpeg(row.thumb, 120000, "That preview is too large") : "",
+      body: JSON.stringify(cleanMedia(kind, row.media)),
     };
   }
   if (kind === "voice") {
@@ -745,9 +816,24 @@ export const sendToThread = createServerFn({ method: "POST" })
       if (!found.length) data = { ...data, replyTo: "" };
     }
     // The full photo or voice note goes to R2 when it's set up (the small preview stays here).
-    const files = data.image ? await import("@/lib/files.server") : null;
-    const image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
+    const files = data.image || data.ref ? await import("@/lib/files.server") : null;
+    let image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
     if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
+    // Made just now for this message (so a repeat send drops it); a video's or file's upload is the phone's.
+    const fresh = Boolean(image && files?.isRef(image));
+    if (files && data.ref && (data.kind === "video" || data.kind === "file")) {
+      const head = await files.headFile(data.ref);
+      if (!head || !head.size) throw new Error("The upload didn't finish. Try again.");
+      if (head.size > MEDIA_LIMIT[data.kind]) {
+        await files.dropFiles([files.REF + data.ref]);
+        throw new Error(data.kind === "video" ? "That video is too big." : "That file is too big.");
+      }
+      image = files.REF + data.ref;
+      // Each upload goes with one message (deleting it deletes the file).
+      const taken = await sql<{ id: string }>`select id from messages where image = ${image} union select id from group_messages where image = ${image}`;
+      if (taken.some((row) => row.id !== data.id)) throw new Error("That was sent already.");
+      data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
+    }
     if (data.thread.kind === "group") {
       const made = await sql<{ id: string }>`
         insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to)
@@ -757,7 +843,7 @@ export const sendToThread = createServerFn({ method: "POST" })
         returning id
       `;
       // Sent twice (the phone retried): the first one's file is the one kept.
-      if (!made.length && files && image) await files.dropFiles([image]);
+      if (!made.length && files && image && fresh) await files.dropFiles([image]);
     } else {
       const made = await sql<{ id: string }>`
         insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to)
@@ -766,7 +852,7 @@ export const sendToThread = createServerFn({ method: "POST" })
         on conflict (id) do nothing
         returning id
       `;
-      if (!made.length && files && image) await files.dropFiles([image]);
+      if (!made.length && files && image && fresh) await files.dropFiles([image]);
     }
     // Sending counts as reading what came before.
     await sql`
@@ -807,9 +893,37 @@ export const loadThreadPhoto = createServerFn({ method: "POST" })
     const image = rows[0]?.image;
     if (!image) throw new Error("That photo isn't in the chat.");
     // Still in the database: over to R2 now that it's being looked at.
+    // A video or a file: always a link (they're far too big to send through here).
+    if (rows[0]?.kind === "video" || rows[0]?.kind === "file") return { image: await (await import("@/lib/files.server")).fileLink(image) };
     const { moveRow } = await import("@/lib/file-chores.server");
     const stored = await moveRow(sql, { table: group ? "group_messages" : "messages", a: data.id }, image, rows[0]?.kind === "voice" ? "voice" : "chat");
     return { image: await (await import("@/lib/files.server")).serveFile(stored, data.link) };
+  });
+
+/**
+ * Start sending a video or a file: a signed address to upload it to, straight
+ * to R2 (it never passes through here). The phone sends the message after,
+ * with the key; the server checks the upload then (sendToThread).
+ */
+export const startUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const kind: "video" | "file" | null = row.kind === "video" ? "video" : row.kind === "file" ? "file" : null;
+    if (!kind) throw new Error("Only videos and files are uploaded this way.");
+    const size = Number(row.size);
+    if (!Number.isFinite(size) || size <= 0) throw new Error("That file is empty.");
+    if (size > MEDIA_LIMIT[kind]) throw new Error(kind === "video" ? "That video is too big, even shrunk (100 MB at most)." : "That file is too big (50 MB at most).");
+    const name = String(row.name ?? "");
+    if (kind === "file" && RISKY_EXT.has(extOf(name))) throw new Error("That kind of file can't be sent.");
+    const type = String(row.type ?? "");
+    const ext = kind === "video" ? (/webm/i.test(type) ? "webm" : "mp4") : row.gz === true ? "gz" : extOf(name) || "bin";
+    return { thread: parseThread(row.thread), kind: kind as "video" | "file", ext };
+  })
+  .handler(async ({ context, data }) => {
+    await openThread(context.userId, data.thread);
+    const { uploadUrl } = await import("@/lib/files.server");
+    return uploadUrl(data.kind, data.ext);
   });
 
 /** Your own message: gone for everyone. Someone else's: hidden for you. */
@@ -1003,6 +1117,10 @@ const preview = (kind: string, body: string) =>
               : "Sent a photo"
             : kind === "voice"
               ? "Voice note"
+            : kind === "video"
+              ? "Sent a video"
+            : kind === "file"
+              ? `Sent a file: ${readMedia(body)?.name ?? ""}`.trim()
             : kind === "board"
               ? `Board: ${readBoard(body)?.title ?? ""}`.trim()
             : kind === "poll"
@@ -1234,8 +1352,8 @@ export const listMessages = createServerFn({ method: "POST" })
       id: row.id,
       fromId: row.from_id,
       kind: (row.kind === "link" || row.kind === "photo" ? row.kind : "text") as "text" | "link" | "photo",
-      body: row.body || "",
-      thumb: row.thumb || "",
+      body: row.kind === "video" || row.kind === "file" ? mediaFallback(row.kind, row.body) : row.body || "",
+      thumb: row.kind === "video" ? "" : row.thumb || "",
       at: toMs(row.created_at),
     }));
   });
