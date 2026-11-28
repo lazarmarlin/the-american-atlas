@@ -43,8 +43,8 @@ async function open(userId: string, thread: Thread) {
 /** Your wallpaper, plus one a friend published for this chat. */
 export const loadWallpaper = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => parseThread((input as { thread?: unknown } | null)?.thread))
-  .handler(async ({ context, data: thread }): Promise<{ mine: Wallpaper | null; shared: Wallpaper | null }> => {
+  .validator((input: unknown) => ({ thread: parseThread((input as { thread?: unknown } | null)?.thread), link: (input as { link?: unknown } | null)?.link === true }))
+  .handler(async ({ context, data: { thread, link } }): Promise<{ mine: Wallpaper | null; shared: Wallpaper | null }> => {
     const sql = await open(context.userId, thread);
     const key = readKey(thread);
     const mineRows = await sql<{ image: string; filter: string; shared: boolean; updated_at: unknown }>`
@@ -63,9 +63,12 @@ export const loadWallpaper = createServerFn({ method: "POST" })
             select image, filter, shared, updated_at from chat_wallpapers
             where owner_id = ${thread.id} and thread = ${context.userId} and shared = true
           `;
-    const asWall = (row: { image: string; filter: string; shared: boolean; updated_at: unknown } | undefined): Wallpaper | null =>
-      row?.image ? { image: row.image, filter: row.filter, shared: row.shared, at: toMs(row.updated_at) } : null;
-    return { mine: asWall(mineRows[0]), shared: asWall(sharedRows[0]) };
+    // Kept in R2: fetched from there (or a link, for an app that asks for one).
+    const { serveFile } = await import("@/lib/files.server");
+    const asWall = async (row: { image: string; filter: string; shared: boolean; updated_at: unknown } | undefined): Promise<Wallpaper | null> =>
+      row?.image ? { image: await serveFile(row.image, link).catch(() => ""), filter: row.filter, shared: row.shared, at: toMs(row.updated_at) } : null;
+    const [mine, shared] = await Promise.all([asWall(mineRows[0]), asWall(sharedRows[0])]);
+    return { mine: mine?.image ? mine : null, shared: shared?.image ? shared : null };
   });
 
 export const saveWallpaper = createServerFn({ method: "POST" })
@@ -82,15 +85,22 @@ export const saveWallpaper = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sql = await open(context.userId, data.thread);
     const key = readKey(data.thread);
+    const files = await import("@/lib/files.server");
+    const before = await sql<{ image: string }>`select image from chat_wallpapers where owner_id = ${context.userId} and thread = ${key}`;
     if (!data.image) {
       await sql`delete from chat_wallpapers where owner_id = ${context.userId} and thread = ${key}`;
+      await files.dropFiles(before.map((row) => row.image));
       return { ok: true };
     }
+    // The picture goes to R2 when it's set up; the one it replaces is deleted.
+    const image = await files.keepFile("wall", data.image);
+    await (await import("@/lib/file-chores.server")).noteInline(sql, image);
     await sql`
       insert into chat_wallpapers (owner_id, thread, image, filter, shared, updated_at)
-      values (${context.userId}, ${key}, ${data.image}, ${data.filter}, ${data.shared}, now())
+      values (${context.userId}, ${key}, ${image}, ${data.filter}, ${data.shared}, now())
       on conflict (owner_id, thread) do update
         set image = excluded.image, filter = excluded.filter, shared = excluded.shared, updated_at = now()
     `;
+    await files.dropFiles(before.map((row) => row.image).filter((old) => old !== image));
     return { ok: true };
   });

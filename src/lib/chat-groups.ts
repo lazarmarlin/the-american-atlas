@@ -78,7 +78,8 @@ export const leaveGroup = createServerFn({ method: "POST" })
     const left = await sql<{ n: number }>`select count(*)::int as n from chat_group_members where group_id = ${id}`;
     if (!Number(left[0]?.n)) {
       await sql`delete from message_hidden where message_id in (select id from group_messages where group_id = ${id})`;
-      await sql`delete from group_messages where group_id = ${id}`;
+      const gone = await sql<{ image: string | null }>`delete from group_messages where group_id = ${id} returning image`;
+      await (await import("@/lib/files.server")).dropFiles(gone.map((row) => row.image));
       await sql`delete from chat_groups where id = ${id}`;
     }
     return { ok: true as const };

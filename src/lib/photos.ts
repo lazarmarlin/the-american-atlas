@@ -133,11 +133,15 @@ export const savePhoto = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    // The picture goes to R2 when it's set up (a photo saved again keeps the one it has).
+    const have = await sql<{ ok: number }>`select 1 as ok from photos where user_id = ${context.userId} and id = ${data.id}`;
+    const image = have.length ? data.image : await (await import("@/lib/files.server")).keepFile("photo", data.image);
+    if (!have.length) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
     await sql`
       insert into photos (user_id, id, poi_id, trip_id, caption, taken_at, lat, lon, shared, thumb, image)
       values (
         ${context.userId}, ${data.id}, ${data.poiId}, ${data.tripId || null}, ${data.caption},
-        ${data.takenAt}, ${data.lat}, ${data.lon}, false, ${data.thumb}, ${data.image}
+        ${data.takenAt}, ${data.lat}, ${data.lon}, false, ${data.thumb}, ${image}
       )
       on conflict (user_id, id) do update set
         caption = excluded.caption,
@@ -201,20 +205,31 @@ export const deletePhoto = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    await sql`delete from photos where user_id = ${context.userId} and id = ${data}`;
+    const gone = await sql<{ image: string }>`delete from photos where user_id = ${context.userId} and id = ${data} returning image`;
     await sql`delete from photo_shares where user_id = ${context.userId} and photo_id = ${data}`;
+    await (await import("@/lib/files.server")).dropFiles(gone.map((row) => row.image));
     return { id: data };
   });
 
+/**
+ * A photo's full picture. As a data: URL (what every app version expects), or
+ * with `link: true` a link to download it from (newer apps; see files.server.ts).
+ */
 export const loadPhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => cleanId(typeof input === "string" ? input : (input as { id?: unknown } | null)?.id))
+  .validator((input: unknown) => ({
+    id: cleanId(typeof input === "string" ? input : (input as { id?: unknown } | null)?.id),
+    link: typeof input === "object" && (input as { link?: unknown } | null)?.link === true,
+  }))
   .handler(async ({ context, data }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const rows = await sql<{ image: string }>`select image from photos where user_id = ${context.userId} and id = ${data}`;
+    const rows = await sql<{ image: string }>`select image from photos where user_id = ${context.userId} and id = ${data.id}`;
     if (!rows[0]) throw new Error("Unknown photo");
-    return { image: rows[0].image };
+    // Still in the database: over to R2 now that it's being looked at.
+    const { moveRow } = await import("@/lib/file-chores.server");
+    const stored = await moveRow(sql, { table: "photos", a: context.userId, b: data.id }, rows[0].image, "photo");
+    return { image: await (await import("@/lib/files.server")).serveFile(stored, data.link) };
   });
 
 export const friendPhotos = createServerFn({ method: "POST" })
@@ -253,7 +268,7 @@ export const loadFriendPhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    return { friendId: cleanPlace(row.friendId), id: cleanId(row.id) };
+    return { friendId: cleanPlace(row.friendId), id: cleanId(row.id), link: row.link === true };
   })
   .handler(async ({ context, data }) => {
     const { getSql } = await import("@/lib/db");
@@ -266,7 +281,9 @@ export const loadFriendPhoto = createServerFn({ method: "POST" })
           select 1 from photo_shares s where s.user_id = p.user_id and s.photo_id = p.id and s.friend_id = ${context.userId}))
     `;
     if (!rows[0]) throw new Error("That photo isn't shared.");
-    return { image: rows[0].image };
+    const { moveRow } = await import("@/lib/file-chores.server");
+    const stored = await moveRow(sql, { table: "photos", a: data.friendId, b: data.id }, rows[0].image, "photo");
+    return { image: await (await import("@/lib/files.server")).serveFile(stored, data.link) };
   });
 
 export const friendPhotoPins = createServerFn({ method: "GET" })
