@@ -9,8 +9,23 @@
 import { env } from "@/lib/env.server";
 import { DECK_MAX, SPOT_KINDS } from "@/lib/square-cards";
 
-/** [osm id, kind, name, lat, lon] */
-export type Spot = [string, string, string, number, number];
+/** [osm id, kind, name, lat, lon, look?] (look: which picture on the game map, e.g. a ball field's sport) */
+export type Spot = [string, string, string, number, number] | [string, string, string, number, number, string];
+
+/** A ball field's or playground's picture: the sport (OpenStreetMap's sport tag), a playground, or just a field. */
+export function ballLook(tags: Record<string, string>): string {
+  if (tags.leisure === "playground") return "playground";
+  const sports = (tags.sport ?? "").toLowerCase().split(/[;,]/).map((part) => part.trim());
+  for (const sport of sports) {
+    if (sport === "baseball" || sport === "softball") return "baseball";
+    if (sport === "american_football") return "football";
+    if (sport === "basketball") return "basketball";
+    if (sport === "soccer") return "soccer";
+    if (sport === "tennis" || sport === "pickleball") return "tennis";
+    if (sport === "volleyball" || sport === "beachvolleyball") return "volleyball";
+  }
+  return "field";
+}
 
 type Element = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
 
@@ -112,7 +127,8 @@ export async function lookUpSpots(box: [number, number, number, number], inside:
     // One per spot: a bridge (or a church's buildings) close to one already in counts as that one.
     const near = kind === "bridge" || kind === "graves" ? 60 : 25;
     if (list.some((p) => Math.hypot((p[3] - lat) * 364000, (p[4] - lon) * 364000 * Math.cos((lat * Math.PI) / 180)) < near * 3.28)) continue;
-    list.push([id, kind, nameOf(kind, tags), Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5]);
+    const spot: Spot = [id, kind, nameOf(kind, tags), Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5];
+    list.push(kind === "ball" ? [...spot, ballLook(tags)] : spot);
     byKind.set(kind, list);
   }
   const out: Spot[] = [];
