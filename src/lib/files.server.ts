@@ -46,11 +46,6 @@ export function filesOn() {
   return r2() != null;
 }
 
-/** For tests: read the secrets again. */
-export function resetFiles() {
-  setup = undefined;
-}
-
 export function isRef(value: string | null | undefined): value is string {
   return typeof value === "string" && value.startsWith(REF);
 }
@@ -134,6 +129,26 @@ export async function dropFiles(stored: (string | null | undefined)[]) {
   if (!files) return;
   const keys = stored.filter(isRef).map(keyOf);
   await Promise.all(keys.map((key) => files.client.fetch(urlFor(files.base, key), { method: "DELETE" }).catch(() => undefined)));
+}
+
+/** An upload the phone sends straight to R2 (videos, files): a signed PUT, good for an hour. */
+export async function uploadUrl(kind: "video" | "file", ext: string): Promise<{ key: string; url: string }> {
+  const files = r2();
+  if (!files) throw new Error("Videos and files aren't set up on this server yet.");
+  const key = `${kind}/${crypto.randomUUID()}.${ext}`;
+  const url = new URL(urlFor(files.base, key));
+  url.searchParams.set("X-Amz-Expires", "3600");
+  const signed = await files.client.sign(url.toString(), { method: "PUT", aws: { signQuery: true } });
+  return { key, url: signed.url };
+}
+
+/** Whether a key is in R2, and its size and type (null if it isn't there). */
+export async function headFile(key: string): Promise<{ size: number; type: string } | null> {
+  const files = r2();
+  if (!files) return null;
+  const res = await files.client.fetch(urlFor(files.base, key), { method: "HEAD" });
+  if (!res.ok) return null;
+  return { size: Number(res.headers.get("content-length") ?? 0), type: res.headers.get("content-type") ?? "" };
 }
 
 /** One page of the bucket's keys (for the sweep), oldest-first within the page as R2 lists them. */
