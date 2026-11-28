@@ -26,9 +26,9 @@ import {
 const TILE_RE = /^\d{1,4}\/\d{1,4}$/;
 const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
 const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"];
-/** Kept a month; tried again at most every 10 minutes when OpenStreetMap was out. */
+/** Kept a month. A lookup in progress holds a tile for 40 seconds (so two phones don't both ask); after that anyone may try again. */
 const KEEP_MS = 30 * 86_400_000;
-const RETRY_MS = 10 * 60_000;
+const HOLD_MS = 40_000;
 
 function readSpots(value: unknown): HuntSpot[] {
   const list = typeof value === "string" ? JSON.parse(value) : value;
@@ -40,18 +40,44 @@ function readSpots(value: unknown): HuntSpot[] {
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
-async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean, freshOnly = false): Promise<HuntSpot[] | null> {
-  const rows = await sql<{ spots: unknown; looked: number | null; tried: number | null }>`
-    select spots, (extract(epoch from looked_at) * 1000)::float8 as looked, (extract(epoch from tried_at) * 1000)::float8 as tried
+/**
+ * The hunt's tables, made here too if the migration hasn't reached this
+ * database (both are "if not exists", so this is harmless when it has).
+ */
+let tablesReady: Promise<void> | null = null;
+function ensureTables(sql: Sql) {
+  tablesReady ??= (async () => {
+    await sql`create table if not exists cryptid_spots (tile text primary key, spots jsonb, looked_at timestamptz, tried_at timestamptz)`;
+    await sql`alter table cryptid_spots add column if not exists error text`;
+    await sql`
+      create table if not exists cryptid_specimens (
+        id text primary key, user_id text not null, kind text not null, form text not null default 'normal',
+        spot_id text not null, spot_name text not null default '', spot_kind text not null default '',
+        state text not null default '', county text not null default '', lat double precision not null, lon double precision not null,
+        win integer not null, traits jsonb not null, notable jsonb, grade text, photo text, gifted_from text,
+        caught_at timestamptz not null default now(), unique (user_id, spot_id, win)
+      )`;
+  })().catch((err) => {
+    tablesReady = null;
+    throw err;
+  });
+  return tablesReady;
+}
+
+type TileResult = { spots: HuntSpot[] | null; why?: string };
+
+async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean, freshOnly = false): Promise<TileResult> {
+  const rows = await sql<{ spots: unknown; looked: number | null; tried: number | null; error: string | null }>`
+    select spots, error, (extract(epoch from looked_at) * 1000)::float8 as looked, (extract(epoch from tried_at) * 1000)::float8 as tried
     from cryptid_spots where tile = ${tile}
   `;
   const row = rows[0];
   const saved = row?.spots != null ? readSpots(row.spots) : null;
   const fresh = row?.looked != null && Date.now() - Number(row.looked) < KEEP_MS;
-  if (saved && fresh) return saved;
-  if (freshOnly) return null;
-  if (!lookUp) return saved;
-  if (row?.tried != null && Date.now() - Number(row.tried) < RETRY_MS) return saved;
+  if (saved && fresh) return { spots: saved };
+  if (freshOnly || !lookUp) return { spots: saved, why: row?.error ?? undefined };
+  // Someone else's lookup is under way: wait for it.
+  if (row?.tried != null && Date.now() - Number(row.tried) < HOLD_MS) return { spots: saved, why: row.error ?? "Looking up this area…" };
   await sql`
     insert into cryptid_spots (tile, tried_at) values (${tile}, now())
     on conflict (tile) do update set tried_at = now()
@@ -59,18 +85,72 @@ async function spotsOfTile(sql: Sql, tile: string, lookUp: boolean, freshOnly = 
   try {
     const { lookUpHuntSpots } = await import("@/lib/hunt-spots.server");
     const spots = await lookUpHuntSpots(tile);
-    await sql`update cryptid_spots set spots = ${JSON.stringify(spots)}::jsonb, looked_at = now() where tile = ${tile}`;
-    return spots;
-  } catch {
-    return saved;
+    await sql`update cryptid_spots set spots = ${JSON.stringify(spots)}::jsonb, looked_at = now(), error = null, tried_at = null where tile = ${tile}`;
+    return { spots };
+  } catch (err) {
+    const why = String((err as Error)?.message ?? err).slice(0, 300);
+    console.error("hunt spots", tile, why);
+    // Free the tile so the next ask tries again.
+    await sql`update cryptid_spots set error = ${why}, tried_at = null where tile = ${tile}`.catch(() => undefined);
+    return { spots: saved, why };
   }
 }
 
 /**
  * Hunt spots for the tiles within a mile of you. Tiles already kept come
  * back at once; at most one new tile is looked up per call (a lookup can
- * take a while), and the others come back null: ask again.
+ * take a while), and the others come back null: ask again. `why` says what
+ * went wrong with a tile that has none yet.
  */
+export const loadHuntSpots = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const tiles = ((input ?? {}) as { tiles?: unknown }).tiles;
+    if (!Array.isArray(tiles) || !tiles.length || tiles.length > 5) throw new Error("Unknown tiles");
+    return { tiles: tiles.map(String).filter((t) => TILE_RE.test(t)).slice(0, 5) };
+  })
+  .handler(async ({ data }): Promise<{ spots: Record<string, HuntSpot[] | null>; why: Record<string, string> }> => {
+    const spots: Record<string, HuntSpot[] | null> = {};
+    const why: Record<string, string> = {};
+    let sql: Sql;
+    try {
+      const { getSql } = await import("@/lib/db");
+      sql = await getSql();
+      await ensureTables(sql);
+    } catch (err) {
+      const msg = `Database: ${String((err as Error)?.message ?? err).slice(0, 200)}`;
+      for (const tile of data.tiles) {
+        spots[tile] = null;
+        why[tile] = msg;
+      }
+      return { spots, why };
+    }
+    let lookedUp = false;
+    for (const tile of data.tiles) {
+      try {
+        const kept = await spotsOfTile(sql, tile, false, true);
+        if (kept.spots) {
+          spots[tile] = kept.spots;
+          continue;
+        }
+        if (lookedUp) {
+          spots[tile] = null;
+          if (kept.why) why[tile] = kept.why;
+          continue;
+        }
+        lookedUp = true;
+        const got = await spotsOfTile(sql, tile, true);
+        spots[tile] = got.spots;
+        if (!got.spots && got.why) why[tile] = got.why;
+      } catch (err) {
+        spots[tile] = null;
+        why[tile] = String((err as Error)?.message ?? err).slice(0, 200);
+      }
+    }
+    return { spots, why };
+  });
+
+/** For the app build from before loadHuntSpots. */
 export const huntSpots = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
@@ -81,23 +161,19 @@ export const huntSpots = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<Record<string, HuntSpot[] | null>> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    await ensureTables(sql);
     const out: Record<string, HuntSpot[] | null> = {};
     let lookedUp = false;
     for (const tile of data.tiles) {
       try {
         const kept = await spotsOfTile(sql, tile, false, true);
-        if (kept) {
-          out[tile] = kept;
-          continue;
-        }
-        if (lookedUp) {
-          out[tile] = null;
+        if (kept.spots || lookedUp) {
+          out[tile] = kept.spots;
           continue;
         }
         lookedUp = true;
-        out[tile] = await spotsOfTile(sql, tile, true);
-      } catch (err) {
-        console.error("huntSpots", tile, err);
+        out[tile] = (await spotsOfTile(sql, tile, true)).spots;
+      } catch {
         out[tile] = null;
       }
     }
@@ -152,7 +228,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
     if (huntTile(data.lat, data.lon) !== data.tile && !huntTilesNearOk(data)) throw new Error("That spot isn't near you.");
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const spots = await spotsOfTile(sql, data.tile, false);
+    await ensureTables(sql);
+    const spots = (await spotsOfTile(sql, data.tile, false)).spots;
     const spot = spots?.find((p) => p[0] === data.spot);
     if (!spots || !spot) throw new Error("That spot isn't on the map anymore.");
     // Close enough: 100 feet, with a little room for a fuzzy fix (never more than 150).
@@ -219,6 +296,7 @@ export const mySpecimens = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<Specimen[]> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    await ensureTables(sql);
     const rows = await sql`
       select *, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens
       where user_id = ${context.userId} order by caught_at desc limit 2000
@@ -237,6 +315,7 @@ export const devHuntSpots = createServerFn({ method: "POST" })
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    await ensureTables(sql);
     await sql`
       insert into cryptid_spots (tile, spots, looked_at, tried_at) values (${data.tile}, ${JSON.stringify(data.spots)}::jsonb, now(), now())
       on conflict (tile) do update set spots = excluded.spots, looked_at = now()
