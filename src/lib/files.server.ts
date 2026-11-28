@@ -169,3 +169,40 @@ export async function listFiles(after: string | null, max = 500): Promise<{ keys
   const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
   return { keys, next: truncated && keys.length ? keys[keys.length - 1]!.key : null };
 }
+
+// --- Plain keys (Cryptid Hunt's area files): the server decides the key.
+
+/** A signed PUT for one key, for the phone to upload straight to R2. */
+export async function signedPut(key: string, seconds = 600): Promise<string> {
+  const files = r2();
+  if (!files) throw new Error("Cloudflare R2 isn't set up on this server.");
+  const url = new URL(urlFor(files.base, key));
+  url.searchParams.set("X-Amz-Expires", String(seconds));
+  return (await files.client.sign(url.toString(), { method: "PUT", aws: { signQuery: true } })).url;
+}
+
+/** A key's contents as text (null if it isn't there). */
+export async function readText(key: string): Promise<string | null> {
+  const files = r2();
+  if (!files) throw new Error("Cloudflare R2 isn't set up on this server.");
+  const res = await files.client.fetch(urlFor(files.base, key));
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`R2 ${res.status}`);
+  return res.text();
+}
+
+export async function writeText(key: string, text: string, type = "application/json") {
+  const files = r2();
+  if (!files) throw new Error("Cloudflare R2 isn't set up on this server.");
+  const res = await files.client.fetch(urlFor(files.base, key), { method: "PUT", body: text, headers: { "Content-Type": type, "Cache-Control": "private, max-age=86400" } });
+  if (!res.ok) throw new Error(`R2 ${res.status}`);
+}
+
+/** A signed link to a key (the same one all day). */
+export function linkTo(key: string) {
+  return fileLink(REF + key);
+}
+
+export function dropKey(key: string) {
+  return dropFiles([REF + key]);
+}
