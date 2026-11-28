@@ -37,6 +37,8 @@ import {
 import { BestOfBoard, BudgetBoard, FuelBoard, JournalBoard, type BoardApi } from "@/components/board-kinds";
 import { AlphaGame, BingoGame, ChainsGame, CowsGame, GuessGame, PlatesGame, QuizBoard } from "@/components/board-games";
 import { SquaresBoard } from "@/components/city-squares";
+import { setSquaresOnMap, useSquaresOnMap } from "@/lib/squares-map";
+import { refreshSquareGames } from "@/lib/squares-tracker";
 import { loadMeta } from "@/lib/atlas-model";
 import { readDeviceLocation } from "@/lib/nearby";
 import { stateAtPoint } from "@/lib/next-county";
@@ -66,6 +68,7 @@ export function BoardsPage({
   focusId = null,
   thread = null,
   tabbed = false,
+  bump,
   onClose,
   onSent,
 }: {
@@ -75,6 +78,8 @@ export function BoardsPage({
   thread?: Thread | null;
   /** Opened from the tab bar: stop above it, so it stays in view. */
   tabbed?: boolean;
+  /** Drawn over the bottom edge when tabbed: the tab bar's camera button (the screen would cover its top). */
+  bump?: React.ReactNode;
   onClose: () => void;
   onSent?: () => void;
 }) {
@@ -139,6 +144,7 @@ export function BoardsPage({
 
   return createPortal(
     <div role="dialog" aria-label="Boards" className={(tabbed ? "tab-screen " : "") + "screen-top fixed inset-0 z-50 flex flex-col bg-bg"}>
+      {tabbed ? bump : null}
       <ScreenHeader
         title="Boards"
         onBack={back}
@@ -152,6 +158,9 @@ export function BoardsPage({
           onChange={setOpen}
           onNote={setNote}
           onGone={() => {
+            // A City squares game on the map goes with its board (the Game button too), and tracking stops filling it.
+            if (useSquaresOnMap.getState().id === open.id) setSquaresOnMap(null);
+            if (open.kind === "squares") void refreshSquareGames(true);
             setOpen(null);
             void refresh();
             if (focusId) onClose();

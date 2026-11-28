@@ -14,12 +14,32 @@ function read() {
   }
 }
 
-export const useSquaresOnMap = create<{ id: string | null; rev: number; dealt: { board: string; card: string } | null; finished: { board: string; card: string; place: string } | null }>(() => ({
+export const useSquaresOnMap = create<{
+  id: string | null;
+  rev: number;
+  dealt: { board: string; card: string } | null;
+  finished: { board: string; card: string; place: string } | null;
+  /** In a game that isn't paused: tracking takes locations more often. */
+  playing: boolean;
+  /** Bumped when tracking finds squares (before they're sent): the map shows them straight away. */
+  local: number;
+}>(() => ({
   id: typeof window === "undefined" ? null : read(),
   rev: 0,
   dealt: null,
   finished: null,
+  playing: false,
+  local: 0,
 }));
+
+export function setSquaresPlaying(playing: boolean) {
+  if (useSquaresOnMap.getState().playing !== playing) useSquaresOnMap.setState({ playing });
+}
+
+/** Tracking found squares (not sent yet). */
+export function squaresFound() {
+  useSquaresOnMap.setState((state) => ({ local: state.local + 1 }));
+}
 
 export function setSquaresOnMap(id: string | null) {
   try {

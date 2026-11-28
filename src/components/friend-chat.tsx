@@ -2061,6 +2061,7 @@ export function MessageBoard({
   onClose,
   initial = null,
   tabbed = false,
+  bump,
 }: {
   meId: string;
   places: ChatPlaceOption[];
@@ -2075,6 +2076,8 @@ export function MessageBoard({
   initial?: Thread | null;
   /** Opened from the tab bar: stop above it, so it stays in view. */
   tabbed?: boolean;
+  /** Drawn over the bottom edge when tabbed: the tab bar's camera button (the screen would cover its top). */
+  bump?: React.ReactNode;
 }) {
   const [rows, setRows] = useState<BoardItem[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -2190,6 +2193,7 @@ export function MessageBoard({
   }
   return createPortal(
     <div role="dialog" aria-label="Messages" className={(tabbed ? "tab-screen " : "") + "screen-top fixed inset-0 z-40 flex flex-col bg-bg"}>
+      {tabbed ? bump : null}
       <ScreenHeader title="Messages" onBack={onClose} />
       <form
         className="px-3 pt-3"

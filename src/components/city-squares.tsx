@@ -618,6 +618,7 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
     try {
       await pauseSquares({ data: { id, on } });
       await load.current();
+      squaresChanged();
       // This phone's tracking hears about it now (friends' phones when they next send).
       void refreshSquareGames(true);
     } catch (err) {
@@ -936,6 +937,49 @@ function Nearest({ targets, at }: { targets: [string, string, number, number][];
  * The card at the top of the game map, instead of the atlas's: how far along
  * the game is, today's squares, the card you're holding. Tap to open the board.
  */
+/** Over the game map while the game's paused: nothing fills, so say so (and let anyone carry on). */
+export function GamePaused({ state, onCarryOn, onAtlas }: { state: SquaresState; onCarryOn: () => Promise<void>; onAtlas: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  if (!state.paused) return null;
+  const who = state.paused.by === state.me ? "You" : state.players.find((p) => p.id === state.paused?.by)?.name ?? "A friend";
+  const since = new Date(state.paused.since).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[5] grid place-items-center bg-bg/45 px-8">
+      <div role="status" className="pointer-events-auto w-full max-w-72 rounded-card border border-line bg-surface/95 p-4 text-center shadow-md backdrop-blur-sm">
+        <span className="mx-auto grid size-11 place-items-center rounded-full bg-elevated">
+          <Pause className="size-5" aria-hidden />
+        </span>
+        <p className="mt-2 font-serif text-xl leading-tight">The game is paused</p>
+        <p className="mt-1 text-sm text-muted">
+          {who} paused it {since}. Squares won't fill until someone carries on.
+        </p>
+        {note ? <p className="mt-2 text-xs text-accent">{note}</p> : null}
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onAtlas} className="h-10 rounded-lg border border-line text-sm">
+            Atlas map
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setNote("");
+              onCarryOn()
+                .catch((err: unknown) => setNote(err instanceof Error ? err.message : "Couldn't carry on."))
+                .finally(() => setBusy(false));
+            }}
+            className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-accent text-sm font-medium text-accent-ink disabled:opacity-60"
+          >
+            <Play className="size-4" aria-hidden />
+            Carry on
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: number; onOpen: () => void }) {
   const view = useMemo(() => readSquares(state), [state]);
   if (!view) return null;

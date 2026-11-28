@@ -237,6 +237,13 @@
 .tab-screen {
   bottom: var(--tabs-h, 0px);
 }
+/* The tab bar's camera button, and the copy Chats and Boards draw over their bottom edge: the same spot. */
+.cam-bump {
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  translate: -50% 0;
+  z-index: 1;
+}
 
 /* Stacked (map over menu): upright phones. The second list is the exact
    opposite of the side-by-side one below. */

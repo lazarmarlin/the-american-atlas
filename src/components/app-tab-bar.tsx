@@ -9,6 +9,46 @@ import { YouMarkerFace } from "@/components/you-marker-face";
 
 export type AppTab = "map" | "chats" | "boards" | "you";
 
+/** A squircle (a superellipse: a rounded square whose sides ease into the corners) filling a box, inset a little. */
+function squircle(size: number, inset: number, n = 4.4) {
+  const r = size / 2 - inset;
+  const c = size / 2;
+  const points: string[] = [];
+  for (let i = 0; i < 72; i++) {
+    const t = (i / 72) * Math.PI * 2;
+    const cos = Math.cos(t);
+    const sin = Math.sin(t);
+    const x = c + r * Math.sign(cos) * Math.abs(cos) ** (2 / n);
+    const y = c + r * Math.sign(sin) * Math.abs(sin) ** (2 / n);
+    points.push(`${x.toFixed(2)} ${y.toFixed(2)}`);
+  }
+  return `M${points.join("L")}Z`;
+}
+const RING = squircle(56, 0);
+const FACE = squircle(56, 4);
+
+/**
+ * The raised camera button in the middle of the tab bar. Chats and Boards open
+ * above the bar and would cover its top, so they draw a copy of it (floating)
+ * in exactly the same spot: it stays whole on every tab.
+ */
+export function CameraButton({ onCamera, floating = false }: { onCamera: () => void; floating?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onCamera}
+      aria-label="Take a picture to send"
+      className={"cam-bump grid size-14 place-items-center text-accent-ink active:scale-95 " + (floating ? "fixed" : "absolute")}
+    >
+      <svg viewBox="0 0 56 56" className="absolute inset-0 size-full drop-shadow-md" aria-hidden="true">
+        <path d={RING} fill="var(--color-surface)" />
+        <path d={FACE} fill="var(--color-accent)" />
+      </svg>
+      <Camera className="relative size-6" strokeWidth={2} />
+    </button>
+  );
+}
+
 export function AppTabBar({
   active,
   unread,
@@ -71,16 +111,8 @@ export function AppTabBar({
           <span className="absolute -top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-ink">{unread > 99 ? "99+" : unread}</span>
         ) : null,
       )}
-      <div className="flex h-14 flex-1 items-center justify-center">
-        <button
-          type="button"
-          onClick={onCamera}
-          aria-label="Take a picture to send"
-          className="-mt-5 grid size-14 place-items-center rounded-full border-4 border-surface bg-accent text-accent-ink shadow-md active:scale-95"
-        >
-          <Camera className="size-6" strokeWidth={2} />
-        </button>
-      </div>
+      <div className="h-14 flex-1" aria-hidden="true" />
+      <CameraButton onCamera={onCamera} />
       {tab(
         "boards",
         "Boards",

@@ -31,7 +31,7 @@ import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracki
 import { startChatChecks, useChat } from "@/lib/chat-store";
 import { onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet } from "@/components/chat-send";
-import { AppTabBar, type AppTab } from "@/components/app-tab-bar";
+import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
 import { FriendFaces } from "@/components/friend-faces";
 import { ChatCamera } from "@/components/chat-camera";
 import { chatPhotoData } from "@/lib/chat-photo";
@@ -75,15 +75,16 @@ import { useSettingsRoute } from "@/lib/settings-route";
 import { Tour } from "@/components/tour";
 import { BadgeIcon } from "@/components/badge-icon";
 import { resetAccountChoices, setSettingsOwner, settingsOwner, useSettings } from "@/lib/atlas-settings";
-import { freshPoints, GHOST_KEEP_HOURS, loadGhost, mergeLiveCache, syncGhost, thinTrail, trailLines, useGhost, type GhostLines, type GhostPoint } from "@/lib/ghost-trail";
-import { feedSquares, flushSquares, refreshSquareGames } from "@/lib/squares-tracker";
+import { fitTrail, freshPoints, GHOST_KEEP_HOURS, loadGhost, mergeLiveCache, syncGhost, thinTrail, trailLines, useGhost, type GhostLines, type GhostPoint } from "@/lib/ghost-trail";
+import { feedSquares, flushSquares, localSquares, refreshSquareGames, withLocalSquares } from "@/lib/squares-tracker";
 import { useSquaresOnMap } from "@/lib/squares-map";
 import { squaresState, type SquaresState } from "@/lib/city-squares";
-import { DealtCard, GameHud, squareFeatures } from "@/components/city-squares";
+import { DealtCard, GameHud, GamePaused, squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
-import { Grid3x3 } from "lucide-react";
-import { cardSeen } from "@/lib/squares-map";
-import { clearLiveTrail, incomingLive, pingLive, pullLiveTrail, pushLiveTrail, seenAgo, useLiveShare, type LiveFriend } from "@/lib/live-share";
+import { BookOpen, Grid3x3, MapPin, Pause, Send } from "lucide-react";
+import { spotLookOf } from "@/lib/spot-icons";
+import { cardSeen, setSquaresOnMap, squaresChanged } from "@/lib/squares-map";
+import { clearLiveTrail, incomingLive, LIVE_SHARE_HOURS, pingLive, pullLiveTrail, pushLiveTrail, seenAgo, useLiveShare, type LiveFriend } from "@/lib/live-share";
 import { loadAccountSettings, saveAccountSettings, type AccountSettings } from "@/lib/account-settings";
 import { clearGhostCache, pullGhostCache, pushGhostCache } from "@/lib/ghost-cache";
 import { setTripRecording } from "@/lib/trips";
@@ -318,6 +319,7 @@ function AtlasShell() {
   const [livePins, setLivePins] = useState<LiveFriend[]>([]);
   // City squares: the games tracking fills in, and the one drawn on the map (if any).
   const squaresOnMap = useSquaresOnMap((state) => state.id);
+  const squaresPlaying = useSquaresOnMap((state) => state.playing);
   const squaresRev = useSquaresOnMap((state) => state.rev);
   const dealtCard = useSquaresOnMap((state) => state.dealt);
   const finishedCard = useSquaresOnMap((state) => state.finished);
@@ -340,7 +342,13 @@ function AtlasShell() {
       document.visibilityState === "visible" &&
       void squaresState({ data: { id: squaresOnMap } })
         .then((state) => live && setSquaresView(state))
-        .catch(() => live && setSquaresView(null));
+        .catch((err: unknown) => {
+          if (!live) return;
+          setSquaresView(null);
+          // The board was deleted, or you're no longer on it: nothing to put on the map.
+          const why = err instanceof Error ? err.message : "";
+          if (/board is gone|can't open that board|isn't a city squares/i.test(why)) setSquaresOnMap(null);
+        });
     load();
     const timer = window.setInterval(load, 60_000);
     return () => {
@@ -348,7 +356,13 @@ function AtlasShell() {
       window.clearInterval(timer);
     };
   }, [user?.id, squaresOnMap, squaresRev]);
-  const squaresShapes = useMemo(() => (squaresView ? squareFeatures(squaresView) : null), [squaresView]);
+  // Squares tracking just found show at once (they're sent a few seconds later).
+  const squaresLocal = useSquaresOnMap((state) => state.local);
+  const squaresShapes = useMemo(
+    () => (squaresView ? squareFeatures(squaresOnMap ? withLocalSquares(squaresView, localSquares(squaresOnMap)) : squaresView) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [squaresView, squaresLocal],
+  );
   // The game map (only while a game's on the map): its own look, the everyday places, a card at the top.
   const [gameMap, setGameMap] = useState(false);
   const gameOn = gameMap && Boolean(squaresView?.game);
@@ -368,7 +382,7 @@ function AtlasShell() {
           if (res.spots) {
             setSpotFeatures({
               board: squaresOnMap,
-              features: res.spots.map(([id, kind, name, lat, lon]) => ({ type: "Feature", properties: { id, kind, name }, geometry: { type: "Point", coordinates: [lon, lat] } })),
+              features: res.spots.map(([id, kind, name, lat, lon, look]) => ({ type: "Feature", properties: { id, kind, name, look: spotLookOf(kind, look) }, geometry: { type: "Point", coordinates: [lon, lat] } })),
             });
           } else if (++tries < 4) window.setTimeout(ask, 20_000);
         })
@@ -412,16 +426,7 @@ function AtlasShell() {
   const [tracker, setTracker] = useState<Fix | null>(null);
   /** While tracking: the closest county you haven't been to. */
   const [nextUp, setNextUp] = useState<NextCounty | null>(null);
-  /** The "Next county" chip shows its name for a few seconds, then shrinks to just the distance. */
-  const [nextWide, setNextWide] = useState(true);
-  useEffect(() => {
-    if (!nextUp?.name || !nextWide) return;
-    const timer = window.setTimeout(() => setNextWide(false), 10_000);
-    return () => window.clearTimeout(timer);
-  }, [nextUp?.name, nextWide]);
-  const nextName = nextUp?.name;
-  useEffect(() => setNextWide(true), [nextName]);
-  /** The same for the friend's live-trail chip: name for a few seconds, then just a dot and first name. */
+  /** The friend's live-trail chip: name for a few seconds, then just a dot and first name. */
   const [liveWide, setLiveWide] = useState(true);
   const nextAt = useRef<{ lat: number; lon: number; t: number } | null>(null);
   const nextAsk = useRef(0);
@@ -436,6 +441,10 @@ function AtlasShell() {
   const [mapCard, setMapCard] = useState(false);
   /** The map's place card tucked down to just its name. */
   const [cardSmall, setCardSmall] = useState(false);
+  // A place opened from the menu's lists: where to go back to (tab, menu height, scroll).
+  const [listBack, setListBack] = useState<{ tab: (typeof TABS)[number][0]; sheet: number; scroll: number } | null>(null);
+  const listScroller = useRef<HTMLDivElement>(null);
+  const openSmall = useRef(false);
   /** A place opened from a chat: shown alone on the map; closing it goes back to the chat. */
   /** `label`: an "I'm here" spot (no place card), shown in a card at the top with a close button. */
   const [spot, setSpot] = useState<{ id: string; lon: number; lat: number; from: Thread | null; sheet: number; viaMail?: boolean; label?: string } | null>(null);
@@ -540,6 +549,10 @@ function AtlasShell() {
   const [carDue, setCarDue] = useState(0);
   // The tab bar's camera: take a picture, then pick who gets it.
   const [snapOpen, setSnapOpen] = useState(false);
+  const openSnap = () => {
+    setGhostOpen(false);
+    setSnapOpen(true);
+  };
   const [snap, setSnap] = useState<{ image: string; thumb: string; lat: number | null; lon: number | null; takenAt: number } | null>(null);
   /** Friends' faces showing along the bottom of the map (the zoom buttons sit above them). */
   const [facesCount, setFacesCount] = useState(0);
@@ -843,8 +856,11 @@ function AtlasShell() {
 
   const stateName = meta?.states.find((state) => state.abbr === stateAbbr)?.name ?? stateAbbr;
   const preview = focus && focus.id === selected ? focus : null;
-  // A different place opens with its whole card showing.
-  useEffect(() => setCardSmall(false), [focus?.id]);
+  // A different place opens with its whole card showing (from a list: the short card, the map above it).
+  useEffect(() => {
+    setCardSmall(openSmall.current);
+    openSmall.current = false;
+  }, [focus?.id]);
 
   function noteBadges(next: BadgeView[]) {
     const ids = new Set(next.filter((badge) => badge.earned).map((badge) => badge.id));
@@ -870,6 +886,15 @@ function AtlasShell() {
   }
 
   function choose(mark: Mark) {
+    if (!mapCard) {
+      // From the menu's lists: the menu steps aside for a short card, the map goes to
+      // the place, and "Back to list" returns to the same tab, spot and height.
+      if (sheet > 12 && !driving) {
+        setListBack({ tab, sheet, scroll: listScroller.current?.scrollTop ?? 0 });
+        openSmall.current = true;
+      }
+      setMapCard(true);
+    }
     setFocus(mark);
     setSelected(mark.id);
   }
@@ -879,6 +904,24 @@ function AtlasShell() {
       const prev = roadBack;
       setRoadBack(null);
       choose(prev);
+      return;
+    }
+    const back = listBack;
+    setListBack(null);
+    if (back) {
+      setMapCard(false);
+      setFocus(null);
+      setSelected(null);
+      setTab(back.tab);
+      setSheetInstant(true);
+      setSheet(back.sheet);
+      window.setTimeout(() => setSheetInstant(false), 80);
+      // The list was kept while the card was up: same spot in it.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (listScroller.current) listScroller.current.scrollTop = back.scroll;
+        }),
+      );
       return;
     }
     const fromMap = mapCard;
@@ -892,8 +935,10 @@ function AtlasShell() {
   }
 
   function openFromMap(mark: Mark) {
-    choose(mark);
+    setListBack(null);
     setMapCard(true);
+    setFocus(mark);
+    setSelected(mark.id);
   }
 
   function quickAdd(mark: Mark) {
@@ -1590,7 +1635,8 @@ function AtlasShell() {
       // Nothing new (parked): just keep the trail from timing out for friends
       // (3 minutes), instead of re-sending the same points every 12 seconds.
       if (!force && here?.t != null && here.t === lastSharedT && now - lastShare < 60_000) return;
-      const trail = thinTrail(freshPoints(useGhost.getState().live, useSettings.getState().ghostHours), 90);
+      // Friends see the last 12 hours (whatever your own map keeps), fitted into what the server takes.
+      const trail = fitTrail(freshPoints(useGhost.getState().live, LIVE_SHARE_HOURS), 600);
       const points = trail.length >= 1 ? trail : here ? [here] : [];
       if (!points.length) return;
       lastShare = now;
@@ -1731,7 +1777,8 @@ function AtlasShell() {
             requestPermissions: true,
             stale: false,
             // Low battery: a fix at most once a minute, and only after moving 250 m.
-            ...(lowPower ? { distanceFilter: 250, minIntervalMs: 60_000 } : { distanceFilter: 80 }),
+            // In a City squares game: every 20 m, so a square lights up as you step into it.
+            ...(lowPower ? { distanceFilter: 250, minIntervalMs: 60_000 } : { distanceFilter: squaresPlaying ? 20 : 80 }),
           },
           (location, error) => {
             if (dead) return;
@@ -1824,7 +1871,7 @@ function AtlasShell() {
       unsubLive();
       void clearLiveTrail({ data: { deviceId: deviceId() } }).catch(() => {});
     };
-  }, [setTrackTravel, setShareOnly, trackTravel, locating, lowPower]);
+  }, [setTrackTravel, setShareOnly, trackTravel, locating, lowPower, squaresPlaying]);
 
   async function remove(id: string) {
     const previous = marks;
@@ -2220,6 +2267,13 @@ function AtlasShell() {
       if (cardOnly) closeCard();
       setSheet(8);
     } else if (next === "you") {
+      // A place card up: back to the list it came from (or the menu as it was).
+      if (cardOnly) {
+        const toList = Boolean(listBack);
+        closeCard();
+        if (!toList) setSheet(lastSheetUp.current);
+        return;
+      }
       // Already up: tapping again makes it taller (or back to half).
       if (activeTab === "you") setSheet(sheet >= 80 ? 50 : 100);
       else setSheet(sheet > 12 ? sheet : lastSheetUp.current);
@@ -2887,6 +2941,18 @@ function AtlasShell() {
         ) : (
           <div className="grid h-full place-items-center px-6 text-center text-muted">{error ?? "Unfolding the atlas…"}</div>
         )}
+        {gameOn && squaresView?.paused && squaresOnMap ? (
+          <GamePaused
+            state={squaresView}
+            onAtlas={() => setGameMap(false)}
+            onCarryOn={async () => {
+              const { pauseSquares } = await import("@/lib/city-squares");
+              await pauseSquares({ data: { id: squaresOnMap, on: false } });
+              void refreshSquareGames(true);
+              squaresChanged();
+            }}
+          />
+        ) : null}
         {driving ? (
           <div className="px-safe pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
             <div
@@ -3047,44 +3113,11 @@ function AtlasShell() {
         ) : null}
         {!driving ? (
           <>
-        {/* The next county and a friend's live trail sit side by side. Tucking the
-            map buttons away hides them too; otherwise each shrinks after a few
-            seconds, and a tap shows it in full again. */}
-        {!toolsTucked && ((nextUp && !tripRoutes && !selected) || friendLive || friendLines.length) ? (
+        {/* A friend's live trail. Tucking the map buttons away hides it too; otherwise
+            it shrinks after a few seconds, and a tap shows it in full again.
+            (The next new county isn't a chip any more: it took too much room. Drive mode still shows it.) */}
+        {!toolsTucked && (friendLive || friendLines.length) ? (
           <div className="flex max-w-full items-center gap-1.5">
-            {nextUp && !tripRoutes && !selected ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!nextWide) {
-                    setNextWide(true);
-                    return;
-                  }
-                  const mark = countyToMark(nextUp, nextUp.state);
-                  chooseState(nextUp.state);
-                  openFromMap(mark);
-                  setSheetInstant(true);
-                  setSheet(8);
-                  window.setTimeout(() => setSheetInstant(false), 80);
-                }}
-                aria-label={`Nearest new county: ${nextUp.name}, ${Math.max(1, Math.round(nextUp.miles))} miles ${nextUp.toward}`}
-                className={
-                  "flex h-10 min-w-0 shrink items-center gap-1.5 rounded-full border border-line bg-surface/95 text-sm whitespace-nowrap shadow-sm backdrop-blur-sm " +
-                  (nextWide ? "px-3" : "shrink-0 px-2.5")
-                }
-              >
-                <Compass className="size-4 shrink-0 text-accent" aria-hidden />
-                {nextWide ? (
-                  <>
-                    <span className="shrink-0 text-xs text-faint">Next</span>
-                    <span className="min-w-0 truncate">{nextUp.name}</span>
-                  </>
-                ) : null}
-                <span className="shrink-0 text-xs text-muted">
-                  {nextUp.miles < 1 ? "<1" : Math.round(nextUp.miles)} mi {nextUp.toward}
-                </span>
-              </button>
-            ) : null}
             {friendLive || friendLines.length ? (
               <button
                 type="button"
@@ -3238,7 +3271,7 @@ function AtlasShell() {
                     <button
                       type="button"
                       aria-pressed={gameOn}
-                      aria-label={gameOn ? "Back to the atlas map" : "Game map"}
+                      aria-label={gameOn ? "Back to the atlas map" : squaresView.paused ? "Game map (the game is paused)" : "Game map"}
                       onClick={() => {
                         const next = !gameOn;
                         setGameMap(next);
@@ -3258,7 +3291,12 @@ function AtlasShell() {
                       <span className={"grid size-11 place-items-center rounded-full border shadow-sm backdrop-blur-sm " + (gameOn ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface/95")}>
                         <Grid3x3 className="size-5" />
                       </span>
-                      <span className="mt-0.5 max-w-full truncate rounded-full bg-surface/90 px-1.5 text-[10px] leading-4 text-ink">{gameOn ? "Atlas" : "Game"}</span>
+                      {squaresView.paused ? (
+                        <span className="absolute -top-1 right-1 grid size-5 place-items-center rounded-full border-2 border-surface bg-elevated text-ink" aria-hidden="true">
+                          <Pause className="size-2.5" fill="currentColor" strokeWidth={0} />
+                        </span>
+                      ) : null}
+                      <span className="mt-0.5 max-w-full truncate rounded-full bg-surface/90 px-1.5 text-[10px] leading-4 text-ink">{gameOn ? "Atlas" : squaresView.paused ? "Paused" : "Game"}</span>
                     </button>
                   ) : null}
                   {facesCount ? <span className="mx-0.5 mt-3 h-7 w-px shrink-0 self-start bg-line" aria-hidden="true" /> : null}
@@ -3311,6 +3349,7 @@ function AtlasShell() {
             }))}
             initial={mailThread}
             tabbed={tabsOn}
+            bump={<CameraButton floating onCamera={openSnap} />}
             onClose={() => {
               setMailOpen(false);
               setMailThread(null);
@@ -3388,6 +3427,7 @@ function AtlasShell() {
           <BoardsPage
             focusId={boardFocus}
             tabbed={boardsTabbed && tabsOn}
+            bump={<CameraButton floating onCamera={openSnap} />}
             onClose={() => {
               setBoardsOpen(false);
               setBoardsTabbed(false);
@@ -3672,6 +3712,8 @@ function AtlasShell() {
             solo
             small={cardSmall}
             onShrink={setCardSmall}
+            onBack={listBack ? closeCard : undefined}
+            backLabel={listBack ? `Back to ${TABS.find(([id]) => id === listBack.tab)?.[1] ?? "the list"}` : undefined}
             onSend={user?.id ? () => setSendPlace(focus) : undefined}
             mark={focus}
             saved={savedIds.has(focus.id)}
@@ -3692,8 +3734,9 @@ function AtlasShell() {
             onDeletePhoto={(id) => void removePlacePhoto(id)}
             onAddPhoto={(file) => addPlacePhoto(focus, file)}
           />
-        ) : (
-          <>
+        ) : null}
+        {/* The menu stays put under a card (hidden), so going back finds it as it was. */}
+        <div className={cardOnly && focus ? "hidden" : "contents"}>
         <div className="sheet-handle">
           <button
             type="button"
@@ -3817,7 +3860,7 @@ function AtlasShell() {
           </div>
         ) : null}
 
-        <div data-scroller className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <div ref={listScroller} data-scroller className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {error ? <p className="px-2 pb-2 text-sm text-accent">{error}</p> : null}
           {tab === "yours" ? (
             <Yours
@@ -3861,7 +3904,7 @@ function AtlasShell() {
               onState={chooseState}
               onCategory={setCategory}
               onOpen={(mark) => choose(mark)}
-              onAdd={(mark) => void add(mark)}
+              onAdd={(mark) => void add(mark, true)}
             />
           ) : null}
           {tab === "near" ? (
@@ -3873,7 +3916,7 @@ function AtlasShell() {
               selected={selected}
               onLocate={() => void locate()}
               onOpen={choose}
-              onAdd={(mark) => void add(mark)}
+              onAdd={(mark) => void add(mark, true)}
             />
           ) : null}
           {tab === "trips" ? (
@@ -4081,31 +4124,7 @@ function AtlasShell() {
           ) : null}
         </div>
 
-        {focus && selected === focus.id && tab !== "badges" && tab !== "trips" && tab !== "friends" && tab !== "photos" ? (
-          <Detail
-            onSend={user?.id ? () => setSendPlace(focus) : undefined}
-            mark={focus}
-            saved={savedIds.has(focus.id)}
-            stateName={meta?.states.find((state) => state.abbr === focus.state)?.name ?? focus.state}
-            onAdd={() => void add(focus)}
-            onRemove={() => void remove(focus.id)}
-            onSave={(visits) => void saveVisits(focus.id, visits)}
-            trips={trips}
-            onTrip={(tripId, on) => void toggleStop(tripId, focus.id, on)}
-            savedIds={savedIds}
-            onAddAlong={(mark) => {
-              if (focus) setRoadBack(focus);
-              void add(mark);
-            }}
-            onClose={closeCard}
-            placePhotos={photos.filter((photo) => photo.poiId === focus.id).sort((a, b) => (b.takenAt ?? -Infinity) - (a.takenAt ?? -Infinity) || 0)}
-            onOpenPhoto={(id) => setViewing({ list: photos.filter((photo) => photo.poiId === focus.id), id })}
-            onDeletePhoto={(id) => void removePlacePhoto(id)}
-            onAddPhoto={(file) => addPlacePhoto(focus, file)}
-          />
-        ) : null}
-          </>
-        )}
+        </div>
       </aside>
       {tabsOn ? (
         <AppTabBar
@@ -4115,10 +4134,7 @@ function AtlasShell() {
           icon={markerIcon}
           color={markerColor}
           onTab={pickTab}
-          onCamera={() => {
-            setGhostOpen(false);
-            setSnapOpen(true);
-          }}
+          onCamera={openSnap}
         />
       ) : null}
       {snapOpen ? (
@@ -4430,7 +4446,7 @@ function AddList({
         <p className={"px-2 pt-1 pb-3 text-xs text-muted " + (q ? "hidden" : "")}>
           Pick a category, search everything with the magnifying glass, or tap a city or highway on the map. The card is where you add it.
         </p>
-        <div className={"place-scroll grid max-h-[46vh] grid-cols-2 content-start gap-1.5 overflow-y-auto px-1 " + (q ? "hidden" : "")}>
+        <div className={"grid grid-cols-2 content-start gap-1.5 px-1 pb-2 " + (q ? "hidden" : "")}>
           {meta.categories.map((cat) => (
             <button
               key={cat.id}
@@ -5135,6 +5151,8 @@ function Detail({
   solo = false,
   small = false,
   onShrink,
+  onBack,
+  backLabel = "Back to the list",
 }: {
   mark: Mark;
   saved: boolean;
@@ -5154,10 +5172,15 @@ function Detail({
   /** Send this place to a friend or a trip chat. */
   onSend?: () => void;
   solo?: boolean;
-  /** Tucked down to just its name (with the chevrons, like the main menu). */
+  /** Tucked down to the short card: its name, points and Add (with the chevrons, like the main menu). */
   small?: boolean;
   onShrink?: (small: boolean) => void;
+  /** Opened from a list: back to it (takes the Close button's place). */
+  onBack?: () => void;
+  backLabel?: string;
 }) {
+  // Swipe the card up for the details, down for the short card.
+  const swipe = useRef<{ y: number; at: number } | null>(null);
   const road = mark.category === "route" || mark.category === "drive";
   const line = road ? (mark.paths.length ? "Drawn as a thin line along the road." : "This road's line isn't in the atlas yet.") : null;
   const [blurb, setBlurb] = useState<PlaceBlurb | null | undefined>(undefined);
@@ -5333,10 +5356,54 @@ function Detail({
       </div>
     );
   }
+  const addButton = (
+    <button
+      type="button"
+      onClick={saved ? onRemove : onAdd}
+      className={
+        "flex h-11 items-center justify-center gap-2 rounded-card text-sm font-medium " +
+        (small ? "shrink-0 px-4 " : "mt-2 w-full ") +
+        (saved ? "bg-accent text-accent-ink" : "border border-line bg-bg text-ink")
+      }
+    >
+      {saved ? (small ? <Check className="size-4" aria-hidden /> : null) : null}
+      {saved ? (small ? "On your map" : "Remove from map") : "Add to map"}
+    </button>
+  );
   return (
-    <div className={(solo ? "safe-bottom bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}>
+    <div
+      className={(solo ? "safe-bottom bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}
+      onPointerDown={
+        onShrink
+          ? (event) => {
+              // Down only from the top of the card (further down, a drag scrolls the details).
+              const top = event.clientY - event.currentTarget.getBoundingClientRect().top;
+              swipe.current = small || top < 120 ? { y: event.clientY, at: event.timeStamp } : null;
+            }
+          : undefined
+      }
+      onPointerUp={
+        onShrink
+          ? (event) => {
+              const start = swipe.current;
+              swipe.current = null;
+              if (!start || event.timeStamp - start.at > 600) return;
+              const dy = event.clientY - start.y;
+              if (dy < -40 && small) onShrink(false);
+              else if (dy > 40 && !small) onShrink(true);
+            }
+          : undefined
+      }
+    >
       {onShrink ? (
-        // Like the main menu: down tucks the card away to just its name, up brings it back.
+        // Like the main menu: down tucks the card away to the short card, up brings back the details.
+        <div className={"relative " + (onBack ? "min-h-11" : "")}>
+        {onBack ? (
+          <button type="button" onClick={onBack} className="absolute top-0 left-0 z-[1] flex h-11 items-center gap-0.5 pr-2 text-sm text-muted">
+            <ChevronLeft className="size-4" aria-hidden />
+            {backLabel}
+          </button>
+        ) : null}
         <div className="sheet-handle -mb-1">
           <button
             type="button"
@@ -5357,6 +5424,7 @@ function Detail({
             <ChevronDown className="size-5" />
           </button>
         </div>
+        </div>
       ) : null}
       <div className="flex items-start gap-3">
         <Shield sys={mark.category === "route" ? ((mark.sys as System) || "SR") : "place"} label={mark.category === "route" ? mark.id.split(":")[3] || mark.sys : "P"} />
@@ -5371,19 +5439,36 @@ function Detail({
             </p>
           ) : null}
         </div>
-        <button type="button" onClick={onClose} className="h-11 shrink-0 rounded-lg border border-line bg-bg px-4 text-base font-medium">
-          Close
-        </button>
+        {onBack ? null : (
+          <button type="button" onClick={onClose} className="h-11 shrink-0 rounded-lg border border-line bg-bg px-4 text-base font-medium">
+            Close
+          </button>
+        )}
       </div>
+      {small ? (
+        // The short card: points and Add; swipe up (or the up arrow) for the details.
+        <div className="mt-2 flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm text-muted">
+            {score}
+            <button type="button" onClick={() => onShrink?.(false)} className="block text-xs text-faint underline-offset-2 hover:underline">
+              Swipe up for details
+            </button>
+          </p>
+          {addButton}
+        </div>
+      ) : null}
       <div className={small ? "hidden" : ""}>
-      <div className={"mt-3 grid gap-2 " + (blurb?.url ? "grid-cols-2" : "grid-cols-1")}>
+      {/* Wikipedia, Google Maps and Send: one row of buttons. */}
+      <div className={"mt-3 grid gap-2 " + ([blurb?.url, true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url, true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
         {blurb?.url ? (
           <a
             href={blurb.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex h-11 items-center justify-center rounded-card border border-line bg-bg px-2 text-sm"
+            aria-label="Wikipedia"
+            className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm"
           >
+            <BookOpen className="size-4 shrink-0" aria-hidden />
             Wikipedia
           </a>
         ) : null}
@@ -5391,32 +5476,26 @@ function Detail({
           href={mapsUrl(mark, stateName)}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex h-11 items-center justify-center rounded-card border border-line bg-bg px-2 text-center text-sm"
+          aria-label="Find in Google Maps"
+          className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-center text-sm"
         >
-          Find in Google Maps
+          <MapPin className="size-4 shrink-0" aria-hidden />
+          Maps
         </a>
+        {onSend ? (
+          <button type="button" onClick={onSend} aria-label="Send to a friend" className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm">
+            <Send className="size-4 shrink-0" aria-hidden />
+            Send
+          </button>
+        ) : null}
       </div>
-      {onSend ? (
-        <button type="button" onClick={onSend} className="mt-2 h-11 w-full rounded-card border border-line bg-bg text-sm">
-          Send to a friend
-        </button>
-      ) : null}
       <p className="mt-2 line-clamp-3 text-sm leading-snug text-muted">{about}</p>
       <p className="mt-1 text-xs text-faint">
         {score}
         {saved ? (nextPoints > 0 ? ` · next visit ${nextPoints} pts` : " · later visits are tracked, worth 0 pts") : ""}
         {line ? ` · ${line}` : !saved && mark.lat == null ? " · Counted on your list, not pinned." : ""}
       </p>
-      <button
-        type="button"
-        onClick={saved ? onRemove : onAdd}
-        className={
-          "mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-card text-sm font-medium " +
-          (saved ? "bg-accent text-accent-ink" : "border border-line bg-bg text-ink")
-        }
-      >
-        {saved ? "Remove from map" : "Add to map"}
-      </button>
+      {small ? null : addButton}
       {saved ? (
         <button
           type="button"

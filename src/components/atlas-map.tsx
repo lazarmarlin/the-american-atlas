@@ -15,6 +15,7 @@ import { loadTowns } from "@/lib/towns-overlay";
 import { youMarkerImage } from "@/lib/you-marker";
 import { heading, speedMph, turnBetween, zoomForSpeed } from "@/lib/motion";
 import { makeCuller, type Box } from "@/lib/map-cull";
+import { drawSpotIcon, SPOT_LOOKS } from "@/lib/spot-icons";
 
 /** Layers only the game map shows. */
 const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-grid", "game-next", "game-target-ring", "game-spots"];
@@ -24,45 +25,6 @@ const ATLAS_LAYERS = [
   "offer-halo", "offer-line", "offer-dots", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
   "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops",
 ];
-
-/** The everyday places on the game map: kind, picture, badge color. */
-const SPOT_LOOKS: [string, string, string][] = [
-  ["library", "📚", "#2f78c0"],
-  ["church", "⛪", "#e3ad35"],
-  ["school", "🏫", "#d64a3a"],
-  ["hall", "🏛️", "#2f78c0"],
-  ["post", "📮", "#d64a3a"],
-  ["grocery", "🛒", "#3f9a5c"],
-  ["fuel", "⛽", "#e3ad35"],
-  ["ball", "⚾", "#3f9a5c"],
-  ["tower", "🗼", "#2f78c0"],
-  ["graves", "🪦", "#6c6a64"],
-  ["bridge", "🌉", "#2f78c0"],
-  ["crossing", "🚂", "#e3ad35"],
-];
-
-/** A round badge with the place's picture, drawn once per kind. */
-function spotIcon(glyph: string, color: string) {
-  if (typeof document === "undefined") return null;
-  const size = 64;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const g = canvas.getContext("2d");
-  if (!g) return null;
-  g.beginPath();
-  g.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
-  g.fillStyle = "#fbf8f0";
-  g.fill();
-  g.lineWidth = 5;
-  g.strokeStyle = color;
-  g.stroke();
-  g.font = `${Math.round(size * 0.5)}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(glyph, size / 2, size / 2 + 2);
-  return g.getImageData(0, 0, size, size);
-}
 
 /** Re-cut the big sets to the view as it moves (off: it made the map stutter; see the culler below). */
 const CULLING = false;
@@ -254,6 +216,41 @@ const SPOT_HIDE = [
   "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots",
 ];
 
+/**
+ * Lets a feature (the spotlight, the game map) hide some layers for a while. The visibility the map's own
+ * effects ask for meanwhile (filters, roads, counties) is kept and put back once nothing hides the layer.
+ */
+type LayerHider = { hide: (key: string, ids: string[]) => void; show: (key: string) => void };
+function layerHider(map: MlMap): LayerHider {
+  const original = map.setLayoutProperty.bind(map);
+  const wanted = new Map<string, string>();
+  const hiders = new Map<string, Set<string>>();
+  const hidden = (id: string) => [...hiders.values()].some((ids) => ids.has(id));
+  map.setLayoutProperty = ((id: string, name: string, value: unknown, options?: unknown) => {
+    if (name === "visibility") {
+      wanted.set(id, String(value));
+      if (hidden(id)) return map;
+    }
+    return original(id, name as never, value as never, options as never);
+  }) as MlMap["setLayoutProperty"];
+  return {
+    hide(key, ids) {
+      for (const id of ids) {
+        if (!map.getLayer(id)) continue;
+        if (!wanted.has(id)) wanted.set(id, (map.getLayoutProperty(id, "visibility") as string | undefined) ?? "visible");
+        original(id, "visibility", "none");
+      }
+      hiders.set(key, new Set([...(hiders.get(key) ?? []), ...ids]));
+    },
+    show(key) {
+      const ids = hiders.get(key);
+      if (!ids) return;
+      hiders.delete(key);
+      for (const id of ids) if (!hidden(id) && map.getLayer(id)) original(id, "visibility", (wanted.get(id) ?? "visible") as "visible" | "none");
+    },
+  };
+}
+
 /** How far past the whole-country view a tap still just opens the state (if a state's box is unknown). */
 const COUNTRY_TAP_ZOOM = 1.2;
 
@@ -419,6 +416,7 @@ export function AtlasMap({
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
+  const hiderRef = useRef<LayerHider | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
   const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop });
@@ -870,7 +868,7 @@ export function AtlasMap({
           source: "game-spots",
           layout: {
             ...GAME,
-            "icon-image": ["concat", "spot-", ["get", "kind"]],
+            "icon-image": ["concat", "spot-", ["coalesce", ["get", "look"], ["get", "kind"]]],
             "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.45, 14, 0.75, 17, 1],
             "icon-allow-overlap": true,
             "text-field": ["step", ["zoom"], "", 15, ["get", "name"]],
@@ -1341,6 +1339,7 @@ export function AtlasMap({
           }
         };
         propsRef.current.onView(map.getZoom(), baseRef.current);
+        hiderRef.current = layerHider(map);
         setReady(true);
       });
     })();
@@ -1544,10 +1543,10 @@ export function AtlasMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    for (const [kind, glyph, color] of SPOT_LOOKS) {
-      const id = `spot-${kind}`;
+    for (const look of Object.keys(SPOT_LOOKS)) {
+      const id = `spot-${look}`;
       if (!map.hasImage(id)) {
-        const image = spotIcon(glyph, color);
+        const image = drawSpotIcon(look);
         if (image) map.addImage(id, image, { pixelRatio: 2 });
       }
     }
@@ -1558,10 +1557,14 @@ export function AtlasMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    const set = (id: string, on: boolean) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
-    for (const id of GAME_LAYERS) set(id, gameMode);
-    for (const id of ATLAS_LAYERS) set(id, !gameMode);
-    if (!gameMode) return;
+    const hider = hiderRef.current;
+    for (const id of GAME_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", gameMode ? "visible" : "none");
+    // The atlas's layers come back the way the filters have them (counties or dots off stay off).
+    if (!gameMode) {
+      hider?.show("game");
+      return;
+    }
+    hider?.hide("game", ATLAS_LAYERS);
     // Today's squares and the card's target breathe.
     let t = 0;
     const timer = window.setInterval(() => {
@@ -1891,18 +1894,11 @@ export function AtlasMap({
 
   // Spotlight: hide the app's own layers (the base map stays for streets and names) and mark the one place.
   // While it's on, the other effects' visibility changes are remembered and applied when it ends.
-  const spotHidden = useRef<Map<string, string>>(new Map());
-  const spotPatched = useRef<MlMap["setLayoutProperty"] | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     const restore = () => {
-      if (spotPatched.current) {
-        map.setLayoutProperty = spotPatched.current;
-        spotPatched.current = null;
-      }
-      for (const [id, vis] of spotHidden.current) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis as "visible" | "none");
-      spotHidden.current.clear();
+      hiderRef.current?.show("spot");
       (map.getSource("spotlight") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
     };
     if (!spotlight) {
@@ -1915,22 +1911,7 @@ export function AtlasMap({
       map.addLayer({ id: "spotlight-halo", type: "circle", source: "spotlight", paint: { "circle-radius": 26, "circle-color": accentSpot, "circle-opacity": 0.22, "circle-stroke-width": 2, "circle-stroke-color": accentSpot, "circle-stroke-opacity": 0.6 } });
       map.addLayer({ id: "spotlight-dot", type: "circle", source: "spotlight", paint: { "circle-radius": 9, "circle-color": accentSpot, "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" } });
     }
-    if (!spotPatched.current) {
-      const original = map.setLayoutProperty.bind(map);
-      spotPatched.current = map.setLayoutProperty;
-      for (const id of SPOT_HIDE) {
-        if (!map.getLayer(id)) continue;
-        spotHidden.current.set(id, (map.getLayoutProperty(id, "visibility") as string | undefined) ?? "visible");
-        original(id, "visibility", "none");
-      }
-      map.setLayoutProperty = ((id: string, name: string, value: unknown, options?: unknown) => {
-        if (name === "visibility" && SPOT_HIDE.includes(id)) {
-          spotHidden.current.set(id, String(value));
-          return map;
-        }
-        return original(id, name as never, value as never, options as never);
-      }) as MlMap["setLayoutProperty"];
-    }
+    hiderRef.current?.hide("spot", SPOT_HIDE);
     (map.getSource("spotlight") as GeoJSONSource).setData({
       type: "FeatureCollection",
       features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [spotlight.lon, spotlight.lat] } }],

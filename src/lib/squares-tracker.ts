@@ -24,10 +24,10 @@
  * does what the card asks the phone tells the server, which checks again.
  */
 import type { Fix } from "@/lib/nearby";
-import { DWELL_MS, inGrid, maxMphFor, maskFromText, middleSquare, packSquares, squareAt, squareCenter, squaresAlong, straightRun, unpackSquares, type Grid } from "@/lib/city-grid";
-import { cardDealt, cardFinished, squaresChanged } from "@/lib/squares-map";
+import { DWELL_MS, inGrid, touching, maxMphFor, maskFromText, middleSquare, packSquares, squareAt, squareCenter, squaresAlong, straightRun, unpackSquares, type Grid } from "@/lib/city-grid";
+import { cardDealt, cardFinished, setSquaresPlaying, squaresChanged, squaresFound } from "@/lib/squares-map";
 import { cardById } from "@/lib/square-cards";
-import type { HeldGrid, Pauses } from "@/lib/city-squares";
+import type { HeldGrid, Pauses, SquaresState } from "@/lib/city-squares";
 import { isDark } from "@/lib/sun";
 
 /** pending: squares found but not sent yet, with when. */
@@ -90,6 +90,7 @@ export function refreshSquareGames(force = false): Promise<void> {
         const pending = new Map([...(old?.pending ?? [])].filter(([n, t]) => !mine.has(n) && !paused(pauses, t) && !paused(blocks, t)));
         return { id: row.id, grid, maxMph: maxMphFor(row.travel), startedAt: row.startedAt, mine, pending, pauses, blocks, card: row.card ?? null, playing: false, hard: Boolean(row.hard), here: old?.here ?? null, run: old?.run ?? [] };
       });
+      notePlaying();
     })
     .catch(() => {
       loadedAt = Date.now() - RELOAD_MS + 60_000; // try again in a minute
@@ -98,6 +99,42 @@ export function refreshSquareGames(force = false): Promise<void> {
       loading = null;
     });
   return loading;
+}
+
+/** Whether any game is going (not paused): tracking takes locations more often then. */
+function notePlaying() {
+  const now = Date.now();
+  setSquaresPlaying(games.some((game) => now >= game.startedAt && !paused(game.pauses, now)));
+}
+
+/**
+ * Your squares in a game as this phone knows them: the server's, plus ones found
+ * and not sent yet (in Hard, only ones that touch yours), so the map lights them up at once.
+ */
+export function localSquares(id: string): number[] {
+  const game = games.find((g) => g.id === id);
+  if (!game) return [];
+  const fresh = [...game.pending.keys()];
+  return [...game.mine, ...(game.hard ? touching(game.grid, game.mine, fresh) : fresh)];
+}
+
+/** In a Hard game, waiting out a square: after `ms`, the last location again (you haven't moved, or there'd be a newer one). */
+let dwellTimer = 0;
+function stillHere(ms: number) {
+  window.clearTimeout(dwellTimer);
+  dwellTimer = window.setTimeout(() => {
+    if (last && Date.now() - last.t < 5 * 60_000) feedSquares([{ lat: last.lat, lon: last.lon, t: Date.now() }]);
+  }, Math.max(500, ms + 300));
+}
+
+/** The state with squares this phone found (not sent yet) added as yours, where nobody has them yet. */
+export function withLocalSquares(state: SquaresState, local: number[]): SquaresState {
+  if (!local.length || !state.game) return state;
+  const taken = new Set<number>();
+  for (const packed of Object.values(state.firsts)) for (const n of unpackSquares(packed)) taken.add(n);
+  const extra = local.filter((n) => !taken.has(n));
+  if (!extra.length) return state;
+  return { ...state, firsts: { ...state.firsts, [state.me]: packSquares([...unpackSquares(state.firsts[state.me] ?? ""), ...extra]) } };
 }
 
 /** Fixes in (any order, any age): the squares they pass through, for each game. */
@@ -131,6 +168,8 @@ export function feedSquares(fixes: Fix[]) {
         const n = squareAt(game.grid, fix.lat, fix.lon);
         if (!game.here || game.here.n !== n) game.here = { n, since: t };
         squares = n >= 0 && t - game.here.since >= DWELL_MS ? [n] : [];
+        // Standing still sends no new locations (only moving does): count the stay when it's long enough.
+        if (n >= 0 && !squares.length && !game.mine.has(n) && !game.pending.has(n) && Date.now() - t < 60_000) stillHere(game.here.since + DWELL_MS - t);
       }
       for (const n of squares) {
         if (n < 0 || !inGrid(game.grid, n) || game.mine.has(n) || game.pending.has(n)) continue;
@@ -141,9 +180,11 @@ export function feedSquares(fixes: Fix[]) {
     if (!last || t >= last.t) last = { lat: fix.lat, lon: fix.lon, t };
   }
   if (!found) return;
+  squaresFound();
+  // Sent soon (a few seconds gathers the squares of a drive into one send).
   const many = games.some((g) => g.pending.size >= 25);
   window.clearTimeout(flushTimer);
-  flushTimer = window.setTimeout(() => void flushSquares(), many ? 500 : 15_000);
+  flushTimer = window.setTimeout(() => void flushSquares(), many ? 500 : 4_000);
 }
 
 /** A fix while holding a grid card: has it done what the card asks? */
@@ -221,6 +262,7 @@ export async function flushSquares() {
             // Paused (by a friend, maybe) since: those squares don't count.
             game.pauses = res.pauses;
             for (const [n, t] of run) if (paused(game.pauses, t)) game.pending.delete(n);
+            notePlaying();
             continue;
           }
           if ("blocked" in res && res.blocked) {

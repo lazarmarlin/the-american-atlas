@@ -66,6 +66,9 @@ export function ChatCamera({
   const stream = useRef<MediaStream | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const pick = useRef<HTMLInputElement>(null);
+  // Taps on the picture (two quick ones flip the camera).
+  const tap = useRef<{ x: number; y: number; at: number; two: boolean } | null>(null);
+  const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [live, setLive] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -446,7 +449,11 @@ export function ChatCamera({
           setChosen(null);
           if (shot || !live) return;
           fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-          if (fingers.current.size === 2) pinch.current = { d0: Math.max(1, spread()), z0: zoom };
+          if (fingers.current.size === 1) tap.current = { x: event.clientX, y: event.clientY, at: event.timeStamp, two: false };
+          if (fingers.current.size === 2) {
+            pinch.current = { d0: Math.max(1, spread()), z0: zoom };
+            if (tap.current) tap.current.two = true;
+          }
         }}
         onPointerMove={(event) => {
           if (!fingers.current.has(event.pointerId)) return;
@@ -457,6 +464,16 @@ export function ChatCamera({
         onPointerUp={(event) => {
           fingers.current.delete(event.pointerId);
           if (fingers.current.size < 2) pinch.current = null;
+          // Double tap: front camera ⇄ back camera (a quick, still, one-finger tap twice).
+          const down = tap.current;
+          if (!down || shot || fingers.current.size) return;
+          tap.current = null;
+          if (down.two || event.timeStamp - down.at > 300 || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 14) return;
+          const last = lastTap.current;
+          if (last && event.timeStamp - last.at < 350 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 60) {
+            lastTap.current = null;
+            setFacing((f) => (f === "user" ? "environment" : "user"));
+          } else lastTap.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
         }}
         onPointerCancel={(event) => {
           fingers.current.delete(event.pointerId);

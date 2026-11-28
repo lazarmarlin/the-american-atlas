@@ -83,7 +83,7 @@ export function FriendFaces({
 
   if (!shown.length && !lead) return null;
   return (
-    <div className="pointer-events-auto -mx-1 flex h-16 max-w-[calc(100%+0.5rem)] items-start gap-1 overflow-x-auto px-1 pt-1.5 [scrollbar-width:none]" aria-label="Friends">
+    <div className="pointer-events-auto -mx-1 flex h-[4.5rem] max-w-[calc(100%+0.5rem)] items-start gap-1 overflow-x-auto overflow-y-hidden px-1 pt-1.5 [scrollbar-width:none]" aria-label="Friends">
       {lead}
       {shown.map((face) => {
         const n = unread[face.id] ?? 0;
