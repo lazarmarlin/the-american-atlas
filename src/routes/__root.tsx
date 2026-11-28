@@ -17,6 +17,9 @@ export const Route = createRootRoute({
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      // The name under the icon once it's installed (iPhone), and the app's name elsewhere.
+      { name: "apple-mobile-web-app-title", content: "American Atlas" },
+      { name: "application-name", content: APP_NAME },
       { title: APP_NAME },
       {
         name: "description",
@@ -27,8 +30,10 @@ export const Route = createRootRoute({
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: "/__grok/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/__grok/icon-180.png" },
+      // Our own manifest (public/manifest.webmanifest): the platform's names the app after the
+      // address it's served from, which came out as "Grok App". Listed first, so it's the one used.
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", sizes: "180x180", href: "/icons/apple-touch-icon.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
