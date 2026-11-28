@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ScreenHeader } from "@/components/screen-header";
+import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, sendToThread, setThreadPin, toggleReaction, type BoardItem, type ChatDay, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
+import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
 import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
@@ -20,7 +21,10 @@ import { Clock, Copy, Download, LogOut, Map as MapIcon, MapPinPlus, Maximize2, M
 import { TripSketch, tripDates } from "@/components/trip-recap";
 import { Images, ImageIcon, Settings } from "lucide-react";
 import { WallpaperScreen, wallpaperFor } from "@/components/chat-wallpaper";
-import { ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Plus, Route, Send, Vote } from "lucide-react";
+import { ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
+import { sendMedia, useUploads } from "@/lib/chat-media";
+import { openSentFile } from "@/lib/share-file";
 import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon, KIND_LOOK } from "@/components/board-ui";
@@ -28,6 +32,17 @@ import { ChatLookScreen, applyShared } from "@/components/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
 import { loadTheme } from "@/lib/chat-theme";
 import { SharedInChat } from "@/components/chat-shared";
+import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
+import { ChatCamera } from "@/components/chat-camera";
+import { YouMarkerFace } from "@/components/you-marker-face";
+import { stickerText, type StickerInfo } from "@/lib/stickers";
+import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
+import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Streak } from "@/lib/chat-pulse";
+import { Sticker } from "lucide-react";
+import { chatPhotoData } from "@/lib/chat-photo";
+import { nativeApp } from "@/lib/native";
+import { arrangeChats, useChatPins } from "@/lib/chat-pins";
+import { PinOff } from "lucide-react";
 
 const PHOTO_LINK = /^https?:\/\/(?:photos\.app\.goo\.gl|photos\.google\.com|goo\.gl\/photos)\/\S+$/i;
 
@@ -49,6 +64,8 @@ function newId() {
 function blurb(row: ChatMessage) {
   if (row.kind === "photo") return "Photo";
   if (row.kind === "voice") return "Voice note";
+  if (row.kind === "video") return "Video";
+  if (row.kind === "file") return row.media?.name || "A file";
   if (row.kind === "link") return "Google Photos";
   if (row.kind === "place") return row.place?.name || "A place";
   if (row.kind === "trip") return row.trip?.name || "A trip";
@@ -58,6 +75,7 @@ function blurb(row: ChatMessage) {
   if (row.kind === "board") return row.board?.title || "A board";
   if (row.kind === "poll") return row.poll ? `Poll: ${row.poll.q}` : "A poll";
   if (row.kind === "where") return "Where am I?";
+  if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
   return row.body;
 }
 
@@ -69,32 +87,6 @@ const MARKS: [ReactionMark, string][] = [
   ["been", "🏕️"],
   ["car", "🚗"],
 ];
-
-function shrinkChatPhoto(file: File, edge: number, quality: number) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Couldn't read that photo"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, edge / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const g = canvas.getContext("2d");
-        if (!g) {
-          reject(new Error("Couldn't read that photo"));
-          return;
-        }
-        g.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.onerror = () => reject(new Error("Couldn't read that photo"));
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 function linkParts(text: string) {
   return text.split(/(https?:\/\/\S+)/g).map((part, index) =>
@@ -150,7 +142,7 @@ export function ChatThread({
   onAddToMap: (photo: ChatPhoto, place: ChatPlaceOption) => Promise<void>;
   onOpenPlace?: (place: ChatPlace) => void;
   onOpenTrail?: (lines: [number, number][][]) => void;
-  onOpenHere?: (lat: number, lon: number, label?: string) => void;
+  onOpenHere?: (lat: number, lon: number, label?: string, from?: Thread) => void;
   onOpenBoard?: (id: string) => void;
   /** Where you are, so "I'm here" can send the place you're in. */
   you?: Fix | null;
@@ -179,10 +171,22 @@ export function ChatThread({
   const [trailsOpen, setTrailsOpen] = useState(false);
   const [boardsOpen, setBoardsOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
+  const [stickersOpen, setStickersOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const markerIcon = useSettings((state) => state.markerIcon);
+  const markerColor = useSettings((state) => state.markerColor);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // A video playing full screen, and a file being opened.
+  const [playing, setPlaying] = useState<{ id: string; thumb: string } | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  // Videos and files on their way (shrinking, uploading) in this chat.
+  const allUploads = useUploads((state) => state.list);
+  const uploadsHere = allUploads.filter((u) => u.thread.kind === thread.kind && u.thread.id === thread.id);
   const draftBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const box = draftBox.current;
@@ -190,6 +194,30 @@ export function ChatThread({
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 144)}px`;
   }, [draft]);
+  // Who else has this chat open (their avatar peeks in the corner), and the streak.
+  useChatPulse(thread, draft);
+  const pulse = usePulseFor(thread);
+  const here = pulse?.here ?? [];
+  const streakDays = pulse?.streak?.days ?? null;
+  const lastStreak = useRef<number | null>(null);
+  const [cheer, setCheer] = useState<number | null>(null);
+  useEffect(() => {
+    if (streakDays == null) return;
+    const before = lastStreak.current;
+    lastStreak.current = streakDays;
+    // The streak just went up while you're looking: make a fuss.
+    if (before != null && streakDays > before && streakDays >= STREAK_SHOWS) {
+      setCheer(streakDays);
+      const id = window.setTimeout(() => setCheer(null), 2800);
+      return () => window.clearTimeout(id);
+    }
+  }, [streakDays]);
+  useEffect(() => {
+    // Someone came in: keep the newest message clear of their avatar.
+    const node = scroller.current;
+    if (!node || !here.length) return;
+    if (node.scrollHeight - node.scrollTop - node.clientHeight < 140) node.scrollTop = node.scrollHeight;
+  }, [here.length]);
   const clips = useRef(new Map<string, string>());
   const recorder = useRef<MediaRecorder | null>(null);
   const recordToken = useRef(0);
@@ -222,7 +250,7 @@ export function ChatThread({
       }
       inFlight = true;
       const known = new Map((rowsRef.current ?? []).filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
-      listThread({ data: { thread, have: [...known.keys()] } })
+      listThread({ data: { thread, have: [...known.keys()], media: true } })
         .then((fresh) => {
           if (dead) return;
           shown = true;
@@ -311,9 +339,10 @@ export function ChatThread({
 
   // Back closes whatever is on top: the photo, a picker, the menu.
   useEffect(() => {
-    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen) return;
+    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !stickersOpen) return;
     return pushBack(() => {
       if (viewing) setViewing(null);
+      else if (stickersOpen) setStickersOpen(false);
       else if (picking) setPicking(null);
       else if (sharing) setSharing(false);
       else if (trailsOpen) setTrailsOpen(false);
@@ -324,7 +353,7 @@ export function ChatThread({
       else setMenu(null);
       return true;
     });
-  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen]);
+  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, stickersOpen]);
 
   function optimistic(row: Omit<ChatMessage, "fromId" | "fromName" | "at">) {
     const full: ChatMessage = { ...row, fromId: meId, fromName: "You", at: Date.now() };
@@ -406,23 +435,19 @@ export function ChatThread({
     }
   }
 
-  async function sendPhoto(file: File) {
+  async function sendPhoto(file: File, at: { lat: number; lon: number } | null = null, text = caption.trim()) {
     setBusy(true);
     setNote(null);
     try {
       // Where and when it was taken, so whoever adds it to the map gets the place suggested.
-      const gps = readGps(await file.arrayBuffer());
-      // Big enough to look sharp on a phone screen (the old 640 px / 200 px ones were blurry).
-      let image = await shrinkChatPhoto(file, 1600, 0.82);
-      if (image.length > 690000) image = await shrinkChatPhoto(file, 1280, 0.75);
-      if (image.length > 690000) throw new Error("Use a smaller photo");
-      let thumb = await shrinkChatPhoto(file, 540, 0.75);
-      if (thumb.length > 115000) thumb = await shrinkChatPhoto(file, 400, 0.65);
+      // (A picture taken in the app has no GPS in it: then where you are, if you chose to send it.)
+      const gps = at ? { ...at, takenAt: Date.now() } : readGps(await file.arrayBuffer());
+      const { image, thumb } = await chatPhotoData(file);
       const id = newId();
       const extra = { lat: gps?.lat ?? null, lon: gps?.lon ?? null, takenAt: gps?.takenAt ?? file.lastModified ?? null };
-      const text = caption.trim().slice(0, 140);
-      const message = optimistic({ id, kind: "photo", body: text, thumb, place: null, ...extra });
-      await deliver(message, { thread, id, kind: "photo", body: text, thumb, image, ...extra }, setNote);
+      const words = text.slice(0, 140);
+      const message = optimistic({ id, kind: "photo", body: words, thumb, place: null, ...extra });
+      await deliver(message, { thread, id, kind: "photo", body: words, thumb, image, ...extra }, setNote);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't send that photo.");
     } finally {
@@ -437,6 +462,49 @@ export function ChatThread({
     await deliver(message, { thread, id, kind: "voice", body: String(seconds), image: audio }, setNote);
   }
 
+  /** A video (shrunk on the phone first) or a file (packed when it helps), uploaded straight to storage. */
+  async function sendMediaFile(file: File, kind: "video" | "file") {
+    setNote(null);
+    const result = await sendMedia(thread, file, kind, newId());
+    if (result === "sent") pullNow.current();
+  }
+
+  async function openFile(row: ChatMessage) {
+    if (opening) return;
+    setOpening(row.id);
+    setNote(null);
+    try {
+      const { image } = await loadThreadPhoto({ data: { thread, id: row.id, link: true } });
+      await openSentFile(image, row.media?.name ?? "file", row.media?.type ?? "", row.media?.gz === true);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't open that file.");
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  async function sendSticker(sticker: StickerInfo) {
+    setStickersOpen(false);
+    const id = newId();
+    const quoting = replyTo;
+    setReplyTo(null);
+    const card = { id: sticker.id, icon: markerIcon, color: markerColor };
+    const message = optimistic({
+      id,
+      kind: "sticker",
+      body: "",
+      thumb: "",
+      lat: null,
+      lon: null,
+      takenAt: null,
+      place: null,
+      sticker: card,
+      reply: quoting ? { id: quoting.id, name: quoting.fromId === meId ? "You" : quoting.fromName, text: blurb(quoting) } : null,
+    });
+    // The body is what a server from before stickers keeps instead: "🌮 Hangry".
+    await deliver(message, { thread, id, kind: "sticker", body: stickerText(sticker.id), sticker: card, replyTo: quoting?.id }, setNote);
+  }
+
   async function beginVoice(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault();
     if (busy || recording) return;
@@ -444,7 +512,15 @@ export function ChatThread({
     event.currentTarget.setPointerCapture(event.pointerId);
     try {
       await allowMic();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (first) {
+        if (first instanceof DOMException && (first.name === "NotAllowedError" || first.name === "SecurityError") && !nativeApp) throw first;
+        // Right after the phone allows the mic, the first try can still fail: once more.
+        await new Promise((resolve) => window.setTimeout(resolve, 400));
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       if (recordToken.current !== token) {
         stream.getTracks().forEach((track) => track.stop());
         setNote("Hold the mic and keep holding while it starts.");
@@ -499,7 +575,8 @@ export function ChatThread({
       }, 30_000);
     } catch (err) {
       const denied = err instanceof DOMException ? err.name === "NotAllowedError" || err.name === "SecurityError" : err instanceof Error && /denied|permission/i.test(err.message);
-      setNote(denied ? "The mic needs permission. Allow the microphone for Atlas, then hold the button again." : "Couldn't start the microphone.");
+      const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+      setNote(denied ? "The mic needs permission. Allow the microphone for this app, then hold the button again." : `Couldn't start the microphone${name && name !== "Error" ? ` (${name})` : ""}.`);
     }
   }
 
@@ -716,8 +793,8 @@ export function ChatThread({
   function view(message: ChatMessage) {
     setMenu(null);
     setViewing({ id: message.id, thumb: message.thumb, image: null });
-    loadThreadPhoto({ data: { thread, id: message.id } })
-      .then((row) => setViewing((cur) => (cur?.id === message.id ? { ...cur, image: row.image } : cur)))
+    getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }))
+      .then((image) => setViewing((cur) => (cur?.id === message.id ? { ...cur, image } : cur)))
       .catch(() => setNote("Couldn't open that photo."));
   }
 
@@ -728,8 +805,8 @@ export function ChatThread({
     setMenu(null);
     setNote(null);
     try {
-      const loaded = await loadThreadPhoto({ data: { thread, id: message.id } });
-      await onAddToMap({ thumb: message.thumb, image: loaded.image, lat: message.lat, lon: message.lon, takenAt: message.takenAt }, place);
+      const image = await getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }));
+      await onAddToMap({ thumb: message.thumb, image, lat: message.lat, lon: message.lon, takenAt: message.takenAt }, place);
       setNote(`Added to ${place.name}. It stays private until you share it.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't add that photo.");
@@ -809,7 +886,7 @@ export function ChatThread({
           </span>
         </button>
       ) : null}
-      <div ref={scroller} className={"flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]")}>
+      <div ref={scroller} className={"flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}>
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? (
           <p className="m-auto max-w-xs text-center text-sm text-muted">
@@ -838,8 +915,12 @@ export function ChatThread({
                   holdEnd();
                   setMenu(row);
                 }}
-                className={"max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")}
-                style={bubblePaint(mine, look)}
+                className={
+                  row.kind === "sticker"
+                    ? "max-w-[78%] select-none " + textClass
+                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
+                }
+                style={row.kind === "sticker" ? undefined : bubblePaint(mine, look)}
               >
                 {row.reply ? (
                   <p className="mb-1 truncate border-l-2 border-line pl-2 text-xs text-faint">
@@ -852,6 +933,8 @@ export function ChatThread({
                     <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
                   </button>
                 ) : null}
+                {row.kind === "video" ? <VideoBubble thumb={row.thumb} media={row.media} onPlay={() => setPlaying({ id: row.id, thumb: row.thumb })} /> : null}
+                {row.kind === "file" ? <FileBubble media={row.media} busy={opening === row.id} onOpen={() => void openFile(row)} /> : null}
                 {row.kind === "photo" && row.body ? <span className="mt-1 block text-sm">{row.body}</span> : null}
                 {row.kind === "photo" && row.lat != null ? <span className="mt-1 block text-xs text-faint">Has a location</span> : null}
                 {row.kind === "link" ? (
@@ -934,7 +1017,7 @@ export function ChatThread({
                             visitedOn: null,
                             visited: false,
                           });
-                        } else onOpenHere?.(here.lat, here.lon, `${mine ? "You were" : `${row.fromName} was`} here · ${here.label} · ${timeText(row.at)}`);
+                        } else onOpenHere?.(here.lat, here.lon, `${mine ? "You were" : `${row.fromName} was`} here · ${here.label} · ${timeText(row.at)}`, thread);
                       }}
                       className="my-1.5 h-10 w-full rounded-lg border border-line text-sm"
                     >
@@ -974,7 +1057,7 @@ export function ChatThread({
                           const stop = row.day?.stops[0];
                           const lat = place?.lat ?? stop?.lat;
                           const lon = place?.lon ?? stop?.lon;
-                          if (lat != null && lon != null) onOpenHere(lat, lon);
+                          if (lat != null && lon != null) onOpenHere(lat, lon, undefined, thread);
                         }}
                         className="my-1.5 h-10 w-full rounded-lg border border-line text-sm"
                       >
@@ -994,9 +1077,10 @@ export function ChatThread({
                     </span>
                   </button>
                 ) : null}
-                {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={onOpenHere} /> : null}
+                {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? <p className="break-words">{linkParts(row.body)}</p> : null}
+                {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
               </div>
               {row.reactions && MARKS.some(([mark]) => row.reactions?.[mark]) ? (
                 <div className="mt-0.5 flex gap-1 px-1">
@@ -1044,7 +1128,46 @@ export function ChatThread({
             </div>
           );
         })}
+        {/* Videos and files on their way (shrinking, uploading): mine, at the bottom. */}
+        {uploadsHere.map((upload) => (
+          <UploadBubble key={upload.id} upload={upload} />
+        ))}
       </div>
+      {here.length ? (
+        <div className="pointer-events-none relative h-0">
+          <div className="absolute bottom-2 left-3 flex items-end gap-1.5">
+            {here.map((who, index) => (
+              <div key={who.id} className="chat-peek relative" style={{ animationDelay: `${index * 120}ms` }}>
+                <div className="chat-bob" style={{ animationDelay: `${index * 400}ms` }}>
+                  <YouMarkerFace icon={who.icon} color={who.color} size={here.length > 2 ? 38 : 48} />
+                </div>
+                {who.typing ? (
+                  <span className="chat-typing absolute -top-2.5 left-[70%] flex h-6 items-center gap-1 rounded-full border border-line bg-surface px-2 shadow-sm">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : (
+                  <span className="chat-hello absolute -top-2.5 left-[70%] rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] whitespace-nowrap text-ink shadow-sm">
+                    👀 {(nickOf(meId, "friend", who.id, who.name) || who.name).split(" ")[0]}
+                  </span>
+                )}
+                <span className="sr-only">
+                  {who.name} is in the chat{who.typing ? " and typing" : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {cheer ? (
+        <div className="pointer-events-none absolute inset-x-0 top-1/3 z-10 flex flex-col items-center" role="status">
+          <span className="streak-pop text-7xl leading-none">🔥</span>
+          <span className="streak-pop mt-2 rounded-full bg-surface/95 px-4 py-1.5 font-serif text-xl shadow-sm" style={{ animationDelay: "120ms" }}>
+            {cheer}-day streak!
+          </span>
+        </div>
+      ) : null}
       {note ? <p className="mt-2 px-3 text-sm text-muted">{note}</p> : null}
       {replyTo ? (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
@@ -1078,6 +1201,29 @@ export function ChatThread({
           <Plus className="size-6" strokeWidth={1.75} />
         </button>
         <input
+          ref={videoInput}
+          type="file"
+          accept="video/*"
+          className="sr-only"
+          aria-label="Pick a video"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void sendMediaFile(file, "video");
+          }}
+        />
+        <input
+          ref={fileInput}
+          type="file"
+          className="sr-only"
+          aria-label="Pick a file"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void sendMediaFile(file, file.type.startsWith("video/") ? "video" : "file");
+          }}
+        />
+        <input
           ref={photoInput}
           type="file"
           accept="image/*"
@@ -1091,6 +1237,7 @@ export function ChatThread({
             }
           }}
         />
+        <div className="relative min-w-0 flex-1">
         <textarea
           ref={draftBox}
           rows={1}
@@ -1106,8 +1253,19 @@ export function ChatThread({
           }}
           placeholder="Message"
           enterKeyHint="send"
-          className={"max-h-36 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[22px] border border-line bg-bg py-2.5 pl-4 pr-3 leading-snug text-ink outline-none placeholder:text-faint focus:border-muted/60 " + textClass}
+          className={"block max-h-36 min-h-11 w-full resize-none overflow-y-auto rounded-[22px] border border-line bg-bg py-2.5 pl-4 pr-11 leading-snug text-ink outline-none placeholder:text-faint focus:border-muted/60 " + textClass}
         />
+          {/* Stickers, inside the box on the right. */}
+          <button
+            type="button"
+            aria-label="Stickers"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => setStickersOpen(true)}
+            className="absolute right-0.5 bottom-0 grid size-11 place-items-center rounded-full text-muted active:text-ink"
+          >
+            <Sticker className="size-5" strokeWidth={1.9} />
+          </button>
+        </div>
         {draft.trim() ? (
           <button
             type="submit"
@@ -1119,6 +1277,16 @@ export function ChatThread({
             <ArrowUp className="size-5" strokeWidth={2.25} />
           </button>
         ) : (
+          <>
+          <button
+            type="button"
+            aria-label="Take a picture"
+            disabled={busy || recording}
+            onClick={() => setCameraOpen(true)}
+            className="grid size-11 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
+          >
+            <Camera className="size-5" />
+          </button>
           <button
             type="button"
             aria-label={recording ? "Release to send the voice note" : "Hold to record a voice note"}
@@ -1130,8 +1298,25 @@ export function ChatThread({
           >
             <Mic className="size-5" />
           </button>
+          </>
         )}
       </form>
+      {stickersOpen ? (
+        <Sheet label="Stickers" onClose={() => setStickersOpen(false)} bare>
+          <StickerTray icon={markerIcon} color={markerColor} onPick={(sticker) => void sendSticker(sticker)} />
+        </Sheet>
+      ) : null}
+      {cameraOpen ? (
+        <ChatCamera
+          icon={markerIcon}
+          color={markerColor}
+          canPlace={Boolean(you)}
+          onClose={() => setCameraOpen(false)}
+          onSend={(file, withPlace) => sendPhoto(file, withPlace && you ? { lat: you.lat, lon: you.lon } : null, "")}
+          onSendVideo={(file) => sendMediaFile(file, "video")}
+        />
+      ) : null}
+      {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} onClose={() => setPlaying(null)} /> : null}
 
       {pollOpen ? (
         <Sheet label="Quick poll" onClose={() => setPollOpen(false)}>
@@ -1170,15 +1355,47 @@ export function ChatThread({
             </span>
             <Send className="size-4 shrink-0 text-muted" aria-hidden="true" />
           </button>
-          <div className="mt-2 grid grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-4 gap-2">
             {(
               [
                 [
-                  "Photo",
+                  "Camera",
                   <Camera key="i" className="size-5" />,
                   () => {
                     setAttach(false);
+                    setCameraOpen(true);
+                  },
+                ],
+                [
+                  "Gallery",
+                  <Images key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
                     photoInput.current?.click();
+                  },
+                ],
+                [
+                  "Video",
+                  <Video key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    videoInput.current?.click();
+                  },
+                ],
+                [
+                  "File",
+                  <Paperclip key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    fileInput.current?.click();
+                  },
+                ],
+                [
+                  "Stickers",
+                  <Sticker key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setStickersOpen(true);
                   },
                 ],
                 [
@@ -1221,7 +1438,7 @@ export function ChatThread({
                 key={label}
                 type="button"
                 onClick={onClick}
-                className="flex aspect-[5/4] flex-col items-center justify-center gap-2 rounded-xl border border-line text-sm active:bg-elevated"
+                className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-line px-1 text-center text-xs leading-tight active:bg-elevated"
               >
                 <span className="grid size-10 place-items-center rounded-full bg-elevated text-ink">{icon}</span>
                 {label}
@@ -1292,7 +1509,7 @@ export function ChatThread({
                 {menu.fromId === meId ? "You" : menu.fromName} · {stampText(menu.at)}
               </p>
               <p className="truncate text-sm">
-                {menu.kind === "photo" ? (menu.body ? menu.body : "Photo") : menu.kind === "voice" ? "Voice note" : menu.kind === "place" ? menu.place?.name : menu.kind === "trip" ? menu.trip?.name : menu.kind === "trail" ? menu.trail?.name : menu.kind === "here" ? menu.here?.label : menu.kind === "day" ? "A day" : menu.kind === "board" ? menu.board?.title || "A board" : menu.kind === "poll" ? menu.poll?.q || "A poll" : menu.kind === "where" ? "Where am I?" : menu.body}
+                {menu.kind === "photo" ? (menu.body ? menu.body : "Photo") : menu.kind === "voice" ? "Voice note" : menu.kind === "place" ? menu.place?.name : menu.kind === "trip" ? menu.trip?.name : menu.kind === "trail" ? menu.trail?.name : menu.kind === "here" ? menu.here?.label : menu.kind === "day" ? "A day" : menu.kind === "board" ? menu.board?.title || "A board" : menu.kind === "poll" ? menu.poll?.q || "A poll" : menu.kind === "where" ? "Where am I?" : menu.kind === "sticker" ? stickerText(menu.sticker?.id ?? "") : menu.body}
               </p>
             </div>
           </div>
@@ -1326,8 +1543,8 @@ export function ChatThread({
                   onClick={() => {
                     const target = menu;
                     setMenu(null);
-                    loadThreadPhoto({ data: { thread, id: target.id } })
-                      .then((loaded) => savePhoto(loaded.image || target.thumb))
+                    getFile((link) => loadThreadPhoto({ data: { thread, id: target.id, link } }))
+                      .then((image) => savePhoto(image || target.thumb))
                       .then(setNote)
                       .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
                   }}
@@ -1342,6 +1559,42 @@ export function ChatThread({
                   }}
                 />
               </>
+            ) : null}
+            {menu.kind === "video" ? (
+              <>
+                <MenuRow
+                  icon={<Video className="size-[18px]" />}
+                  label="Play"
+                  onClick={() => {
+                    setPlaying(menu);
+                    setMenu(null);
+                  }}
+                />
+                <MenuRow
+                  icon={<Download className="size-[18px]" />}
+                  label="Save or share"
+                  onClick={() => {
+                    const target = menu;
+                    setMenu(null);
+                    const type = target.media?.type ?? "video/mp4";
+                    const name = `${(target.media?.name ?? "video").replace(/\.[a-z0-9]+$/i, "")}.${type.includes("webm") ? "webm" : "mp4"}`;
+                    loadThreadPhoto({ data: { thread, id: target.id, link: true } })
+                      .then(({ image }) => openSentFile(image, name, type, false))
+                      .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
+                  }}
+                />
+              </>
+            ) : null}
+            {menu.kind === "file" ? (
+              <MenuRow
+                icon={<Paperclip className="size-[18px]" />}
+                label="Open or share"
+                onClick={() => {
+                  const target = menu;
+                  setMenu(null);
+                  void openFile(target);
+                }}
+              />
             ) : null}
             {menu.kind === "place" && menu.place && onOpenPlace ? (
               <MenuRow
@@ -1462,8 +1715,7 @@ function VoiceNote({ thread, id, seconds, local }: { thread: Thread; id: string;
     let url = src;
     if (!url) {
       try {
-        const loaded = await loadThreadPhoto({ data: { thread, id } });
-        url = loaded.image;
+        url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
         setSrc(url);
       } catch {
         return;
@@ -1613,126 +1865,6 @@ function bubblePaint(mine: boolean, look: ChatLook): CSSProperties | undefined {
   return { backgroundColor: painted, borderColor: painted };
 }
 
-const BUBBLE_COLORS = ["#243044", "#1c3d36", "#1e3a5f", "#3a2748", "#4a2430", "#3d3218", "#16383a", "#3a2a22"];
-
-function bubbleKey(meId: string, thread: Thread) {
-  return `atlas.bubble.${meId}.${thread.kind}.${thread.id}`;
-}
-
-export function readBubble(meId: string, thread: Thread) {
-  try {
-    const value = localStorage.getItem(bubbleKey(meId, thread)) ?? "";
-    return /^#[0-9a-fA-F]{6}$/.test(value) ? value : "";
-  } catch {
-    return "";
-  }
-}
-
-function writeBubble(meId: string, thread: Thread, color: string) {
-  try {
-    const key = bubbleKey(meId, thread);
-    if (color) localStorage.setItem(key, color);
-    else localStorage.removeItem(key);
-  } catch {
-    /* this phone keeps the default */
-  }
-}
-
-/** Their bubble color, on this phone only. The swatches, without a screen of their own. */
-export function TheirBubbles({
-  meId,
-  thread,
-  name,
-  color,
-  onChange,
-}: {
-  meId: string;
-  thread: Thread;
-  name: string;
-  color: string;
-  onChange: (color: string) => void;
-}) {
-  const pick = (next: string) => {
-    const color = /^#[0-9a-fA-F]{6}$/.test(next) ? next : "";
-    writeBubble(meId, thread, color);
-    onChange(color);
-  };
-  return (
-    <div>
-      <p className="font-serif text-2xl leading-tight">Their bubbles</p>
-      <p className="mt-1 text-sm text-muted">Only on this phone. {name} still sees the usual bubbles.</p>
-      <div className="mt-4 flex justify-start">
-        <div
-          className="max-w-[70%] rounded-2xl rounded-bl-md border border-line px-3 py-2 text-[15px]"
-          style={color ? { backgroundColor: color, borderColor: color } : undefined}
-        >
-          Like this
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          aria-label="Default"
-          aria-pressed={!color}
-          onClick={() => pick("")}
-          className={"h-11 rounded-full border px-3 text-sm " + (!color ? "border-ink bg-elevated" : "border-line")}
-        >
-          Default
-        </button>
-        {BUBBLE_COLORS.map((swatch) => (
-          <button
-            key={swatch}
-            type="button"
-            aria-label={swatch}
-            aria-pressed={color.toLowerCase() === swatch}
-            onClick={() => pick(swatch)}
-            className={"size-11 rounded-full border-2 " + (color.toLowerCase() === swatch ? "border-ink" : "border-transparent")}
-            style={{ backgroundColor: swatch }}
-          />
-        ))}
-        <label className="relative grid size-11 cursor-pointer place-items-center overflow-hidden rounded-full border border-line text-xs text-muted">
-          +
-          <input
-            type="color"
-            aria-label="Custom color"
-            value={color || "#243044"}
-            onChange={(event) => pick(event.target.value)}
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
-
-/** Their bubble color, on this phone only. */
-function BubbleSettings({
-  meId,
-  thread,
-  name,
-  color,
-  onClose,
-  onChange,
-}: {
-  meId: string;
-  thread: Thread;
-  name: string;
-  color: string;
-  onClose: () => void;
-  onChange: (color: string) => void;
-}) {
-  useBackClose(onClose);
-  return createPortal(
-    <div role="dialog" aria-label="Chat settings" className="screen-top fixed inset-0 z-[70] flex flex-col bg-bg">
-      <ScreenHeader title="Settings" onBack={onClose} backLabel="Back to the chat" />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <TheirBubbles meId={meId} thread={thread} name={name} color={color} onChange={onChange} />
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 export type ChatAction = { label: string; onClick: () => void; danger?: boolean };
 
 /**
@@ -1761,6 +1893,8 @@ export function ChatScreen({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wallpaper, setWallpaper] = useState<string | null>(null);
   const [look, setLook] = useState<ChatLook>(LOOK_DEFAULT);
+  const [streakOpen, setStreakOpen] = useState(false);
+  const streak = usePulseFor(chat.thread)?.streak ?? null;
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -1803,7 +1937,16 @@ export function ChatScreen({
     >
       <ScreenHeader
         className="screen-top"
-        title={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)}
+        title={
+          streak && streak.days >= STREAK_SHOWS ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate">{nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)}</span>
+              <StreakChip streak={streak} onClick={() => setStreakOpen(true)} />
+            </span>
+          ) : (
+            nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)
+          )
+        }
         subtitle={subtitle || undefined}
         onBack={onClose}
         right={
@@ -1860,6 +2003,7 @@ export function ChatScreen({
           ) : null}
         </Sheet>
       ) : null}
+      {streakOpen && streak ? <StreakSheet streak={streak} name={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)} onClose={() => setStreakOpen(false)} /> : null}
       {settingsOpen ? (
         <ChatLookScreen
           meId={chat.meId}
@@ -1898,6 +2042,10 @@ export function ChatScreen({
 }
 
 /** The mail button's page: every chat, newest first. Tap one to open it. */
+/** The chat you were last in, and when you left it: the Chats tab goes back into it within 5 minutes. */
+let lastChat: { thread: Thread; at: number } | null = null;
+const LAST_CHAT_MS = 5 * 60 * 1000;
+
 export function MessageBoard({
   meId,
   places,
@@ -1909,28 +2057,68 @@ export function MessageBoard({
   you = null,
   onClose,
   initial = null,
+  tabbed = false,
+  bump,
 }: {
   meId: string;
   places: ChatPlaceOption[];
   onAddToMap: (photo: ChatPhoto, place: ChatPlaceOption) => Promise<void>;
   onOpenPlace?: (place: ChatPlace, from?: Thread) => void;
   onOpenTrail?: (lines: [number, number][][]) => void;
-  onOpenHere?: (lat: number, lon: number, label?: string) => void;
+  onOpenHere?: (lat: number, lon: number, label?: string, from?: Thread) => void;
   onOpenBoard?: (id: string) => void;
   you?: Fix | null;
   onClose: () => void;
   /** Open straight into this chat (back from a place it sent). */
   initial?: Thread | null;
+  /** Opened from the tab bar: stop above it, so it stays in view. */
+  tabbed?: boolean;
+  /** Drawn over the bottom edge when tabbed: the tab bar's camera button (the screen would cover its top). */
+  bump?: React.ReactNode;
 }) {
   const [rows, setRows] = useState<BoardItem[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState<BoardItem | null>(null);
+  // Back to Chats soon after leaving a chat (another tab, the map): straight back into that chat.
+  const [start] = useState<Thread | null>(() => initial ?? (tabbed && lastChat && Date.now() - lastChat.at < LAST_CHAT_MS ? lastChat.thread : null));
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (open) lastChat = { thread: open.thread, at: Date.now() };
+  }, [open]);
+  useEffect(
+    () => () => {
+      // Leaving with a chat open: remember when.
+      if (openRef.current) lastChat = { thread: openRef.current.thread, at: Date.now() };
+    },
+    [],
+  );
   const [focusId, setFocusId] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<ChatHit[] | null>(null);
   const unread = useChat((state) => state.summary);
+  const [streaks, setStreaks] = useState<Record<string, Streak>>({});
+  const pins = useChatPins();
+  useEffect(() => pins.load(meId), [meId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [rowMenu, setRowMenu] = useState<BoardItem | null>(null);
+  const press = useRef<{ timer: number; fired: boolean } | null>(null);
+  const rowKey = (row: BoardItem) => `${row.thread.kind}:${row.thread.id}`;
+  const unreadOf = (row: BoardItem) => (row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id]) ?? 0;
+  const arranged = rows ? arrangeChats(rows, rowKey, (row) => row.at, unreadOf, pins) : null;
   useLookVersion();
   useBackClose(onClose);
+  useEffect(() => {
+    if (open) return;
+    let dead = false;
+    myStreaks({ data: { zone: myZone() } })
+      .then((next) => {
+        if (!dead) setStreaks(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      dead = true;
+    };
+  }, [open]);
   // Reload on the way back from a chat, so its preview and new-message count are current.
   const reopened = useRef(false);
   useEffect(() => {
@@ -1945,9 +2133,9 @@ export function MessageBoard({
         setRows(next);
         setNote(null);
         void cacheBoard(meId, next);
-        if (initial && !reopened.current) {
+        if (start && !reopened.current) {
           reopened.current = true;
-          const row = next.find((item) => item.thread.kind === initial.kind && item.thread.id === initial.id);
+          const row = next.find((item) => item.thread.kind === start.kind && item.thread.id === start.id);
           if (row) setOpen(row);
         }
       })
@@ -1958,9 +2146,9 @@ export function MessageBoard({
           if (saved?.length) {
             setRows((cur) => cur ?? saved);
             setNote("No connection. Showing saved messages.");
-            if (initial && !reopened.current) {
+            if (start && !reopened.current) {
               reopened.current = true;
-              const row = saved.find((item) => item.thread.kind === initial.kind && item.thread.id === initial.id);
+              const row = saved.find((item) => item.thread.kind === start.kind && item.thread.id === start.id);
               if (row) setOpen(row);
             }
           } else setNote(navigator.onLine === false || /fetch|network/i.test(String(err)) ? "No connection. Messages show here once they've loaded with a signal." : err instanceof Error ? err.message : "Couldn't open messages.");
@@ -1975,7 +2163,10 @@ export function MessageBoard({
     return (
       <ChatScreen
         title={nickOf(meId, open.thread.kind, open.thread.id, open.title)}
-        onClose={() => setOpen(null)}
+        onClose={() => {
+          if (open) lastChat = { thread: open.thread, at: Date.now() };
+          setOpen(null);
+        }}
         thread={open.thread}
         meId={meId}
         places={places}
@@ -1998,7 +2189,8 @@ export function MessageBoard({
     );
   }
   return createPortal(
-    <div role="dialog" aria-label="Messages" className="screen-top fixed inset-0 z-40 flex flex-col bg-bg">
+    <div role="dialog" aria-label="Messages" className={(tabbed ? "tab-screen " : "") + "screen-top fixed inset-0 z-40 flex flex-col bg-bg"}>
+      {tabbed ? bump : null}
       <ScreenHeader title="Messages" onBack={onClose} />
       <form
         className="px-3 pt-3"
@@ -2052,13 +2244,33 @@ export function MessageBoard({
         {rows === null && !note ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? <p className="text-sm text-muted">No friends yet. A chat shows up here once you add one.</p> : null}
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">
-          {rows?.map((row) => {
+          {arranged?.map((row) => {
             const n = row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id];
+            const pinned = pins.pinned.includes(rowKey(row));
             return (
               <li key={`${row.thread.kind}:${row.thread.id}`}>
                 <button
                   type="button"
-                  onClick={() => setOpen(row)}
+                  // Hold for pin / remove.
+                  onPointerDown={() => {
+                    const timer = window.setTimeout(() => {
+                      if (press.current) press.current.fired = true;
+                      navigator.vibrate?.(12);
+                      setRowMenu(row);
+                    }, 480);
+                    press.current = { timer, fired: false };
+                  }}
+                  onPointerMove={(event) => {
+                    if (press.current && (Math.abs(event.movementX) > 4 || Math.abs(event.movementY) > 4)) window.clearTimeout(press.current.timer);
+                  }}
+                  onPointerUp={() => press.current && window.clearTimeout(press.current.timer)}
+                  onPointerCancel={() => press.current && window.clearTimeout(press.current.timer)}
+                  onContextMenu={(event) => event.preventDefault()}
+                  onClick={() => {
+                    const held = press.current?.fired;
+                    press.current = null;
+                    if (!held) setOpen(row);
+                  }}
                   className={
                     "flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors active:bg-elevated " +
                     (n ? "bg-surface shadow-sm" : "")
@@ -2067,7 +2279,10 @@ export function MessageBoard({
                   <BoardAvatar row={row} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
-                      <span className={"min-w-0 flex-1 truncate text-[15px] " + (n ? "font-semibold" : "font-medium")}>{nickOf(meId, row.thread.kind, row.thread.id, row.title)}</span>
+                      <span className={"min-w-0 truncate text-[15px] " + (n ? "font-semibold" : "font-medium")}>{nickOf(meId, row.thread.kind, row.thread.id, row.title)}</span>
+                      {row.thread.kind === "friend" && streaks[row.thread.id] ? <StreakChip streak={streaks[row.thread.id]} small /> : null}
+                      <span className="flex-1" />
+                      {pinned ? <Pin className="size-3.5 shrink-0 text-faint" aria-label="Pinned" /> : null}
                       {row.at ? <span className={"shrink-0 text-[11px] " + (n ? "text-accent" : "text-faint")}>{agoText(row.at)}</span> : null}
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
@@ -2087,7 +2302,37 @@ export function MessageBoard({
             );
           })}
         </ul>
+        {rows?.length ? <p className="mt-4 text-center text-xs text-faint">Hold a chat to pin it to the top or remove it.</p> : null}
       </div>
+      {rowMenu ? (
+        <Sheet label={nickOf(meId, rowMenu.thread.kind, rowMenu.thread.id, rowMenu.title)} onClose={() => setRowMenu(null)}>
+          <div className="grid gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                pins.togglePin(rowKey(rowMenu));
+                setRowMenu(null);
+              }}
+              className="flex h-12 items-center gap-3 rounded-xl border border-line px-3 text-left active:bg-elevated"
+            >
+              {pins.pinned.includes(rowKey(rowMenu)) ? <PinOff className="size-5" /> : <Pin className="size-5" />}
+              {pins.pinned.includes(rowKey(rowMenu)) ? "Unpin" : "Pin to the top"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                pins.hide(rowKey(rowMenu));
+                setRowMenu(null);
+              }}
+              className="flex h-12 items-center gap-3 rounded-xl border border-line px-3 text-left active:bg-elevated"
+            >
+              <Trash2 className="size-5" />
+              Remove from your chats
+            </button>
+            <p className="px-1 text-xs text-faint">Removing only takes it off this list. It comes back when there's a new message, and nothing is deleted for them.</p>
+          </div>
+        </Sheet>
+      ) : null}
     </div>,
     document.body,
   );
@@ -2185,7 +2430,7 @@ function ChatImage({ thread, meId, id, thumb }: { thread: Thread; meId: string; 
     let dead = false;
     const load = async () => {
       const saved = await cachedPhoto(meId, id);
-      const image = saved ?? (await loadThreadPhoto({ data: { thread, id } }).then((row) => row.image).catch(() => null));
+      const image = saved ?? (await getFile((link) => loadThreadPhoto({ data: { thread, id, link } })).catch(() => null));
       if (!image || dead) return;
       sharpCache.set(id, image);
       if (!saved) void cachePhoto(meId, id, image);
@@ -2204,7 +2449,8 @@ function ChatImage({ thread, meId, id, thumb }: { thread: Thread; meId: string; 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  return <img ref={box} src={sharp ?? thumb} alt="" className="max-h-72 w-full rounded-md object-cover" />;
+  // The whole picture at its own shape, at most 320 px tall (a fixed size, so the keyboard opening doesn't squeeze it).
+  return <img ref={box} src={sharp ?? thumb} alt="" className="mx-auto block h-auto max-h-80 w-auto max-w-full rounded-md" />;
 }
 
 function initials(name: string) {
@@ -2435,5 +2681,69 @@ function PollMaker({ onSend }: { onSend: (q: string, options: string[]) => void 
         Send poll
       </button>
     </div>
+  );
+}
+
+/** "🔥 12": days in a row you've both sent something. An hourglass when it's about to run out. */
+function StreakChip({ streak, small = false, onClick }: { streak: Streak; small?: boolean; onClick?: () => void }) {
+  const hurry = streak.endsAt != null && streak.endsAt - Date.now() < STREAK_HURRY_MS;
+  const inner = (
+    <>
+      <span aria-hidden="true">{streak.days === 100 ? "💯" : "🔥"}</span>
+      <span className="tabular-nums">{streak.days}</span>
+      {hurry ? <span aria-hidden="true">⏳</span> : null}
+    </>
+  );
+  const label = `${streak.days}-day streak${hurry ? ", ends soon" : ""}`;
+  const look = "inline-flex shrink-0 items-center gap-0.5 rounded-full font-sans font-semibold text-ink " + (small ? "text-xs" : "bg-elevated px-2 py-0.5 text-sm");
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-label={label} className={look + " active:scale-95"}>
+      {inner}
+    </button>
+  ) : (
+    <span aria-label={label} className={look}>
+      {inner}
+    </span>
+  );
+}
+
+const STREAK_GOALS = [3, 7, 14, 30, 50, 100, 150, 200, 365, 500, 1000];
+
+function StreakSheet({ streak, name, onClose }: { streak: Streak; name: string; onClose: () => void }) {
+  const first = name.split(" ")[0] || name;
+  const left = streak.endsAt != null ? Math.max(0, streak.endsAt - Date.now()) : null;
+  const hours = left != null ? Math.floor(left / 3_600_000) : 0;
+  const minutes = left != null ? Math.floor((left % 3_600_000) / 60_000) : 0;
+  const next = STREAK_GOALS.find((goal) => goal > streak.days);
+  const waiting = !streak.today.me && !streak.today.them ? "you both" : !streak.today.me ? "you" : !streak.today.them ? first : null;
+  return (
+    <Sheet label="Streak" onClose={onClose}>
+      <div className="flex flex-col items-center pt-1 pb-2 text-center">
+        <span className="streak-flame text-6xl leading-none">{streak.days === 100 ? "💯" : "🔥"}</span>
+        <p className="mt-2 font-serif text-3xl leading-tight">{streak.days} days</p>
+        <p className="mt-1 text-sm text-muted">
+          You and {first} have both sent something {streak.days} days in a row.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {(
+          [
+            ["You", streak.today.me],
+            [first, streak.today.them],
+          ] as const
+        ).map(([who, done]) => (
+          <div key={who} className={"rounded-xl border p-3 text-center " + (done ? "border-ink bg-elevated" : "border-line")}>
+            <p className="truncate text-xs tracking-widest text-faint uppercase">{who} today</p>
+            <p className="mt-1 text-lg">{done ? "✓ Sent" : "Not yet"}</p>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-center text-sm text-muted">
+        {waiting && left != null
+          ? `Waiting on ${waiting}. Send something in the next ${hours ? `${hours} h ` : ""}${minutes} min to keep it going${left < STREAK_HURRY_MS ? " ⏳" : ""}.`
+          : "Today counts. Come back tomorrow to keep it going."}
+        {next ? ` Next up: 🔥 ${next}.` : ""}
+      </p>
+    </Sheet>
   );
 }

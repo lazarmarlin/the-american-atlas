@@ -115,6 +115,42 @@ export function thinTrail(points: GhostPoint[], minMeters: number): GhostPoint[]
   return kept;
 }
 
+/** Every k-th point (breaks and the last point always kept), down to about `max`. */
+function sampleTrail(points: GhostPoint[], max: number): GhostPoint[] {
+  if (points.length <= max) return points;
+  const step = points.length / Math.max(1, max);
+  const kept: GhostPoint[] = [];
+  let next = 0;
+  points.forEach((point, i) => {
+    if (point.brk || i >= next || i === points.length - 1) {
+      kept.push(point);
+      if (i >= next) next += step;
+    }
+  });
+  return kept;
+}
+
+/**
+ * A trail that fits in `max` points for sending (the live trail friends see):
+ * the last hour as detailed as usual, older parts thinned harder until it all fits,
+ * so a long day still shows end to end instead of only its last stretch.
+ */
+export function fitTrail(points: GhostPoint[], max: number, now = Date.now()): GhostPoint[] {
+  const all = thinTrail(points, 90);
+  if (all.length <= max) return all;
+  const cut = now - 3_600_000;
+  const recent = sampleTrail(all.filter((point) => point.t >= cut), Math.floor(max / 3));
+  const older = points.filter((point) => point.t < cut);
+  const budget = max - recent.length;
+  let meters = 135;
+  let thin = thinTrail(older, meters);
+  while (thin.length > budget && meters < 4000) {
+    meters *= 1.6;
+    thin = thinTrail(older, meters);
+  }
+  return [...sampleTrail(thin, budget), ...recent];
+}
+
 function validFix(lat: number, lon: number) {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
 }

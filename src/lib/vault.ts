@@ -172,19 +172,6 @@ export function vaultRemoveMark(id: string) {
   }));
 }
 
-export function vaultJournal(id: string, visitedOn: string | null, note: string, photo: string) {
-  return mutate({ kind: "journal", id, visitedOn, note, photo }, (snap) => ({
-    ...snap,
-    marks: snap.marks.map((item) => {
-      if (item.id !== id) return item;
-      const visits = item.visits.length ? item.visits.slice() : ensureVisits(item).visits;
-      visits[0] = { ...visits[0], visitedOn, note, photo };
-      const latest = visits[visits.length - 1];
-      return { ...item, visits, visitedOn: latest?.visitedOn ?? null, note: latest?.note ?? "", photo: latest?.photo ?? "" };
-    }),
-  }));
-}
-
 export function vaultVisits(id: string, visits: Visit[]) {
   return mutate({ kind: "visits", id, visits }, (snap) => ({
     ...snap,

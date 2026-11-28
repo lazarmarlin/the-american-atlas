@@ -14,7 +14,18 @@ import { displayLine, type GhostLines } from "@/lib/ghost-trail";
 import { loadTowns } from "@/lib/towns-overlay";
 import { youMarkerImage } from "@/lib/you-marker";
 import { heading, speedMph, turnBetween, zoomForSpeed } from "@/lib/motion";
-import { makeCuller, type Box } from "@/lib/map-cull";
+import { drawCardToken, drawSpotIcon, SPOT_LOOKS } from "@/lib/spot-icons";
+import { SQUARE_CARDS } from "@/lib/square-cards";
+
+/** Layers only the game map shows. */
+const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-grid", "game-next", "game-target-ring", "game-spots", "game-target-icon"];
+/** The atlas's layers the game map hides (the squares' own atlas look too: the game draws its own). */
+const ATLAS_LAYERS = [
+  "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
+  "offer-halo", "offer-line", "offer-dots", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
+  "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops",
+];
+
 import { seenAgo } from "@/lib/live-share";
 import type { Feature } from "geojson";
 
@@ -40,11 +51,6 @@ function avatarScale(zoom: number) {
 const SHRINK_MIN = 0.5;
 /** And if they'd still overlap at that size, they're nudged apart ("o", in icon units). */
 const NUDGE = ["coalesce", ["get", "o"], ["literal", [0, 0]]] as unknown as [number, number];
-
-function viewBox(map: MlMap): Box {
-  const b = map.getBounds();
-  return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-}
 
 const LOCATE_SVG =
   '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="atlas-locate-dot" cx="12" cy="12" r="3" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
@@ -132,6 +138,10 @@ type Props = {
   onLook?: (id: string | null) => void;
   /** A City squares game drawn on the map (src/components/city-squares.tsx squareFeatures), or null. */
   squares?: GeoJSON.Feature[] | null;
+  /** The game map: the atlas fades back and the game takes over (squares lit up, today's glowing, the everyday places). */
+  gameMode?: boolean;
+  /** The game's everyday places (libraries, water towers…), points with kind and name. */
+  spots?: GeoJSON.Feature[] | null;
   onView: (zoom: number, base: number | null) => void;
   /** Bumped to fly back out to the whole country (Android back). */
   homeTick?: number;
@@ -150,6 +160,8 @@ type Props = {
    * their icon (still tapped to open), GPS stops a small dot of their own.
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
+  /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
+  huntMarks?: { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -198,6 +210,41 @@ const SPOT_HIDE = [
   "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "friend-tip", "offer-dots", "offer-icons", "place-dots", "place-icons",
   "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots",
 ];
+
+/**
+ * Lets a feature (the spotlight, the game map) hide some layers for a while. The visibility the map's own
+ * effects ask for meanwhile (filters, roads, counties) is kept and put back once nothing hides the layer.
+ */
+type LayerHider = { hide: (key: string, ids: string[]) => void; show: (key: string) => void };
+function layerHider(map: MlMap): LayerHider {
+  const original = map.setLayoutProperty.bind(map);
+  const wanted = new Map<string, string>();
+  const hiders = new Map<string, Set<string>>();
+  const hidden = (id: string) => [...hiders.values()].some((ids) => ids.has(id));
+  map.setLayoutProperty = ((id: string, name: string, value: unknown, options?: unknown) => {
+    if (name === "visibility") {
+      wanted.set(id, String(value));
+      if (hidden(id)) return map;
+    }
+    return original(id, name as never, value as never, options as never);
+  }) as MlMap["setLayoutProperty"];
+  return {
+    hide(key, ids) {
+      for (const id of ids) {
+        if (!map.getLayer(id)) continue;
+        if (!wanted.has(id)) wanted.set(id, (map.getLayoutProperty(id, "visibility") as string | undefined) ?? "visible");
+        original(id, "visibility", "none");
+      }
+      hiders.set(key, new Set([...(hiders.get(key) ?? []), ...ids]));
+    },
+    show(key) {
+      const ids = hiders.get(key);
+      if (!ids) return;
+      hiders.delete(key);
+      for (const id of ids) if (!hidden(id) && map.getLayer(id)) original(id, "visibility", (wanted.get(id) ?? "visible") as "visible" | "none");
+    },
+  };
+}
 
 /** How far past the whole-country view a tap still just opens the state (if a state's box is unknown). */
 const COUNTRY_TAP_ZOOM = 1.2;
@@ -297,6 +344,7 @@ function dotFeatures(items: Mark[]) {
 }
 
 const EMPTY_SPOTS: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[] = [];
+const EMPTY_HUNT: { id: string; lat: number; lon: number; kind: "tracks" | "fresh"; feet: number }[] = [];
 
 export type MapPad = { top: number; left: number; right: number; bottom: number };
 const NO_PAD: MapPad = { top: 0, left: 0, right: 0, bottom: 0 };
@@ -349,6 +397,8 @@ export function AtlasMap({
   onFriend,
   onLook,
   squares,
+  gameMode = false,
+  spots = null,
   onView,
   homeTick = 0,
   topInset = 0,
@@ -358,10 +408,12 @@ export function AtlasMap({
   spotlight = null,
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
+  huntMarks = EMPTY_HUNT,
   onGroupStop,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
+  const hiderRef = useRef<LayerHider | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
   const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop });
@@ -374,19 +426,17 @@ export function AtlasMap({
   const keepView = useRef(false);
   const [ready, setReady] = useState(false);
   const overlaysLoaded = useRef(new Set<string>());
-  // Places, roads, a state's catalog and town outlines: only what's in or near the view goes to the map (src/lib/map-cull.ts).
-  const culler = useRef(makeCuller());
-  const showCulled = (map: MlMap, id: string, features?: Feature[]) => {
-    if (features) culler.current.set(id, features);
-    if (!culler.current.area()) culler.current.view(viewBox(map));
-    (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: culler.current.pick(id) });
+  // Places, roads, a state's catalog, town outlines and squares go to the map whole: MapLibre
+  // already skips drawing what's off screen.
+  const showSet = (map: MlMap, id: string, features: Feature[]) => {
+    (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
   };
   /** Download the town outlines once (for the town layer or a selected town's outline). */
   const ensureTowns = (map: MlMap) => {
     if (overlaysLoaded.current.has("towns")) return;
     overlaysLoaded.current.add("towns");
     void loadTowns()
-      .then((towns) => showCulled(map, "towns", towns.features as Feature[]))
+      .then((towns) => showSet(map, "towns", towns.features as Feature[]))
       .catch(() => overlaysLoaded.current.delete("towns"));
   };
   const [countiesReady, setCountiesReady] = useState(false);
@@ -546,6 +596,7 @@ export function AtlasMap({
         map.addSource("photo-pins", { type: "geojson", data: empty });
         map.addSource("friend-people", { type: "geojson", data: empty });
         map.addSource("city-squares", { type: "geojson", data: empty });
+        map.addSource("game-spots", { type: "geojson", data: empty });
         for (const id of glyphKinds()) {
           const color = placeKinds.find((kind) => kind.id === id)?.color ?? "#e2b15a";
           map.addImage(`k-${id}`, glyphImage(id, color, false), { pixelRatio: 2 });
@@ -712,6 +763,8 @@ export function AtlasMap({
           paint: { "line-color": routeColor, "line-width": ["case", ["==", ["get", "sys"], "I"], 1.4, 0.7], "line-opacity": 0.7 },
           layout: { "line-cap": "round", "line-join": "round" },
         });
+        // The game map: everything below this fades back.
+        map.addLayer({ id: "game-dim", type: "background", layout: { visibility: "none" }, paint: { "background-color": "#06080b", "background-opacity": 0.55 } });
         // City squares (under the roads and places): filled ones tinted, the rest outlined faintly.
         map.addLayer({
           id: "squares-fill",
@@ -742,6 +795,103 @@ export function AtlasMap({
             "line-width": 0.7,
             "line-opacity": ["interpolate", ["linear"], ["zoom"], 10.5, 0, 12, 0.45],
           },
+        });
+        // Game map only: squares lit up (and flashing when they fill), today's glowing, the ones you can take next, the places.
+        const GAME = { visibility: "none" as const };
+        map.addLayer({
+          id: "game-empty",
+          type: "fill",
+          source: "city-squares",
+          layout: GAME,
+          filter: ["==", ["get", "s"], "empty"],
+          paint: { "fill-color": "#ffffff", "fill-opacity": 0.035 },
+        });
+        map.addLayer({
+          id: "game-fill",
+          type: "fill",
+          source: "city-squares",
+          layout: GAME,
+          filter: ["all", ["!=", ["get", "s"], "empty"], ["!=", ["get", "s"], "target"]],
+          paint: {
+            "fill-color": ["case", ["boolean", ["feature-state", "fresh"], false], "#fff4c2", ["get", "c"]],
+            "fill-opacity": ["case", ["boolean", ["feature-state", "fresh"], false], 0.95, ["match", ["get", "s"], "filled", 0.62, "walled", 0.4, 0.22]],
+            "fill-opacity-transition": { duration: 1600 },
+            "fill-color-transition": { duration: 1600 },
+          },
+        });
+        map.addLayer({
+          id: "game-today",
+          type: "fill",
+          source: "city-squares",
+          layout: GAME,
+          filter: ["==", ["get", "t"], 1],
+          paint: { "fill-color": "#f6c343", "fill-opacity": 0.35 },
+        });
+        map.addLayer({
+          id: "game-grid",
+          type: "line",
+          source: "city-squares",
+          layout: GAME,
+          filter: ["!=", ["get", "s"], "target"],
+          paint: {
+            "line-color": ["case", ["==", ["get", "t"], 1], "#f6c343", ["==", ["get", "s"], "empty"], "#c9c3b5", ["get", "c"]],
+            "line-width": ["case", ["==", ["get", "t"], 1], 2, ["==", ["get", "s"], "empty"], 0.6, 1.2],
+            "line-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0.25, 13, 0.7],
+          },
+        });
+        map.addLayer({
+          id: "game-next",
+          type: "line",
+          source: "city-squares",
+          layout: GAME,
+          filter: ["==", ["get", "x"], 1],
+          paint: { "line-color": "#fbf8f0", "line-width": 1.4, "line-dasharray": [2, 2], "line-opacity": 0.8 },
+        });
+        map.addLayer({
+          id: "game-target-ring",
+          type: "circle",
+          source: "city-squares",
+          layout: GAME,
+          filter: ["==", ["get", "s"], "target"],
+          paint: { "circle-radius": 18, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": ["get", "c"], "circle-stroke-width": 3, "circle-stroke-opacity": 0.9 },
+        });
+        map.addLayer({
+          id: "game-spots",
+          type: "symbol",
+          source: "game-spots",
+          layout: {
+            ...GAME,
+            "icon-image": ["concat", "spot-", ["coalesce", ["get", "look"], ["get", "kind"]]],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.45, 14, 0.75, 17, 1],
+            "icon-allow-overlap": true,
+            "text-field": ["step", ["zoom"], "", 15, ["get", "name"]],
+            "text-size": 11,
+            "text-offset": [0, 1.6],
+            "text-anchor": "top",
+            "text-optional": true,
+            "text-font": ["Noto Sans Regular"],
+          },
+          paint: { "text-color": "#fbf8f0", "text-halo-color": "#06080b", "text-halo-width": 1.4 },
+        });
+        // Where the card you're holding can send you: the card's own drawing, in its pulsing ring.
+        map.addLayer({
+          id: "game-target-icon",
+          type: "symbol",
+          source: "city-squares",
+          filter: ["all", ["==", ["get", "s"], "target"], ["has", "card"]],
+          layout: {
+            ...GAME,
+            "icon-image": ["concat", "card-", ["get", "card"]],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 0.9, 17, 1.15],
+            "icon-allow-overlap": true,
+            "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
+            "text-size": 11,
+            "text-offset": [0, 1.9],
+            "text-anchor": "top",
+            "text-optional": true,
+            "text-font": ["Noto Sans Regular"],
+          },
+          paint: { "text-color": "#fbf8f0", "text-halo-color": "#06080b", "text-halo-width": 1.4 },
         });
         map.addLayer({
           id: "route-halo",
@@ -1202,6 +1352,7 @@ export function AtlasMap({
           }
         };
         propsRef.current.onView(map.getZoom(), baseRef.current);
+        hiderRef.current = layerHider(map);
         setReady(true);
       });
     })();
@@ -1221,8 +1372,8 @@ export function AtlasMap({
     const map = mapRef.current;
     if (!ready || !map) return;
     const shown = preview && !marks.some((mark) => mark.id === preview.id) ? [...marks, preview] : marks;
-    showCulled(map, "routes", lineFeatures(shown));
-    showCulled(map, "places", dotFeatures(shown));
+    showSet(map, "routes", lineFeatures(shown));
+    showSet(map, "places", dotFeatures(shown));
 
     const accent = tokenColor("--color-accent", "#e23d2b");
     const ink = tokenColor("--color-ink", "#f3f0e6");
@@ -1341,51 +1492,74 @@ export function AtlasMap({
     if (!ready || !map) return;
     const roads = offers.filter((item) => isLine(item));
     const places = offers.filter((item) => !isLine(item));
-    showCulled(map, "offers", offerLineFeatures(roads));
-    showCulled(map, "offer-places", offerDotFeatures(places));
+    showSet(map, "offers", offerLineFeatures(roads));
+    showSet(map, "offer-places", offerDotFeatures(places));
   }, [offers, ready]);
 
-  // The view moved out of the culled area (or zoomed well in): hand the map what's near the new
-  // view, once the map has settled (not mid-drag, which made it stutter). Only during a long glide
-  // that leaves the area altogether is it done on the way, and then at most twice a second.
+  // A City squares game on the map.
+  const filledBefore = useRef<Set<number> | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    let settle = 0;
-    let last = 0;
-    const recull = () => {
-      settle = 0;
-      if (!culler.current.view(viewBox(map))) return;
-      for (const id of culler.current.ids()) {
-        const features = culler.current.fresh(id);
-        if (features) (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-      }
-    };
-    const onEnd = () => {
-      window.clearTimeout(settle);
-      settle = window.setTimeout(recull, 120);
-    };
-    const onMove = () => {
-      const now = performance.now();
-      if (now - last < 500 || !culler.current.outside(viewBox(map))) return;
-      last = now;
-      recull();
-    };
-    map.on("moveend", onEnd);
-    map.on("move", onMove);
-    return () => {
-      map.off("moveend", onEnd);
-      map.off("move", onMove);
-      window.clearTimeout(settle);
-    };
-  }, [ready]);
-
-  // A City squares game on the map (culled like the other big sets: a big city at the tiny size is thousands of squares).
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!ready || !map) return;
-    showCulled(map, "city-squares", squares ?? []);
+    showSet(map, "city-squares", squares ?? []);
+    // Squares that just filled light up for a moment (on the game map).
+    const now = new Set<number>();
+    for (const f of squares ?? []) if (f.properties?.s === "filled" || f.properties?.s === "walled") now.add(Number(f.id));
+    const before = filledBefore.current;
+    filledBefore.current = squares ? now : null;
+    if (!before) return;
+    const fresh = [...now].filter((n) => !before.has(n));
+    if (!fresh.length || fresh.length > 400) return;
+    for (const id of fresh) map.setFeatureState({ source: "city-squares", id }, { fresh: true });
+    const timer = window.setTimeout(() => {
+      for (const id of fresh) if (map.getSource("city-squares")) map.setFeatureState({ source: "city-squares", id }, { fresh: false });
+    }, 1400);
+    return () => window.clearTimeout(timer);
   }, [ready, squares]);
+
+  // The game map's places.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    for (const look of Object.keys(SPOT_LOOKS)) {
+      const id = `spot-${look}`;
+      if (!map.hasImage(id)) {
+        const image = drawSpotIcon(look);
+        if (image) map.addImage(id, image, { pixelRatio: 2 });
+      }
+    }
+    for (const card of SQUARE_CARDS) {
+      const id = `card-${card.id}`;
+      if (!map.hasImage(id)) {
+        const image = drawCardToken(card.id);
+        if (image) map.addImage(id, image, { pixelRatio: 2 });
+      }
+    }
+    (map.getSource("game-spots") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: spots ?? [] });
+  }, [ready, spots]);
+
+  // The game map on or off: the atlas's own layers step back, the game's come forward.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const hider = hiderRef.current;
+    for (const id of GAME_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", gameMode ? "visible" : "none");
+    // The atlas's layers come back the way the filters have them (counties or dots off stay off).
+    if (!gameMode) {
+      hider?.show("game");
+      return;
+    }
+    hider?.hide("game", ATLAS_LAYERS);
+    // Today's squares and the card's target breathe.
+    let t = 0;
+    const timer = window.setInterval(() => {
+      t += 1;
+      const wave = (Math.sin(t / 3) + 1) / 2;
+      if (map.getLayer("game-today")) map.setPaintProperty("game-today", "fill-opacity", 0.18 + wave * 0.32);
+      if (map.getLayer("game-target-ring")) map.setPaintProperty("game-target-ring", "circle-radius", 12 + wave * 12);
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [ready, gameMode]);
 
   // Which friend the map is zoomed in on (atlas-app asks their phone for a fresh location).
   const onLookRef = useRef(onLook);
@@ -1565,6 +1739,39 @@ export function AtlasMap({
     });
   }, [groupSpots, ready]);
 
+  // Cryptid Hunt's tracks: soft areas sized in feet (so they keep their size on the ground as you zoom).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    if (!map.getSource("hunt-marks")) {
+      if (!huntMarks.length) return;
+      map.addSource("hunt-marks", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "hunt-areas",
+        type: "circle",
+        source: "hunt-marks",
+        paint: {
+          // Pixels for its size in feet: feet * 0.3048 * 2^zoom / (78271.5 * cos(lat)), given at zoom 10 and grown ×2 a level.
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, ["get", "r10"], 20, ["*", ["get", "r10"], 1024]],
+          "circle-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
+          "circle-opacity": ["match", ["get", "kind"], "fresh", 0.22, 0.14],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
+          "circle-stroke-opacity": 0.7,
+          "circle-pitch-alignment": "map",
+        },
+      });
+    }
+    (map.getSource("hunt-marks") as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: huntMarks.map((m) => ({
+        type: "Feature" as const,
+        properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)) },
+        geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
+      })),
+    });
+  }, [huntMarks, ready]);
+
   // Driving: place icons and dots about twice the size, so they're easy to hit with a finger.
   const sizeBase = useRef(new Map<string, unknown>());
   useEffect(() => {
@@ -1705,18 +1912,11 @@ export function AtlasMap({
 
   // Spotlight: hide the app's own layers (the base map stays for streets and names) and mark the one place.
   // While it's on, the other effects' visibility changes are remembered and applied when it ends.
-  const spotHidden = useRef<Map<string, string>>(new Map());
-  const spotPatched = useRef<MlMap["setLayoutProperty"] | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     const restore = () => {
-      if (spotPatched.current) {
-        map.setLayoutProperty = spotPatched.current;
-        spotPatched.current = null;
-      }
-      for (const [id, vis] of spotHidden.current) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis as "visible" | "none");
-      spotHidden.current.clear();
+      hiderRef.current?.show("spot");
       (map.getSource("spotlight") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
     };
     if (!spotlight) {
@@ -1729,22 +1929,7 @@ export function AtlasMap({
       map.addLayer({ id: "spotlight-halo", type: "circle", source: "spotlight", paint: { "circle-radius": 26, "circle-color": accentSpot, "circle-opacity": 0.22, "circle-stroke-width": 2, "circle-stroke-color": accentSpot, "circle-stroke-opacity": 0.6 } });
       map.addLayer({ id: "spotlight-dot", type: "circle", source: "spotlight", paint: { "circle-radius": 9, "circle-color": accentSpot, "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" } });
     }
-    if (!spotPatched.current) {
-      const original = map.setLayoutProperty.bind(map);
-      spotPatched.current = map.setLayoutProperty;
-      for (const id of SPOT_HIDE) {
-        if (!map.getLayer(id)) continue;
-        spotHidden.current.set(id, (map.getLayoutProperty(id, "visibility") as string | undefined) ?? "visible");
-        original(id, "visibility", "none");
-      }
-      map.setLayoutProperty = ((id: string, name: string, value: unknown, options?: unknown) => {
-        if (name === "visibility" && SPOT_HIDE.includes(id)) {
-          spotHidden.current.set(id, String(value));
-          return map;
-        }
-        return original(id, name as never, value as never, options as never);
-      }) as MlMap["setLayoutProperty"];
-    }
+    hiderRef.current?.hide("spot", SPOT_HIDE);
     (map.getSource("spotlight") as GeoJSONSource).setData({
       type: "FeatureCollection",
       features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [spotlight.lon, spotlight.lat] } }],

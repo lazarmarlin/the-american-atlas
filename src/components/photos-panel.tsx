@@ -1,5 +1,6 @@
 import { ArrowDownUp, Search } from "lucide-react";
 import { ScreenHeader } from "@/components/screen-header";
+import { getFile } from "@/lib/file-get";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { matchPlace, readPhotoFile, tripFor, type RecordingTrip } from "@/lib/photo-file";
 import { loadParkShapes, matchPark, choosePhotoPlace } from "@/lib/park-photo";
@@ -7,7 +8,7 @@ import { deletePhoto, loadPhoto, savePhoto, setPhotoAudience, type PhotoAudience
 import { listFriends } from "@/lib/friends";
 import { canScanLibrary, forgetAdded, lastScanAt, loadLibraryPhoto, rememberAdded, scanAllowed, scanLibrary, skipSuggested } from "@/lib/photo-scan";
 import { nativeApp } from "@/lib/native";
-import { deleteLocalPhoto, getLocalPhoto, listLocalPhotos, photoImage, markUploaded, saveLocalPhoto, setLocalShared, type LocalPhoto } from "@/lib/photo-local";
+import { deleteLocalPhoto, listLocalPhotos, photoImage, markUploaded, saveLocalPhoto, setLocalShared, type LocalPhoto } from "@/lib/photo-local";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 
 /** A phone photo as a JPEG data URL under `limit` characters, trying lower quality if needed. */
@@ -912,7 +913,6 @@ export function PhotosPanel({
     };
     vv?.addEventListener("resize", again);
     return () => vv?.removeEventListener("resize", again);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searching]);
   const [open, setOpen] = useState<PhotoInfo | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -969,7 +969,7 @@ export function PhotosPanel({
           return;
         }
       }
-      setFull(await photoImage(photo.id, () => loadPhoto({ data: photo.id }).then((row) => row.image)));
+      setFull(await photoImage(photo.id, () => getFile((link) => loadPhoto({ data: { id: photo.id, link } }))));
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't open that photo.");
     }
@@ -1315,7 +1315,7 @@ export function PhotoViewer({
     setNote(null);
     void (async () => {
       try {
-        const image = await photoImage(photo.id, () => loadPhoto({ data: photo.id }).then((row) => row.image));
+        const image = await photoImage(photo.id, () => getFile((link) => loadPhoto({ data: { id: photo.id, link } })));
         if (live) setFull(image);
       } catch (err) {
         if (live) setNote(err instanceof Error ? err.message : "Couldn't open that photo.");

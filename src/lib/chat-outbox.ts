@@ -118,11 +118,6 @@ export async function sendOrQueue(thread: Thread, data: SendData, message: ChatM
 }
 
 /** Waiting messages for one chat, oldest first. */
-export function outboxFor(thread: Thread) {
-  const key = keyOf(thread);
-  return useOutbox.getState().entries.filter((e) => keyOf(e.thread) === key);
-}
-
 export function dropFromOutbox(id: string) {
   setEntries(useOutbox.getState().entries.filter((e) => e.id !== id));
 }

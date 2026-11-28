@@ -24,8 +24,6 @@ export const SQUARE_SIZES = [
   { id: "small", zoom: 17, name: "Small", line: "about 2 blocks" },
   { id: "big", zoom: 16, name: "Big", line: "about 4 blocks" },
 ] as const;
-export type SquareSize = (typeof SQUARE_SIZES)[number]["id"];
-
 /** How a game is played, and the fastest a stretch of travel can be and still count. */
 export const TRAVEL_MODES = [
   { id: "foot", name: "On foot", line: "Walking or running", maxMph: 12 },

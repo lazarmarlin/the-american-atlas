@@ -347,31 +347,6 @@ function loop(g: CanvasRenderingContext2D, color: string) {
   g.fillRect(6, 22, 20, 2);
 }
 
-function cart(g: CanvasRenderingContext2D, color: string) {
-  g.strokeStyle = color;
-  g.lineWidth = 2;
-  g.strokeRect(7, 10, 14, 10);
-  g.beginPath();
-  g.moveTo(7, 14);
-  g.lineTo(21, 14);
-  g.moveTo(11, 10);
-  g.lineTo(11, 20);
-  g.moveTo(16, 10);
-  g.lineTo(16, 20);
-  g.stroke();
-  g.beginPath();
-  g.arc(11, 24, 1.6, 0, Math.PI * 2);
-  g.arc(19, 24, 1.6, 0, Math.PI * 2);
-  g.fill();
-}
-
-function storefront(g: CanvasRenderingContext2D) {
-  g.fillRect(6, 12, 20, 14);
-  g.clearRect(9, 16, 5, 10);
-  g.clearRect(18, 16, 5, 6);
-  g.fillRect(6, 9, 20, 4);
-}
-
 function star(g: CanvasRenderingContext2D) {
   g.beginPath();
   g.moveTo(16, 4);

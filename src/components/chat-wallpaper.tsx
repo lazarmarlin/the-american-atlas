@@ -4,6 +4,7 @@
  * on the other person's phone.
  */
 import { ScreenHeader } from "@/components/screen-header";
+import { getFile } from "@/lib/file-get";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { cacheWall, cachedWall } from "@/lib/chat-cache";
@@ -80,8 +81,13 @@ export async function wallpaperFor(meId: string, thread: Thread): Promise<string
   const local = await cachedWall(meId, thread);
   let shared: Wallpaper | null = null;
   try {
-    const remote = await loadWallpaper({ data: { thread } });
-    shared = newestShared(remote.mine, remote.shared);
+    // Asked for as links (downloaded straight from R2); the server sends the pictures itself if that fails.
+    const remote = await loadWallpaper({ data: { thread, link: true } });
+    const pick = newestShared(remote.mine, remote.shared);
+    if (pick) {
+      const side = pick === remote.mine ? "mine" : "shared";
+      shared = { ...pick, image: await getFile(async (link) => (link ? pick : ((await loadWallpaper({ data: { thread } }))[side] ?? pick))) };
+    }
   } catch {
     /* offline: the saved picture still shows */
   }
@@ -159,7 +165,7 @@ export function WallpaperScreen({
     setBusy(true);
     setNote(null);
     try {
-      const image = await photoImage(photo.id, () => loadPhoto({ data: photo.id }).then((row) => row.image));
+      const image = await photoImage(photo.id, () => getFile((link) => loadPhoto({ data: { id: photo.id, link } })));
       setFilter("none");
       setSource(image);
     } catch (err) {
