@@ -744,20 +744,29 @@ export const sendToThread = createServerFn({ method: "POST" })
             `;
       if (!found.length) data = { ...data, replyTo: "" };
     }
+    // The full photo or voice note goes to R2 when it's set up (the small preview stays here).
+    const files = data.image ? await import("@/lib/files.server") : null;
+    const image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
+    if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
     if (data.thread.kind === "group") {
-      await sql`
+      const made = await sql<{ id: string }>`
         insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to)
         values (${data.id}, ${data.thread.id}, ${context.userId}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${data.image || null}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null})
+          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null})
         on conflict (id) do nothing
+        returning id
       `;
+      // Sent twice (the phone retried): the first one's file is the one kept.
+      if (!made.length && files && image) await files.dropFiles([image]);
     } else {
-      await sql`
+      const made = await sql<{ id: string }>`
         insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to)
         values (${data.id}, ${context.userId}, ${data.thread.id}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${data.image || null}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null})
+          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null})
         on conflict (id) do nothing
+        returning id
       `;
+      if (!made.length && files && image) await files.dropFiles([image]);
     }
     // Sending counts as reading what came before.
     await sql`
@@ -776,24 +785,31 @@ export const sendToThread = createServerFn({ method: "POST" })
     return { id: data.id };
   });
 
+/**
+ * A chat photo's full picture, or a voice note. As a data: URL (what every app
+ * version expects), or with `link: true` a link to download it from (see files.server.ts).
+ */
 export const loadThreadPhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    return { thread: parseThread(row.thread), id: parseMessageId(row.id) };
+    return { thread: parseThread(row.thread), id: parseMessageId(row.id), link: row.link === true };
   })
   .handler(async ({ context, data }) => {
     const sql = await openThread(context.userId, data.thread);
-    const rows =
-      data.thread.kind === "group"
-        ? await sql<{ image: string | null }>`select image from group_messages where id = ${data.id} and group_id = ${data.thread.id}`
-        : await sql<{ image: string | null }>`
-            select image from messages
-            where id = ${data.id} and (from_id = ${context.userId} or to_id = ${context.userId})
-          `;
+    const group = data.thread.kind === "group";
+    const rows = group
+      ? await sql<{ image: string | null; kind: string }>`select image, kind from group_messages where id = ${data.id} and group_id = ${data.thread.id}`
+      : await sql<{ image: string | null; kind: string }>`
+          select image, kind from messages
+          where id = ${data.id} and (from_id = ${context.userId} or to_id = ${context.userId})
+        `;
     const image = rows[0]?.image;
     if (!image) throw new Error("That photo isn't in the chat.");
-    return { image };
+    // Still in the database: over to R2 now that it's being looked at.
+    const { moveRow } = await import("@/lib/file-chores.server");
+    const stored = await moveRow(sql, { table: group ? "group_messages" : "messages", a: data.id }, image, rows[0]?.kind === "voice" ? "voice" : "chat");
+    return { image: await (await import("@/lib/files.server")).serveFile(stored, data.link) };
   });
 
 /** Your own message: gone for everyone. Someone else's: hidden for you. */
@@ -807,9 +823,10 @@ export const deleteMessage = createServerFn({ method: "POST" })
     const sql = await openThread(context.userId, data.thread);
     const mine =
       data.thread.kind === "group"
-        ? await sql<{ id: string }>`delete from group_messages where id = ${data.id} and from_id = ${context.userId} returning id`
-        : await sql<{ id: string }>`delete from messages where id = ${data.id} and from_id = ${context.userId} returning id`;
+        ? await sql<{ id: string; image: string | null }>`delete from group_messages where id = ${data.id} and from_id = ${context.userId} returning id, image`
+        : await sql<{ id: string; image: string | null }>`delete from messages where id = ${data.id} and from_id = ${context.userId} returning id, image`;
     if (mine.length) {
+      await (await import("@/lib/files.server")).dropFiles(mine.map((row) => row.image));
       await sql`delete from message_hidden where message_id = ${data.id}`;
       await sql`delete from message_reactions where message_id = ${data.id}`;
       await sql`delete from thread_pins where message_id = ${data.id}`;
@@ -1227,17 +1244,17 @@ export const sendMessage = sendToThread;
 
 export const loadMessagePhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => parseMessageId((input as { id?: unknown } | null)?.id))
-  .handler(async ({ context, data: id }) => {
+  .validator((input: unknown) => ({ id: parseMessageId((input as { id?: unknown } | null)?.id), link: (input as { link?: unknown } | null)?.link === true }))
+  .handler(async ({ context, data }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const rows = await sql<{ image: string | null }>`
       select image from messages
-      where id = ${id} and (from_id = ${context.userId} or to_id = ${context.userId})
+      where id = ${data.id} and (from_id = ${context.userId} or to_id = ${context.userId})
     `;
     const image = rows[0]?.image;
     if (!image) throw new Error("That photo isn't in the chat.");
-    return { image };
+    return { image: await (await import("@/lib/files.server")).serveFile(image, data.link) };
   });
 
 /** Vote in a poll (choice -1 takes your vote back). Returns the poll as it stands. */

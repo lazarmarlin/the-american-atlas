@@ -1,5 +1,6 @@
 import { ArrowDownUp, Search } from "lucide-react";
 import { ScreenHeader } from "@/components/screen-header";
+import { getFile } from "@/lib/file-get";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { matchPlace, readPhotoFile, tripFor, type RecordingTrip } from "@/lib/photo-file";
 import { loadParkShapes, matchPark, choosePhotoPlace } from "@/lib/park-photo";
@@ -969,7 +970,7 @@ export function PhotosPanel({
           return;
         }
       }
-      setFull(await photoImage(photo.id, () => loadPhoto({ data: photo.id }).then((row) => row.image)));
+      setFull(await photoImage(photo.id, () => getFile((link) => loadPhoto({ data: { id: photo.id, link } }))));
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't open that photo.");
     }
@@ -1315,7 +1316,7 @@ export function PhotoViewer({
     setNote(null);
     void (async () => {
       try {
-        const image = await photoImage(photo.id, () => loadPhoto({ data: photo.id }).then((row) => row.image));
+        const image = await photoImage(photo.id, () => getFile((link) => loadPhoto({ data: { id: photo.id, link } })));
         if (live) setFull(image);
       } catch (err) {
         if (live) setNote(err instanceof Error ? err.message : "Couldn't open that photo.");

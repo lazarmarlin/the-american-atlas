@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ScreenHeader } from "@/components/screen-header";
+import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
 import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, sendToThread, setThreadPin, toggleReaction, type BoardItem, type ChatDay, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
@@ -758,8 +759,8 @@ export function ChatThread({
   function view(message: ChatMessage) {
     setMenu(null);
     setViewing({ id: message.id, thumb: message.thumb, image: null });
-    loadThreadPhoto({ data: { thread, id: message.id } })
-      .then((row) => setViewing((cur) => (cur?.id === message.id ? { ...cur, image: row.image } : cur)))
+    getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }))
+      .then((image) => setViewing((cur) => (cur?.id === message.id ? { ...cur, image } : cur)))
       .catch(() => setNote("Couldn't open that photo."));
   }
 
@@ -770,8 +771,8 @@ export function ChatThread({
     setMenu(null);
     setNote(null);
     try {
-      const loaded = await loadThreadPhoto({ data: { thread, id: message.id } });
-      await onAddToMap({ thumb: message.thumb, image: loaded.image, lat: message.lat, lon: message.lon, takenAt: message.takenAt }, place);
+      const image = await getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }));
+      await onAddToMap({ thumb: message.thumb, image, lat: message.lat, lon: message.lon, takenAt: message.takenAt }, place);
       setNote(`Added to ${place.name}. It stays private until you share it.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't add that photo.");
@@ -1461,8 +1462,8 @@ export function ChatThread({
                   onClick={() => {
                     const target = menu;
                     setMenu(null);
-                    loadThreadPhoto({ data: { thread, id: target.id } })
-                      .then((loaded) => savePhoto(loaded.image || target.thumb))
+                    getFile((link) => loadThreadPhoto({ data: { thread, id: target.id, link } }))
+                      .then((image) => savePhoto(image || target.thumb))
                       .then(setNote)
                       .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
                   }}
@@ -1597,8 +1598,7 @@ function VoiceNote({ thread, id, seconds, local }: { thread: Thread; id: string;
     let url = src;
     if (!url) {
       try {
-        const loaded = await loadThreadPhoto({ data: { thread, id } });
-        url = loaded.image;
+        url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
         setSrc(url);
       } catch {
         return;
@@ -2433,7 +2433,7 @@ function ChatImage({ thread, meId, id, thumb }: { thread: Thread; meId: string; 
     let dead = false;
     const load = async () => {
       const saved = await cachedPhoto(meId, id);
-      const image = saved ?? (await loadThreadPhoto({ data: { thread, id } }).then((row) => row.image).catch(() => null));
+      const image = saved ?? (await getFile((link) => loadThreadPhoto({ data: { thread, id, link } })).catch(() => null));
       if (!image || dead) return;
       sharpCache.set(id, image);
       if (!saved) void cachePhoto(meId, id, image);

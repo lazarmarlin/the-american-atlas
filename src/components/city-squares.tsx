@@ -157,10 +157,10 @@ export function squareFeatures(state: SquaresState): GeoJSON.Feature[] | null {
   if (held && held.squares.length && held.squares.length <= 40)
     for (const n of held.squares) {
       const [lat, lon] = squareCenter(grid, n);
-      out.push({ type: "Feature", properties: { s: "target", c: MINE, name: cardById(state.holding[state.me].card)?.name ?? "" }, geometry: { type: "Point", coordinates: [lon, lat] } });
+      out.push({ type: "Feature", properties: { s: "target", c: MINE, card: state.holding[state.me].card, name: cardById(state.holding[state.me].card)?.name ?? "" }, geometry: { type: "Point", coordinates: [lon, lat] } });
     }
   // Where your card can send you.
-  for (const [, name, lat, lon] of state.holding[state.me]?.targets ?? []) out.push({ type: "Feature", properties: { s: "target", c: MINE, name }, geometry: { type: "Point", coordinates: [lon, lat] } });
+  for (const [, name, lat, lon] of state.holding[state.me]?.targets ?? []) out.push({ type: "Feature", properties: { s: "target", c: MINE, card: state.holding[state.me]?.card ?? "", name }, geometry: { type: "Point", coordinates: [lon, lat] } });
   return out;
 }
 

@@ -15,10 +15,11 @@ import { loadTowns } from "@/lib/towns-overlay";
 import { youMarkerImage } from "@/lib/you-marker";
 import { heading, speedMph, turnBetween, zoomForSpeed } from "@/lib/motion";
 import { makeCuller, type Box } from "@/lib/map-cull";
-import { drawSpotIcon, SPOT_LOOKS } from "@/lib/spot-icons";
+import { drawCardToken, drawSpotIcon, SPOT_LOOKS } from "@/lib/spot-icons";
+import { SQUARE_CARDS } from "@/lib/square-cards";
 
 /** Layers only the game map shows. */
-const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-grid", "game-next", "game-target-ring", "game-spots"];
+const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-grid", "game-next", "game-target-ring", "game-spots", "game-target-icon"];
 /** The atlas's layers the game map hides (the squares' own atlas look too: the game draws its own). */
 const ATLAS_LAYERS = [
   "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
@@ -880,6 +881,26 @@ export function AtlasMap({
           },
           paint: { "text-color": "#fbf8f0", "text-halo-color": "#06080b", "text-halo-width": 1.4 },
         });
+        // Where the card you're holding can send you: the card's own drawing, in its pulsing ring.
+        map.addLayer({
+          id: "game-target-icon",
+          type: "symbol",
+          source: "city-squares",
+          filter: ["all", ["==", ["get", "s"], "target"], ["has", "card"]],
+          layout: {
+            ...GAME,
+            "icon-image": ["concat", "card-", ["get", "card"]],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 0.9, 17, 1.15],
+            "icon-allow-overlap": true,
+            "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
+            "text-size": 11,
+            "text-offset": [0, 1.9],
+            "text-anchor": "top",
+            "text-optional": true,
+            "text-font": ["Noto Sans Regular"],
+          },
+          paint: { "text-color": "#fbf8f0", "text-halo-color": "#06080b", "text-halo-width": 1.4 },
+        });
         map.addLayer({
           id: "route-halo",
           type: "line",
@@ -1547,6 +1568,13 @@ export function AtlasMap({
       const id = `spot-${look}`;
       if (!map.hasImage(id)) {
         const image = drawSpotIcon(look);
+        if (image) map.addImage(id, image, { pixelRatio: 2 });
+      }
+    }
+    for (const card of SQUARE_CARDS) {
+      const id = `card-${card.id}`;
+      if (!map.hasImage(id)) {
+        const image = drawCardToken(card.id);
         if (image) map.addImage(id, image, { pixelRatio: 2 });
       }
     }

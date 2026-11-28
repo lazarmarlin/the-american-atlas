@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { getFile } from "@/lib/file-get";
 import { BadgeIcon } from "@/components/badge-icon";
 import {
   friendTrail,
@@ -579,8 +580,8 @@ export function FriendsPanel({
                       onClick={() => {
                         if (!openId) return;
                         setBigShot({ id: photo.id, image: null, thumb: photo.thumb });
-                        loadFriendPhoto({ data: { friendId: openId, id: photo.id } })
-                          .then((row) => setBigShot((cur) => (cur?.id === photo.id ? { ...cur, image: row.image } : cur)))
+                        getFile((link) => loadFriendPhoto({ data: { friendId: openId, id: photo.id, link } }))
+                          .then((image) => setBigShot((cur) => (cur?.id === photo.id ? { ...cur, image } : cur)))
                           .catch(() => setBigShot(null));
                       }}
                       className="block w-full"
