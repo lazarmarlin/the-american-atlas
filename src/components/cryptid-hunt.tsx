@@ -45,6 +45,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [mine, setMine] = useState<Specimen[] | null>(null);
+  const [mapping, setMapping] = useState(false);
   useBackClose(onClose, !guide && !caught);
 
   // High-accuracy location only while the hunt is open.
@@ -99,32 +100,61 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     let live = true;
     let tries = 0;
     let timer = 0;
-    const ask = () => {
-      const left = wanted.split(",").filter((t) => !spotCache.has(t));
-      if (!left.length) return;
-      import("@/lib/hunt")
-        .then(({ loadHuntSpots }) => loadHuntSpots({ data: { tiles: left } }))
-        .then(({ spots: got, why }) => {
-          if (!live) return;
-          for (const [t, spots] of Object.entries(got)) if (spots) spotCache.set(t, spots);
-          setTiles((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(got).filter(([, v]) => v)) }));
-          const reasons = [...new Set(Object.values(why))];
-          // Say what's wrong once it's more than a hiccup ("Looking up this area…" is no problem).
-          const problems = reasons.filter((r) => !r.startsWith("Looking up"));
-          setNote(problems.length && tries >= 1 ? problems.join(" · ") : null);
-          // Some still being looked up: ask again shortly.
-          if (Object.values(got).some((v) => v == null) && tries++ < 30) timer = window.setTimeout(ask, reasons.length ? 6_000 : 3_000);
-        })
-        .catch((err) => {
-          if (!live) return;
-          const msg = err instanceof Error ? err.message : String(err);
-          if (tries++ < 30) {
-            setNote(tries > 1 ? `Still looking for hunt spots… (${msg.slice(0, 120)})` : "Still looking for hunt spots…");
-            timer = window.setTimeout(ask, 8_000);
-          } else setNote(`Couldn't load hunt spots: ${msg.slice(0, 160)}`);
-        });
+    const got = (tile: string, spots: HuntSpot[]) => {
+      spotCache.set(tile, spots);
+      setTiles((cur) => ({ ...cur, [tile]: spots }));
     };
-    ask();
+    const ask = async () => {
+      const left = wanted.split(",").filter((t) => !spotCache.has(t));
+      if (!left.length || !live) return;
+      try {
+        const { huntTiles, finishHuntTile } = await import("@/lib/hunt");
+        const phone = await import("@/lib/hunt-phone");
+        const plan = await huntTiles({ data: { tiles: left } });
+        if (!live) return;
+        let waiting = false;
+        let problem: string | null = null;
+        // Areas already mapped: straight from R2.
+        await Promise.all(
+          Object.entries(plan.tiles).map(async ([tile, step]) => {
+            if ("url" in step) {
+              try {
+                got(tile, await phone.downloadTile(step.url));
+              } catch (err) {
+                problem = err instanceof Error ? err.message : "Couldn't download an area.";
+                waiting = true;
+              }
+            } else if ("wait" in step) waiting = true;
+          }),
+        );
+        // A new area: this phone maps it (asks overpass.ch, uploads to R2, the server checks it).
+        for (const [tile, step] of Object.entries(plan.tiles)) {
+          if (!("lookup" in step) || !plan.overpass || !live) continue;
+          setMapping(true);
+          try {
+            const spots = await phone.lookUpTile(tile, plan.overpass);
+            await phone.uploadTile(step.lookup.upload, spots);
+            await finishHuntTile({ data: { tile, up: step.lookup.up } });
+            got(tile, spots);
+          } catch (err) {
+            problem = err instanceof Error ? err.message : "Couldn't map this area.";
+            await finishHuntTile({ data: { tile, up: step.lookup.up, failed: problem } }).catch(() => undefined);
+            waiting = true;
+          } finally {
+            if (live) setMapping(false);
+          }
+        }
+        if (!live) return;
+        setNote(problem);
+        if ((waiting || wanted.split(",").some((t) => !spotCache.has(t))) && tries++ < 40) timer = window.setTimeout(() => void ask(), problem ? 8_000 : 3_000);
+      } catch (err) {
+        if (!live) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setNote(`Couldn't get hunt spots: ${msg.slice(0, 160)}`);
+        if (tries++ < 40) timer = window.setTimeout(() => void ask(), 8_000);
+      }
+    };
+    void ask();
     return () => {
       live = false;
       window.clearTimeout(timer);
@@ -197,7 +227,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   let status: string;
   if (error) status = error;
   else if (!fix) status = "Finding you…";
-  else if (loading) status = "Looking for hunt spots around you (the first time in an area takes a moment)…";
+  else if (mapping) status = "Mapping this area for the first time…";
+  else if (loading) status = "Looking for hunt spots around you…";
   else if (tooFast) status = "Slow down: no hunting above 15 mph.";
   else if (here) status = "Something's here…";
   else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
