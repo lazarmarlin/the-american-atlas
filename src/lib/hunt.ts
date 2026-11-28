@@ -29,7 +29,7 @@ const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
 const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"];
 /** An area's spots are kept a month (for everyone), then looked up again. A lookup in progress holds the area 50 seconds. */
 const KEEP_MS = 30 * 86_400_000;
-const HOLD_MS = 50_000;
+const HOLD_MS = 55_000;
 
 /** Where an area's spots are kept on R2. */
 const tileKey = (tile: string) => `hunt/tiles/${HUNT_TILE_ZOOM}/${tile}.json`;
@@ -99,7 +99,8 @@ async function lookUp(sql: Sql, tile: string): Promise<{ key: string | null; why
       import("@/lib/hunt-osm"),
       import("@/lib/files.server"),
     ]);
-    const spots = spotsFromOverpass(tile, await askOverpass(huntQuery(tile), "cryptid hunt"));
+    // At most 50 seconds for all the tries (a server call may run 60).
+    const spots = spotsFromOverpass(tile, await askOverpass(huntQuery(tile), "cryptid hunt", 50_000));
     const key = tileKey(tile);
     await writeText(key, JSON.stringify(spots));
     await sql`update cryptid_spots set file_key = ${key}, spots_n = ${spots.length}, looked_at = now(), error = null, tried_at = null where tile = ${tile}`;
@@ -145,7 +146,18 @@ export const huntSpots = createServerFn({ method: "POST" })
         continue;
       }
       lookedUp = true;
-      const got = await lookUp(sql, tile);
+      // Answer within about 8 seconds whatever happens: a slower lookup carries on
+      // after the answer and is saved for the next ask.
+      const job = lookUp(sql, tile);
+      const late = Symbol("late");
+      const got = await Promise.race([job, new Promise<typeof late>((done) => setTimeout(() => done(late), 8_000))]);
+      if (got === late) {
+        const { waitUntil } = await import("@vercel/functions");
+        waitUntil(job.catch(() => undefined));
+        links[tile] = row?.file_key ? await linkTo(row.file_key) : null;
+        if (!links[tile]) why[tile] = "Looking up this area…";
+        continue;
+      }
       const key = got.key ?? row?.file_key ?? null;
       links[tile] = key ? await linkTo(key) : null;
       if (!links[tile] && got.why) why[tile] = got.why;
