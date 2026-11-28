@@ -5,7 +5,20 @@
  * Nothing within 500 feet of a school.
  */
 import { feetBetween, huntTileBox, type HuntKind, type HuntSpot } from "@/lib/cryptids";
-import { overpassEndpoints } from "@/lib/spots.server";
+import { env } from "@/lib/env.server";
+
+/**
+ * overpass.ch only (with the server secret OVERPASS_KEY in the path, its
+ * documented form). No public Overpass servers for the hunt.
+ */
+function huntEndpoint(): { url: string; host: string } {
+  // Tests point this at a stand-in.
+  const only = env("OVERPASS_URL");
+  if (only) return { url: only, host: "stand-in" };
+  const key = env("OVERPASS_KEY");
+  if (!key) throw new Error("The server has no OVERPASS_KEY secret, so it can't ask overpass.ch.");
+  return { url: `https://api.overpass.ch/v1/${encodeURIComponent(key)}/interpreter`, host: "overpass.ch" };
+}
 
 const ASKS: [HuntKind | "school", string, number][] = [
   ["woods", 'nwr["highway"="trailhead"];nwr["tourism"="picnic_site"]', 400],
@@ -37,30 +50,28 @@ function kindOf(t: Record<string, string>): HuntKind | "school" | null {
 export async function lookUpHuntSpots(tile: string): Promise<HuntSpot[]> {
   const [s, w, n, e] = huntTileBox(tile).map((v) => Math.round(v * 1e5) / 1e5);
   const query = `[out:json][timeout:20][bbox:${s},${w},${n},${e}];` + ASKS.map(([, stmt, max]) => stmt.split(";").map((part) => `${part};out center tags ${max};`).join("")).join("");
-  let elements: Element[] | null = null;
-  let last = "";
-  // A server call can't run long: about 22 seconds for all the tries together.
-  const deadline = Date.now() + 22_000;
-  for (const ep of overpassEndpoints()) {
-    if (Date.now() > deadline - 3_000) break;
-    try {
-      const res = await fetch(ep.url, {
-        method: "POST",
-        body: new URLSearchParams({ data: query }),
-        headers: { "User-Agent": "TheAmericanAtlas/1.0 (cryptid hunt)", ...ep.headers },
-        signal: AbortSignal.timeout(Math.max(3_000, deadline - Date.now())),
-      });
-      const text = await res.text();
-      if (!res.ok) throw new Error(`${res.status}`);
-      const json = JSON.parse(text) as { elements?: Element[]; remark?: string };
-      if (!json.elements) throw new Error(json.remark ?? "no elements");
-      elements = json.elements;
-      break;
-    } catch (err) {
-      last = String((err as Error)?.message ?? err);
-    }
+  const ep = huntEndpoint();
+  let elements: Element[];
+  try {
+    const res = await fetch(ep.url, {
+      method: "POST",
+      body: new URLSearchParams({ data: query }),
+      headers: { "User-Agent": "TheAmericanAtlas/1.0 (cryptid hunt)" },
+      // A server call can't run long.
+      signal: AbortSignal.timeout(22_000),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${res.status} ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)}`);
+    const json = JSON.parse(text) as { elements?: Element[]; remark?: string };
+    if (!json.elements) throw new Error(json.remark ?? "no elements");
+    // A query that ran out of time still answers 200, with a remark and what it got so far.
+    if (json.remark && /timed out|out of memory/i.test(json.remark)) throw new Error(json.remark.slice(0, 120));
+    elements = json.elements;
+  } catch (err) {
+    const e = err as Error;
+    const why = e?.name === "TimeoutError" || e?.name === "AbortError" ? "timed out" : String(e?.message ?? err).slice(0, 140);
+    throw new Error(`${ep.host}: ${why}`);
   }
-  if (!elements) throw new Error(`Couldn't reach OpenStreetMap (${last})`);
   const schools: [number, number][] = [];
   const spots: HuntSpot[] = [];
   const seen = new Set<string>();
