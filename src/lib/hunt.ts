@@ -121,9 +121,12 @@ async function lookUp(sql: Sql, tile: string): Promise<{ key: string | null; why
 export const huntSpots = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const tiles = ((input ?? {}) as { tiles?: unknown }).tiles;
+    const row = (input ?? {}) as { tiles?: unknown; missing?: unknown };
+    const tiles = row.tiles;
     if (!Array.isArray(tiles) || !tiles.length || tiles.length > 5) throw new Error("Unknown areas");
-    return { tiles: tiles.map(String).filter((t) => TILE_RE.test(t)).slice(0, 5) };
+    // Areas whose file the phone couldn't find on R2: looked up again.
+    const missing = Array.isArray(row.missing) ? row.missing.map(String).filter((t) => TILE_RE.test(t)).slice(0, 5) : [];
+    return { tiles: tiles.map(String).filter((t) => TILE_RE.test(t)).slice(0, 5), missing };
   })
   .handler(async ({ data }): Promise<{ links: Record<string, string | null>; why: Record<string, string> }> => {
     const sql = await openSql();
@@ -134,14 +137,14 @@ export const huntSpots = createServerFn({ method: "POST" })
     let lookedUp = false;
     for (const tile of data.tiles) {
       const row = await tileRow(sql, tile);
-      const fresh = row?.file_key && row.looked != null && Date.now() - Number(row.looked) < KEEP_MS;
+      const fresh = row?.file_key && row.looked != null && Date.now() - Number(row.looked) < KEEP_MS && !data.missing.includes(tile);
       if (fresh) {
         links[tile] = await linkTo(row.file_key!);
         continue;
       }
       const busy = row?.tried != null && Date.now() - Number(row.tried) < HOLD_MS;
       if (lookedUp || busy) {
-        links[tile] = row?.file_key ? await linkTo(row.file_key) : null;
+        links[tile] = row?.file_key && !data.missing.includes(tile) ? await linkTo(row.file_key) : null;
         if (!links[tile]) why[tile] = busy ? "Looking up this area…" : "Next area after this one…";
         continue;
       }
@@ -154,11 +157,11 @@ export const huntSpots = createServerFn({ method: "POST" })
       if (got === late) {
         const { waitUntil } = await import("@vercel/functions");
         waitUntil(job.catch(() => undefined));
-        links[tile] = row?.file_key ? await linkTo(row.file_key) : null;
+        links[tile] = row?.file_key && !data.missing.includes(tile) ? await linkTo(row.file_key) : null;
         if (!links[tile]) why[tile] = "Looking up this area…";
         continue;
       }
-      const key = got.key ?? row?.file_key ?? null;
+      const key = got.key ?? (data.missing.includes(tile) ? null : (row?.file_key ?? null));
       links[tile] = key ? await linkTo(key) : null;
       if (!links[tile] && got.why) why[tile] = got.why;
     }

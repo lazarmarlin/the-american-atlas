@@ -100,6 +100,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     let live = true;
     let tries = 0;
     let timer = 0;
+    const missing = new Set<string>();
     const got = (tile: string, spots: HuntSpot[]) => {
       spotCache.set(tile, spots);
       setTiles((cur) => ({ ...cur, [tile]: spots }));
@@ -109,7 +110,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       if (!left.length || !live) return;
       try {
         const { huntSpots } = await import("@/lib/hunt");
-        const { links, why } = await huntSpots({ data: { tiles: left } });
+        const { links, why } = await huntSpots({ data: { tiles: left, missing: [...missing].filter((t) => left.includes(t)) } });
+        for (const t of left) missing.delete(t);
         if (!live) return;
         let problem: string | null = null;
         // Each area's spots straight from its file on R2.
@@ -118,6 +120,11 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             if (!url) return;
             try {
               const res = await fetch(url);
+              // The file's gone from R2: ask for the area to be looked up again.
+              if (res.status === 404) {
+                missing.add(tile);
+                return;
+              }
               if (!res.ok) throw new Error(`Couldn't download the area (${res.status})`);
               const list = (await res.json()) as unknown;
               got(tile, Array.isArray(list) ? (list as HuntSpot[]) : []);
