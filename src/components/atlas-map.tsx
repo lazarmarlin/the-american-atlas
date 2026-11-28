@@ -14,7 +14,6 @@ import { displayLine, type GhostLines } from "@/lib/ghost-trail";
 import { loadTowns } from "@/lib/towns-overlay";
 import { youMarkerImage } from "@/lib/you-marker";
 import { heading, speedMph, turnBetween, zoomForSpeed } from "@/lib/motion";
-import { makeCuller, type Box } from "@/lib/map-cull";
 import { drawCardToken, drawSpotIcon, SPOT_LOOKS } from "@/lib/spot-icons";
 import { SQUARE_CARDS } from "@/lib/square-cards";
 
@@ -27,8 +26,6 @@ const ATLAS_LAYERS = [
   "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops",
 ];
 
-/** Re-cut the big sets to the view as it moves (off: it made the map stutter; see the culler below). */
-const CULLING = false;
 import { seenAgo } from "@/lib/live-share";
 import type { Feature } from "geojson";
 
@@ -54,11 +51,6 @@ function avatarScale(zoom: number) {
 const SHRINK_MIN = 0.5;
 /** And if they'd still overlap at that size, they're nudged apart ("o", in icon units). */
 const NUDGE = ["coalesce", ["get", "o"], ["literal", [0, 0]]] as unknown as [number, number];
-
-function viewBox(map: MlMap): Box {
-  const b = map.getBounds();
-  return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-}
 
 const LOCATE_SVG =
   '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="atlas-locate-dot" cx="12" cy="12" r="3" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
@@ -430,21 +422,17 @@ export function AtlasMap({
   const keepView = useRef(false);
   const [ready, setReady] = useState(false);
   const overlaysLoaded = useRef(new Set<string>());
-  // Places, roads, a state's catalog and town outlines: only what's in or near the view goes to the map (src/lib/map-cull.ts).
-  // Culling is off: re-sending the sets as the view moved made the map stutter, and MapLibre
-  // already skips drawing what's off screen. (makeCuller with Infinity hands over every set whole.)
-  const culler = useRef(makeCuller(1, Infinity));
-  const showCulled = (map: MlMap, id: string, features?: Feature[]) => {
-    if (features) culler.current.set(id, features);
-    if (!culler.current.area()) culler.current.view(viewBox(map));
-    (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: culler.current.pick(id) });
+  // Places, roads, a state's catalog, town outlines and squares go to the map whole: MapLibre
+  // already skips drawing what's off screen.
+  const showSet = (map: MlMap, id: string, features: Feature[]) => {
+    (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
   };
   /** Download the town outlines once (for the town layer or a selected town's outline). */
   const ensureTowns = (map: MlMap) => {
     if (overlaysLoaded.current.has("towns")) return;
     overlaysLoaded.current.add("towns");
     void loadTowns()
-      .then((towns) => showCulled(map, "towns", towns.features as Feature[]))
+      .then((towns) => showSet(map, "towns", towns.features as Feature[]))
       .catch(() => overlaysLoaded.current.delete("towns"));
   };
   const [countiesReady, setCountiesReady] = useState(false);
@@ -1380,8 +1368,8 @@ export function AtlasMap({
     const map = mapRef.current;
     if (!ready || !map) return;
     const shown = preview && !marks.some((mark) => mark.id === preview.id) ? [...marks, preview] : marks;
-    showCulled(map, "routes", lineFeatures(shown));
-    showCulled(map, "places", dotFeatures(shown));
+    showSet(map, "routes", lineFeatures(shown));
+    showSet(map, "places", dotFeatures(shown));
 
     const accent = tokenColor("--color-accent", "#e23d2b");
     const ink = tokenColor("--color-ink", "#f3f0e6");
@@ -1500,51 +1488,16 @@ export function AtlasMap({
     if (!ready || !map) return;
     const roads = offers.filter((item) => isLine(item));
     const places = offers.filter((item) => !isLine(item));
-    showCulled(map, "offers", offerLineFeatures(roads));
-    showCulled(map, "offer-places", offerDotFeatures(places));
+    showSet(map, "offers", offerLineFeatures(roads));
+    showSet(map, "offer-places", offerDotFeatures(places));
   }, [offers, ready]);
 
-  // The view moved out of the culled area (or zoomed well in): hand the map what's near the new
-  // view, once the map has settled (not mid-drag, which made it stutter). Only during a long glide
-  // that leaves the area altogether is it done on the way, and then at most twice a second.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!ready || !map || !CULLING) return;
-    let settle = 0;
-    let last = 0;
-    const recull = () => {
-      settle = 0;
-      if (!culler.current.view(viewBox(map))) return;
-      for (const id of culler.current.ids()) {
-        const features = culler.current.fresh(id);
-        if (features) (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-      }
-    };
-    const onEnd = () => {
-      window.clearTimeout(settle);
-      settle = window.setTimeout(recull, 120);
-    };
-    const onMove = () => {
-      const now = performance.now();
-      if (now - last < 500 || !culler.current.outside(viewBox(map))) return;
-      last = now;
-      recull();
-    };
-    map.on("moveend", onEnd);
-    map.on("move", onMove);
-    return () => {
-      map.off("moveend", onEnd);
-      map.off("move", onMove);
-      window.clearTimeout(settle);
-    };
-  }, [ready]);
-
-  // A City squares game on the map (culled like the other big sets: a big city at the tiny size is thousands of squares).
+  // A City squares game on the map.
   const filledBefore = useRef<Set<number> | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    showCulled(map, "city-squares", squares ?? []);
+    showSet(map, "city-squares", squares ?? []);
     // Squares that just filled light up for a moment (on the game map).
     const now = new Set<number>();
     for (const f of squares ?? []) if (f.properties?.s === "filled" || f.properties?.s === "walled") now.add(Number(f.id));

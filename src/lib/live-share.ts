@@ -13,9 +13,6 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import type { PackedPoint } from "@/lib/ghost-sync";
 
 export const MAX_LIVE_FRIENDS = 3;
-export const LIVE_STALE_MS = 3 * 60 * 1000;
-/** How long a friend's last location stays on your map after it stops updating. */
-export const LAST_SEEN_HOURS = 24;
 /** How much of your trail friends you share with see (whatever your own map keeps). */
 export const LIVE_SHARE_HOURS = 12;
 const MAX_POINTS = 600;

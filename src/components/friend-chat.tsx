@@ -3,7 +3,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, sendToThread, setThreadPin, toggleReaction, type BoardItem, type ChatDay, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
+import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
 import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
@@ -1746,126 +1746,6 @@ function bubblePaint(mine: boolean, look: ChatLook): CSSProperties | undefined {
   const base = color || (mine ? "#262a22" : "#1c1f18");
   const painted = withAlpha(base, fade);
   return { backgroundColor: painted, borderColor: painted };
-}
-
-const BUBBLE_COLORS = ["#243044", "#1c3d36", "#1e3a5f", "#3a2748", "#4a2430", "#3d3218", "#16383a", "#3a2a22"];
-
-function bubbleKey(meId: string, thread: Thread) {
-  return `atlas.bubble.${meId}.${thread.kind}.${thread.id}`;
-}
-
-export function readBubble(meId: string, thread: Thread) {
-  try {
-    const value = localStorage.getItem(bubbleKey(meId, thread)) ?? "";
-    return /^#[0-9a-fA-F]{6}$/.test(value) ? value : "";
-  } catch {
-    return "";
-  }
-}
-
-function writeBubble(meId: string, thread: Thread, color: string) {
-  try {
-    const key = bubbleKey(meId, thread);
-    if (color) localStorage.setItem(key, color);
-    else localStorage.removeItem(key);
-  } catch {
-    /* this phone keeps the default */
-  }
-}
-
-/** Their bubble color, on this phone only. The swatches, without a screen of their own. */
-export function TheirBubbles({
-  meId,
-  thread,
-  name,
-  color,
-  onChange,
-}: {
-  meId: string;
-  thread: Thread;
-  name: string;
-  color: string;
-  onChange: (color: string) => void;
-}) {
-  const pick = (next: string) => {
-    const color = /^#[0-9a-fA-F]{6}$/.test(next) ? next : "";
-    writeBubble(meId, thread, color);
-    onChange(color);
-  };
-  return (
-    <div>
-      <p className="font-serif text-2xl leading-tight">Their bubbles</p>
-      <p className="mt-1 text-sm text-muted">Only on this phone. {name} still sees the usual bubbles.</p>
-      <div className="mt-4 flex justify-start">
-        <div
-          className="max-w-[70%] rounded-2xl rounded-bl-md border border-line px-3 py-2 text-[15px]"
-          style={color ? { backgroundColor: color, borderColor: color } : undefined}
-        >
-          Like this
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          aria-label="Default"
-          aria-pressed={!color}
-          onClick={() => pick("")}
-          className={"h-11 rounded-full border px-3 text-sm " + (!color ? "border-ink bg-elevated" : "border-line")}
-        >
-          Default
-        </button>
-        {BUBBLE_COLORS.map((swatch) => (
-          <button
-            key={swatch}
-            type="button"
-            aria-label={swatch}
-            aria-pressed={color.toLowerCase() === swatch}
-            onClick={() => pick(swatch)}
-            className={"size-11 rounded-full border-2 " + (color.toLowerCase() === swatch ? "border-ink" : "border-transparent")}
-            style={{ backgroundColor: swatch }}
-          />
-        ))}
-        <label className="relative grid size-11 cursor-pointer place-items-center overflow-hidden rounded-full border border-line text-xs text-muted">
-          +
-          <input
-            type="color"
-            aria-label="Custom color"
-            value={color || "#243044"}
-            onChange={(event) => pick(event.target.value)}
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
-
-/** Their bubble color, on this phone only. */
-function BubbleSettings({
-  meId,
-  thread,
-  name,
-  color,
-  onClose,
-  onChange,
-}: {
-  meId: string;
-  thread: Thread;
-  name: string;
-  color: string;
-  onClose: () => void;
-  onChange: (color: string) => void;
-}) {
-  useBackClose(onClose);
-  return createPortal(
-    <div role="dialog" aria-label="Chat settings" className="screen-top fixed inset-0 z-[70] flex flex-col bg-bg">
-      <ScreenHeader title="Settings" onBack={onClose} backLabel="Back to the chat" />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <TheirBubbles meId={meId} thread={thread} name={name} color={color} onChange={onChange} />
-      </div>
-    </div>,
-    document.body,
-  );
 }
 
 export type ChatAction = { label: string; onClick: () => void; danger?: boolean };

@@ -274,13 +274,6 @@ function reservationState(
   return inside[0]?.abbr || hit.st;
 }
 
-export function queueNativeFixes(fixes: Fix[]) {
-  if (typeof localStorage === "undefined") return;
-  const current = readNativeFixes();
-  const next = [...current, ...fixes].slice(-200);
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
-}
-
 export function takeNativeFixes(): Fix[] {
   if (typeof localStorage === "undefined") return [];
   const fixes = readNativeFixes();

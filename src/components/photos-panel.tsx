@@ -8,7 +8,7 @@ import { deletePhoto, loadPhoto, savePhoto, setPhotoAudience, type PhotoAudience
 import { listFriends } from "@/lib/friends";
 import { canScanLibrary, forgetAdded, lastScanAt, loadLibraryPhoto, rememberAdded, scanAllowed, scanLibrary, skipSuggested } from "@/lib/photo-scan";
 import { nativeApp } from "@/lib/native";
-import { deleteLocalPhoto, getLocalPhoto, listLocalPhotos, photoImage, markUploaded, saveLocalPhoto, setLocalShared, type LocalPhoto } from "@/lib/photo-local";
+import { deleteLocalPhoto, listLocalPhotos, photoImage, markUploaded, saveLocalPhoto, setLocalShared, type LocalPhoto } from "@/lib/photo-local";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 
 /** A phone photo as a JPEG data URL under `limit` characters, trying lower quality if needed. */
@@ -913,7 +913,6 @@ export function PhotosPanel({
     };
     vv?.addEventListener("resize", again);
     return () => vv?.removeEventListener("resize", again);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searching]);
   const [open, setOpen] = useState<PhotoInfo | null>(null);
   const [sharing, setSharing] = useState(false);

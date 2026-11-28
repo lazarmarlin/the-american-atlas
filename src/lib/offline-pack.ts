@@ -24,7 +24,7 @@ function savedReady() {
 async function saveFile(cache: Cache, path: string, signal: AbortSignal, force: boolean) {
   if (!force) {
     const saved = await readAtlasFile(path);
-    if (saved && /^[\[{]/.test(saved.trimStart())) return true;
+    if (saved && /^[[{]/.test(saved.trimStart())) return true;
   }
   const url = force ? `${path}?fresh=${Date.now()}` : path;
   const res = await fetch(url, { signal, cache: force ? "no-store" : "default" });

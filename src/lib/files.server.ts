@@ -46,11 +46,6 @@ export function filesOn() {
   return r2() != null;
 }
 
-/** For tests: read the secrets again. */
-export function resetFiles() {
-  setup = undefined;
-}
-
 export function isRef(value: string | null | undefined): value is string {
   return typeof value === "string" && value.startsWith(REF);
 }

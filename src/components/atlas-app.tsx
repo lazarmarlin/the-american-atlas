@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
-import { Award, Car, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleParking, CirclePlus, Compass, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Award, Car, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCurrentUser, useCurrentUserState } from "@/lib/auth/use-current-user";
 import {
   loadMeta,
@@ -25,7 +25,7 @@ import { sendToThread } from "@/lib/messages";
 import { type Trip, type TripStop } from "@/lib/trips";
 import { fallbackBlurb, lookupPlace, mapsUrl, type PlaceBlurb } from "@/lib/place-info";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
-import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, closestPlace, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
+import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
 import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracking";
 import { startChatChecks, useChat } from "@/lib/chat-store";
@@ -114,7 +114,6 @@ import {
   vaultRemoveMark,
   vaultRenameTrip,
   vaultSaveMark,
-  vaultSaveProfile,
   vaultTripStop,
   vaultVisits,
 } from "@/lib/vault";
@@ -580,26 +579,10 @@ function AtlasShell() {
     };
   }, [user?.id, boardsOpen]);
   const [boardFocus, setBoardFocus] = useState<string | null>(null);
-  /** The map's bottom buttons tucked away behind the arrow (remembered on this phone). */
-  const [toolsTucked, setToolsTucked] = useState(() => {
-    try {
-      return localStorage.getItem("atlas.tools-tucked") === "1";
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem("atlas.tools-tucked", toolsTucked ? "1" : "0");
-    } catch {
-      /* not remembered, then */
-    }
-  }, [toolsTucked]);
   const [driving, setDriving] = useState(false);
   const [hereOpen, setHereOpen] = useState(false);
   const [shareDay, setShareDay] = useState<string | null>(null);
   const [mph, setMph] = useState<number | null>(null);
-  const [sideways, setSideways] = useState(true);
   const speedSample = useRef<{ lat: number; lon: number; t: number } | null>(null);
   /** A trip's recap on screen (right after it ends, or opened from the trips list). */
   const [recapTrip, setRecapTrip] = useState<{ id: string; justEnded: boolean } | null>(null);
@@ -1218,19 +1201,9 @@ function AtlasShell() {
   }, [driving]);
 
   useEffect(() => {
-    if (!driving) {
-      setMph(null);
-      speedSample.current = null;
-      return;
-    }
-    const read = () => setSideways(window.innerWidth > window.innerHeight);
-    read();
-    window.addEventListener("resize", read);
-    window.addEventListener("orientationchange", read);
-    return () => {
-      window.removeEventListener("resize", read);
-      window.removeEventListener("orientationchange", read);
-    };
+    if (driving) return;
+    setMph(null);
+    speedSample.current = null;
   }, [driving]);
 
   // Speed, heading and map zoom from the last minute of fixes (src/lib/motion.ts).
@@ -1378,7 +1351,6 @@ function AtlasShell() {
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driving, tracker]);
   const aheadAt = useRef<{ lat: number; lon: number; t: number } | null>(null);
   const aheadSaid = useRef(new Set<string>());
@@ -3113,10 +3085,9 @@ function AtlasShell() {
         ) : null}
         {!driving ? (
           <>
-        {/* A friend's live trail. Tucking the map buttons away hides it too; otherwise
-            it shrinks after a few seconds, and a tap shows it in full again.
+        {/* A friend's live trail: it shrinks after a few seconds, and a tap shows it in full again.
             (The next new county isn't a chip any more: it took too much room. Drive mode still shows it.) */}
-        {!toolsTucked && (friendLive || friendLines.length) ? (
+        {friendLive || friendLines.length ? (
           <div className="flex max-w-full items-center gap-1.5">
             {friendLive || friendLines.length ? (
               <button
@@ -3154,75 +3125,6 @@ function AtlasShell() {
           </>
         ) : null}
           </div>
-          {!driving && !tabsOn ? (
-            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-              <button
-                type="button"
-                onClick={() => setToolsTucked(!toolsTucked)}
-                aria-label={toolsTucked ? "Show the map buttons" : "Tuck the map buttons away"}
-                aria-expanded={!toolsTucked}
-                className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface/95 px-2.5 shadow-sm backdrop-blur-sm"
-              >
-                {toolsTucked ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
-                {toolsTucked ? (
-                  <>
-                    <span className={"ghost-dot size-2 rounded-full " + (locating ? "is-live" : "opacity-60")} style={{ background: ghostColor }} />
-                    {locating && liveViewers.length ? <span className="size-2 animate-pulse rounded-full bg-accent" /> : null}
-                  </>
-                ) : null}
-              </button>
-              {!toolsTucked ? (
-                <>
-          <button
-            type="button"
-            aria-expanded={ghostOpen}
-            onClick={() => {
-              if (!ghostOpen && sheet > 8) setSheet(8);
-              setGhostOpen(!ghostOpen);
-            }}
-            aria-label={
-              locating && liveViewers.length
-                ? `Ghost trail. Sharing your location with ${liveViewers.length} ${liveViewers.length === 1 ? "friend" : "friends"}.`
-                : undefined
-            }
-            className={
-              "flex h-11 shrink-0 items-center gap-2 rounded-full border bg-surface/95 px-3 text-sm shadow-sm backdrop-blur-sm " +
-              (locating && liveViewers.length ? "border-accent/60" : "border-line")
-            }
-          >
-            {/* Sharing live: the same button (it opens the same panel) says so, saving a button's width. */}
-            {locating && liveViewers.length ? (
-              <>
-                <span className="size-2 animate-pulse rounded-full bg-accent" />
-                Live to {liveViewers.length}
-              </>
-            ) : (
-              <>
-                <span className={"ghost-dot size-2 rounded-full " + (locating ? "is-live" : "opacity-60")} style={{ background: ghostColor }} />
-                Ghost trail
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setGhostOpen(false);
-              setMailOpen(false);
-              setSheet(8);
-              setDriving(true);
-              void ensureTracking();
-            }}
-            className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 text-sm shadow-sm backdrop-blur-sm"
-          >
-            <Car className="size-4" />
-            {/* On a narrow phone the row only fits with Drive as just its icon. */}
-            <span className="max-[370px]:sr-only">Drive</span>
-          </button>
-          {/* Boards and Messages are on the tab bar now (Chats, Boards). */}
-                </>
-              ) : null}
-            </div>
-          ) : null}
           {tabsOn && user?.id ? (
             // One row along the bottom: Ghost trail and Drive, then friends' faces (the zoom buttons sit beside it).
             <div className="pointer-events-auto max-w-[calc(100%-3.25rem)]">
