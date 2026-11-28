@@ -75,6 +75,7 @@
     "lightningcss": "^1.28.0",
     "lucide-react": "^0.510.0",
     "maplibre-gl": "^6.19.0",
+    "mediabunny": "^1.66.5",
     "nitro": "3.0.260610-beta",
     "patch-package": "^8.0.1",
     "pg": "^8.16.3",

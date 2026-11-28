@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { createPortal } from "react-dom";
 import { ArrowLeft, Images, MapPin, MapPinOff, RefreshCw, Send, Smile, Sparkles, Type, X } from "lucide-react";
 import { StickerArt, StickerTray } from "@/components/chat-stickers";
-import { allowCamera } from "@/lib/mic";
+import { allowCamera, allowMic } from "@/lib/mic";
 import { useSettings } from "@/lib/atlas-settings";
 import { enhancePhoto } from "@/lib/photo-enhance";
 import { pushBack } from "@/lib/sheet-back";
@@ -51,6 +51,7 @@ export function ChatCamera({
   sendLabel = "Send",
   onClose,
   onSend,
+  onSendVideo,
 }: {
   /** Your map avatar, for the "you" stickers. */
   icon: string;
@@ -61,6 +62,8 @@ export function ChatCamera({
   sendLabel?: string;
   onClose: () => void;
   onSend: (file: File, withPlace: boolean) => Promise<void> | void;
+  /** With this, the camera records videos too (a Photo / Video switch). */
+  onSendVideo?: (file: File) => Promise<void> | void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -100,6 +103,14 @@ export function ChatCamera({
   const captionBox = useRef<HTMLInputElement>(null);
   /** A tap that only puts a chosen sticker down doesn't start a caption too. */
   const hadChosen = useRef(false);
+  // Video: the switch, a recording under way (and how long so far), and the clip once it's done.
+  const [mode, setMode] = useState<"photo" | "video">("photo");
+  const [recording, setRecording] = useState<{ at: number } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [clip, setClip] = useState<{ url: string; file: File } | null>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const recordAudio = useRef<MediaStream | null>(null);
+  const pickVideo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const node = box.current;
@@ -116,17 +127,19 @@ export function ChatCamera({
     () =>
       pushBack(() => {
         if (tray) setTray(false);
+        else if (recording) stopRecording();
+        else if (clip) dropClip();
         else if (shot) retake();
         else onClose();
         return true;
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tray, shot],
+    [tray, shot, clip, recording],
   );
 
-  // The camera runs only while there's no picture yet.
+  // The camera runs only while there's no picture (or video clip) yet.
   useEffect(() => {
-    if (shot) return;
+    if (shot || clip) return;
     let dead = false;
     setLive(false);
     setError(null);
@@ -230,12 +243,17 @@ export function ChatCamera({
       dead = true;
       stop();
     };
-  }, [facing, shot, attempt]);
+  }, [facing, shot, attempt, clip]);
 
   // How much of the zoom the camera does itself, and how much is a crop of the middle.
   const hwRange = hwOk && hwZoom.current ? hwZoom.current.max / hwZoom.current.min : 1;
+  // A video records what the camera sees, so its zoom is only the camera's own (no crop).
+  const maxZoom = mode === "video" ? Math.min(3, hwRange) : 3;
   const hwPart = Math.min(zoom, hwRange);
   const cropZoom = zoom / hwPart;
+  useEffect(() => {
+    if (zoom > maxZoom) setZoom(maxZoom);
+  }, [zoom, maxZoom]);
   useEffect(() => {
     const track = stream.current?.getVideoTracks()[0];
     const hw = hwZoom.current;
@@ -257,6 +275,102 @@ export function ChatCamera({
     const [a, b] = [...fingers.current.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
+
+  /** Up to a minute; it's shrunk on the phone before it's sent. */
+  const VIDEO_SECONDS = 60;
+
+  async function startRecording() {
+    const media = stream.current;
+    if (!media || recorder.current || typeof MediaRecorder === "undefined") {
+      setError("This phone can't record video here.");
+      return;
+    }
+    setError(null);
+    // Sound too, if the microphone's allowed (a silent video otherwise).
+    let audio: MediaStream | null = null;
+    try {
+      await allowMic();
+      audio = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch {
+      audio = null;
+    }
+    recordAudio.current = audio;
+    const both = new MediaStream([...media.getVideoTracks(), ...(audio?.getAudioTracks() ?? [])]);
+    const type = ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "";
+    const parts: Blob[] = [];
+    let rec: MediaRecorder;
+    try {
+      rec = new MediaRecorder(both, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 5_000_000, audioBitsPerSecond: 128_000 });
+    } catch {
+      audio?.getTracks().forEach((track) => track.stop());
+      setError("This phone can't record video here.");
+      return;
+    }
+    rec.ondataavailable = (event) => {
+      if (event.data.size) parts.push(event.data);
+    };
+    rec.onstop = () => {
+      recordAudio.current?.getTracks().forEach((track) => track.stop());
+      recordAudio.current = null;
+      recorder.current = null;
+      setRecording(null);
+      const mime = (rec.mimeType || type || "video/webm").split(";")[0]!;
+      const blob = new Blob(parts, { type: mime });
+      if (!blob.size) return;
+      const file = new File([blob], `atlas-${Date.now()}.${mime.includes("mp4") ? "mp4" : "webm"}`, { type: mime, lastModified: Date.now() });
+      setClip({ url: URL.createObjectURL(file), file });
+    };
+    recorder.current = rec;
+    rec.start(1000);
+    setElapsed(0);
+    setRecording({ at: Date.now() });
+  }
+
+  function stopRecording() {
+    const rec = recorder.current;
+    if (rec && rec.state !== "inactive") rec.stop();
+  }
+
+  function dropClip() {
+    if (clip) URL.revokeObjectURL(clip.url);
+    setClip(null);
+  }
+
+  async function sendClip() {
+    if (!clip || !onSendVideo) return;
+    setBusy(true);
+    try {
+      // Off it goes: shrinking and uploading carry on in the chat, with progress there.
+      void onSendVideo(clip.file);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // The recording's clock, and its end at a minute.
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(() => {
+      const s = (Date.now() - recording.at) / 1000;
+      setElapsed(s);
+      if (s >= VIDEO_SECONDS) stopRecording();
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+
+  // Closing mid-recording stops it (and the microphone).
+  useEffect(
+    () => () => {
+      if (recorder.current && recorder.current.state !== "inactive") {
+        recorder.current.ondataavailable = null;
+        recorder.current.onstop = null;
+        recorder.current.stop();
+      }
+      recordAudio.current?.getTracks().forEach((track) => track.stop());
+    },
+    [],
+  );
 
   function retake() {
     setShot(null);
@@ -459,7 +573,7 @@ export function ChatCamera({
           if (!fingers.current.has(event.pointerId)) return;
           fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
           const p = pinch.current;
-          if (p && fingers.current.size >= 2) setZoom(Math.max(1, Math.min(3, Math.round(p.z0 * (spread() / p.d0) * 10) / 10)));
+          if (p && fingers.current.size >= 2) setZoom(Math.max(1, Math.min(maxZoom, Math.round(p.z0 * (spread() / p.d0) * 10) / 10)));
         }}
         onPointerUp={(event) => {
           fingers.current.delete(event.pointerId);
@@ -472,7 +586,8 @@ export function ChatCamera({
           const last = lastTap.current;
           if (last && event.timeStamp - last.at < 350 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 60) {
             lastTap.current = null;
-            setFacing((f) => (f === "user" ? "environment" : "user"));
+            // (Not mid-recording: switching cameras would end the video.)
+            if (!recorder.current) setFacing((f) => (f === "user" ? "environment" : "user"));
           } else lastTap.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
         }}
         onPointerCancel={(event) => {
@@ -496,6 +611,15 @@ export function ChatCamera({
               filter: enhance ? "contrast(1.06) saturate(1.16) brightness(1.03)" : undefined,
             }}
           />
+        ) : null}
+        {clip ? <video src={clip.url} autoPlay loop playsInline className="absolute inset-0 size-full bg-black object-contain" aria-label="Your video" /> : null}
+        {recording ? (
+          <div className="safe-top pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-4">
+            <span className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-sm font-medium tabular-nums backdrop-blur-sm" aria-live="polite">
+              <span className="size-2.5 animate-pulse rounded-full bg-red-500" />
+              {Math.floor(elapsed / 60)}:{String(Math.floor(elapsed % 60)).padStart(2, "0")} / 1:00
+            </span>
+          </div>
         ) : null}
         {shot && rect ? (
           <>
@@ -584,9 +708,12 @@ export function ChatCamera({
             ))}
           </>
         ) : null}
-        {!shot && live ? (
-          <div className="absolute inset-x-0 bottom-4 flex justify-center gap-2" onPointerDown={(event) => event.stopPropagation()}>
-            {[1, 2, 3].map((step) => {
+        {!shot && !clip && live && maxZoom >= 2 ? (
+          <div
+            className={"absolute inset-x-0 flex justify-center gap-2 transition-[bottom] " + (onSendVideo && !recording ? "bottom-[3.75rem]" : "bottom-4")}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            {[1, 2, 3].filter((step) => step <= Math.max(1, Math.floor(maxZoom))).map((step) => {
               const near = zoom >= step - 0.5 && (step === 3 || zoom < step + 0.5);
               return (
                 <button
@@ -623,10 +750,12 @@ export function ChatCamera({
 
         {/* Top: close or retake on the left, the tools on the right. */}
         <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between p-3">
-          {shot ? (
-            <button type="button" aria-label="Retake" onClick={retake} className={round}>
+          {shot || clip ? (
+            <button type="button" aria-label="Retake" onClick={clip ? dropClip : retake} className={round}>
               <ArrowLeft className="size-5" />
             </button>
+          ) : recording ? (
+            <span />
           ) : (
             <button type="button" aria-label="Close the camera" onClick={onClose} className={round}>
               <X className="size-5" />
@@ -657,7 +786,7 @@ export function ChatCamera({
                 </button>
               ) : null}
             </div>
-          ) : (
+          ) : clip || recording ? null : (
             <div className="flex flex-col gap-2">
               <button type="button" aria-label="Flip the camera" onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))} className={round}>
                 <RefreshCw className="size-5" />
@@ -678,7 +807,54 @@ export function ChatCamera({
 
       {/* Bottom: gallery, the big button, and (after) send. */}
       <div className="safe-bottom relative flex h-28 shrink-0 items-center justify-center bg-black">
-        {!shot ? (
+        {/* Photo or Video, above the big button (a chat's camera, and the tab bar's). */}
+        {onSendVideo && !shot && !clip && !recording ? (
+          <div role="radiogroup" aria-label="Photo or video" className="absolute -top-11 left-1/2 flex -translate-x-1/2 rounded-full bg-black/55 p-1 text-[13px] font-medium backdrop-blur-sm">
+            {(["photo", "video"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                onClick={() => setMode(m)}
+                className={"h-8 rounded-full px-4 transition-colors " + (mode === m ? (m === "video" ? "bg-red-500 text-white" : "bg-white text-black") : "text-white/80")}
+              >
+                {m === "photo" ? "Photo" : "Video"}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {clip ? (
+          <>
+            <p className="absolute left-5 max-w-[45%] text-xs text-white/60">It's made smaller before it's sent</p>
+            <button type="button" disabled={busy} onClick={() => void sendClip()} className="absolute right-5 flex h-12 items-center gap-2 rounded-full bg-white pr-5 pl-4 text-[15px] font-semibold text-black disabled:opacity-60">
+              <Send className="size-4" />
+              {sendLabel}
+            </button>
+          </>
+        ) : !shot && mode === "video" ? (
+          <>
+            {recording ? null : (
+              <button type="button" aria-label="Pick a video" onClick={() => pickVideo.current?.click()} className="absolute left-6 grid size-12 place-items-center rounded-xl border border-white/30 text-white">
+                <Images className="size-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={recording ? "Stop recording" : "Record a video"}
+              disabled={!live}
+              onClick={() => (recording ? stopRecording() : void startRecording())}
+              className="relative grid size-[76px] place-items-center rounded-full border-[5px] border-white disabled:opacity-40 active:scale-95"
+            >
+              {recording ? (
+                <svg viewBox="0 0 76 76" className="absolute -inset-[5px] size-[76px] -rotate-90" aria-hidden="true">
+                  <circle cx="38" cy="38" r="35.5" fill="none" stroke="#ef4444" strokeWidth="5" strokeDasharray={`${(Math.min(1, elapsed / 60) * 223).toFixed(1)} 223`} />
+                </svg>
+              ) : null}
+              <span className={"bg-red-500 transition-all duration-200 " + (recording ? "size-7 rounded-md" : "size-[58px] rounded-full")} />
+            </button>
+          </>
+        ) : !shot ? (
           <>
             <button type="button" aria-label="Pick a photo" onClick={() => pick.current?.click()} className="absolute left-6 grid size-12 place-items-center rounded-xl border border-white/30 text-white">
               <Images className="size-5" />
@@ -709,6 +885,17 @@ export function ChatCamera({
           const file = event.target.files?.[0];
           event.target.value = "";
           if (file) picked(file, true);
+        }}
+      />
+      <input
+        ref={pickVideo}
+        type="file"
+        accept="video/*"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) setClip({ url: URL.createObjectURL(file), file });
         }}
       />
       <input

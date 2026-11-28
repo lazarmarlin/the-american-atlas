@@ -30,7 +30,7 @@ import { collectPassed, takeNativeFixes } from "@/lib/travel";
 import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracking";
 import { startChatChecks, useChat } from "@/lib/chat-store";
 import { onNotificationOpen } from "@/lib/message-watch";
-import { SendPlaceSheet, SendToSheet } from "@/components/chat-send";
+import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
 import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
 import { FriendFaces } from "@/components/friend-faces";
 import { ChatCamera } from "@/components/chat-camera";
@@ -553,6 +553,8 @@ function AtlasShell() {
     setSnapOpen(true);
   };
   const [snap, setSnap] = useState<{ image: string; thumb: string; lat: number | null; lon: number | null; takenAt: number } | null>(null);
+  /** A video from the tab bar's camera, waiting for who gets it. */
+  const [snapVideo, setSnapVideo] = useState<File | null>(null);
   /** Friends' faces showing along the bottom of the map (the zoom buttons sit above them). */
   const [facesCount, setFacesCount] = useState(0);
   /** Boards was opened from the tab bar (so it stops above it), not from a chat. */
@@ -4051,12 +4053,15 @@ function AtlasShell() {
             const picture = await chatPhotoData(file);
             setSnap({ ...picture, lat: withPlace && fix ? fix.lat : null, lon: withPlace && fix ? fix.lon : null, takenAt: Date.now() });
           }}
+          onSendVideo={(file) => setSnapVideo(file)}
         />
       ) : null}
+      {snapVideo ? <SendVideoSheet file={snapVideo} onClose={() => setSnapVideo(null)} /> : null}
       {snap ? (
         <SendToSheet
           label="Send the picture"
-          hint="Who gets it?"
+          hint={snap.lat != null ? "With where you took it." : undefined}
+          preview={snap.thumb}
           onClose={() => setSnap(null)}
           onSend={async (thread) => {
             const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;

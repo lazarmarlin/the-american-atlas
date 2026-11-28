@@ -21,7 +21,10 @@ import { Clock, Copy, Download, LogOut, Map as MapIcon, MapPinPlus, Maximize2, M
 import { TripSketch, tripDates } from "@/components/trip-recap";
 import { Images, ImageIcon, Settings } from "lucide-react";
 import { WallpaperScreen, wallpaperFor } from "@/components/chat-wallpaper";
-import { ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Plus, Route, Send, Vote } from "lucide-react";
+import { ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
+import { sendMedia, useUploads } from "@/lib/chat-media";
+import { openSentFile } from "@/lib/share-file";
 import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon, KIND_LOOK } from "@/components/board-ui";
@@ -61,6 +64,8 @@ function newId() {
 function blurb(row: ChatMessage) {
   if (row.kind === "photo") return "Photo";
   if (row.kind === "voice") return "Voice note";
+  if (row.kind === "video") return "Video";
+  if (row.kind === "file") return row.media?.name || "A file";
   if (row.kind === "link") return "Google Photos";
   if (row.kind === "place") return row.place?.name || "A place";
   if (row.kind === "trip") return row.trip?.name || "A trip";
@@ -174,6 +179,14 @@ export function ChatThread({
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // A video playing full screen, and a file being opened.
+  const [playing, setPlaying] = useState<{ id: string; thumb: string } | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  // Videos and files on their way (shrinking, uploading) in this chat.
+  const allUploads = useUploads((state) => state.list);
+  const uploadsHere = allUploads.filter((u) => u.thread.kind === thread.kind && u.thread.id === thread.id);
   const draftBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const box = draftBox.current;
@@ -237,7 +250,7 @@ export function ChatThread({
       }
       inFlight = true;
       const known = new Map((rowsRef.current ?? []).filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
-      listThread({ data: { thread, have: [...known.keys()] } })
+      listThread({ data: { thread, have: [...known.keys()], media: true } })
         .then((fresh) => {
           if (dead) return;
           shown = true;
@@ -447,6 +460,27 @@ export function ChatThread({
     clips.current.set(id, audio);
     const message = optimistic({ id, kind: "voice", body: String(seconds), thumb: "", lat: null, lon: null, takenAt: null, place: null });
     await deliver(message, { thread, id, kind: "voice", body: String(seconds), image: audio }, setNote);
+  }
+
+  /** A video (shrunk on the phone first) or a file (packed when it helps), uploaded straight to storage. */
+  async function sendMediaFile(file: File, kind: "video" | "file") {
+    setNote(null);
+    const result = await sendMedia(thread, file, kind, newId());
+    if (result === "sent") pullNow.current();
+  }
+
+  async function openFile(row: ChatMessage) {
+    if (opening) return;
+    setOpening(row.id);
+    setNote(null);
+    try {
+      const { image } = await loadThreadPhoto({ data: { thread, id: row.id, link: true } });
+      await openSentFile(image, row.media?.name ?? "file", row.media?.type ?? "", row.media?.gz === true);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't open that file.");
+    } finally {
+      setOpening(null);
+    }
   }
 
   async function sendSticker(sticker: StickerInfo) {
@@ -884,7 +918,7 @@ export function ChatThread({
                 className={
                   row.kind === "sticker"
                     ? "max-w-[78%] select-none " + textClass
-                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
+                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
                 }
                 style={row.kind === "sticker" ? undefined : bubblePaint(mine, look)}
               >
@@ -899,6 +933,8 @@ export function ChatThread({
                     <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
                   </button>
                 ) : null}
+                {row.kind === "video" ? <VideoBubble thumb={row.thumb} media={row.media} onPlay={() => setPlaying({ id: row.id, thumb: row.thumb })} /> : null}
+                {row.kind === "file" ? <FileBubble media={row.media} busy={opening === row.id} onOpen={() => void openFile(row)} /> : null}
                 {row.kind === "photo" && row.body ? <span className="mt-1 block text-sm">{row.body}</span> : null}
                 {row.kind === "photo" && row.lat != null ? <span className="mt-1 block text-xs text-faint">Has a location</span> : null}
                 {row.kind === "link" ? (
@@ -1092,6 +1128,10 @@ export function ChatThread({
             </div>
           );
         })}
+        {/* Videos and files on their way (shrinking, uploading): mine, at the bottom. */}
+        {uploadsHere.map((upload) => (
+          <UploadBubble key={upload.id} upload={upload} />
+        ))}
       </div>
       {here.length ? (
         <div className="pointer-events-none relative h-0">
@@ -1160,6 +1200,29 @@ export function ChatThread({
         >
           <Plus className="size-6" strokeWidth={1.75} />
         </button>
+        <input
+          ref={videoInput}
+          type="file"
+          accept="video/*"
+          className="sr-only"
+          aria-label="Pick a video"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void sendMediaFile(file, "video");
+          }}
+        />
+        <input
+          ref={fileInput}
+          type="file"
+          className="sr-only"
+          aria-label="Pick a file"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void sendMediaFile(file, file.type.startsWith("video/") ? "video" : "file");
+          }}
+        />
         <input
           ref={photoInput}
           type="file"
@@ -1250,8 +1313,10 @@ export function ChatThread({
           canPlace={Boolean(you)}
           onClose={() => setCameraOpen(false)}
           onSend={(file, withPlace) => sendPhoto(file, withPlace && you ? { lat: you.lat, lon: you.lon } : null, "")}
+          onSendVideo={(file) => sendMediaFile(file, "video")}
         />
       ) : null}
+      {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} onClose={() => setPlaying(null)} /> : null}
 
       {pollOpen ? (
         <Sheet label="Quick poll" onClose={() => setPollOpen(false)}>
@@ -1307,6 +1372,22 @@ export function ChatThread({
                   () => {
                     setAttach(false);
                     photoInput.current?.click();
+                  },
+                ],
+                [
+                  "Video",
+                  <Video key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    videoInput.current?.click();
+                  },
+                ],
+                [
+                  "File",
+                  <Paperclip key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    fileInput.current?.click();
                   },
                 ],
                 [
@@ -1478,6 +1559,42 @@ export function ChatThread({
                   }}
                 />
               </>
+            ) : null}
+            {menu.kind === "video" ? (
+              <>
+                <MenuRow
+                  icon={<Video className="size-[18px]" />}
+                  label="Play"
+                  onClick={() => {
+                    setPlaying(menu);
+                    setMenu(null);
+                  }}
+                />
+                <MenuRow
+                  icon={<Download className="size-[18px]" />}
+                  label="Save or share"
+                  onClick={() => {
+                    const target = menu;
+                    setMenu(null);
+                    const type = target.media?.type ?? "video/mp4";
+                    const name = `${(target.media?.name ?? "video").replace(/\.[a-z0-9]+$/i, "")}.${type.includes("webm") ? "webm" : "mp4"}`;
+                    loadThreadPhoto({ data: { thread, id: target.id, link: true } })
+                      .then(({ image }) => openSentFile(image, name, type, false))
+                      .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
+                  }}
+                />
+              </>
+            ) : null}
+            {menu.kind === "file" ? (
+              <MenuRow
+                icon={<Paperclip className="size-[18px]" />}
+                label="Open or share"
+                onClick={() => {
+                  const target = menu;
+                  setMenu(null);
+                  void openFile(target);
+                }}
+              />
             ) : null}
             {menu.kind === "place" && menu.place && onOpenPlace ? (
               <MenuRow
