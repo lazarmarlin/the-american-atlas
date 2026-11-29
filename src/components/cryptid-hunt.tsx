@@ -38,13 +38,17 @@ import {
   GEAR_WHERE,
   PICKUP_FEET,
   PICKUP_SECONDS,
-  foodAt,
+  SPECIAL_FOR,
   gearFor,
   gearWords,
+  isIngredient,
   pickupDay,
+  specialAt,
   type GearKind,
   type Supply,
 } from "@/lib/hunt-supplies";
+import { MIGRATION, type MigrationLeg } from "@/lib/cryptid-migration";
+import { COOK_MS, INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, INGREDIENT_WHERE, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 import { useBackClose } from "@/lib/sheet-back";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
@@ -354,8 +358,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
         const { pickUp } = await import("@/lib/hunt");
         const res = await pickUp({ data: { phase: "finish", supply: job.sup[0], tile: job.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
         if (res.bag) setBag(res.bag);
-        const item = res.item ?? "";
-        setNote(item.startsWith("gear:") ? `Got ${GEAR_NAMES[item.slice(5) as GearKind].toLowerCase()}.` : `Got ${item.slice(5).toLowerCase()} for bait.`);
+        setNote(`Got ${listWords((res.items ?? []).map(itemName))}.`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Couldn't pick it up.";
         if (/isn't on the map/.test(msg)) forgetTile(job.tile);
@@ -395,6 +398,23 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     }
   }
 
+  async function cook(food: string) {
+    setNote(null);
+    try {
+      const { cookBait } = await import("@/lib/hunt");
+      setBag(await cookBait({ data: { food } }));
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't cook that.");
+    }
+  }
+  // When the cooking's done: the bag again (the bait goes into it).
+  const readyAt = bag?.cooking?.readyAt;
+  useEffect(() => {
+    if (readyAt == null) return;
+    const t = window.setTimeout(refreshBag, Math.max(readyAt - Date.now() + 1500, 1000));
+    return () => window.clearTimeout(t);
+  }, [readyAt, refreshBag]);
+
   // Tracks on the map: a wide area a little off the spot, and a tighter one once you're close.
   // Gear and bait places nearby, and your bait out, as dots.
   useEffect(() => {
@@ -408,7 +428,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       }
       return { id: s.spot[0], kind: "tracks" as const, lat: area.lat, lon: area.lon, feet: area.feet };
     });
-    const dots: HuntMark[] = supplies.slice(0, 30).map((s) => ({ id: `sup:${s.sup[0]}`, kind: s.sup[1] === "food" ? ("food" as const) : ("gear" as const), lat: s.sup[3], lon: s.sup[4], feet: 0 }));
+    const dots: HuntMark[] = supplies.slice(0, 30).map((s) => ({ id: `sup:${s.sup[0]}`, kind: isIngredient(s.sup[1]) ? ("food" as const) : ("gear" as const), lat: s.sup[3], lon: s.sup[4], feet: 0 }));
     if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0 });
     onMarks([...tracks, ...dots]);
   }, [near, supplies, out, onMarks]);
@@ -523,7 +543,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           {supplyHere && !tooFast ? (
             <SupplyRow
               target={supplyHere}
-              food={supplyHere.sup[1] === "food" && huntStateOf ? foodAt(supplyHere.sup[0], huntStateOf(supplyHere.sup[3], supplyHere.sup[4]), day) : null}
+              special={isIngredient(supplyHere.sup[1]) && huntStateOf ? (specialAt(supplyHere.sup[0], huntStateOf(supplyHere.sup[3], supplyHere.sup[4]), day)?.special ?? null) : null}
               left={picking?.sup[0] === supplyHere.sup[0] ? Math.max(0, PICKUP_SECONDS - (clock - picking.startedAt) / 1000) : null}
               busy={Boolean(picking)}
               onPick={() => void startPick(supplyHere)}
@@ -561,14 +581,29 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           bag={bag}
           spotName={spotHere ? spotHere.spot[2] || HUNT_KIND_NAMES[spotHere.spot[1]] : null}
           out={out}
-          nearest={supplies.find((s) => s.sup[1] !== "food") ?? null}
+          nearest={supplies.find((s) => !isIngredient(s.sup[1])) ?? null}
           onSet={(food) => void setOut(food)}
+          onCook={(food) => void cook(food)}
           onClose={() => setBagOpen(false)}
         />
       ) : null}
       {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onClose={() => setGuide(false)} /> : null}
     </>
   );
+}
+
+/** A bag item ("gear:binoculars", "ing:flour", "spec:Blue crab") in words. */
+function itemName(item: string) {
+  const [kind, ...rest] = item.split(":");
+  const name = rest.join(":");
+  if (kind === "gear") return GEAR_NAMES[name as GearKind]?.toLowerCase() ?? name;
+  if (kind === "ing") return INGREDIENT_NAMES[name as Ingredient]?.toLowerCase() ?? name;
+  return name.toLowerCase();
+}
+
+/** "a, b and c" */
+function listWords(items: string[]) {
+  return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "nothing");
 }
 
 /** "Catch it", or the gear you're missing (it can't be caught without it). */
@@ -591,16 +626,17 @@ function CatchButton({ busy, need, missing, onCatch }: { busy: boolean; need: Ge
   );
 }
 
-/** Gear or bait to pick up where you're standing: 20 seconds, staying put. */
-function SupplyRow({ target, food, left, busy, onPick }: { target: { sup: Supply }; food: string | null; left: number | null; busy: boolean; onPick: () => void }) {
+/** Gear or an ingredient to pick up where you're standing: 20 seconds, staying put. */
+function SupplyRow({ target, special, left, busy, onPick }: { target: { sup: Supply }; special: string | null; left: number | null; busy: boolean; onPick: () => void }) {
   const sup = target.sup;
-  const isFood = sup[1] === "food";
-  const title = isFood ? (food ? `${food} (bait)` : "Bait") : GEAR_NAMES[sup[1] as GearKind];
+  const kind = sup[1];
+  const isFood = isIngredient(kind);
+  const title = isIngredient(kind) ? [INGREDIENT_NAMES[kind], special].filter(Boolean).join(" + ") : GEAR_NAMES[kind];
   const where = sup[5] ? `${sup[2] ? `${sup[2]} · ` : ""}from ${sup[5]}` : sup[2] || (isFood ? "A place to eat" : "Right here");
   return (
     <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
       <span className="grid size-14 shrink-0 place-items-center rounded-full text-2xl" style={{ background: isFood ? "#b4530922" : "#0f766e22" }} aria-hidden>
-        {isFood ? "🥧" : GEAR_GLYPHS[sup[1] as GearKind]}
+        {isIngredient(kind) ? INGREDIENT_GLYPHS[kind] : GEAR_GLYPHS[kind]}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px] font-medium">{title}</p>
@@ -630,6 +666,7 @@ function BagSheet({
   out,
   nearest,
   onSet,
+  onCook,
   onClose,
 }: {
   bag: HuntBag | null;
@@ -637,9 +674,24 @@ function BagSheet({
   out: HuntBag["out"];
   nearest: { sup: Supply; feet: number } | null;
   onSet: (food: string) => void;
+  onCook: (food: string) => void;
   onClose: () => void;
 }) {
   useBackClose(onClose);
+  // A clock for the cooking countdown.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!bag?.cooking) return;
+    const t = window.setInterval(() => setTick((n) => n + 1), 15_000);
+    return () => window.clearInterval(t);
+  }, [bag?.cooking]);
+  const have = (k: Ingredient) => bag?.ingredients[k] ?? 0;
+  const specials = Object.entries(bag?.specials ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
+  // Recipes worth showing: ones you have the specialty for, and the foods from anywhere.
+  const recipes = Object.entries(RECIPES)
+    .filter(([, r]) => (r.special ? (bag?.specials[r.special] ?? 0) > 0 : true))
+    .map(([food, r]) => ({ food, r, ready: Object.entries(r.needs).every(([k, n]) => have(k as Ingredient) >= n!) }))
+    .sort((a, b) => Number(b.ready) - Number(a.ready) || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food));
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
     <div role="dialog" aria-label="Your bag" className="fixed inset-0 z-[65] flex flex-col bg-bg">
@@ -675,9 +727,67 @@ function BagSheet({
           ) : null}
         </section>
         <section className="mt-6">
+          <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Pantry</h3>
+          <p className="mt-1 text-sm text-muted">Places to eat hand out an ingredient and a local specialty, once a day each. Cook them into bait.</p>
+          <ul className="mt-2 grid grid-cols-5 gap-1.5">
+            {INGREDIENTS.map((k) => (
+              <li key={k} className="flex flex-col items-center rounded-xl border border-line bg-surface px-1 py-2 text-center" title={INGREDIENT_WHERE[k]}>
+                <span className="text-xl" aria-hidden>
+                  {INGREDIENT_GLYPHS[k]}
+                </span>
+                <span className="mt-0.5 text-[11px] text-muted">{INGREDIENT_NAMES[k]}</span>
+                <span className={"text-base font-semibold tabular-nums " + (have(k) ? "" : "text-faint")}>{have(k)}</span>
+              </li>
+            ))}
+          </ul>
+          {specials.length ? (
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {specials.map(([name, n]) => (
+                <li key={name} className="rounded-full bg-elevated px-2.5 py-1 text-xs">
+                  {name} <span className="text-muted">×{n}</span>
+                  {SPECIAL_FOR.get(name) ? <span className="text-muted"> · for {SPECIAL_FOR.get(name)!.toLowerCase()}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+        <section className="mt-6">
+          <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Cook</h3>
+          <p className="mt-1 text-sm text-muted">Cooking takes {Math.round(COOK_MS / 60_000)} minutes, one dish at a time. Plan ahead.</p>
+          {bag?.cooking ? (
+            <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">
+              🍳 {bag.cooking.food} is cooking · ready in {Math.max(1, Math.ceil((bag.cooking.readyAt - Date.now()) / 60_000))} min
+            </p>
+          ) : null}
+          <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
+            {recipes.map(({ food, r, ready }) => (
+              <li key={food} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium">{food}</p>
+                  <p className="text-xs text-muted">
+                    {[
+                      ...(r.special ? [r.special] : []),
+                      ...Object.entries(r.needs).map(([k, n]) => {
+                        const short = have(k as Ingredient) < n!;
+                        return `${n! > 1 ? `${n} ` : ""}${INGREDIENT_NAMES[k as Ingredient].toLowerCase()}${short ? ` (have ${have(k as Ingredient)})` : ""}`;
+                      }),
+                    ].join(" + ")}
+                  </p>
+                </div>
+                {ready && !bag?.cooking ? (
+                  <button type="button" onClick={() => onCook(food)} className="h-10 shrink-0 rounded-full bg-accent px-3.5 text-sm font-semibold text-accent-ink">
+                    Cook
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted">Regional bait needs its local specialty: pick one up at a place to eat in that region.</p>
+        </section>
+        <section className="mt-6">
           <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Bait</h3>
           <p className="mt-1 text-sm text-muted">
-            Regional food from places to eat. Set it out at a hunt spot and something that eats it comes in about {Math.round(BAIT_ARRIVES_MS / 60_000)} minutes, then waits
+            Set it out at a hunt spot and something that eats it comes in about {Math.round(BAIT_ARRIVES_MS / 60_000)} minutes, then waits
             {` ${Math.round(BAIT_STAYS_MS / 3_600_000)}`} hours.
           </p>
           {out ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{out.food} is out at {out.spotName || HUNT_KIND_NAMES[out.spotKind]}. One bait out at a time.</p> : null}
@@ -704,7 +814,7 @@ function BagSheet({
               })}
             </ul>
           ) : (
-            <p className="mt-2 text-sm text-muted">No bait yet. Places to eat hand out their region's food, one a day each.</p>
+            <p className="mt-2 text-sm text-muted">No bait yet. Cook some from your pantry.</p>
           )}
         </section>
       </div>
@@ -883,6 +993,134 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
   );
 }
 
+type UsMap = { w: number; h: number; paths: Record<string, string>; centers: Record<string, [number, number]> };
+let usMapJob: Promise<UsMap | null> | null = null;
+/** The small US map, shipped with the app (scripts/gen-us-map.py). */
+function useUsMap() {
+  const [map, setMap] = useState<UsMap | null>(null);
+  useEffect(() => {
+    usMapJob ??= fetch("/hunt-usmap.json")
+      .then((r) => (r.ok ? (r.json() as Promise<UsMap>) : null))
+      .catch(() => null);
+    let live = true;
+    void usMapJob.then((m) => {
+      if (live) setMap(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return map;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** [12, 1, 2] → "Dec–Feb"; [10] → "Oct". */
+function monthSpan(months: number[]) {
+  if (!months.length) return "";
+  // Start where the run begins (after a gap), so Dec–Feb reads across the new year.
+  const set = new Set(months);
+  const start = months.find((m) => !set.has(m === 1 ? 12 : m - 1)) ?? months[0]!;
+  let end = start;
+  while (set.has(end === 12 ? 1 : end + 1) && (end === 12 ? 1 : end + 1) !== start) end = end === 12 ? 1 : end + 1;
+  return start === end ? MONTHS[start - 1]! : `${MONTHS[start - 1]}–${MONTHS[end - 1]}`;
+}
+
+/** Where a regional creature lives and where it travels, by month: home shaded, arrows out to each stop. */
+function MigrationMap({ creature }: { creature: Creature }) {
+  const map = useUsMap();
+  const home = creature.states ?? [];
+  const legs: MigrationLeg[] = (MIGRATION[creature.id] ?? []).filter((l) => l.months.length && l.states.length);
+  const note = MIGRATION[creature.id]?.find((l) => !l.months.length)?.note;
+  if (!home.length) return null;
+  const month = new Date().getUTCMonth() + 1;
+  const nowLeg = legs.find((l) => l.months.includes(month));
+  const mid = (states: string[]) => {
+    const pts = states.map((s) => map?.centers[s]).filter((p): p is [number, number] => Boolean(p));
+    if (!pts.length) return null;
+    return [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length] as [number, number];
+  };
+  const from = map ? mid(home) : null;
+  // A route that goes stop to stop (Route 66): arrows chain from one stop to the next.
+  const chain = legs.length > 2;
+  const arrows = map
+    ? legs
+        .map((leg, i) => {
+          const start = chain && i > 0 ? mid(legs[i - 1]!.states) : from;
+          const end = mid(leg.states);
+          return start && end ? { leg, start, end } : null;
+        })
+        .filter(Boolean)
+    : [];
+  const color = creature.color;
+  return (
+    <section className="mt-5" aria-label="Where it travels">
+      <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Where it travels</h3>
+      <div className="mt-2 overflow-hidden rounded-card border border-line" style={{ background: PAPER }}>
+        {map ? (
+          <svg viewBox={`80 20 ${map.w - 100} ${map.h - 20}`} className="block h-auto w-full" role="img" aria-label={`Map: home in ${home.join(", ")}${legs.length ? `; travels to ${legs.map((l) => l.states.join(", ")).join("; ")}` : ""}`}>
+            <defs>
+              <marker id={`arrow-${creature.id}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0,0L10,5L0,10z" fill={INK} />
+              </marker>
+            </defs>
+            {Object.entries(map.paths).map(([st, d]) => {
+              const isHome = home.includes(st);
+              const away = legs.some((l) => l.states.includes(st));
+              const here = (nowLeg ? nowLeg.states : home).includes(st);
+              return (
+                <path
+                  key={st}
+                  d={d}
+                  fill={isHome ? color : away ? `${color}55` : "#e9dfc8"}
+                  fillOpacity={isHome ? 0.85 : 1}
+                  stroke={here ? INK : "#b5a685"}
+                  strokeWidth={here ? 2.2 : 0.8}
+                />
+              );
+            })}
+            {arrows.map((a, i) => {
+              const { start, end, leg } = a!;
+              const dx = end[0] - start[0];
+              const dy = end[1] - start[1];
+              const len = Math.hypot(dx, dy) || 1;
+              // A gentle curve, bending to one side.
+              const cx = (start[0] + end[0]) / 2 - (dy / len) * Math.min(60, len * 0.25);
+              const cy = (start[1] + end[1]) / 2 + (dx / len) * Math.min(60, len * 0.25);
+              return (
+                <g key={i}>
+                  <path d={`M${start[0]},${start[1]}Q${cx},${cy} ${end[0]},${end[1]}`} fill="none" stroke={INK} strokeWidth={3} strokeDasharray="7 5" markerEnd={`url(#arrow-${creature.id})`} />
+                  <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" fontSize={32} fontWeight={700} fill={INK} stroke={PAPER} strokeWidth={8} paintOrder="stroke">
+                    {monthSpan(leg.months)}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        ) : (
+          <div className="grid h-40 place-items-center text-sm" style={{ color: INK }}>
+            Unfolding the map…
+          </div>
+        )}
+      </div>
+      <ul className="mt-2 space-y-1 text-sm">
+        <li>
+          <span className="inline-block size-3 rounded-sm align-middle" style={{ background: color }} aria-hidden /> <span className="font-medium">Home</span>
+          {legs.length ? ` · the rest of the year` : " · all year"}: {home.map((st) => STATE_NAMES[st] ?? st).join(", ")}
+        </li>
+        {legs.map((leg, i) => (
+          <li key={i}>
+            <span className="inline-block size-3 rounded-sm align-middle" style={{ background: `${color}55` }} aria-hidden /> <span className="font-medium">{monthSpan(leg.months)}</span>:{" "}
+            {leg.states.map((st) => STATE_NAMES[st] ?? st).join(", ")}
+            {leg.note ? <span className="text-muted"> · {leg.note}</span> : null}
+          </li>
+        ))}
+        {note ? <li className="text-muted">{note}</li> : null}
+        <li className="text-muted">Right now: {(nowLeg ? nowLeg.states : home).map((st) => STATE_NAMES[st] ?? st).join(", ")}.</li>
+      </ul>
+    </section>
+  );
+}
+
 function CreaturePage({ creature, specimens, onClose }: { creature: Creature; specimens: Specimen[]; onClose: () => void }) {
   useBackClose(onClose);
   const seen = specimens.length > 0;
@@ -929,6 +1167,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
             </>
           ) : null}
         </dl>
+        {creature.tier === "regional" && !creature.sacred ? <MigrationMap creature={creature} /> : null}
         {creature.sacred ? <p className="mt-3 text-xs text-muted">From {creature.tradition} tradition. Told here with respect; it can't be traded or released.</p> : null}
         {seen ? (
           <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p>

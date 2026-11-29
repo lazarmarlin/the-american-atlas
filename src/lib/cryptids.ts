@@ -11,6 +11,7 @@
 
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
 import { CATALOG } from "@/lib/cryptid-catalog";
+import { MIGRATION } from "@/lib/cryptid-migration";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
 
@@ -128,6 +129,16 @@ export function monthOk(months: number[] | undefined, ms: number) {
   return !months?.length || months.includes(new Date(ms).getUTCMonth() + 1);
 }
 
+/**
+ * Where a regional creature is this month: its home states, or the states it travels to in this
+ * part of the year (cryptid-migration.ts). Undefined: it's everywhere.
+ */
+export function statesNow(c: Creature, ms: number): string[] | undefined {
+  if (!c.states) return undefined;
+  const month = new Date(ms).getUTCMonth() + 1;
+  return MIGRATION[c.id]?.find((leg) => leg.months.includes(month))?.states ?? c.states;
+}
+
 export const WHEN_NAMES: Record<When, string> = { any: "Any time", day: "Daytime", dusk: "Dusk and dawn", evening: "Evenings (7–11pm)" };
 
 /** Spawns a spot gets: about a third of spots have something in a window. */
@@ -173,10 +184,11 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     let state: string | null | undefined;
     const fits = CREATURES.filter((c) => {
       if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
-      // Everywhere (commons, and the few regionals with no states), or only in its states.
-      if (!c.states) return true;
+      // Everywhere (commons, and the few regionals with no states), or only in its states (this month's, as it migrates).
+      const where = statesNow(c, now);
+      if (!where) return true;
       state ??= stateOf(spot[3], spot[4]);
-      return Boolean(state && c.states?.includes(state));
+      return Boolean(state && where.includes(state));
     });
     if (!fits.length) continue;
     const weights = fits.map((c) => (c.tier === "regional" ? 4 : 6));
