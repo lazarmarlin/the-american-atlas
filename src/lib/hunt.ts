@@ -266,6 +266,39 @@ export const catchCryptid = createServerFn({ method: "POST" })
     return rowToSpecimen(rows[0] as Record<string, unknown>);
   });
 
+/** The creature art on R2 (hunt/art/index.json, kept a few minutes). */
+let artIndex: { at: number; index: Record<string, string> } | null = null;
+
+export type ArtLinks = Record<string, { v: string; full: string; thumb: string }>;
+
+/**
+ * Creature drawings: for each creature that has one, its version and signed links (good for two
+ * days). Phones keep each version they load, so they only ask for links to new or changed ones.
+ */
+export const huntArt = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async (): Promise<{ art: ArtLinks }> => {
+    const { filesOn, linkTo, readText } = await import("@/lib/files.server");
+    if (!filesOn()) return { art: {} };
+    if (!artIndex || Date.now() - artIndex.at > 5 * 60_000) {
+      const text = await readText("hunt/art/index.json").catch(() => null);
+      let index: Record<string, string> = {};
+      try {
+        index = text ? (JSON.parse(text) as Record<string, string>) : {};
+      } catch {
+        index = {};
+      }
+      artIndex = { at: Date.now(), index };
+    }
+    const art: ArtLinks = {};
+    for (const [id, v] of Object.entries(artIndex.index)) {
+      if (!creatureById.has(id) || !/^[a-f0-9]{12}$/.test(v)) continue;
+      const [full, thumb] = await Promise.all([linkTo(`hunt/art/${id}.${v}.webp`), linkTo(`hunt/art/${id}.${v}-t.webp`)]);
+      art[id] = { v, full, thumb };
+    }
+    return { art };
+  });
+
 /** A lab catch (test app only): whatever creature was asked for, right where you are, marked as a test. */
 async function labCatch(userId: string, kind: string, lat: number, lon: number, county: string): Promise<Specimen> {
   const sql = await openSql();

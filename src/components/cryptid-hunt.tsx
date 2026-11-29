@@ -2,7 +2,7 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Footprints, Loader2, X } from "lucide-react";
 import {
@@ -25,6 +25,7 @@ import {
   type Spawn,
   type Specimen,
 } from "@/lib/cryptids";
+import { useCreatureArt } from "@/lib/cryptid-art";
 import { useBackClose } from "@/lib/sheet-back";
 import { STATE_NAMES } from "@/lib/state-names";
 
@@ -457,8 +458,39 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
   );
 }
 
-/** Placeholder creature art by body type (the real art comes from the art pass). Hidden: a silhouette. */
+/** The paper the drawings sit on. */
+const PAPER = "#f3e9d2";
+
+/**
+ * A creature's drawing (engraving, from R2, kept on the phone) on a paper card; the placeholder
+ * shape by body type until it has one. Hidden: a silhouette of either.
+ */
 export function CreatureArt({ creature, size, hidden = false, albino = false }: { creature: Creature; size: number; hidden?: boolean; albino?: boolean }) {
+  const art = useCreatureArt(creature.id, size > 72 ? "full" : "thumb");
+  if (art) {
+    if (hidden) {
+      // The drawing's outline, filled with the line color: a "???" that still hints at the shape.
+      const mask = { WebkitMaskImage: `url(${art})`, maskImage: `url(${art})`, WebkitMaskSize: "contain", maskSize: "contain", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat", WebkitMaskPosition: "center", maskPosition: "center" } as CSSProperties;
+      return (
+        <span aria-hidden="true" className="relative grid place-items-center" style={{ width: size, height: size }}>
+          <span className="absolute inset-[6%]" style={{ ...mask, background: "var(--color-line, #8a857a)" }} />
+          <span className="relative font-bold text-faint" style={{ fontSize: Math.max(12, size * 0.3) }}>?</span>
+        </span>
+      );
+    }
+    return (
+      <span aria-hidden="true" className="grid place-items-center overflow-hidden" style={{ width: size, height: size, background: PAPER, borderRadius: Math.round(size * 0.14) }}>
+        <img
+          src={art}
+          alt=""
+          draggable={false}
+          className="size-[92%] object-contain select-none"
+          // An albino: the same engraving, pale.
+          style={albino ? { filter: "grayscale(1) brightness(1.45) contrast(0.75)" } : undefined}
+        />
+      </span>
+    );
+  }
   const fill = hidden ? "var(--color-line, #8a857a)" : albino ? "#f1ede4" : creature.color;
   const eye = hidden ? "transparent" : creature.body === "winged" ? "#ff3b2f" : "#ffe58a";
   return (
