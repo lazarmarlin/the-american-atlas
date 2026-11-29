@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Creature } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
-import { OUTLINES } from "@/lib/cryptid-outlines";
+import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
@@ -96,72 +96,11 @@ function aimOf(alpha: number, beta: number, gamma: number) {
   return { heading, pitch };
 }
 
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("no image"));
-    img.src = src;
-  });
-}
 
-/** A dark silhouette of a picture (for creatures with only an outline so far). */
-function silhouette(img: HTMLImageElement, color = "#15120d") {
-  const c = document.createElement("canvas");
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
-  const ctx = c.getContext("2d")!;
-  ctx.drawImage(img, 0, 0);
-  ctx.globalCompositeOperation = "source-in";
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, c.width, c.height);
-  return c;
-}
 
-/** No drawing and no outline yet: a dark shape with eyes. */
-function blobShape() {
-  const c = document.createElement("canvas");
-  c.width = 200;
-  c.height = 300;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#15120d";
-  ctx.beginPath();
-  ctx.ellipse(100, 170, 70, 120, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(100, 60, 45, 50, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#e8d27a";
-  ctx.fillRect(80, 52, 10, 5);
-  ctx.fillRect(110, 52, 10, 5);
-  return c;
-}
 
-/** Tiles of film grain, cycled. */
-function grainTiles() {
-  return Array.from({ length: 4 }, () => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const ctx = c.getContext("2d")!;
-    const data = ctx.createImageData(64, 64);
-    for (let i = 0; i < data.data.length; i += 4) {
-      const v = Math.random() * 255;
-      data.data[i] = data.data[i + 1] = data.data[i + 2] = v;
-      data.data[i + 3] = 95;
-    }
-    ctx.putImageData(data, 0, 0);
-    return c;
-  });
-}
 
-/** "NOV 29 2026  2:20:05 PM", camcorder style. */
-function stampText(now = new Date()) {
-  const month = now.toLocaleString("en-US", { month: "short" }).toUpperCase();
-  const time = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
-  return `${month} ${now.getDate()} ${now.getFullYear()}  ${time}`;
-}
 
-type Sprite = HTMLImageElement | HTMLCanvasElement;
 
 /** The camera feed drawn to fill a box (cropped, like object-fit: cover). */
 function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number) {
@@ -226,17 +165,14 @@ export function CryptidCamera({
     void (async () => {
       let next: Sprite | null = null;
       if (art) next = await loadImage(art).catch(() => null);
-      if (!next && OUTLINES.has(creature.id)) {
-        const img = await loadImage(`/hunt-outlines/${creature.id}.webp`).catch(() => null);
-        if (img) next = silhouette(img);
-      }
+      if (!next) next = await outlineSprite(creature);
       if (live) sprite.current = next ?? sprite.current ?? blobShape();
     })();
     if (!sprite.current) sprite.current = blobShape();
     return () => {
       live = false;
     };
-  }, [art, creature.id]);
+  }, [art, creature]);
 
   // Where you're pointing (smoothed), and where it is.
   const aim = useRef({ heading: 0, pitch: 0, ready: false });
