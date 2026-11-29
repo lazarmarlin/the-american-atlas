@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Make the small US map Cryptid Hunt draws migration routes on: public/hunt-usmap.json, shipped
-with the app.
+Make the small US map Cryptid Hunt draws migration routes on: src/lib/hunt-usmap.json, built into
+the app (loaded with the creature page, no download).
 
   python3 scripts/gen-us-map.py
 
@@ -77,5 +77,6 @@ for f in geo["features"]:
 paths["PR"] = "M800,540L830,540L830,556L800,556Z"
 centers["PR"] = [815, 548]
 out = {"w": W, "h": H, "paths": paths, "centers": centers}
-(root / "public" / "hunt-usmap.json").write_text(json.dumps(out, separators=(",", ":")))
-print(f"{len(paths)} states, {(root / 'public' / 'hunt-usmap.json').stat().st_size // 1024} KB")
+dest = root / "src" / "lib" / "hunt-usmap.json"
+dest.write_text(json.dumps(out, separators=(",", ":")))
+print(f"{len(paths)} states, {dest.stat().st_size // 1024} KB")
