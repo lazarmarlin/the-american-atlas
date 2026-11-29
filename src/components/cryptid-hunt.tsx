@@ -26,6 +26,8 @@ import {
   type Specimen,
 } from "@/lib/cryptids";
 import { useBackClose } from "@/lib/sheet-back";
+import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
+import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
 
 export type HuntMark = { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number };
@@ -44,6 +46,45 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [caught, setCaught] = useState<Specimen | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** Strange Days: today's oddity (if any), and the clippings you've kept. */
+  const [strange, setStrange] = useState<StrangeToday | null>(null);
+  const [clipping, setClipping] = useState<StrangeDay | null>(null);
+  const [drift, setDrift] = useState<string | null>(null);
+  const [strangeBusy, setStrangeBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/strange")
+      .then(({ strangeToday }) => strangeToday({ data: { day: localDay() } }))
+      .then((state) => {
+        if (live) setStrange(state);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const strangeNow = strange?.today && !strange.done && (!strange.today.night || isNight()) ? STRANGE_DAYS.find((e) => e.id === strange.today?.id) ?? null : null;
+  // When it first shows: its glyph drifts across the screen for a few seconds.
+  const drifted = useRef(false);
+  useEffect(() => {
+    if (!strangeNow || drifted.current) return;
+    drifted.current = true;
+    setDrift(strangeNow.glyph);
+    const t = window.setTimeout(() => setDrift(null), 5200);
+    return () => window.clearTimeout(t);
+  }, [strangeNow]);
+  async function lookStrange(event: StrangeDay) {
+    setStrangeBusy(true);
+    try {
+      const { collectStrange } = await import("@/lib/strange");
+      setStrange(await collectStrange({ data: { day: localDay(), id: event.id } }));
+      setClipping(event);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't keep that clipping.");
+    } finally {
+      setStrangeBusy(false);
+    }
+  }
   const [mine, setMine] = useState<Specimen[] | null>(null);
   const [mapping, setMapping] = useState(false);
   useBackClose(onClose, !guide && !caught);
@@ -264,11 +305,34 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               </button>
             </div>
           ) : null}
+          {strangeNow ? (
+            <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: STRANGE_PAPER, color: INK }}>
+              <span className="grid size-11 shrink-0 place-items-center text-2xl" aria-hidden>
+                {strangeNow.glyph}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-serif text-[15px] font-semibold leading-tight">Something strange…</p>
+                <p className="text-xs leading-snug opacity-80">{strangeNow.see}</p>
+              </div>
+              <button
+                type="button"
+                disabled={strangeBusy}
+                onClick={() => void lookStrange(strangeNow)}
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold disabled:opacity-60"
+                style={{ background: INK, color: STRANGE_PAPER }}
+              >
+                {strangeBusy ? <Loader2 className="size-4 animate-spin" /> : null}
+                Take a look
+              </button>
+            </div>
+          ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
         </div>
       </div>
+      {drift ? <StrangeDrift glyph={drift} /> : null}
+      {clipping ? <ClippingCard event={clipping} count={strange?.clippings.find((c) => c.id === clipping.id)?.count ?? 1} onClose={() => setClipping(null)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
-      {guide ? <FieldGuide specimens={mine ?? []} onClose={() => setGuide(false)} /> : null}
+      {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onClose={() => setGuide(false)} /> : null}
     </>
   );
 }
@@ -358,9 +422,11 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
 }
 
 /** Every creature, silhouettes until seen; tap one for its stack, range and legend. */
-export function FieldGuide({ specimens, onClose }: { specimens: Specimen[]; onClose: () => void }) {
+export function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specimen[]; clippings?: Clipping[]; onClose: () => void }) {
   const [open, setOpen] = useState<Creature | null>(null);
-  useBackClose(onClose, !open);
+  const [reading, setReading] = useState<StrangeDay | null>(null);
+  useBackClose(onClose, !open && !reading);
+  const kept = new Map(clippings.map((c) => [c.id, c]));
   const byKind = useMemo(() => {
     const map = new Map<string, Specimen[]>();
     for (const s of specimens) map.set(s.kind, [...(map.get(s.kind) ?? []), s]);
@@ -404,7 +470,37 @@ export function FieldGuide({ specimens, onClose }: { specimens: Specimen[]; onCl
             </ul>
           </section>
         ))}
+        <section className="mt-6">
+          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
+            Clippings · {kept.size} of {STRANGE_DAYS.length}
+          </h3>
+          <p className="mt-0.5 text-xs text-faint">Strange things happen anywhere, now and then, and more often on their anniversaries.</p>
+          <ul className="mt-2 grid grid-cols-2 gap-2">
+            {STRANGE_DAYS.map((e) => {
+              const have = kept.get(e.id);
+              return (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    disabled={!have}
+                    onClick={() => setReading(e)}
+                    aria-label={have ? e.title : "Unknown clipping"}
+                    className="flex h-full min-h-20 w-full flex-col items-start gap-1 rounded-lg p-2.5 text-left disabled:opacity-100"
+                    style={have ? { background: STRANGE_PAPER, color: INK } : { border: "1px dashed var(--color-line, #8a857a)" }}
+                  >
+                    <span className="text-lg leading-none" aria-hidden>
+                      {have ? e.glyph : "📰"}
+                    </span>
+                    <span className={"font-serif text-sm leading-tight " + (have ? "font-semibold" : "text-faint")}>{have ? e.title : "???"}</span>
+                    <span className={"text-[11px] " + (have ? "opacity-70" : "text-faint")}>{have ? `${e.place}${have.count > 1 ? ` · ×${have.count}` : ""}` : e.month ? "Has a day of its own" : "Any day"}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       </div>
+      {reading ? <ClippingCard event={reading} count={kept.get(reading.id)?.count ?? 1} onClose={() => setReading(null)} /> : null}
       {open ? <CreaturePage creature={open} specimens={byKind.get(open.id) ?? []} onClose={() => setOpen(null)} /> : null}
     </div>,
     document.body,
@@ -484,6 +580,73 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
         ) : null}
       </div>
     </div>
+  );
+}
+
+const STRANGE_PAPER = "#f3e9d2";
+const INK = "#2a241c";
+
+/** The phone's date, as the server's Strange Days pick takes it. */
+function localDay(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+function isNight(now = new Date()) {
+  const h = now.getHours();
+  return h >= 19 || h < 5;
+}
+
+/** A Strange Day's glyph drifting across the screen for a few seconds. */
+function StrangeDrift({ glyph }: { glyph: string }) {
+  const bits = useMemo(
+    () => Array.from({ length: 14 }, (_, i) => ({ left: (i * 37 + 11) % 100, delay: (i * 0.29) % 2.4, size: 22 + ((i * 13) % 18), turn: ((i * 47) % 60) - 30 })),
+    [],
+  );
+  return createPortal(
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[60] overflow-hidden">
+      {bits.map((b, i) => (
+        <span
+          key={i}
+          className="absolute -top-12"
+          style={{ left: `${b.left}%`, fontSize: b.size, animation: `strange-fall 2.8s ease-in ${b.delay}s forwards`, ["--turn" as string]: `${b.turn}deg` }}
+        >
+          {glyph}
+        </span>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
+/** A newspaper clipping: what happened, where and when. */
+function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: number; onClose: () => void }) {
+  useBackClose(onClose);
+  const about = event.creature ? creatureById.get(event.creature) : undefined;
+  return createPortal(
+    <div role="dialog" aria-label={`Clipping: ${event.title}`} className="fixed inset-0 z-[72] grid place-items-center bg-black/55 p-5" onClick={onClose}>
+      <article
+        className="w-full max-w-sm animate-[pop_0.35s_ease-out] rounded-sm p-5 shadow-2xl"
+        style={{ background: STRANGE_PAPER, color: INK, transform: "rotate(-0.6deg)" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <p className="border-b-2 border-double pb-1 text-center font-serif text-[11px] font-semibold tracking-[0.25em] uppercase" style={{ borderColor: INK }}>
+          The Field Gazette
+        </p>
+        <div className="mt-3 text-center text-3xl" aria-hidden>
+          {event.glyph}
+        </div>
+        <h2 className="mt-2 text-center font-serif text-2xl leading-tight font-bold">{event.title}</h2>
+        <p className="mt-1 text-center text-xs tracking-wide uppercase opacity-70">
+          {event.place} · {event.when}
+        </p>
+        <p className="mt-3 font-serif text-[15px] leading-relaxed">{event.card}</p>
+        {about ? <p className="mt-3 text-sm italic opacity-80">Look for it in the field guide: {about.name}.</p> : null}
+        {count > 1 ? <p className="mt-2 text-xs opacity-60">You've seen this {count} times.</p> : null}
+        <button type="button" onClick={onClose} className="mt-4 h-11 w-full rounded-full text-[15px] font-semibold" style={{ background: INK, color: STRANGE_PAPER }}>
+          Into the scrapbook
+        </button>
+      </article>
+    </div>,
+    document.body,
   );
 }
 

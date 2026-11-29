@@ -141,6 +141,14 @@ export const listBadgeProgress = createServerFn({ method: "GET" })
     } catch {
       // Before the tables are there.
     }
+    // Strange Days clippings count toward the Cryptids group too.
+    try {
+      const { strangeBadges } = await import("@/lib/strange");
+      const kept = await sql<{ event_id: string }>`select distinct event_id from strange_clippings where user_id = ${context.userId}`;
+      if (kept.length) views.push(...strangeBadges(kept.map((row) => row.event_id)));
+    } catch {
+      // Before the table is there.
+    }
     const earnedIds = views.filter((badge) => badge.earned).map((badge) => badge.id);
     const existing = await sql<{ badge_id: string }>`
       select badge_id from earned_badges where user_id = ${context.userId}
