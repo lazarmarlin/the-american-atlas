@@ -44,37 +44,9 @@ function readSpots(value: unknown): HuntSpot[] {
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
-/**
- * The hunt's tables, made here too if the migration hasn't reached this
- * database (all "if not exists", so harmless when it has).
- */
-let tablesReady: Promise<void> | null = null;
-function ensureTables(sql: Sql) {
-  tablesReady ??= (async () => {
-    await sql`create table if not exists cryptid_spots (tile text primary key, spots jsonb, looked_at timestamptz, tried_at timestamptz)`;
-    await sql`alter table cryptid_spots add column if not exists error text`;
-    await sql`alter table cryptid_spots add column if not exists file_key text`;
-    await sql`alter table cryptid_spots add column if not exists spots_n integer`;
-    await sql`
-      create table if not exists cryptid_specimens (
-        id text primary key, user_id text not null, kind text not null, form text not null default 'normal',
-        spot_id text not null, spot_name text not null default '', spot_kind text not null default '',
-        state text not null default '', county text not null default '', lat double precision not null, lon double precision not null,
-        win integer not null, traits jsonb not null, notable jsonb, grade text, photo text, gifted_from text,
-        caught_at timestamptz not null default now(), unique (user_id, spot_id, win)
-      )`;
-  })().catch((err) => {
-    tablesReady = null;
-    throw err;
-  });
-  return tablesReady;
-}
-
 async function openSql() {
   const { getSql } = await import("@/lib/db");
-  const sql = await getSql();
-  await ensureTables(sql);
-  return sql;
+  return getSql();
 }
 
 type Row = { file_key: string | null; looked: number | null; tried: number | null; error: string | null };
@@ -191,6 +163,9 @@ function rowToSpecimen(row: Record<string, unknown>): Specimen {
     id: String(row.id),
     kind: String(row.kind),
     form: String(row.form ?? "normal"),
+    spotId: String(row.spot_id ?? ""),
+    win: Number(row.win),
+    ...(row.test === true ? { test: true } : {}),
     spotName: String(row.spot_name ?? ""),
     spotKind: String(row.spot_kind ?? "") as HuntKind,
     state: String(row.state ?? ""),
@@ -212,11 +187,16 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const tile = String(row.tile ?? "");
     const lat = Number(row.lat);
     const lon = Number(row.lon);
-    if (!SPOT_RE.test(spot) || !TILE_RE.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
+    if (row.lab !== true && (!SPOT_RE.test(spot) || !TILE_RE.test(tile))) throw new Error("Unknown spot");
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
     const mph = row.mph == null ? null : Number(row.mph);
     const accuracy = row.accuracy == null ? null : Number(row.accuracy);
     const mocked = row.mocked === true;
+    // The test app's lab: a practice catch of any creature (marked as a test, never counted).
+    const lab = row.lab === true ? String(row.kind ?? "") : null;
+    if (lab != null && !creatureById.has(lab)) throw new Error("Unknown creature");
     return {
+      lab,
       spot,
       tile,
       lat,
@@ -228,6 +208,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ context, data }): Promise<Specimen> => {
+    if (data.lab) return labCatch(context.userId, data.lab, data.lat, data.lon, data.county);
     if (data.mocked) throw new Error("This phone is reporting a made-up location.");
     if (data.mph != null && data.mph > HUNT_MAX_MPH) throw new Error("Too fast: stop first (no sightings above 15 mph).");
     if (huntTile(data.lat, data.lon) !== data.tile && !huntTilesNearOk(data)) throw new Error("That spot isn't near you.");
@@ -245,7 +226,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const candidates = [win, ...(now - win * WINDOW_MS < 10 * 60_000 ? [win - 1] : [])];
     let found: { kind: string; win: number } | null = null;
     for (const w of candidates) {
-      const spawn = spawnsFor(spots, w, huntStateOf, w === win ? now : w * WINDOW_MS + WINDOW_MS - 1).find((s) => s.spot[0] === spot[0]);
+      const spawn = spawnsFor(spots, w, huntStateOf).find((s) => s.spot[0] === spot[0]);
       if (spawn) {
         found = { kind: spawn.creature.id, win: w };
         break;
@@ -259,13 +240,13 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // The daily cap per kind.
     const today = await sql<{ n: number }>`
       select count(*)::int as n from cryptid_specimens
-      where user_id = ${context.userId} and kind = ${creature.id} and caught_at > now() - interval '1 day'
+      where user_id = ${context.userId} and kind = ${creature.id} and not test and caught_at > now() - interval '1 day'
     `;
     if ((today[0]?.n ?? 0) >= DAILY_CAP[creature.tier]) throw new Error(`That's enough ${creature.name} sightings for today.`);
     // Faster than 15 mph since your last catch? Not on foot.
     const last = await sql<{ lat: number; lon: number; at: number }>`
       select lat, lon, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens
-      where user_id = ${context.userId} order by caught_at desc limit 1
+      where user_id = ${context.userId} and not test order by caught_at desc limit 1
     `;
     if (last[0]) {
       const hours = Math.max((now - Number(last[0].at)) / 3_600_000, 1 / 60);
@@ -285,6 +266,21 @@ export const catchCryptid = createServerFn({ method: "POST" })
     return rowToSpecimen(rows[0] as Record<string, unknown>);
   });
 
+/** A lab catch (test app only): whatever creature was asked for, right where you are, marked as a test. */
+async function labCatch(userId: string, kind: string, lat: number, lon: number, county: string): Promise<Specimen> {
+  const sql = await openSql();
+  const { huntStateOf } = await import("@/lib/hunt-states");
+  const { traits, notable } = rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+  const id = `cs-${crypto.randomUUID()}`;
+  const rows = await sql`
+    insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable, test)
+    values (${id}, ${userId}, ${kind}, ${`lab:${crypto.randomUUID()}`}, ${"Lab Trail"}, ${"woods"}, ${huntStateOf(lat, lon) ?? ""}, ${county},
+            ${lat}, ${lon}, ${windowOf(Date.now())}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb, true)
+    returning *, (extract(epoch from caught_at) * 1000)::float8 as at
+  `;
+  return rowToSpecimen(rows[0] as Record<string, unknown>);
+}
+
 /** A spot can be in a neighboring tile when you're near a tile's edge. */
 function huntTilesNearOk(data: { lat: number; lon: number; tile: string }) {
   const d = 1 / 69;
@@ -294,13 +290,15 @@ function huntTilesNearOk(data: { lat: number; lon: number; tile: string }) {
   return false;
 }
 
+/** Your specimens. Lab catches (test app) only when asked for. */
 export const mySpecimens = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<Specimen[]> => {
+  .validator((input: unknown) => ({ lab: ((input ?? {}) as { lab?: unknown }).lab === true }))
+  .handler(async ({ context, data }): Promise<Specimen[]> => {
     const sql = await openSql();
     const rows = await sql`
       select *, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens
-      where user_id = ${context.userId} order by caught_at desc limit 2000
+      where user_id = ${context.userId} and (${data.lab} or not test) order by caught_at desc limit 2000
     `;
     return rows.map((row) => rowToSpecimen(row as Record<string, unknown>));
   });

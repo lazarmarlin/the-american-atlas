@@ -226,6 +226,11 @@ export type Specimen = {
   id: string;
   kind: string;
   form: string;
+  /** The hunt spot and two-hour window it was caught in (one catch per spot per window). */
+  spotId: string;
+  win: number;
+  /** Caught in the test app's lab (doesn't count, and the real app doesn't show it). */
+  test?: boolean;
   spotName: string;
   spotKind: HuntKind;
   state: string;

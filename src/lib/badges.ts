@@ -136,7 +136,7 @@ export const listBadgeProgress = createServerFn({ method: "GET" })
     // The Cryptids group, from your Cryptid Hunt catches.
     try {
       const { cryptidBadges } = await import("@/lib/cryptids");
-      const caught = await sql<{ kind: string; state: string; notable: unknown }>`select kind, state, notable from cryptid_specimens where user_id = ${context.userId}`;
+      const caught = await sql<{ kind: string; state: string; notable: unknown }>`select kind, state, notable from cryptid_specimens where user_id = ${context.userId} and not test`;
       if (caught.length) views.push(...cryptidBadges(caught));
     } catch {
       // Before the tables are there.

@@ -193,7 +193,3 @@ export async function writeText(key: string, text: string, type = "application/j
 export function linkTo(key: string) {
   return fileLink(REF + key);
 }
-
-export function dropKey(key: string) {
-  return dropFiles([REF + key]);
-}
