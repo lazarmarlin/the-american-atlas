@@ -25,7 +25,7 @@ export type GrokProvider = {
   label: string;
 };
 
-export const GROK_PROVIDERS: readonly GrokProvider[] = [
-  { providerId: "grok-google", idp: "google", label: "Google" },
-  { providerId: "grok-x", idp: "twitter", label: "X" },
-];
+// Google only (X sign-in was dropped). The id stays "grok-google" so existing accounts, the callback
+// path and the phone's sign-in keep working whether this goes through the broker or straight to
+// Google with the app's own key (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, see ./server).
+export const GROK_PROVIDERS: readonly GrokProvider[] = [{ providerId: "grok-google", idp: "google", label: "Google" }];
