@@ -96,7 +96,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     const need = wanted.split(",").filter((t) => !spotCache.has(t));
     const known = Object.fromEntries(wanted.split(",").filter((t) => spotCache.has(t)).map((t) => [t, spotCache.get(t)!]));
     setTiles((cur) => ({ ...cur, ...known }));
-    if (!need.length) return;
+    if (!need.length) {
+      setMapping(false);
+      return;
+    }
     let live = true;
     let tries = 0;
     let timer = 0;
@@ -150,6 +153,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     return () => {
       live = false;
       window.clearTimeout(timer);
+      setMapping(false);
     };
   }, [wanted]);
 
@@ -160,17 +164,18 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     const out: (Spawn & { tile: string })[] = [];
     for (const [tile, spots] of Object.entries(tiles)) {
       if (!spots) continue;
-      for (const s of spawnsFor(spots, win, huntStateOf, Date.now())) out.push({ ...s, tile });
+      // Day and night go by the window's middle, as on the server: what's at a spot holds all window.
+      for (const s of spawnsFor(spots, win, huntStateOf)) out.push({ ...s, tile });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tiles, win, tick, huntStateOf]);
 
-  const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.lat.toFixed(5)},${s.lon.toFixed(5)}|${windowOf(s.caughtAt)}`)), [mine]);
+  const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
     if (!fix) return [];
     return spawns
-      .filter((s) => !caughtHere.has(`${s.spot[3].toFixed(5)},${s.spot[4].toFixed(5)}|${s.window}`))
+      .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       .filter((s) => s.feet <= TRACKS_MILES * 5280)
       .sort((a, b) => a.feet - b.feet);
@@ -178,8 +183,9 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
 
   // Tracks on the map: a wide area a little off the spot, and a tighter one once you're close.
   useEffect(() => {
+    // The nearest eight (a city park cluster could otherwise cover the map in circles).
     onMarks(
-      near.map((s) => {
+      near.slice(0, 8).map((s) => {
         const area = tracksArea(s);
         if (s.feet < 800) {
           const lat = s.spot[3] + (area.lat - s.spot[3]) * 0.3;
@@ -219,10 +225,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   let status: string;
   if (error) status = error;
   else if (!fix) status = "Finding you…";
-  else if (mapping) status = "Mapping this area for the first time…";
-  else if (loading) status = "Looking for hunt spots around you…";
   else if (tooFast) status = "Slow down: no hunting above 15 mph.";
   else if (here) status = "Something's here…";
+  else if (mapping) status = "Mapping this area for the first time…";
+  else if (loading && !closest) status = "Looking for hunt spots around you…";
   else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
 

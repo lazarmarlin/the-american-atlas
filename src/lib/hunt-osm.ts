@@ -49,29 +49,50 @@ export const TILE_MAX_SPOTS = 12000;
 /** Overpass's answer → hunt spots: one per place, inside the tile, none within 500 feet of a school. */
 export function spotsFromOverpass(tile: string, elements: Element[]): HuntSpot[] {
   const [s, w, n, e] = huntTileBox(tile);
-  const schools: [number, number][] = [];
+  // Places are found by a grid of cells (about 500 feet), so a busy city doesn't
+  // compare every place with every other one.
+  const cos = Math.cos((((s + n) / 2) * Math.PI) / 180);
+  const cellOf = (lat: number, lon: number) => [Math.floor((lat * 364_000) / 500), Math.floor((lon * 364_000 * cos) / 500)] as const;
+  const nearby = <T,>(grid: Map<string, T[]>, lat: number, lon: number) => {
+    const [cy, cx] = cellOf(lat, lon);
+    const out: T[] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) out.push(...(grid.get(`${cy + dy},${cx + dx}`) ?? []));
+    return out;
+  };
+  const add = <T,>(grid: Map<string, T[]>, lat: number, lon: number, item: T) => {
+    const [cy, cx] = cellOf(lat, lon);
+    const key = `${cy},${cx}`;
+    grid.set(key, [...(grid.get(key) ?? []), item]);
+  };
+  const schools = new Map<string, [number, number][]>();
+  const placed = new Map<string, HuntSpot[]>();
   const spots: HuntSpot[] = [];
   const seen = new Set<string>();
+  for (const el of elements) {
+    const kind = kindOf(el.tags ?? {});
+    const lat = el.lat ?? el.center?.lat;
+    const lon = el.lon ?? el.center?.lon;
+    if (kind === "school" && lat != null && lon != null) add(schools, lat, lon, [lat, lon]);
+  }
   for (const el of elements) {
     const tags = el.tags ?? {};
     const kind = kindOf(tags);
     const lat = el.lat ?? el.center?.lat;
     const lon = el.lon ?? el.center?.lon;
-    if (!kind || lat == null || lon == null) continue;
-    if (kind === "school") {
-      schools.push([lat, lon]);
-      continue;
-    }
+    if (!kind || kind === "school" || lat == null || lon == null) continue;
     if (lat < s || lat > n || lon < w || lon > e) continue;
     const id = `osm:${el.type[0]}${el.id}`;
     if (seen.has(id)) continue;
     seen.add(id);
+    // Never within 500 feet of a school.
+    if (nearby(schools, lat, lon).some(([la, lo]) => feetBetween(la, lo, lat, lon) < 500)) continue;
     // One per place: a second pier or bridge segment right beside one counts as that one.
-    if (spots.some((p) => p[1] === kind && feetBetween(p[3], p[4], lat, lon) < 200)) continue;
-    spots.push([id, kind, (tags.name ?? "").trim().slice(0, 80), Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5]);
+    if (nearby(placed, lat, lon).some((p) => p[1] === kind && feetBetween(p[3], p[4], lat, lon) < 200)) continue;
+    const spot: HuntSpot = [id, kind, (tags.name ?? "").trim().slice(0, 80), Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5];
+    spots.push(spot);
+    add(placed, lat, lon, spot);
   }
-  const kept = spots.filter((p) => !schools.some(([la, lo]) => feetBetween(la, lo, p[3], p[4]) < 500));
-  if (kept.length <= TILE_MAX_SPOTS) return kept;
-  const step = kept.length / TILE_MAX_SPOTS;
-  return Array.from({ length: TILE_MAX_SPOTS }, (_, i) => kept[Math.floor(i * step)]!);
+  if (spots.length <= TILE_MAX_SPOTS) return spots;
+  const step = spots.length / TILE_MAX_SPOTS;
+  return Array.from({ length: TILE_MAX_SPOTS }, (_, i) => spots[Math.floor(i * step)]!);
 }
