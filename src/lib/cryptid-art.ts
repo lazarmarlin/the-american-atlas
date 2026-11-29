@@ -114,8 +114,9 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 export async function creatureArt(id: string, size: ArtSize): Promise<string | null> {
   const list = await loadListing();
   const entry = list?.art[id];
-  // Offline with no listing: whatever version this phone kept last.
-  const v = entry?.v ?? (await get<string>(`ver:${id}`));
+  // Offline with no listing: whatever version this phone kept last. With a listing, a drawing
+  // that's been taken off it is gone (back to the placeholder) until a new one goes up.
+  const v = entry?.v ?? (list ? undefined : await get<string>(`ver:${id}`));
   if (!v) return null;
   const key = `${id}:${v}:${size}`;
   const ready = shown.get(key);

@@ -208,8 +208,11 @@ for r in rows:
     origin = r["Origin"].strip()
     sacred = origin.lower() in SACRED_ORIGINS
     cid = KEEP_IDS.get(name) or slug(name)
-    if cid in ids:
-        cid = f"{cid}-{slug(r['States'] or 'x')}"
+    # A new creature never takes an id kept for another (Bigfoot (Bluff Creek) is not Bigfoot), nor one
+    # already used: it gets its parenthesis ("bluff-creek"), or else its states, added.
+    if cid in ids or (name not in KEEP_IDS and cid in KEEP_IDS.values()):
+        extra = re.search(r"\(([^)]+)\)", name)
+        cid = f"{cid}-{slug(extra.group(1) if extra else (r['States'] or 'x'))}"
     assert cid not in ids, cid
     ids.add(cid)
     legend = LEGEND_FIX.get(name, r["Legend"].strip())
