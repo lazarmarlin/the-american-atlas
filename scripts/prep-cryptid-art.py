@@ -8,7 +8,9 @@ Cuts the paper away (flood fill from the edges, so pale areas inside the outline
 the creature, centers it on a square, and writes two WebP files with see-through backgrounds:
 
   art/cryptids/<id>.webp     512 px, for the creature page and the catch card
-  art/cryptids/<id>-t.webp   160 px, for the field guide grid and the "???" silhouette
+  art/cryptids/<id>-t.webp   160 px, for the field guide grid
+
+and then the creature's "???" outline, which ships inside the app (scripts/make-cryptid-outlines.py).
 
 The app shows them on a paper-colored card. On deploy, scripts/sync-cryptid-art.mjs puts new or
 changed ones on Cloudflare R2, and phones keep a copy once they've loaded one.
@@ -82,3 +84,8 @@ dest.mkdir(parents=True, exist_ok=True)
 for name, size, quality in ((f"{cid}.webp", 512, 82), (f"{cid}-t.webp", 160, 80)):
     square.resize((size, size), Image.LANCZOS).save(dest / name, "WEBP", quality=quality, method=6)
     print(f"art/cryptids/{name}  {(dest / name).stat().st_size // 1024} KB")
+
+# The outline that ships inside the app.
+import subprocess
+
+subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "make-cryptid-outlines.py")], check=True)
