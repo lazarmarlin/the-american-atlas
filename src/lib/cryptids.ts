@@ -316,6 +316,8 @@ export type Specimen = {
   lon: number;
   traits: Traits;
   notable: Notable;
+  /** A specimen found along with this catch (its creature's id), for the Shelf. */
+  found?: string | null;
   caughtAt: number;
 };
 

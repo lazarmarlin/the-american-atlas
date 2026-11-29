@@ -6,6 +6,7 @@
  * clear photos a little likelier and the things you build on the phone a little quicker.
  */
 import { creatureById, LEGEND_LEVEL, PASSING_LEVEL, type Specimen } from "@/lib/cryptids";
+import { wornEffects } from "@/lib/hunt-charms";
 
 export const XP_FOR_TIER = { common: 10, regional: 30, legendary: 150 } as const;
 export const FIRST_KIND_XP = 50;
@@ -169,7 +170,8 @@ export function noteLevel(level: number): number | null {
 
 /** How long a build takes at your level. */
 export function buildTime(ms: number) {
-  return Math.round(ms * (1 - perksFor(savedLevel()).craftCut));
+  // Good nose (a charm): quicker still.
+  return Math.round(ms * (1 - perksFor(savedLevel()).craftCut) * (1 - wornEffects().nose));
 }
 /** The clear-photo multiplier at your level. */
 export function clearMultiplier() {
