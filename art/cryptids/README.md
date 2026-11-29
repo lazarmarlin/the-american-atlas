@@ -3,8 +3,8 @@
 **Style:** old naturalist engraving. Fine ink line work on cream paper, mostly black and gray, with one
 small hint of color per creature (Mothman's red eyes, say). Full body, centered, about the same scale,
 light from the upper left, roughly a three-quarter view, with a clear outline (it becomes the "???"
-silhouette). Traditional figures of living cultures (marked `sacred` in the catalog) get something that
-stands for the story, such as a trail at night or a pattern, not a drawing of the figure.
+silhouette). Creatures marked `sacred` in the catalog get the same kind of portrait as the rest:
+the figure itself, drawn calmly, not a trail or a stand-in pattern.
 
 **Adding a drawing**
 
