@@ -1,13 +1,15 @@
 /**
- * Cryptid Hunt on the server: hunt spots by map tile, catches (checked
- * again here: the right spot, the right window, close enough, slow enough,
- * under the daily cap), and your specimens.
+ * Cryptid Hunt on the server: hunt spots (and gear and bait places) by map tile,
+ * catches (checked again here: the right spot, the right window, close enough,
+ * slow enough, under the daily cap, with the gear it takes), gear and bait
+ * pickups, bait set out, and your specimens.
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   type Creature,
   DAILY_CAP,
+  HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
   SIGHT_FEET,
   creatureById,
@@ -24,6 +26,27 @@ import {
   type Specimen,
   type Traits,
 } from "@/lib/cryptids";
+import {
+  BAIT_ARRIVES_MS,
+  BAIT_CAP,
+  BAIT_STAYS_MS,
+  GEAR_CAP,
+  GEAR_KINDS,
+  GEAR_NAMES,
+  PICKUP_FEET,
+  PICKUP_SECONDS,
+  baitCallers,
+  baitPick,
+  foodAt,
+  gearFor,
+  gearWords,
+  isLegendSpot,
+  pickupDay,
+  type BaitOut,
+  type GearKind,
+  type Supply,
+  type SupplyKind,
+} from "@/lib/hunt-supplies";
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
 const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
@@ -32,8 +55,9 @@ const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", 
 const KEEP_MS = 30 * 86_400_000;
 const HOLD_MS = 55_000;
 
-/** Where an area's spots are kept on R2. */
-const tileKey = (tile: string) => `hunt/tiles/${HUNT_TILE_ZOOM}/${tile}.json`;
+/** Where an area's spots are kept on R2. tiles2: with gear and bait places (an area kept before them is looked up again). */
+const TILE_DIR = "hunt/tiles2/";
+const tileKey = (tile: string) => `${TILE_DIR}${HUNT_TILE_ZOOM}/${tile}.json`;
 
 function readSpots(value: unknown): HuntSpot[] {
   const list = typeof value === "string" ? JSON.parse(value) : value;
@@ -41,6 +65,23 @@ function readSpots(value: unknown): HuntSpot[] {
   return list.filter(
     (p): p is HuntSpot => Array.isArray(p) && typeof p[0] === "string" && KINDS.includes(p[1]) && typeof p[3] === "number" && typeof p[4] === "number",
   );
+}
+
+const SUPPLY_KINDS: SupplyKind[] = [...GEAR_KINDS, "food"];
+function readSupplies(value: unknown): Supply[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (p): p is Supply => Array.isArray(p) && typeof p[0] === "string" && SUPPLY_KINDS.includes(p[1]) && typeof p[3] === "number" && typeof p[4] === "number",
+  );
+}
+
+/** An area's file: { spots, supplies } (or, from before gear, just the spots). */
+export type HuntTile = { spots: HuntSpot[]; supplies: Supply[] };
+export function readTile(value: unknown): HuntTile {
+  const data = typeof value === "string" ? JSON.parse(value) : value;
+  if (Array.isArray(data)) return { spots: readSpots(data), supplies: [] };
+  const row = (data ?? {}) as { spots?: unknown; supplies?: unknown };
+  return { spots: readSpots(row.spots), supplies: readSupplies(row.supplies) };
 }
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -67,15 +108,17 @@ async function lookUp(sql: Sql, tile: string): Promise<{ key: string | null; why
     on conflict (tile) do update set tried_at = now()
   `;
   try {
-    const [{ askOverpass }, { huntQuery, spotsFromOverpass }, { writeText }] = await Promise.all([
+    const [{ askOverpass }, { huntQuery, spotsFromOverpass, suppliesFromOverpass }, { writeText }] = await Promise.all([
       import("@/lib/spots.server"),
       import("@/lib/hunt-osm"),
       import("@/lib/files.server"),
     ]);
     // At most 50 seconds for all the tries (a server call may run 60).
-    const spots = spotsFromOverpass(tile, await askOverpass(huntQuery(tile), "cryptid hunt", 50_000));
+    const elements = await askOverpass(huntQuery(tile), "cryptid hunt", 50_000);
+    const spots = spotsFromOverpass(tile, elements);
+    const supplies = suppliesFromOverpass(tile, elements, spots);
     const key = tileKey(tile);
-    await writeText(key, JSON.stringify(spots));
+    await writeText(key, JSON.stringify({ spots, supplies } satisfies HuntTile));
     await sql`update cryptid_spots set file_key = ${key}, spots_n = ${spots.length}, looked_at = now(), error = null, tried_at = null where tile = ${tile}`;
     tileCache.delete(tile);
     return { key };
@@ -110,9 +153,10 @@ export const huntSpots = createServerFn({ method: "POST" })
     let lookedUp = false;
     for (const tile of data.tiles) {
       const row = await tileRow(sql, tile);
-      const fresh = row?.file_key && row.looked != null && Date.now() - Number(row.looked) < KEEP_MS && !data.missing.includes(tile);
-      if (fresh) {
-        links[tile] = await linkTo(row.file_key!);
+      const fresh =
+        row?.file_key?.startsWith(TILE_DIR) && row.looked != null && Date.now() - Number(row.looked) < KEEP_MS && !data.missing.includes(tile);
+      if (fresh && row?.file_key) {
+        links[tile] = await linkTo(row.file_key);
         continue;
       }
       const busy = row?.tried != null && Date.now() - Number(row.tried) < HOLD_MS;
@@ -142,20 +186,24 @@ export const huntSpots = createServerFn({ method: "POST" })
   });
 
 /** Areas' spots read back from R2 on the server (to check catches), kept a while per server instance. */
-const tileCache = new Map<string, { at: number; looked: number; spots: HuntSpot[] }>();
+const tileCache = new Map<string, { at: number; looked: number; tile: HuntTile }>();
 
-async function serverSpots(sql: Sql, tile: string): Promise<HuntSpot[] | null> {
+async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
   const row = await tileRow(sql, tile);
   if (!row?.file_key) return null;
   const hit = tileCache.get(tile);
-  if (hit && hit.looked === Number(row.looked) && Date.now() - hit.at < 10 * 60_000) return hit.spots;
+  if (hit && hit.looked === Number(row.looked) && Date.now() - hit.at < 10 * 60_000) return hit.tile;
   const { readText } = await import("@/lib/files.server");
   const text = await readText(row.file_key);
   if (text == null) return null;
-  const spots = readSpots(text);
-  tileCache.set(tile, { at: Date.now(), looked: Number(row.looked), spots });
+  const read = readTile(text);
+  tileCache.set(tile, { at: Date.now(), looked: Number(row.looked), tile: read });
   if (tileCache.size > 200) tileCache.delete(tileCache.keys().next().value!);
-  return spots;
+  return read;
+}
+
+async function serverSpots(sql: Sql, tile: string): Promise<HuntSpot[] | null> {
+  return (await serverTile(sql, tile))?.spots ?? null;
 }
 
 function rowToSpecimen(row: Record<string, unknown>): Specimen {
@@ -188,7 +236,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const tile = String(row.tile ?? "");
     const lat = Number(row.lat);
     const lon = Number(row.lon);
-    if (row.lab !== true && (!SPOT_RE.test(spot) || !TILE_RE.test(tile))) throw new Error("Unknown spot");
+    if (row.lab !== true && row.bait == null && (!SPOT_RE.test(spot) || !TILE_RE.test(tile))) throw new Error("Unknown spot");
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
     const mph = row.mph == null ? null : Number(row.mph);
     const accuracy = row.accuracy == null ? null : Number(row.accuracy);
@@ -196,8 +244,12 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // The test app's lab: a practice catch of any creature (marked as a test, never counted).
     const lab = row.lab === true ? String(row.kind ?? "") : null;
     if (lab != null && !creatureById.has(lab)) throw new Error("Unknown creature");
+    // What came to your bait (the bait's id instead of a spot).
+    const bait = row.bait == null ? null : String(row.bait);
+    if (bait != null && !BAIT_ID_RE.test(bait)) throw new Error("Unknown bait");
     return {
       lab,
+      bait,
       spot,
       tile,
       lat,
@@ -212,6 +264,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     if (data.lab) return labCatch(context.userId, data.lab, data.lat, data.lon, data.county);
     if (data.mocked) throw new Error("This phone is reporting a made-up location.");
     if (data.mph != null && data.mph > HUNT_MAX_MPH) throw new Error("Too fast: stop first (no sightings above 15 mph).");
+    if (data.bait) return baitCatch(context.userId, data.bait, data);
     if (huntTile(data.lat, data.lon) !== data.tile && !huntTilesNearOk(data)) throw new Error("That spot isn't near you.");
     const sql = await openSql();
     const spots = await serverSpots(sql, data.tile);
@@ -238,22 +291,9 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // Already caught here this window?
     const dup = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and spot_id = ${spot[0]} and win = ${found.win}`;
     if (dup[0]) throw new Error("You already caught the one here. Another may turn up later.");
-    // The daily cap per kind.
-    const today = await sql<{ n: number }>`
-      select count(*)::int as n from cryptid_specimens
-      where user_id = ${context.userId} and kind = ${creature.id} and not test and caught_at > now() - interval '1 day'
-    `;
-    if ((today[0]?.n ?? 0) >= DAILY_CAP[creature.tier]) throw new Error(`That's enough ${creature.name} sightings for today.`);
-    // Faster than 15 mph since your last catch? Not on foot.
-    const last = await sql<{ lat: number; lon: number; at: number }>`
-      select lat, lon, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens
-      where user_id = ${context.userId} and not test order by caught_at desc limit 1
-    `;
-    if (last[0]) {
-      const hours = Math.max((now - Number(last[0].at)) / 3_600_000, 1 / 60);
-      const miles = feetBetween(Number(last[0].lat), Number(last[0].lon), spot[3], spot[4]) / 5280;
-      if (miles > 1 && miles / hours > 80) throw new Error("That's a long way from your last sighting in a short time.");
-    }
+    await catchChecks(sql, context.userId, creature, spot[3], spot[4], now);
+    // The gear it takes, used up (and given back if the catch doesn't go through).
+    const used = await spendGear(sql, context.userId, creature);
     const { traits, notable } = traitsFor(creature);
     const id = `cs-${crypto.randomUUID()}`;
     const rows = await sql`
@@ -262,10 +302,306 @@ export const catchCryptid = createServerFn({ method: "POST" })
               ${spot[3]}, ${spot[4]}, ${found.win}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb)
       on conflict (user_id, spot_id, win) do nothing
       returning *, (extract(epoch from caught_at) * 1000)::float8 as at
-    `;
-    if (!rows[0]) throw new Error("You already caught the one here.");
+    `.catch(async (err: unknown) => {
+      await giveBackGear(sql, context.userId, used);
+      throw err;
+    });
+    if (!rows[0]) {
+      await giveBackGear(sql, context.userId, used);
+      throw new Error("You already caught the one here.");
+    }
     return rowToSpecimen(rows[0] as Record<string, unknown>);
   });
+
+/** The daily cap per kind, and no catches faster than you could get there on foot. */
+async function catchChecks(sql: Sql, userId: string, creature: Creature, lat: number, lon: number, now: number) {
+  const today = await sql<{ n: number }>`
+    select count(*)::int as n from cryptid_specimens
+    where user_id = ${userId} and kind = ${creature.id} and not test and caught_at > now() - interval '1 day'
+  `;
+  if ((today[0]?.n ?? 0) >= DAILY_CAP[creature.tier]) throw new Error(`That's enough ${creature.name} sightings for today.`);
+  // Faster than 80 mph since your last catch? Not on foot.
+  const last = await sql<{ lat: number; lon: number; at: number }>`
+    select lat, lon, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens
+    where user_id = ${userId} and not test order by caught_at desc limit 1
+  `;
+  if (last[0]) {
+    const hours = Math.max((now - Number(last[0].at)) / 3_600_000, 1 / 60);
+    const miles = feetBetween(Number(last[0].lat), Number(last[0].lon), lat, lon) / 5280;
+    if (miles > 1 && miles / hours > 80) throw new Error("That's a long way from your last sighting in a short time.");
+  }
+}
+
+// --- Gear and bait
+
+const BAIT_ID_RE = /^cb-[0-9a-f-]{36}$/;
+const gearItem = (kind: GearKind) => `gear:${kind}`;
+const baitItem = (food: string) => `bait:${food}`;
+
+/** Use up the gear a creature takes: all of it, or none (and say what's missing). */
+async function spendGear(sql: Sql, userId: string, creature: Creature): Promise<GearKind[]> {
+  const need = gearFor(creature);
+  const used: GearKind[] = [];
+  for (const kind of need) {
+    const rows = await sql`update cryptid_bag set n = n - 1 where user_id = ${userId} and item = ${gearItem(kind)} and n > 0 returning n`;
+    if (!rows[0]) {
+      await giveBackGear(sql, userId, used);
+      throw new Error(`You'll need ${gearWords(need)} to get a look at it.`);
+    }
+    used.push(kind);
+  }
+  return used;
+}
+
+async function giveBackGear(sql: Sql, userId: string, kinds: GearKind[]) {
+  for (const kind of kinds) {
+    await sql`
+      insert into cryptid_bag (user_id, item, n) values (${userId}, ${gearItem(kind)}, 1)
+      on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${GEAR_CAP})
+    `.catch(() => undefined);
+  }
+}
+
+/** Slack for a fuzzy fix: up to 50 feet more. */
+const slackFeet = (accuracy: number | null) => Math.min(50, Math.max(0, (accuracy ?? 0) * 3.28 - 30));
+
+type BaitRow = {
+  id: string;
+  food: string;
+  kind: string;
+  spot_id: string;
+  tile: string;
+  spot_name: string;
+  spot_kind: string;
+  lat: number;
+  lon: number;
+  at: number;
+  caught: number | null;
+};
+
+function baitOut(row: BaitRow, now: number): BaitOut {
+  return {
+    id: row.id,
+    food: row.food,
+    spotId: row.spot_id,
+    tile: row.tile,
+    spotName: row.spot_name,
+    spotKind: row.spot_kind as HuntKind,
+    lat: Number(row.lat),
+    lon: Number(row.lon),
+    setAt: Number(row.at),
+    kind: now >= Number(row.at) + BAIT_ARRIVES_MS ? row.kind : null,
+  };
+}
+
+/** Bait that's out: set, not caught, and its creature not gone yet. */
+async function activeBait(sql: Sql, userId: string): Promise<BaitRow | null> {
+  const rows = await sql<BaitRow>`
+    select id, food, kind, spot_id, tile, spot_name, spot_kind, lat, lon,
+           (extract(epoch from set_at) * 1000)::float8 as at, (extract(epoch from caught_at) * 1000)::float8 as caught
+    from cryptid_baits
+    where user_id = ${userId} and caught_at is null and set_at > now() - make_interval(secs => ${(BAIT_ARRIVES_MS + BAIT_STAYS_MS) / 1000})
+    order by set_at desc limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+export type HuntBag = {
+  gear: Partial<Record<GearKind, number>>;
+  bait: Record<string, number>;
+  out: BaitOut | null;
+  /** Places you've picked up at today, and today (UTC days). */
+  picked: string[];
+  day: number;
+};
+
+async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
+  const now = Date.now();
+  const day = pickupDay(now);
+  const [items, picks, out] = await Promise.all([
+    sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and n > 0`,
+    sql<{ supply_id: string }>`select supply_id from cryptid_pickups where user_id = ${userId} and day = ${day} and done_at is not null`,
+    activeBait(sql, userId),
+  ]);
+  const gear: HuntBag["gear"] = {};
+  const bait: HuntBag["bait"] = {};
+  for (const { item, n } of items) {
+    if (item.startsWith("gear:")) gear[item.slice(5) as GearKind] = Number(n);
+    else if (item.startsWith("bait:")) bait[item.slice(5)] = Number(n);
+  }
+  return { gear, bait, out: out ? baitOut(out, now) : null, picked: picks.map((p) => p.supply_id), day };
+}
+
+/** What's in your bag, the bait you've got out, and where you've picked up today. */
+export const huntBag = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<HuntBag> => bagFor(await openSql(), context.userId));
+
+type Where = { tile: string; lat: number; lon: number; accuracy: number | null; mocked: boolean };
+function readWhere(row: Record<string, unknown>): Where {
+  const tile = String(row.tile ?? "");
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  if (!TILE_RE.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
+  const accuracy = row.accuracy == null ? null : Number(row.accuracy);
+  return { tile, lat, lon, accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null, mocked: row.mocked === true };
+}
+
+/**
+ * Pick up gear or bait: "start" when you get there, "finish" 20 seconds later (still there).
+ * Each place gives you one thing a day: its gear, or (a food place) one of its region's foods.
+ */
+export const pickUp = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const supply = String(row.supply ?? "");
+    if (!SPOT_RE.test(supply)) throw new Error("Unknown place");
+    return { ...readWhere(row), supply, phase: row.phase === "finish" ? ("finish" as const) : ("start" as const) };
+  })
+  .handler(async ({ context, data }): Promise<{ startedAt?: number; item?: string; bag?: HuntBag }> => {
+    if (data.mocked) throw new Error("This phone is reporting a made-up location.");
+    const sql = await openSql();
+    const tile = await serverTile(sql, data.tile);
+    const sup = tile?.supplies.find((p) => p[0] === data.supply);
+    if (!sup) throw new Error("That place isn't on the map anymore.");
+    if (feetBetween(data.lat, data.lon, sup[3], sup[4]) > PICKUP_FEET + slackFeet(data.accuracy)) throw new Error("Get closer: it's within 100 feet.");
+    const now = Date.now();
+    const day = pickupDay(now);
+    const had = await sql<{ started: number; done: number | null }>`
+      select (extract(epoch from started_at) * 1000)::float8 as started, (extract(epoch from done_at) * 1000)::float8 as done
+      from cryptid_pickups where user_id = ${context.userId} and supply_id = ${sup[0]} and day = ${day}
+    `;
+    if (had[0]?.done != null) throw new Error("You've picked up here today. Come back tomorrow.");
+    if (data.phase === "start") {
+      await sql`
+        insert into cryptid_pickups (user_id, supply_id, day) values (${context.userId}, ${sup[0]}, ${day})
+        on conflict (user_id, supply_id, day) do update set started_at = now() where cryptid_pickups.done_at is null
+      `;
+      return { startedAt: now };
+    }
+    if (!had[0] || now - Number(had[0].started) < (PICKUP_SECONDS - 2) * 1000) throw new Error(`Hang on: it takes ${PICKUP_SECONDS} seconds.`);
+    let item: string;
+    let cap: number;
+    let label: string;
+    if (sup[1] === "food") {
+      const { huntStateOf } = await import("@/lib/hunt-states");
+      const food = foodAt(sup[0], huntStateOf(sup[3], sup[4]), day);
+      if (!food) throw new Error("Nothing here draws a creature.");
+      item = baitItem(food);
+      cap = BAIT_CAP;
+      label = food;
+    } else {
+      item = gearItem(sup[1]);
+      cap = GEAR_CAP;
+      label = GEAR_NAMES[sup[1]];
+    }
+    const held = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = ${item}`;
+    if (Number(held[0]?.n ?? 0) >= cap) throw new Error(`Your bag can't hold more ${label.toLowerCase()} (${cap}). Use some first.`);
+    const claimed = await sql`
+      update cryptid_pickups set done_at = now(), item = ${item}
+      where user_id = ${context.userId} and supply_id = ${sup[0]} and day = ${day} and done_at is null returning day
+    `;
+    if (!claimed[0]) throw new Error("You've picked up here today. Come back tomorrow.");
+    await sql`
+      insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, 1)
+      on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${cap})
+    `;
+    return { item, bag: await bagFor(sql, context.userId) };
+  });
+
+/**
+ * Set bait out at the hunt spot you're at. It calls a creature that eats it and would turn up
+ * here (its habitat, its states, its time of day and season): it arrives in 15 minutes and waits
+ * two hours, for you only. One bait out at a time.
+ */
+export const setBait = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const spot = String(row.spot ?? "");
+    const food = String(row.food ?? "").slice(0, 60);
+    if (!SPOT_RE.test(spot) || !food) throw new Error("Unknown spot");
+    return { ...readWhere(row), spot, food };
+  })
+  .handler(async ({ context, data }): Promise<HuntBag> => {
+    if (data.mocked) throw new Error("This phone is reporting a made-up location.");
+    const sql = await openSql();
+    const spots = await serverSpots(sql, data.tile);
+    const spot = spots?.find((p) => p[0] === data.spot);
+    if (!spots || !spot) throw new Error("That spot isn't on the map anymore.");
+    if (feetBetween(data.lat, data.lon, spot[3], spot[4]) > SIGHT_FEET + slackFeet(data.accuracy)) throw new Error("Get closer: set it within 100 feet of the spot.");
+    const out = await activeBait(sql, context.userId);
+    if (out) throw new Error(`You've already got bait out${out.spot_name ? ` at ${out.spot_name}` : ""}.`);
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const state = huntStateOf(spot[3], spot[4]);
+    const id = `cb-${crypto.randomUUID()}`;
+    const callers = baitCallers(data.food, spot, state, Date.now() + BAIT_ARRIVES_MS, (c) => isLegendSpot(c, spot, spots));
+    const pick = baitPick(callers, id);
+    if (!pick) throw new Error(baitHint(data.food));
+    const used = await sql`update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${baitItem(data.food)} and n > 0 returning n`;
+    if (!used[0]) throw new Error(`You're out of ${data.food.toLowerCase()}.`);
+    await sql`
+      insert into cryptid_baits (id, user_id, food, kind, spot_id, tile, spot_name, spot_kind, lat, lon)
+      values (${id}, ${context.userId}, ${data.food}, ${pick.id}, ${spot[0]}, ${data.tile}, ${spot[2]}, ${spot[1]}, ${spot[3]}, ${spot[4]})
+    `;
+    return bagFor(sql, context.userId);
+  });
+
+/** Why nothing would come: where the things that eat it turn up (without naming them). */
+function baitHint(food: string) {
+  const eaters = [...creatureById.values()].filter((c) => c.bait === food && !c.sacred);
+  const habitats = [...new Set(eaters.flatMap((c) => (c.tier === "legendary" ? [] : c.habitats)))].map((h) => HUNT_KIND_NAMES[h].toLowerCase());
+  const states = [...new Set(eaters.flatMap((c) => c.states ?? (c.state ? [c.state] : [])))];
+  const where = [habitats.length ? `at a ${habitats.slice(0, 3).join(", ")}` : "", states.length ? `in ${states.slice(0, 6).join(", ")}` : ""].filter(Boolean).join(" ");
+  return `Nothing that eats ${food.toLowerCase()} would come here right now.${where ? ` Try ${where}` : ""}${eaters.some((c) => c.when !== "any") ? ", at the right time of day" : ""}.`;
+}
+
+/** Catch what came to your bait: at its spot, after it's arrived and before it wanders off. */
+async function baitCatch(userId: string, baitId: string, data: { lat: number; lon: number; accuracy: number | null; county: string }): Promise<Specimen> {
+  const sql = await openSql();
+  const rows = await sql<BaitRow>`
+    select id, food, kind, spot_id, tile, spot_name, spot_kind, lat, lon,
+           (extract(epoch from set_at) * 1000)::float8 as at, (extract(epoch from caught_at) * 1000)::float8 as caught
+    from cryptid_baits where id = ${baitId} and user_id = ${userId}
+  `;
+  const bait = rows[0];
+  if (!bait) throw new Error("That bait's gone.");
+  if (bait.caught != null) throw new Error("You already caught what came to that bait.");
+  const now = Date.now();
+  if (now < Number(bait.at) + BAIT_ARRIVES_MS) throw new Error("It isn't here yet.");
+  if (now > Number(bait.at) + BAIT_ARRIVES_MS + BAIT_STAYS_MS) throw new Error("It waited a while, then wandered off.");
+  if (feetBetween(data.lat, data.lon, Number(bait.lat), Number(bait.lon)) > SIGHT_FEET + slackFeet(data.accuracy)) throw new Error("Get closer: it's at the bait.");
+  const creature = creatureById.get(bait.kind);
+  if (!creature) throw new Error("That bait's gone.");
+  await catchChecks(sql, userId, creature, Number(bait.lat), Number(bait.lon), now);
+  // Claim the bait, then the gear (giving the bait back if the gear isn't there).
+  const claimed = await sql`update cryptid_baits set caught_at = now() where id = ${bait.id} and caught_at is null returning id`;
+  if (!claimed[0]) throw new Error("You already caught what came to that bait.");
+  let used: GearKind[];
+  try {
+    used = await spendGear(sql, userId, creature);
+  } catch (err) {
+    await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`;
+    throw err;
+  }
+  const { huntStateOf } = await import("@/lib/hunt-states");
+  const { traits, notable } = traitsFor(creature);
+  const id = `cs-${crypto.randomUUID()}`;
+  try {
+    const made = await sql`
+      insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable)
+      values (${id}, ${userId}, ${creature.id}, ${`bait:${bait.id}`}, ${bait.spot_name}, ${bait.spot_kind}, ${huntStateOf(Number(bait.lat), Number(bait.lon)) ?? ""}, ${data.county},
+              ${Number(bait.lat)}, ${Number(bait.lon)}, ${windowOf(now)}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb)
+      returning *, (extract(epoch from caught_at) * 1000)::float8 as at
+    `;
+    return rowToSpecimen(made[0] as Record<string, unknown>);
+  } catch (err) {
+    await giveBackGear(sql, userId, used);
+    await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`.catch(() => undefined);
+    throw err;
+  }
+}
 
 /** The creature art on R2 (hunt/art/index.json, kept a few minutes). */
 let artIndex: { at: number; index: Record<string, string> } | null = null;
@@ -347,19 +683,30 @@ export const mySpecimens = createServerFn({ method: "GET" })
 export const devHuntSpots = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { tile?: unknown; spots?: unknown };
-    return { tile: String(row.tile ?? ""), spots: readSpots(row.spots) };
+    const row = (input ?? {}) as { tile?: unknown; spots?: unknown; supplies?: unknown };
+    return { tile: String(row.tile ?? ""), spots: readSpots(row.spots), supplies: readSupplies(row.supplies) };
   })
   .handler(async ({ data }) => {
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const sql = await openSql();
     const { writeText } = await import("@/lib/files.server");
     const key = tileKey(data.tile);
-    await writeText(key, JSON.stringify(data.spots));
+    await writeText(key, JSON.stringify({ spots: data.spots, supplies: data.supplies } satisfies HuntTile));
     await sql`
       insert into cryptid_spots (tile, file_key, looked_at, spots_n) values (${data.tile}, ${key}, now(), ${data.spots.length})
       on conflict (tile) do update set file_key = excluded.file_key, looked_at = now(), spots_n = excluded.spots_n, tried_at = null
     `;
     tileCache.delete(data.tile);
+    return { ok: true };
+  });
+
+/** Development only (browser tests): make your bait out older, as if its creature had already arrived. */
+export const devAgeBait = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ minutes: Math.min(600, Math.max(0, Number((input as { minutes?: unknown })?.minutes ?? 0))) }))
+  .handler(async ({ context, data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`update cryptid_baits set set_at = set_at - make_interval(mins => ${data.minutes}) where user_id = ${context.userId} and caught_at is null`;
     return { ok: true };
   });

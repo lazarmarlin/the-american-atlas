@@ -161,7 +161,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -1762,6 +1762,20 @@ export function AtlasMap({
           "circle-stroke-opacity": 0.7,
           "circle-pitch-alignment": "map",
         },
+        filter: ["match", ["get", "kind"], ["tracks", "fresh"], true, false],
+      });
+      // Gear (teal) and bait (amber) to pick up, and your bait out (red): dots that keep a size you can see.
+      map.addLayer({
+        id: "hunt-supplies",
+        type: "circle",
+        source: "hunt-marks",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 7, 19, 10],
+          "circle-color": ["match", ["get", "kind"], "gear", "#0f766e", "food", "#b45309", "#be123c"],
+          "circle-stroke-width": ["match", ["get", "kind"], "bait", 3, 2],
+          "circle-stroke-color": ["match", ["get", "kind"], "bait", "#fde68a", "#ffffff"],
+        },
+        filter: ["match", ["get", "kind"], ["gear", "food", "bait"], true, false],
       });
     }
     (map.getSource("hunt-marks") as GeoJSONSource).setData({

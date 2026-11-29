@@ -86,7 +86,7 @@ export const SIGHT_FEET = 100;
 /** Tracks show up this far out. */
 export const TRACKS_MILES = 0.5;
 /** A legendary shows up at the hunt spot nearest its point, if one is this close. */
-const LEGEND_MILES = 1.5;
+export const LEGEND_MILES = 1.5;
 /** No sightings above this speed. */
 export const HUNT_MAX_MPH = 15;
 /** Catches of one kind a day. */
@@ -124,7 +124,7 @@ export function whenOk(when: When, hour: number) {
 }
 
 /** In season: no months set, or this month (local to the spot, near enough) is one of them. */
-function monthOk(months: number[] | undefined, ms: number) {
+export function monthOk(months: number[] | undefined, ms: number) {
   return !months?.length || months.includes(new Date(ms).getUTCMonth() + 1);
 }
 
