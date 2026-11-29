@@ -1,9 +1,10 @@
 /**
  * Cryptid Hunt's hunt spots from OpenStreetMap: the Overpass query for one
  * map tile (asked on the server, through the same code as City squares), and
- * turning its answer into spots.
+ * turning its answer into spots, and into the places that hand out gear and bait.
  */
 import { feetBetween, huntTileBox, type HuntKind, type HuntSpot } from "@/lib/cryptids";
+import type { GearKind, Supply, SupplyKind } from "@/lib/hunt-supplies";
 
 /** Each kind: the Overpass statement and how many to ask for at most (as City squares asks). */
 const ASKS: [string, number][] = [
@@ -20,7 +21,42 @@ const ASKS: [string, number][] = [
   ['way["bridge"="yes"]["highway"~"^(footway|path|pedestrian|cycleway)$"]', 600],
   ['nwr["amenity"="library"]', 300],
   ['nwr["amenity"~"^(school|kindergarten)$"]', 3000],
+  // Gear and bait.
+  ['nwr["tourism"="information"]["information"~"^(office|visitor_centre)$"]', 300],
+  ['nwr["man_made"="tower"]["tower:type"="observation"]', 200],
+  ['nwr["leisure"="bird_hide"]', 200],
+  ['nwr["amenity"="ranger_station"]', 200],
+  ['nwr["aeroway"="aerodrome"]', 100],
+  ['nwr["amenity"="fire_station"]', 400],
+  ['nwr["power"="plant"]', 100],
+  ['nwr["power"="substation"]', 300],
+  ['nwr["shop"~"^(outdoor|hunting|fishing|farm|agrarian)$"]', 300],
+  ['nwr["shop"~"^(hardware|doityourself|craft)$"]', 400],
+  ['nwr["amenity"="post_office"]', 400],
+  ['nwr["shop"~"^(newsagent|antiques)$"]', 300],
+  ['nwr["amenity"~"^(restaurant|cafe|fast_food|ice_cream)$"]["name"]', 4000],
+  ['nwr["shop"~"^(bakery|deli)$"]["name"]', 600],
 ];
+
+/** What gear or bait a place hands out, and (for places you shouldn't walk into) how far off it moves it: at least this many feet. */
+function supplyOf(t: Record<string, string>): { kind: SupplyKind; away?: number; what?: string } | null {
+  if (t.tourism === "information" || (t.man_made === "tower" && t["tower:type"] === "observation") || t.leisure === "bird_hide") return { kind: "binoculars" };
+  if (t.amenity === "ranger_station") return { kind: "night-vision" };
+  if (t.aeroway === "aerodrome") return { kind: "night-vision", away: 2000, what: "the airport" };
+  if (t.amenity === "fire_station") return { kind: "thermal", away: 250, what: "the fire station" };
+  if (t.power === "plant") return { kind: "thermal", away: 900, what: "the power plant" };
+  if (t.power === "substation") return { kind: "thermal", away: 300, what: "the substation" };
+  if (/^(outdoor|hunting|fishing|farm|agrarian)$/.test(t.shop ?? "")) return { kind: "trail-cam" };
+  if (/^(hardware|doityourself|craft)$/.test(t.shop ?? "")) return { kind: "plaster-kit" };
+  if (t.amenity === "post_office" || /^(newsagent|antiques)$/.test(t.shop ?? "")) return { kind: "newspaper" };
+  if (/^(restaurant|cafe|fast_food|ice_cream)$/.test(t.amenity ?? "") || /^(bakery|deli)$/.test(t.shop ?? "")) return { kind: "food" };
+  return null;
+}
+
+/** A moved supply goes to a public place this close at most. */
+const MOVE_MAX_FEET = 1.5 * 5280;
+/** At most this many food places in a tile (spread out when there are more). */
+const TILE_MAX_FOOD = 2500;
 
 /** The Overpass query for a tile, built the way City squares builds its own. */
 export function huntQuery(tile: string) {
@@ -95,4 +131,80 @@ export function spotsFromOverpass(tile: string, elements: Element[]): HuntSpot[]
   if (spots.length <= TILE_MAX_SPOTS) return spots;
   const step = spots.length / TILE_MAX_SPOTS;
   return Array.from({ length: TILE_MAX_SPOTS }, (_, i) => spots[Math.floor(i * step)]!);
+}
+
+/**
+ * Overpass's answer → the places that hand out gear and bait: one per place, inside the tile, none
+ * within 500 feet of a school. A place you shouldn't walk into (an airport, a power plant, a fire
+ * station, a substation) hands its gear out at the nearest public place a safe way off: a hunt spot
+ * or a food place. Food places are spread out (one per 300 feet or so).
+ */
+export function suppliesFromOverpass(tile: string, elements: Element[], spots: HuntSpot[]): Supply[] {
+  const [s, w, n, e] = huntTileBox(tile);
+  const schools: [number, number][] = [];
+  const raw: { id: string; kind: SupplyKind; name: string; lat: number; lon: number; away?: number; what?: string }[] = [];
+  const seen = new Set<string>();
+  for (const el of elements) {
+    const tags = el.tags ?? {};
+    const lat = el.lat ?? el.center?.lat;
+    const lon = el.lon ?? el.center?.lon;
+    if (lat == null || lon == null) continue;
+    if (kindOf(tags) === "school") {
+      schools.push([lat, lon]);
+      continue;
+    }
+    const sup = supplyOf(tags);
+    if (!sup || lat < s || lat > n || lon < w || lon > e) continue;
+    const id = `osm:${el.type[0]}${el.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    raw.push({ id, kind: sup.kind, name: (tags.name ?? "").trim().slice(0, 80), lat, lon, away: sup.away, what: sup.what });
+  }
+  const nearSchool = (lat: number, lon: number) => schools.some(([la, lo]) => Math.abs(la - lat) < 0.003 && feetBetween(la, lo, lat, lon) < 500);
+  const round = (v: number) => Math.round(v * 1e5) / 1e5;
+
+  // Food places, spread out.
+  const food: Supply[] = [];
+  const cells = new Set<string>();
+  const cos = Math.cos((((s + n) / 2) * Math.PI) / 180);
+  for (const r of raw) {
+    if (r.kind !== "food" || nearSchool(r.lat, r.lon)) continue;
+    const cell = `${Math.floor((r.lat * 364_000) / 300)},${Math.floor((r.lon * 364_000 * cos) / 300)}`;
+    if (cells.has(cell)) continue;
+    cells.add(cell);
+    food.push([r.id, "food", r.name, round(r.lat), round(r.lon)]);
+  }
+  const foodOut = food.length <= TILE_MAX_FOOD ? food : Array.from({ length: TILE_MAX_FOOD }, (_, i) => food[Math.floor((i * food.length) / TILE_MAX_FOOD)]!);
+
+  // Public places a moved supply can go to.
+  const anchors: [string, number, number][] = [...spots.map((p) => [p[2] || "the park", p[3], p[4]] as [string, number, number]), ...foodOut.map((f) => [f[2], f[3], f[4]] as [string, number, number])];
+  const gear: Supply[] = [];
+  const taken = new Set<string>();
+  for (const r of raw) {
+    if (r.kind === "food") continue;
+    let at: [string, number, number] = [r.name, r.lat, r.lon];
+    let from: string | undefined;
+    if (r.away) {
+      let best: [string, number, number] | null = null;
+      let bestFeet = MOVE_MAX_FEET;
+      for (const a of anchors) {
+        if (Math.abs(a[1] - r.lat) > 0.03) continue;
+        const feet = feetBetween(a[1], a[2], r.lat, r.lon);
+        if (feet >= r.away && feet < bestFeet) {
+          bestFeet = feet;
+          best = a;
+        }
+      }
+      if (!best) continue;
+      at = best;
+      from = r.name ? `${r.what} (${r.name})` : r.what;
+    }
+    if (nearSchool(at[1], at[2])) continue;
+    // One of each kind of gear per place.
+    const key = `${r.kind}|${round(at[1])}|${round(at[2])}`;
+    if (taken.has(key)) continue;
+    taken.add(key);
+    gear.push(from ? [r.id, r.kind as GearKind, at[0], round(at[1]), round(at[2]), from] : [r.id, r.kind as GearKind, at[0], round(at[1]), round(at[2])]);
+  }
+  return [...gear, ...foodOut];
 }
