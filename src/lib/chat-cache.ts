@@ -1,5 +1,5 @@
 /**
- * The last messages of each conversation (and the message list), kept on the
+ * Each whole conversation (and the message list), kept on the
  * phone so chats open with no signal. Kept per signed-in person.
  */
 import type { BoardItem, ChatMessage, Thread } from "@/lib/messages";
@@ -58,8 +58,11 @@ export function cachedThread(me: string, thread: Thread) {
   return read<unknown>(threadKey(me, thread)).then((rows) => (Array.isArray(rows) ? (rows as ChatMessage[]) : null));
 }
 
+/** The whole conversation is kept on the phone (up to this many messages). */
+export const THREAD_CACHE_MAX = 10000;
+
 export function cacheThread(me: string, thread: Thread, rows: ChatMessage[]) {
-  return write(threadKey(me, thread), rows.slice(-100));
+  return write(threadKey(me, thread), rows.slice(-THREAD_CACHE_MAX));
 }
 
 export function cachedBoard(me: string) {

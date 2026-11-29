@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
+import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
 import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
@@ -12,7 +12,7 @@ import { categoryName } from "@/lib/place-kinds";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 import { nameHere } from "@/lib/here";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
-import { cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread } from "@/lib/chat-cache";
+import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
 import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-trail";
 import { useSettings } from "@/lib/atlas-settings";
@@ -102,6 +102,47 @@ function linkParts(text: string) {
 }
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+/** Messages drawn at once; more as you scroll back (the rest wait on the phone, not on screen). */
+const SHOW_STEP = 120;
+
+/** Message a comes before message b (the server's order: time, then id). */
+const earlier = (a: ChatMessage, b: ChatMessage) => a.at < b.at || (a.at === b.at && a.id < b.id);
+
+/**
+ * The newest page from the server, with the older messages already on the phone in front of it.
+ * `whole`: the page is the whole conversation, so anything else on the phone was deleted.
+ */
+function withOlder(prev: ChatMessage[], recent: ChatMessage[], whole: boolean): ChatMessage[] {
+  if (whole || !recent.length) return recent;
+  const first = recent[0];
+  const have = new Set(recent.map((row) => row.id));
+  const older = prev.filter((row) => !have.has(row.id) && earlier(row, first));
+  // One pin per chat: a pin in the newest page wins over an older one remembered.
+  const pinnedNow = recent.some((row) => row.pinned);
+  return [...(pinnedNow ? older.map((row) => (row.pinned ? { ...row, pinned: false } : row)) : older), ...recent];
+}
+
+/**
+ * An older page from the server put in place: messages from `page[0]` up to `upTo` (exclusive) are
+ * now exactly the page (fresh reactions/edits, deleted ones gone); everything else stays. Thumbs the
+ * phone already had are kept when the server left them out.
+ */
+function withPage(cur: ChatMessage[], page: ChatMessage[], upTo: ChatMessage | null, toStart: boolean): ChatMessage[] {
+  const thumbs = new Map(cur.filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
+  const fresh = page.map((row) => (row.thumb ? row : { ...row, thumb: thumbs.get(row.id) ?? "" }));
+  const from = page[0];
+  const inRange = (row: ChatMessage) => (upTo ? earlier(row, upTo) : true) && (toStart || !from || !earlier(row, from));
+  const ids = new Set(page.map((row) => row.id));
+  const rest = cur.filter((row) => !ids.has(row.id) && !inRange(row));
+  return [...fresh, ...rest].sort((a, b) => (earlier(a, b) ? -1 : earlier(b, a) ? 1 : 0));
+}
+
+/** What's worth saving again: count, ends, and the newest messages' state. */
+function cacheSig(rows: ChatMessage[]) {
+  const tail = rows.slice(-PAGE_SIZE).map((row) => [row.id, row.body, row.edited, row.pinned, row.read, row.reactions, row.poll?.votes, row.thumb ? 1 : 0]);
+  return `${rows.length}|${rows[0]?.id}|${JSON.stringify(tail)}`;
+}
 
 /** Search your places by name ("adams wi" narrows by state). */
 function searchPlaces(places: ChatPlaceOption[], query: string) {
@@ -237,11 +278,105 @@ export function ChatThread({
   const menuHeld = useRef(false);
   const group = thread.kind === "group";
   const threadKey = `${thread.kind}:${thread.id}`;
+  const threadKeyRef = useRef(threadKey);
+  threadKeyRef.current = threadKey;
 
   /** Messages being sent right now: kept on screen even if a check comes back without them yet. */
   const sending = useRef(new Set<string>());
   const rowsRef = useRef<ChatMessage[] | null>(null);
   rowsRef.current = rows;
+  /** How many of the newest messages are drawn. */
+  const [shownCount, setShownCount] = useState(SHOW_STEP);
+  /** Older history: the oldest message checked against the server so far, and whether that's the start. */
+  const checkedFrom = useRef<ChatMessage | null>(null);
+  const atStart = useRef(false);
+  const olderBusy = useRef<Promise<void> | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  /** Keeps the screen still while older messages are drawn above. */
+  const keepPlace = useRef<{ height: number; top: number } | null>(null);
+  const savedSig = useRef("");
+  const saveTimer = useRef(0);
+  /** Save the conversation on the phone (at most every few seconds, and only if it changed). */
+  function saveSoon() {
+    if (saveTimer.current) return;
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = 0;
+      const list = rowsRef.current;
+      if (!list) return;
+      const sig = cacheSig(list);
+      if (sig === savedSig.current) return;
+      savedSig.current = sig;
+      void cacheThread(meId, thread, list.filter((row) => !sending.current.has(row.id)));
+    }, 2500);
+  }
+  /** The page before the oldest message checked so far: new history, or a fresh look at what's saved. */
+  function loadOlder(): Promise<void> {
+    if (olderBusy.current) return olderBusy.current;
+    const upTo = checkedFrom.current;
+    if (atStart.current || !upTo) return Promise.resolve();
+    const key = threadKey;
+    setLoadingOlder(true);
+    const list = rowsRef.current ?? [];
+    // Pictures for saved messages from here back: already on the phone.
+    const have = list.filter((row) => row.thumb && earlier(row, upTo)).slice(-500).map((row) => row.id);
+    const job = listThread({ data: { thread, before: upTo.id, have, media: true } })
+      .then((page) => {
+        if (key !== threadKeyRef.current) return;
+        const toStart = page.length < PAGE_SIZE;
+        const cur = rowsRef.current ?? [];
+        // Everything here was already saved, unchanged: the rest of what's saved is good too.
+        const before = cur.filter((row) => earlier(row, upTo) && (!page[0] || !earlier(row, page[0])));
+        const same =
+          !toStart &&
+          before.length === page.length &&
+          page.every((row) => {
+            const old = cur.find((item) => item.id === row.id);
+            return old && old.body === row.body && JSON.stringify(old.reactions) === JSON.stringify(row.reactions);
+          });
+        setRows((now) => {
+          const merged = withPage(now ?? [], page, upTo, toStart);
+          rowsRef.current = merged;
+          if (merged.length >= THREAD_CACHE_MAX) atStart.current = true;
+          return merged;
+        });
+        checkedFrom.current = page[0] ?? upTo;
+        if (toStart) atStart.current = true;
+        else if (same && cur.some((row) => earlier(row, page[0]))) {
+          // Jump to the oldest saved message and keep going from there (anything older than it is new).
+          checkedFrom.current = cur.find((row) => !sending.current.has(row.id)) ?? page[0];
+        }
+        saveSoon();
+      })
+      .catch(() => {})
+      .finally(() => {
+        olderBusy.current = null;
+        setLoadingOlder(false);
+      });
+    olderBusy.current = job;
+    return job;
+  }
+  /** Draw more of the older messages (fetching them first if they aren't on the phone yet). */
+  async function showOlder() {
+    const list = rowsRef.current;
+    if (!list) return;
+    if (list.length <= shownCount) {
+      if (atStart.current) return;
+      await loadOlder();
+    }
+    const node = scroller.current;
+    if (node) keepPlace.current = { height: node.scrollHeight, top: node.scrollTop };
+    setShownCount((n) => n + SHOW_STEP);
+  }
+  /** Make sure a message is drawn (to jump to it). */
+  function reveal(id: string | undefined) {
+    const list = rowsRef.current;
+    if (!id || !list) return;
+    const index = list.findIndex((row) => row.id === id);
+    if (index < 0) return;
+    const need = list.length - index + 20;
+    if (need > shownCount) setShownCount(need);
+    window.requestAnimationFrame(() => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" }));
+  }
   const pullNow = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -259,7 +394,9 @@ export function ChatThread({
       }
       inFlight = true;
       const known = new Map((rowsRef.current ?? []).filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
-      listThread({ data: { thread, have: [...known.keys()], media: true } })
+      // Only the newest messages come back, so only their pictures need mentioning.
+      const recentHave = (rowsRef.current ?? []).slice(-PAGE_SIZE * 2).filter((row) => row.thumb).map((row) => row.id);
+      listThread({ data: { thread, have: recentHave, media: true } })
         .then((fresh) => {
           if (dead) return;
           shown = true;
@@ -270,10 +407,17 @@ export function ChatThread({
             // On the server now: no longer needs keeping by hand.
             for (const id of have) sending.current.delete(id);
             const pending = (cur ?? []).filter((row) => sending.current.has(row.id) && !have.has(row.id));
-            const merged = pending.length ? [...next, ...pending].sort((a, b) => a.at - b.at) : next;
-            void cacheThread(meId, thread, merged);
+            const whole = fresh.length < PAGE_SIZE;
+            if (whole) atStart.current = true;
+            // Older history checks start from the oldest message in this page.
+            if (!checkedFrom.current) checkedFrom.current = next[0] ?? null;
+            const base = withOlder((cur ?? []).filter((row) => !sending.current.has(row.id)), next, whole);
+            const merged = pending.length ? [...base, ...pending].sort((a, b) => a.at - b.at) : base;
+            rowsRef.current = merged;
             return merged;
           });
+          saveSoon();
+          if (!filling) void fillHistory();
           if (offline) setNote(null);
           offline = false;
           void useChat.getState().refresh();
@@ -296,12 +440,36 @@ export function ChatThread({
           }
         });
     };
+    // Save the whole conversation on the phone: older pages, a few at a time, while the chat is open.
+    let filling = false;
+    const fillHistory = async () => {
+      filling = true;
+      for (let pages = 0; pages < THREAD_CACHE_MAX / PAGE_SIZE && !dead && !atStart.current; pages++) {
+        if (document.visibilityState !== "visible") break;
+        const at = checkedFrom.current?.id;
+        await loadOlder();
+        if (dead || checkedFrom.current?.id === at) break;
+        await new Promise((r) => window.setTimeout(r, 250));
+      }
+      filling = false;
+    };
     pullNow.current = pull;
     setRows(null);
+    rowsRef.current = null;
+    checkedFrom.current = null;
+    atStart.current = false;
+    savedSig.current = "";
+    setShownCount(SHOW_STEP);
     // Saved messages first, so the chat opens straight away (and with no signal).
     void cachedThread(meId, thread).then((saved) => {
       if (dead || !saved?.length) return;
-      setRows((cur) => cur ?? saved);
+      savedSig.current = cacheSig(saved);
+      // The server answered first: put the saved older messages in front of what it sent.
+      setRows((cur) => {
+        const next = cur ? (atStart.current ? cur : withOlder(saved, cur, false)) : saved;
+        rowsRef.current = next;
+        return next;
+      });
       if (!shown) {
         shown = true;
         if (offline) setNote("No connection. Showing saved messages.");
@@ -343,8 +511,18 @@ export function ChatThread({
   }, [lastId, lastFrom, focusId, meId]);
   useEffect(() => {
     if (!focusId || !rows?.some((row) => row.id === focusId)) return;
-    document.getElementById(`chat-${focusId}`)?.scrollIntoView({ block: "center" });
+    reveal(focusId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, rows]);
+  // Older messages drawn above: keep what you were looking at in the same spot.
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    const keep = keepPlace.current;
+    if (!node || !keep) return;
+    keepPlace.current = null;
+    node.scrollTop = node.scrollHeight - keep.height + keep.top;
+  }, [shownCount]);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   // The keyboard opening shrinks the screen: keep the newest message in view.
   useEffect(() => {
     const vv = window.visualViewport;
@@ -397,6 +575,8 @@ export function ChatThread({
   // Messages still waiting to go out: shown in the chat (also after the app was closed).
   const waiting = useOutbox((state) => state.entries);
   const loaded = rows !== null;
+  const shownRows = rows ? rows.slice(-shownCount) : null;
+  const lastMineId = useMemo(() => (rows ? [...rows].reverse().find((item) => item.fromId === meId)?.id : undefined), [rows, meId]);
   const waitingHere = useMemo(() => new Map(waiting.filter((e) => e.thread.kind === thread.kind && e.thread.id === thread.id).map((e) => [e.id, e])), [waiting, thread.kind, thread.id]);
   useEffect(() => {
     if (!waitingHere.size) return;
@@ -965,7 +1145,7 @@ export function ChatThread({
       {rows?.find((row) => row.pinned) ? (
         <button
           type="button"
-          onClick={() => document.getElementById(`chat-${rows.find((row) => row.pinned)?.id}`)?.scrollIntoView({ block: "center" })}
+          onClick={() => reveal(rows.find((row) => row.pinned)?.id)}
           className="mx-3 mt-2 flex h-11 items-center gap-2 rounded-lg border border-line px-3 text-left text-sm"
         >
           <Pin className="size-4 shrink-0 text-faint" />
@@ -990,6 +1170,7 @@ export function ChatThread({
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
           if (atBottom.current) setUnseen(false);
+          if (node.scrollTop < 400 && !keepPlace.current && !olderBusy.current && rows && (rows.length > shownCount || !atStart.current)) void showOlder();
         }}
         // A picture that finishes loading makes the list taller: stay at the newest message.
         onLoadCapture={() => {
@@ -1006,10 +1187,13 @@ export function ChatThread({
             No messages yet. Say hi 👋
           </p>
         ) : null}
-        {rows?.map((row, index) => {
+        {rows && rows.length > 0 && (rows.length > shownCount || !atStart.current) ? (
+          <p className="py-2 text-center text-xs text-faint">{loadingOlder ? "Loading earlier messages…" : "Scroll up for earlier messages"}</p>
+        ) : null}
+        {shownRows?.map((row, index) => {
           const mine = row.fromId === meId;
-          const lastMine = [...rows].reverse().find((item) => item.fromId === meId)?.id === row.id;
-          const prev = rows[index - 1];
+          const lastMine = row.id === lastMineId;
+          const prev = index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1];
           // A date and time line when the day changes or after a 30-minute gap.
           const stamp = !prev || dayOf(prev.at) !== dayOf(row.at) || row.at - prev.at > 30 * 60 * 1000;
           return (
