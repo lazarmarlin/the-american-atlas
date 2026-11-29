@@ -62,7 +62,8 @@ type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | nu
 
 /** Areas this session, and kept on the phone a week (so reopening the hunt needs nothing from the server). */
 const spotCache = new Map<string, HuntTile>();
-const tileStore = kvStore("hunt-tiles");
+// v3: areas with ingredient places (ones kept before them are looked up again).
+const tileStore = kvStore("hunt-tiles-v3");
 const TILE_KEEP_MS = 7 * 86_400_000;
 type KeptTile = { at: number; tile: HuntTile };
 async function keptTile(tile: string): Promise<HuntTile | null> {
@@ -81,7 +82,8 @@ function forgetTile(tile: string) {
 function readTileFile(data: unknown): HuntTile {
   if (Array.isArray(data)) return { spots: data as HuntSpot[], supplies: [] };
   const row = (data ?? {}) as { spots?: unknown; supplies?: unknown };
-  return { spots: Array.isArray(row.spots) ? (row.spots as HuntSpot[]) : [], supplies: Array.isArray(row.supplies) ? (row.supplies as Supply[]) : [] };
+  const supplies = Array.isArray(row.supplies) ? (row.supplies as Supply[]).filter((p) => Array.isArray(p) && (isIngredient(p[1]) || GEAR_KINDS.includes(p[1] as GearKind))) : [];
+  return { spots: Array.isArray(row.spots) ? (row.spots as HuntSpot[]) : [], supplies };
 }
 
 /** Supplies within this far show on the map and in the status. */
