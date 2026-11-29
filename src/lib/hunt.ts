@@ -243,6 +243,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const mph = row.mph == null ? null : Number(row.mph);
     const accuracy = row.accuracy == null ? null : Number(row.accuracy);
     const mocked = row.mocked === true;
+    // The test app: it also sees creatures that aren't released yet.
+    const preview = row.preview === true;
     // The test app's lab: a practice catch of any creature (marked as a test, never counted).
     const lab = row.lab === true ? String(row.kind ?? "") : null;
     if (lab != null && !creatureById.has(lab)) throw new Error("Unknown creature");
@@ -252,6 +254,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     return {
       lab,
       bait,
+      preview,
       spot,
       tile,
       lat,
@@ -282,7 +285,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const candidates = [win, ...(now - win * WINDOW_MS < 10 * 60_000 ? [win - 1] : [])];
     let found: { kind: string; win: number } | null = null;
     for (const w of candidates) {
-      const spawn = spawnsFor(spots, w, huntStateOf).find((s) => s.spot[0] === spot[0]);
+      const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview).find((s) => s.spot[0] === spot[0]);
       if (spawn) {
         found = { kind: spawn.creature.id, win: w };
         break;
