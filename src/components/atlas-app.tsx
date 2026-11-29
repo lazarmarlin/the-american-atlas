@@ -265,13 +265,15 @@ function pickSettings(state: AccountSettings): AccountSettings {
     ghostHours: state.ghostHours,
     ghostColor: state.ghostColor,
     keepGhost: state.keepGhost,
+    reactions: state.reactions,
   };
 }
 
 function sameSettings(a: AccountSettings, b: AccountSettings) {
   const left = pickSettings(a);
   const right = pickSettings(b);
-  return (Object.keys(left) as (keyof AccountSettings)[]).every((key) => left[key] === right[key]);
+  // A list (the reaction row) compares by what's in it.
+  return (Object.keys(left) as (keyof AccountSettings)[]).every((key) => JSON.stringify(left[key]) === JSON.stringify(right[key]));
 }
 
 /** Places that are areas or lines, not spots; a trip's line skips them. */

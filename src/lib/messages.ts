@@ -4,6 +4,7 @@
  * someone adds it to the map themselves; it keeps where and when it was taken,
  * so the app can suggest the place.
  */
+import { isEmoji, markOf } from "@/lib/reaction-emoji";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { TripCard } from "@/lib/trips";
@@ -34,7 +35,10 @@ export type ChatReaction = {
   wave: number;
   been: number;
   car: number;
-  mine: ReactionMark[];
+  /** Any other emoji people reacted with (from their own reaction rows), and how many. */
+  more?: Record<string, number>;
+  /** Yours: built-in names, or the emoji itself. */
+  mine: string[];
 };
 
 function readSticker(body: string): ChatSticker | null {
@@ -52,7 +56,7 @@ function readSticker(body: string): ChatSticker | null {
 }
 
 export function emptyReactions(): ChatReaction {
-  return { up: 0, heart: 0, cry: 0, pin: 0, wave: 0, been: 0, car: 0, mine: [] };
+  return { up: 0, heart: 0, cry: 0, pin: 0, wave: 0, been: 0, car: 0, more: {}, mine: [] };
 }
 
 export type ChatReply = { id: string; name: string; text: string };
@@ -671,6 +675,10 @@ export const listThread = createServerFn({ method: "POST" })
           const key = mark.mark as Mark;
           reactions[key] += 1;
           if (mark.user_id === context.userId) reactions.mine.push(key);
+        } else if (isEmoji(mark.mark)) {
+          const more = (reactions.more ??= {});
+          more[mark.mark] = (more[mark.mark] ?? 0) + 1;
+          if (mark.user_id === context.userId) reactions.mine.push(mark.mark);
         }
       }
       const source = row.reply_to ? byId.get(row.reply_to) : undefined;
@@ -1030,9 +1038,10 @@ export const toggleReaction = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    const mark = String(row.mark ?? "");
-    if (!MARKS.includes(mark as Mark)) throw new Error("Unknown reaction");
-    return { thread: parseThread(row.thread), id: parseMessageId(row.id), mark: mark as Mark };
+    // A built-in (by name or by its emoji) is stored by name; any other single emoji as itself.
+    const mark = markOf(String(row.mark ?? ""));
+    if (!mark) throw new Error("Unknown reaction");
+    return { thread: parseThread(row.thread), id: parseMessageId(row.id), mark };
   })
   .handler(async ({ context, data }) => {
     const sql = await openThread(context.userId, data.thread);
@@ -1210,7 +1219,7 @@ const preview = (kind: string, body: string) =>
 
 function reactionBody(mark: string, quote: string) {
   const line =
-    mark === "been" ? "Been here" : mark === "wave" ? "Waved" : mark === "car" ? "On the road" : mark === "heart" ? "Loved this" : mark === "cry" ? "Cried at this" : mark === "pin" ? "Pinned this" : "Liked this";
+    mark === "been" ? "Been here" : mark === "wave" ? "Waved" : mark === "car" ? "On the road" : mark === "heart" ? "Loved this" : mark === "cry" ? "Cried at this" : mark === "pin" ? "Pinned this" : mark === "up" ? "Liked this" : `Reacted ${mark}`;
   return quote && quote !== "Voice note" ? `${line} · ${quote}` : line;
 }
 
