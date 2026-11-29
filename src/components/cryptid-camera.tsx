@@ -8,7 +8,7 @@
  *
  * Every photo comes out as bad as the rest of cryptid evidence, except for a small chance of a clear
  * one. That chance is a dice roll by how rare the creature is (the "hold steady" hints are just for
- * show), and the photo keeps the odds you had. Photos stay on the phone (IndexedDB).
+ * show), and the photo keeps the odds (never shown: players aren't told there are any). Photos stay on the phone (IndexedDB).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
