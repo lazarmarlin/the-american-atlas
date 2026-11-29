@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { createPortal } from "react-dom";
 import { Backpack, BookOpen, Footprints, Loader2, X } from "lucide-react";
 import {
-  CREATURES,
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
+  SHOWN_CREATURES,
   SIGHT_FEET,
+  TEST_APP,
   TRACKS_MILES,
   WHEN_NAMES,
   creatureById,
@@ -267,7 +268,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     for (const [tile, data] of Object.entries(tiles)) {
       if (!data) continue;
       // Day and night go by the window's middle, as on the server: what's at a spot holds all window.
-      for (const s of spawnsFor(data.spots, win, huntStateOf)) out.push({ ...s, tile });
+      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP)) out.push({ ...s, tile });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -458,7 +459,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       const [lat, lon] = "spawn" in target ? [target.spawn.spot[3], target.spawn.spot[4]] : [target.lat, target.lon];
       const county = await countyName(lat, lon).catch(() => "");
       const { catchCryptid } = await import("@/lib/hunt");
-      const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county };
+      const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county, preview: TEST_APP };
       const specimen = await catchCryptid({
         data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile } : { ...where, bait: target.bait },
       });
@@ -922,17 +923,17 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
     return map;
   }, [specimens]);
   const groups: [string, Creature[]][] = [
-    ["Legendary", CREATURES.filter((c) => c.tier === "legendary")],
-    ["Regional legends", CREATURES.filter((c) => c.tier === "regional").sort((a, b) => (a.states?.[0] ?? "").localeCompare(b.states?.[0] ?? ""))],
-    ["Everywhere", CREATURES.filter((c) => c.tier === "common")],
+    ["Legendary", SHOWN_CREATURES.filter((c) => c.tier === "legendary")],
+    ["Regional legends", SHOWN_CREATURES.filter((c) => c.tier === "regional").sort((a, b) => (a.states?.[0] ?? "").localeCompare(b.states?.[0] ?? ""))],
+    ["Everywhere", SHOWN_CREATURES.filter((c) => c.tier === "common")],
   ];
-  const seen = CREATURES.filter((c) => byKind.has(c.id)).length;
+  const seen = SHOWN_CREATURES.filter((c) => byKind.has(c.id)).length;
   return createPortal(
     <div role="dialog" aria-label="Field guide" className="fixed inset-0 z-[65] flex flex-col bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-serif text-2xl leading-tight">Field guide</h2>
-          <p className="text-sm text-muted">{seen} of {CREATURES.length} seen · {specimens.length} {specimens.length === 1 ? "specimen" : "specimens"}</p>
+          <p className="text-sm text-muted">{seen} of {SHOWN_CREATURES.length} seen · {specimens.length} {specimens.length === 1 ? "specimen" : "specimens"}</p>
         </div>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
