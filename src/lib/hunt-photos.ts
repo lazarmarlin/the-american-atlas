@@ -6,7 +6,7 @@ export type HuntPhoto = {
   /** A JPEG data URL. */
   url: string;
   clear: boolean;
-  /** The odds of a clear one you had: 1 in this. */
+  /** The odds of a clear one it had: 1 in this (kept, never shown). */
   odds: number;
   at: number;
 };
@@ -42,8 +42,4 @@ export function useHuntPhoto(specimenId: string | null): HuntPhoto | null {
   return photo;
 }
 
-/** "1 in 23". */
-export function oddsText(odds: number) {
-  return `1 in ${odds}`;
-}
 

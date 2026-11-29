@@ -29,7 +29,7 @@ import {
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
-import { oddsText, saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
+import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { kvStore } from "@/lib/idb-kv";
 import type { HuntBag, HuntTile } from "@/lib/hunt";
 import {
@@ -997,10 +997,10 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
             <figcaption className="mt-1.5 text-center text-xs text-muted">
               {photo.clear ? (
                 <span className="font-semibold" style={{ color: creature.color }}>
-                  A clear photo! You had a {oddsText(photo.odds)} chance.
+                  A clear photo! Nobody will believe you anyway.
                 </span>
               ) : (
-                <>Blurry, like all the best evidence. Clear-shot odds: {oddsText(photo.odds)}.</>
+                <>Blurry, like all the best evidence.</>
               )}
             </figcaption>
           </figure>
@@ -1348,7 +1348,7 @@ function SpecimenThumb({ specimen, creature }: { specimen: Specimen; creature: C
     <span className="relative shrink-0">
       <img src={photo.url} alt={photo.clear ? "Clear photo" : "Blurry photo"} className="size-12 rounded-lg object-cover" />
       {photo.clear ? (
-        <span className="absolute -right-1 -bottom-1 rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink" title={`Clear photo (${oddsText(photo.odds)})`}>
+        <span className="absolute -right-1 -bottom-1 rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink">
           CLEAR
         </span>
       ) : null}
