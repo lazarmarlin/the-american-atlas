@@ -26,6 +26,7 @@ import {
   type Specimen,
 } from "@/lib/cryptids";
 import { useBackClose } from "@/lib/sheet-back";
+import { HUNT_LAB, LAB_REANCHOR_FEET, LAB_SPOTS } from "@/lib/hunt-lab";
 import { STATE_NAMES } from "@/lib/state-names";
 
 export type HuntMark = { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number };
@@ -46,6 +47,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [note, setNote] = useState<string | null>(null);
   const [mine, setMine] = useState<Specimen[] | null>(null);
   const [mapping, setMapping] = useState(false);
+  // The lab: where its practice spots are, and which creature is next on them ("" = each in turn).
+  const [labAnchor, setLabAnchor] = useState<{ lat: number; lon: number } | null>(null);
+  const [labPick, setLabPick] = useState("");
+  const [labTurn, setLabTurn] = useState(0);
   useBackClose(onClose, !guide && !caught);
 
   // High-accuracy location only while the hunt is open.
@@ -86,7 +91,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   }, []);
 
   useEffect(() => {
-    import("@/lib/hunt").then(({ mySpecimens }) => mySpecimens()).then(setMine).catch(() => setMine([]));
+    import("@/lib/hunt").then(({ mySpecimens }) => mySpecimens({ data: { lab: HUNT_LAB } })).then(setMine).catch(() => setMine([]));
   }, []);
 
   // Hunt spots for the tiles within a mile (looked up the first time, then kept).
@@ -171,15 +176,32 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tiles, win, tick, huntStateOf]);
 
+  // The lab's practice spots, placed around you (and moved along once you're far from them).
+  useEffect(() => {
+    if (!HUNT_LAB || !fix) return;
+    if (!labAnchor || feetBetween(fix.lat, fix.lon, labAnchor.lat, labAnchor.lon) > LAB_REANCHOR_FEET) setLabAnchor({ lat: fix.lat, lon: fix.lon });
+  }, [fix, labAnchor]);
+  const labCreature = (i: number) => (labPick ? creatureById.get(labPick)! : CREATURES[(labTurn + i) % CREATURES.length]!);
+  const labSpawns = useMemo(() => {
+    if (!HUNT_LAB || !labAnchor) return [] as (Spawn & { tile: string })[];
+    return LAB_SPOTS.map((p, i) => {
+      const rad = (p.bearing * Math.PI) / 180;
+      const lat = labAnchor.lat + (p.feet * Math.cos(rad)) / 364_000;
+      const lon = labAnchor.lon + (p.feet * Math.sin(rad)) / (364_000 * Math.cos((labAnchor.lat * Math.PI) / 180));
+      return { creature: labCreature(i), spot: [p.id, p.kind, p.name, lat, lon] as HuntSpot, window: win, tile: "lab" };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labAnchor, labPick, labTurn, win]);
+
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
     if (!fix) return [];
-    return spawns
-      .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
+    return [...labSpawns, ...spawns]
+      .filter((s) => s.tile === "lab" || !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       .filter((s) => s.feet <= TRACKS_MILES * 5280)
       .sort((a, b) => a.feet - b.feet);
-  }, [spawns, fix, caughtHere]);
+  }, [spawns, labSpawns, fix, caughtHere]);
 
   // Tracks on the map: a wide area a little off the spot, and a tighter one once you're close.
   useEffect(() => {
@@ -210,9 +232,14 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     try {
       const county = await countyName(spawn.spot[3], spawn.spot[4]).catch(() => "");
       const { catchCryptid } = await import("@/lib/hunt");
-      const specimen = await catchCryptid({
-        data: { spot: spawn.spot[0], tile: spawn.tile, lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county },
-      });
+      const specimen =
+        spawn.tile === "lab"
+          ? await catchCryptid({ data: { lab: true, kind: spawn.creature.id, lat: spawn.spot[3], lon: spawn.spot[4], county } })
+          : await catchCryptid({
+              data: { spot: spawn.spot[0], tile: spawn.tile, lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county },
+            });
+      // The lab's next creature, in turn.
+      if (spawn.tile === "lab" && !labPick) setLabTurn((t) => t + 1);
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
     } catch (err) {
@@ -241,7 +268,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <Footprints className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
+              <p className="font-serif text-lg leading-tight">Cryptid Hunt{HUNT_LAB ? " · Lab" : ""}</p>
               <p className="truncate text-sm text-muted">{status}</p>
             </div>
             <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="grid size-10 place-items-center rounded-full border border-line">
@@ -265,6 +292,20 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+          {HUNT_LAB ? (
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">On the practice trail:</span>
+              <select value={labPick} onChange={(e) => setLabPick(e.target.value)} aria-label="Lab creature" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink">
+                <option value="">Each in turn (next: {labCreature(0).name})</option>
+                {CREATURES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
         </div>
       </div>
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
@@ -367,7 +408,7 @@ export function FieldGuide({ specimens, onClose }: { specimens: Specimen[]; onCl
     ["Regional legends", CREATURES.filter((c) => c.tier === "regional").sort((a, b) => (a.states?.[0] ?? "").localeCompare(b.states?.[0] ?? ""))],
     ["Everywhere", CREATURES.filter((c) => c.tier === "common")],
   ];
-  const seen = CREATURES.filter((c) => byKind.has(c.id)).length;
+  const seen = CREATURES.filter((c) => HUNT_LAB || byKind.has(c.id)).length;
   return createPortal(
     <div role="dialog" aria-label="Field guide" className="fixed inset-0 z-[65] flex flex-col bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
@@ -385,7 +426,9 @@ export function FieldGuide({ specimens, onClose }: { specimens: Specimen[]; onCl
             <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
             <ul className="mt-2 grid grid-cols-3 gap-2">
               {list.map((c) => {
-                const have = byKind.get(c.id);
+                const caught = byKind.get(c.id);
+                // The lab: every creature unlocked.
+                const have = caught ?? (HUNT_LAB ? [] : undefined);
                 return (
                   <li key={c.id}>
                     <button type="button" onClick={() => setOpen(c)} aria-label={have ? c.name : `Unknown creature${c.states ? ` (${c.states.join(", ")})` : ""}`} className="flex w-full flex-col items-center rounded-xl border border-line bg-surface p-2">
@@ -408,7 +451,7 @@ export function FieldGuide({ specimens, onClose }: { specimens: Specimen[]; onCl
 
 function CreaturePage({ creature, specimens, onClose }: { creature: Creature; specimens: Specimen[]; onClose: () => void }) {
   useBackClose(onClose);
-  const seen = specimens.length > 0;
+  const seen = HUNT_LAB || specimens.length > 0;
   const states = [...new Set(specimens.map((s) => s.state).filter(Boolean))];
   const counties = [...new Set(specimens.filter((s) => s.county).map((s) => `${s.county}, ${s.state}`))];
   return (
