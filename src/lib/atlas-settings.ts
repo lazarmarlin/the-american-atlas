@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { DEFAULT_REACTIONS, cleanReactionRow } from "@/lib/reaction-emoji";
 import { DEFAULT_MARKER_COLOR, DEFAULT_MARKER_ICON, isMarkerColor, isMarkerIcon } from "@/lib/you-marker";
 
 export const BORDER_COLORS = [
@@ -55,6 +56,8 @@ type Saved = {
   keepGhost: boolean;
   /** Pictures taken in the app get the good-camera treatment (src/lib/photo-enhance.ts). */
   enhancePhotos: boolean;
+  /** Your reaction row in chats (emoji, in order). */
+  reactions: string[];
 };
 
 type Settings = Saved & {
@@ -78,6 +81,7 @@ type Settings = Saved & {
   setGhostColor: (ghostColor: string) => void;
   setKeepGhost: (keepGhost: boolean) => void;
   setEnhancePhotos: (enhancePhotos: boolean) => void;
+  setReactions: (reactions: string[]) => void;
   apply: (saved: Partial<Saved>) => void;
 };
 
@@ -103,6 +107,7 @@ const DEFAULTS: Saved = {
   ghostColor: "#d5e2ea",
   keepGhost: false,
   enhancePhotos: true,
+  reactions: DEFAULT_REACTIONS,
 };
 
 function clampHours(value: unknown) {
@@ -136,6 +141,7 @@ function readSaved(): Saved {
       ghostColor: isGhostColor(raw.ghostColor) ? raw.ghostColor.toLowerCase() : DEFAULTS.ghostColor,
       keepGhost: raw.keepGhost === true,
       enhancePhotos: raw.enhancePhotos !== false,
+      reactions: cleanReactionRow(raw.reactions),
     };
   } catch {
     return DEFAULTS;
@@ -255,6 +261,11 @@ export const useSettings = create<Settings>((set) => ({
     write({ enhancePhotos });
     set({ enhancePhotos });
   },
+  setReactions: (reactions) => {
+    const row = cleanReactionRow(reactions);
+    write({ reactions: row });
+    set({ reactions: row });
+  },
   apply: (saved) => {
     const next: Partial<Saved> = {};
     if (typeof saved.icons === "boolean") next.icons = saved.icons;
@@ -273,6 +284,7 @@ export const useSettings = create<Settings>((set) => ({
     if (typeof saved.reservationColor === "string") next.reservationColor = saved.reservationColor;
     if (typeof saved.ghostColor === "string" && isGhostColor(saved.ghostColor)) next.ghostColor = saved.ghostColor.toLowerCase();
     if (saved.ghostHours != null) next.ghostHours = clampHours(saved.ghostHours);
+    if (Array.isArray(saved.reactions)) next.reactions = cleanReactionRow(saved.reactions);
     if (!Object.keys(next).length) return;
     write(next);
     set(next);

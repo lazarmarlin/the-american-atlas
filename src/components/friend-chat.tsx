@@ -3,7 +3,8 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
+import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
+import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
@@ -79,15 +80,14 @@ function blurb(row: ChatMessage) {
   return row.body;
 }
 
-const MARKS: [ReactionMark, string][] = [
-  ["up", "👍"],
-  ["heart", "❤️"],
-  ["cry", "😢"],
-  ["pin", "📌"],
-  ["wave", "👋"],
-  ["been", "🏕️"],
-  ["car", "🚗"],
-];
+/** The reactions on a message, built-ins first: [stored mark, emoji, count]. */
+function reactionList(reactions: ChatMessage["reactions"]): [string, string, number][] {
+  if (!reactions) return [];
+  const out: [string, string, number][] = [];
+  for (const [mark, glyph] of FIXED_MARKS) if (reactions[mark]) out.push([mark, glyph, reactions[mark]]);
+  for (const [emoji, n] of Object.entries(reactions.more ?? {})) if (n > 0) out.push([emoji, emoji, n]);
+  return out;
+}
 
 function linkParts(text: string) {
   return text.split(/(https?:\/\/\S+)/g).map((part, index) =>
@@ -217,6 +217,7 @@ export function ChatThread({
   const [cameraOpen, setCameraOpen] = useState(false);
   const markerIcon = useSettings((state) => state.markerIcon);
   const markerColor = useSettings((state) => state.markerColor);
+  const reactionRow = useSettings((state) => state.reactions);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -976,21 +977,23 @@ export function ChatThread({
     }
   }
 
-  async function react(message: ChatMessage, mark: ReactionMark) {
+  /** React with an emoji (or a stored mark), or take your reaction back. */
+  async function react(message: ChatMessage, emoji: string) {
     setMenu(null);
+    const mark = markOf(emoji);
+    if (!mark) return;
     setRows((prev) =>
       (prev ?? []).map((row) => {
         if (row.id !== message.id) return row;
         const current = row.reactions ?? emptyReactions();
         const on = current.mine.includes(mark);
-        return {
-          ...row,
-          reactions: {
-            ...current,
-            [mark]: Math.max(0, current[mark] + (on ? -1 : 1)),
-            mine: on ? current.mine.filter((item) => item !== mark) : [...current.mine, mark],
-          },
-        };
+        const step = on ? -1 : 1;
+        const mine = on ? current.mine.filter((item) => item !== mark) : [...current.mine, mark];
+        if (isFixedMark(mark)) return { ...row, reactions: { ...current, [mark]: Math.max(0, current[mark] + step), mine } };
+        const more = { ...(current.more ?? {}) };
+        more[mark] = Math.max(0, (more[mark] ?? 0) + step);
+        if (!more[mark]) delete more[mark];
+        return { ...row, reactions: { ...current, more, mine } };
       }),
     );
     try {
@@ -1400,20 +1403,19 @@ export function ChatThread({
                 {row.kind === "text" ? <p className="break-words">{linkParts(row.body)}</p> : null}
                 {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
               </div>
-              {row.reactions && MARKS.some(([mark]) => row.reactions?.[mark]) ? (
-                <div className="mt-0.5 flex gap-1 px-1">
-                  {MARKS.map(([mark, glyph]) =>
-                    row.reactions?.[mark] ? (
-                      <button
-                        key={mark}
-                        type="button"
-                        onClick={() => void react(row, mark)}
-                        className={"h-7 rounded-full border px-2 text-xs " + (row.reactions.mine.includes(mark) ? "border-ink bg-elevated" : "border-line")}
-                      >
-                        {glyph} {row.reactions[mark]}
-                      </button>
-                    ) : null,
-                  )}
+              {reactionList(row.reactions).length ? (
+                <div className={"mt-0.5 flex max-w-[85%] flex-wrap gap-1 px-1 " + (mine ? "justify-end" : "")}>
+                  {reactionList(row.reactions).map(([mark, glyph, n]) => (
+                    <button
+                      key={mark}
+                      type="button"
+                      aria-label={`${glyph} ${n}`}
+                      onClick={() => void react(row, mark)}
+                      className={"h-7 rounded-full border px-2 text-xs " + (row.reactions?.mine.includes(mark) ? "border-ink bg-elevated" : "border-line")}
+                    >
+                      {glyph} {n}
+                    </button>
+                  ))}
                 </div>
               ) : null}
               {waitingHere.get(row.id)?.state === "failed" ? (
@@ -1861,12 +1863,24 @@ export function ChatThread({
             </div>
           </div>
           <div className="overflow-hidden rounded-xl border border-line">
-            <div className="grid grid-cols-6 border-b border-line">
-              {MARKS.map(([mark, glyph]) => (
-                <button key={mark} type="button" aria-label={`React ${glyph}`} onClick={() => void react(menu, mark)} className="h-12 flex-1 text-lg">
-                  {glyph}
-                </button>
-              ))}
+            {/* Your reaction row (Settings → Chats), up to 7 a line. */}
+            <div className="grid border-b border-line" style={{ gridTemplateColumns: `repeat(${Math.min(7, reactionRow.length)}, minmax(0, 1fr))` }}>
+              {reactionRow.map((glyph) => {
+                const mark = markOf(glyph);
+                const on = Boolean(mark && menu.reactions?.mine.includes(mark));
+                return (
+                  <button
+                    key={glyph}
+                    type="button"
+                    aria-label={`React ${glyph}`}
+                    aria-pressed={on}
+                    onClick={() => void react(menu, glyph)}
+                    className={"h-12 text-lg " + (on ? "bg-elevated" : "")}
+                  >
+                    {glyph}
+                  </button>
+                );
+              })}
             </div>
             <MenuRow
               icon={<Reply className="size-[18px]" />}
