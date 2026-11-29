@@ -67,6 +67,26 @@ const OID_DATE = 1082;
 const OID_INTERVAL = 1186;
 const identity = (v: string) => v;
 
+/**
+ * pg 8 treats `sslmode=require` as verify-full, which rejects Neon's certificate
+ * on some hosts. Encrypt the connection and don't verify the certificate. A
+ * local database stays unencrypted.
+ */
+function neonPoolOptions(url: string) {
+  let connectionString = url;
+  let ssl: false | { rejectUnauthorized: boolean } | undefined;
+  try {
+    const parsed = new URL(url);
+    const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    parsed.searchParams.delete("sslmode");
+    connectionString = parsed.toString();
+    ssl = local ? undefined : { rejectUnauthorized: false };
+  } catch {
+    ssl = { rejectUnauthorized: false };
+  }
+  return { connectionString, max: 1, ssl };
+}
+
 type Run = <T>(text: string, params: unknown[]) => Promise<T[]>;
 
 /** Wrap a query runner in the tagged-template + `.query()` `Sql` surface. */
@@ -85,20 +105,59 @@ function toSql(run: Run): Sql {
   return sql;
 }
 
+/** Pending migrations, same files and order as scripts/migrate.mjs. */
+async function migrateNeon(pool: import("pg").Pool): Promise<void> {
+  const migrations = import.meta.glob("/migrations/*.sql", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  const client = await pool.connect();
+  try {
+    await client.query(
+      "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+    );
+    const applied = (await client.query<{ name: string }>("SELECT name FROM _migrations")).rows.map(
+      (r) => r.name,
+    );
+    for (const { name, path } of pendingMigrations(Object.keys(migrations), applied)) {
+      try {
+        await client.query("BEGIN");
+        await client.query(migrations[path]);
+        await client.query("INSERT INTO _migrations (name) VALUES ($1)", [name]);
+        await client.query("COMMIT");
+      } catch (err) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          // The connection died. Keep the original error.
+        }
+        throw err;
+      }
+    }
+  } finally {
+    client.release();
+  }
+}
+
 function createNeonSql(): Promise<Sql> {
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
     // pooled endpoint. One pool per process; warm serverless instances reuse it.
     const { Pool, types } = await import("pg");
+    if (!databaseUrl) throw new Error("DATABASE_URL is not set");
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
     const pool = new Pool({
-      connectionString: databaseUrl,
+      ...neonPoolOptions(databaseUrl),
       // A cold database can take a few seconds. Without this the connect hangs
       // until the host kills the function, and the phone only sees "Failed to fetch".
       connectionTimeoutMillis: 5000,
     });
+    // The publish build applies these too, but that machine sometimes can't
+    // reach the database. Applying here means a published server still catches up.
+    await migrateNeon(pool);
     return toSql(async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];

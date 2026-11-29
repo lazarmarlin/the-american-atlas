@@ -18,12 +18,34 @@ import { dirname, join } from "node:path";
 import pg from "pg";
 import { pendingMigrations } from "./migration-plan.mjs";
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) {
   console.log(
     "[migrate] DATABASE_URL not set — skipping (the PGLite fallback migrates itself).",
   );
   process.exit(0);
+}
+
+/**
+ * pg 8 treats `sslmode=require` as verify-full, and that rejects Neon's
+ * certificate on some build machines, which fails the whole publish. Encrypt
+ * the connection and don't verify the certificate. A local database stays
+ * unencrypted.
+ * @param {string} url
+ */
+function pgOptions(url) {
+  let connectionString = url;
+  let ssl = /** @type {false | { rejectUnauthorized: boolean } | undefined} */ (undefined);
+  try {
+    const parsed = new URL(url);
+    const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    parsed.searchParams.delete("sslmode");
+    connectionString = parsed.toString();
+    ssl = local ? undefined : { rejectUnauthorized: false };
+  } catch {
+    ssl = { rejectUnauthorized: false };
+  }
+  return { connectionString, max: 1, connectionTimeoutMillis: 20000, ssl };
 }
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
@@ -42,7 +64,7 @@ async function main() {
     return;
   }
 
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
+  const pool = new pg.Pool(pgOptions(databaseUrl));
   const client = await pool.connect();
   try {
     await client.query(
@@ -86,5 +108,11 @@ main().catch((err) => {
   for (const key of ["code", "detail", "hint", "position", "where"]) {
     if (err?.[key] != null) console.error(`[migrate]   ${key}: ${err[key]}`);
   }
-  process.exit(1);
+  // A SQL mistake must still fail the publish. A connection problem (the build
+  // machine often can't see Neon) must not: the server applies whatever is
+  // still pending the first time it reaches the database.
+  const code = typeof err?.code === "string" ? err.code : "";
+  if (/^[0-9A-Z]{5}$/.test(code)) process.exit(1);
+  console.error("[migrate] could not reach the database — publishing anyway");
+  process.exit(0);
 });
