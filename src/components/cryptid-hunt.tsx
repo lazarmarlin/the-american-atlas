@@ -550,6 +550,11 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   else if (loading && !closest) status = "Looking for hunt spots around you…";
   else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
+  // Hot, warm or cold, big and colored, with how far and which way.
+  const closestWarmth =
+    closest && fix && status.startsWith(warmth(closest.feet))
+      ? { word: warmth(closest.feet), rest: `Tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}` }
+      : null;
 
   return (
     <>
@@ -561,7 +566,6 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
-              <p className="truncate text-sm text-muted">{status}</p>
             </div>
             <button type="button" aria-label="Your bag" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <Backpack className="size-5" />
@@ -573,6 +577,18 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <X className="size-5" />
             </button>
           </div>
+          {closestWarmth ? (
+            <p role="note" aria-label="How close" className="mt-2 flex items-baseline gap-2 text-[15px] leading-snug">
+              <span className="text-lg font-bold" style={{ color: WARMTH_COLORS[closestWarmth.word] }}>
+                {closestWarmth.word}
+              </span>
+              <span className="text-ink">{closestWarmth.rest}</span>
+            </p>
+          ) : (
+            <p role="note" aria-label="How close" className="mt-2 text-[15px] leading-snug text-muted">
+              {status}
+            </p>
+          )}
           <div className="mt-2 flex gap-2">
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Newspapers
@@ -1084,6 +1100,8 @@ async function countyName(lat: number, lon: number) {
   const rows = await loadCounties(state);
   return countyContaining(lat, lon, rows as never)?.name ?? "";
 }
+
+const WARMTH_COLORS: Record<string, string> = { Hot: "#ff5a3c", Warm: "#f0a640", Cold: "#7fb8e6" };
 
 function warmth(feet: number) {
   if (feet < 400) return "Hot";
