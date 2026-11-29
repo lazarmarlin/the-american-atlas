@@ -152,7 +152,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [labPick, setLabPick] = useState("");
   const [labTurn, setLabTurn] = useState(0);
   useBackClose(onClose, !guide && !caught);
-  // Trail cams and the paper (the test app, for now): all kept on the phone.
+  // Trail cams and the paper: all kept on the phone.
   const cams = useTrailCams();
   const issues = useIssues();
   const [papersOpen, setPapersOpen] = useState<{ id: string | null } | null>(null);
@@ -292,7 +292,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   // The local paper: brought up to date once the spots around you are in.
   const papered = useRef(false);
   useEffect(() => {
-    if (!TEST_APP || papered.current || !fix || !huntStateOf) return;
+    if (papered.current || !fix || !huntStateOf) return;
     const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
     if (!spots.length) return;
     papered.current = true;
@@ -532,13 +532,13 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const loading = Boolean(fix) && Object.keys(tiles).length === 0;
 
   type CatchTarget = { spawn: Spawn & { tile: string } } | { bait: string; lat: number; lon: number };
-  /** The test app: the catch is a photo (the camera opens first). */
+  /** The catch is a photo (the camera opens first). */
   const [camera, setCamera] = useState<{ target: CatchTarget; creature: Creature } | null>(null);
   /** Spots (and bait) where it bolted from the camera: gone until the next window. */
   const [fled, setFled] = useState<Set<string>>(() => new Set());
   const fledKey = (target: CatchTarget) => ("spawn" in target ? `${target.spawn.spot[0]}:${windowOf(Date.now())}` : `bait:${target.bait}`);
   function startCatch(target: CatchTarget, creature: Creature | undefined) {
-    if (!TEST_APP || !creature) return void catchIt(target);
+    if (!creature) return void catchIt(target);
     if (fled.has(fledKey(target))) return setNote("It's spooked. Another may turn up later.");
     setCamera({ target, creature });
   }
@@ -608,16 +608,14 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <X className="size-5" />
             </button>
           </div>
-          {TEST_APP ? (
-            <div className="mt-2 flex gap-2">
-              <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
-                <Newspaper className="size-4" /> Newspapers
-              </BadgeButton>
-              <BadgeButton label="Trail cams" count={unseenShots(cams)} onClick={() => setCamsOpen({ id: null })}>
-                <Cctv className="size-4" /> Trail cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
-              </BadgeButton>
-            </div>
-          ) : null}
+          <div className="mt-2 flex gap-2">
+            <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
+              <Newspaper className="size-4" /> Newspapers
+            </BadgeButton>
+            <BadgeButton label="Trail cams" count={unseenShots(cams)} onClick={() => setCamsOpen({ id: null })}>
+              <Cctv className="size-4" /> Trail cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
+            </BadgeButton>
+          </div>
           {here && !tooFast ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
               <CreatureArt creature={here.creature} size={56} hidden />
@@ -663,12 +661,12 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               onPick={() => void startPick(supplyHere)}
             />
           ) : null}
-          {TEST_APP && supplyHere && isHardware(supplyHere.sup) && !tooFast ? (
+          {supplyHere && isHardware(supplyHere.sup) && !tooFast ? (
             <button type="button" onClick={() => void buildCam(supplyHere.sup)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
               <Hammer className="size-4" /> Build a trail cam here
             </button>
           ) : null}
-          {TEST_APP && fix && !tooFast && (cams?.ready ?? 0) > 0 ? (
+          {fix && !tooFast && (cams?.ready ?? 0) > 0 ? (
             <button type="button" onClick={() => setPlacing(true)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
               <Cctv className="size-4" /> Place a trail cam here ({cams?.ready} ready)
             </button>
