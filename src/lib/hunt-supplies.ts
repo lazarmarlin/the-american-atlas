@@ -163,7 +163,8 @@ export type BaitOut = {
 export function baitCallers(food: string, spot: HuntSpot, state: string | null, arriveAt: number, legendSpot: (c: Creature) => boolean): Creature[] {
   const hour = sunHour(arriveAt, spot[4]);
   return CREATURES.filter((c) => {
-    if (c.bait !== food || c.sacred) return false;
+    // Not one that isn't released yet (bait never calls a preview creature).
+    if (c.bait !== food || c.sacred || c.preview) return false;
     if (!whenOk(c.when, hour) || !monthOk(c.months, arriveAt)) return false;
     if (c.tier === "legendary") return legendSpot(c);
     if (!c.habitats.includes(spot[1])) return false;

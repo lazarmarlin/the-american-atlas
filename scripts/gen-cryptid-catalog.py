@@ -154,6 +154,7 @@ POINTS = {
     "Flatwoods Monster": [38.7226, -80.6501],            # Flatwoods, WV
     "Mothman": [38.8445, -82.1371],                      # Point Pleasant (as before)
     "Jackalope": [42.7597, -105.3822],                   # Douglas, WY (as before)
+    "Black Dog of the Hanging Hills": [41.5793, -72.8329],  # Castle Craig, Hubbard Park, Meriden, CT
 }
 
 # Traditional figures of living cultures: told with credit to their people, shown as an encounter
@@ -257,6 +258,9 @@ for r in rows:
         c["tradition"] = TRADITION.get(name, "Native")
     if r["List"].strip() == "Originals":
         c["original"] = True
+    # New, not released yet: only the test app has it (Team call "New"; clear it to release).
+    if (r.get("Team call") or "").strip().lower() == "new":
+        c["preview"] = True
     pal = PALETTE[c["body"]]
     c["color"] = pal[int(hashlib.md5(cid.encode()).hexdigest(), 16) % len(pal)]
     creatures.append(c)
@@ -264,7 +268,7 @@ for r in rows:
 # Bench Gremlin: in the game before the catalog; kept so specimens already caught still have a page.
 creatures.append({"id": "bench-gremlin", "name": "Bench Gremlin", "tier": "common", "habitats": ["park"], "when": "day", "body": "small", "color": "#5a7a8a", "legend": "Lives under park benches and steals the last crumb.", "origin": "Original", "home": "Park benches", "original": True})
 
-ORDER = ["id", "name", "tier", "habitats", "states", "state", "point", "when", "weather", "months", "body", "color", "legend", "origin", "tradition", "sacred", "original", "home", "gear", "bait", "first", "nightVariant"]
+ORDER = ["id", "name", "tier", "habitats", "states", "state", "point", "when", "weather", "months", "body", "color", "legend", "origin", "tradition", "sacred", "original", "home", "gear", "bait", "first", "nightVariant", "preview"]
 lines = []
 for c in creatures:
     parts = [f"{k}: {json.dumps(c[k], ensure_ascii=False)}" for k in ORDER if k in c and c[k] is not None]
