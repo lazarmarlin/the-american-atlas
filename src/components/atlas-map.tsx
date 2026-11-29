@@ -524,7 +524,7 @@ export function AtlasMap({
             const button = document.createElement("button");
             button.type = "button";
             button.className = "atlas-locate-button";
-            button.setAttribute("aria-label", "Show me. Double-tap for friends");
+            button.setAttribute("aria-label", "Follow me. Double-tap for friends");
             button.setAttribute("aria-pressed", "false");
             button.innerHTML = LOCATE_SVG;
             button.addEventListener("click", () => locateTap.current());
@@ -547,20 +547,11 @@ export function AtlasMap({
       map.dragRotate.disable();
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
-      // Dragging the map ends the locate button's follow; north comes back up when you let go.
-      let turnedByLocate = false;
+      // Dragging the map ends looking at a friend (following you stays locked on until the button's tapped again).
       const live = map;
       live.on("dragstart", (event) => {
-        if (!(event as { originalEvent?: unknown }).originalEvent || locateRef.current === "off") return;
-        turnedByLocate = locateRef.current === "you" && followRef.current == null && Math.abs(live.getBearing()) > 0.5;
+        if (!(event as { originalEvent?: unknown }).originalEvent || locateRef.current !== "friend") return;
         locateDrag.current();
-      });
-      live.on("dragend", () => {
-        if (!turnedByLocate) return;
-        turnedByLocate = false;
-        // After the drag's own glide has finished (it would cancel this).
-        const north = () => followRef.current == null && locateRef.current !== "you" && live.easeTo({ bearing: 0, duration: duration() });
-        window.setTimeout(() => (live.isMoving() ? live.once("moveend", north) : north()), 0);
       });
       // For browser tests in development only.
       if (import.meta.env.DEV) (window as Window & { __atlasMap?: unknown }).__atlasMap = map;
@@ -1962,6 +1953,8 @@ export function AtlasMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !fitTo?.points.length) return;
+    // Going somewhere else on the map lets go of following you.
+    if (locateRef.current === "you") locateDrag.current();
     const xs = fitTo.points.map((p) => p[0]);
     const ys = fitTo.points.map((p) => p[1]);
     map.fitBounds(
@@ -2146,7 +2139,8 @@ export function AtlasMap({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
-  // The locate button. "you": following you (until you drag the map); "friend": looking at a friend.
+  // The locate button. "you": locked on you, facing the way you're going, until it's tapped again (or a
+  // double-tap goes to a friend); the map can't be dragged off you meanwhile. "friend": looking at a friend.
   const locateRef = useRef<"off" | "you" | "friend">("off");
   const locateEls = useRef<{ button: HTMLButtonElement; chip: HTMLButtonElement } | null>(null);
   const locateTap = useRef<() => void>(() => undefined);
@@ -2160,7 +2154,16 @@ export function AtlasMap({
   const youRef = useRef(you);
   youRef.current = you;
   const setLocate = (mode: "off" | "you" | "friend", chip: string | null = null) => {
+    const was = locateRef.current;
     locateRef.current = mode;
+    // Locked on you: no dragging the map away (pinching to zoom still works).
+    const map = mapRef.current;
+    if (map) {
+      if (mode === "you") map.dragPan.disable();
+      else map.dragPan.enable();
+      // Unlocked: north back up.
+      if (was === "you" && mode === "off" && followRef.current == null) map.easeTo({ bearing: 0, duration: duration() });
+    }
     const els = locateEls.current;
     if (!els) return;
     els.button.setAttribute("aria-pressed", mode === "you" ? "true" : "false");
@@ -2181,7 +2184,7 @@ export function AtlasMap({
       setLocate("off", "Location isn't on");
       return;
     }
-    setLocate("you");
+    setLocate("you", "Following you · tap again to stop");
     const mph = speedMph();
     map.easeTo({
       center: at as [number, number],
@@ -2225,7 +2228,9 @@ export function AtlasMap({
     }
     tapTimer.current = window.setTimeout(() => {
       tapTimer.current = 0;
-      showMe();
+      // Locked on you already: a tap lets go.
+      if (locateRef.current === "you") setLocate("off", "Stopped following you");
+      else showMe();
     }, 260);
   };
   const locateDrag = useRef<() => void>(() => undefined);
