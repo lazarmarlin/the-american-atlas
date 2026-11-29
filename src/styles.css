@@ -544,3 +544,11 @@
 .chat-messages img {
   -webkit-user-drag: none;
 }
+
+/* Strange Days: something drifting down the screen. */
+@keyframes strange-fall {
+  0% { transform: translateY(0) rotate(0deg); opacity: 0; }
+  10% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(110vh) rotate(var(--turn, 20deg)); opacity: 0; }
+}
