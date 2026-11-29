@@ -1204,6 +1204,7 @@ function MigrationMap({ creature }: { creature: Creature }) {
           </li>
         ))}
         {note ? <li className="text-muted">{note}</li> : null}
+        <li className="text-muted">Now and then it strays over into a state next door, wherever it is.</li>
         <li className="text-muted">Right now: {(nowLeg ? nowLeg.states : home).map((st) => STATE_NAMES[st] ?? st).join(", ")}.</li>
       </ul>
     </section>

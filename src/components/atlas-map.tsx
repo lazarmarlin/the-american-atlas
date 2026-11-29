@@ -1741,12 +1741,17 @@ export function AtlasMap({
     });
   }, [groupSpots, ready]);
 
-  // Cryptid Hunt's tracks: soft areas sized in feet (so they keep their size on the ground as you zoom).
+  // Cryptid Hunt's tracks: a trail of footprints across the area to search (the area itself a faint wash),
+  // sized in feet so they keep their size on the ground as you zoom. Gear, food and bait places: dots.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     if (!map.getSource("hunt-marks")) {
       if (!huntMarks.length) return;
+      if (!map.hasImage("hunt-print")) {
+        const print = footprintImage();
+        if (print) map.addImage("hunt-print", print, { pixelRatio: 2, sdf: true });
+      }
       map.addSource("hunt-marks", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "hunt-areas",
@@ -1756,13 +1761,30 @@ export function AtlasMap({
           // Pixels for its size in feet: feet * 0.3048 * 2^zoom / (78271.5 * cos(lat)), given at zoom 10 and grown ×2 a level.
           "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, ["get", "r10"], 20, ["*", ["get", "r10"], 1024]],
           "circle-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
-          "circle-opacity": ["match", ["get", "kind"], "fresh", 0.22, 0.14],
-          "circle-stroke-width": 2,
-          "circle-stroke-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
-          "circle-stroke-opacity": 0.7,
+          "circle-opacity": ["match", ["get", "kind"], "fresh", 0.1, 0.06],
           "circle-pitch-alignment": "map",
         },
         filter: ["match", ["get", "kind"], ["tracks", "fresh"], true, false],
+      });
+      map.addLayer({
+        id: "hunt-prints",
+        type: "symbol",
+        source: "hunt-marks",
+        layout: {
+          "icon-image": "hunt-print",
+          // A print's size on the ground (about a big foot, scaled up so it shows), growing ×2 a zoom level.
+          "icon-size": ["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], 0.09], 15, ["*", ["get", "s"], 0.7], 18, ["*", ["get", "s"], 2.2]],
+          "icon-rotate": ["get", "rot"],
+          "icon-rotation-alignment": "map",
+          "icon-pitch-alignment": "map",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        paint: {
+          "icon-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#6b4423"],
+          "icon-opacity": ["match", ["get", "kind"], "fresh", 0.95, 0.75],
+        },
+        filter: ["==", ["get", "print"], true],
       });
       // Gear (teal) and bait (amber) to pick up, and your bait out (red): dots that keep a size you can see.
       map.addLayer({
@@ -1778,14 +1800,38 @@ export function AtlasMap({
         filter: ["match", ["get", "kind"], ["gear", "food", "bait"], true, false],
       });
     }
-    (map.getSource("hunt-marks") as GeoJSONSource).setData({
-      type: "FeatureCollection",
-      features: huntMarks.map((m) => ({
+    const features: GeoJSON.Feature[] = [];
+    for (const m of huntMarks) {
+      features.push({
         type: "Feature" as const,
         properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)) },
         geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
-      })),
-    });
+      });
+      if (m.kind !== "tracks" && m.kind !== "fresh") continue;
+      // A trail of prints through the area, left and right, heading one way (the same way each time for this spot).
+      const n = m.kind === "fresh" ? 6 : 8;
+      let h = 0;
+      for (let i = 0; i < m.id.length; i++) h = (h * 31 + m.id.charCodeAt(i)) >>> 0;
+      const heading = h % 360;
+      const rad = (heading * Math.PI) / 180;
+      const length = m.feet * (m.kind === "fresh" ? 1.1 : 0.9);
+      const stride = length / (n - 1);
+      const side = Math.min(40, stride * 0.35);
+      const ftLat = 1 / 364_000;
+      const ftLon = 1 / (364_000 * Math.cos((m.lat * Math.PI) / 180));
+      for (let k = 0; k < n; k++) {
+        const along = -length / 2 + k * stride;
+        const off = k % 2 ? side : -side;
+        const north = along * Math.cos(rad) - off * Math.sin(rad);
+        const east = along * Math.sin(rad) + off * Math.cos(rad);
+        features.push({
+          type: "Feature" as const,
+          properties: { kind: m.kind, print: true, rot: heading, s: m.kind === "fresh" ? 0.8 : 1 },
+          geometry: { type: "Point" as const, coordinates: [m.lon + east * ftLon, m.lat + north * ftLat] },
+        });
+      }
+    }
+    (map.getSource("hunt-marks") as GeoJSONSource).setData({ type: "FeatureCollection", features });
   }, [huntMarks, ready]);
 
   // Driving: place icons and dots about twice the size, so they're easy to hit with a finger.
@@ -2511,4 +2557,39 @@ export function AtlasMap({
       </p>
     </div>
   );
+}
+
+/** A cryptid's footprint (a big bare foot, toes up), white on clear, for the map to tint (an SDF icon). */
+function footprintImage(): ImageData | null {
+  if (typeof document === "undefined") return null;
+  const w = 48;
+  const h = 72;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#ffffff";
+  // The sole: wide at the ball, narrow at the arch, round at the heel.
+  g.beginPath();
+  g.moveTo(24, 22);
+  g.bezierCurveTo(37, 21, 40, 32, 36, 42);
+  g.bezierCurveTo(33, 50, 33, 56, 32, 61);
+  g.bezierCurveTo(30, 69, 18, 69, 16, 61);
+  g.bezierCurveTo(15, 55, 15, 50, 12, 43);
+  g.bezierCurveTo(8, 33, 11, 22, 24, 22);
+  g.fill();
+  // Five toes, big to small.
+  for (const [x, y, r] of [
+    [13, 15, 5.2],
+    [21.5, 11, 4.4],
+    [29, 11.5, 3.9],
+    [35, 14.5, 3.4],
+    [39.5, 19.5, 2.9],
+  ] as const) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  return g.getImageData(0, 0, w, h);
 }

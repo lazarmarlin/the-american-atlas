@@ -47,8 +47,9 @@ type Game = {
   hard: boolean;
   /** Hard: the square you're in and since when (it counts after DWELL_MS). */
   here: { n: number; since: number } | null;
-  /** A straight-run card: the new squares you've gone through since, in order. */
+  /** A straight-run, round-trip or beat-the-clock card: the new squares you've gone through since, in order, and when. */
   run: number[];
+  runAt: number[];
 };
 
 const paused = (pauses: Pauses, t: number) => pauses.some(([s, e]) => t >= s && (e == null || t <= e));
@@ -88,7 +89,7 @@ export function refreshSquareGames(force = false): Promise<void> {
         const pauses = row.pauses ?? [];
         const blocks = row.blocks ?? [];
         const pending = new Map([...(old?.pending ?? [])].filter(([n, t]) => !mine.has(n) && !paused(pauses, t) && !paused(blocks, t)));
-        return { id: row.id, grid, maxMph: maxMphFor(row.travel), startedAt: row.startedAt, mine, pending, pauses, blocks, card: row.card ?? null, playing: false, hard: Boolean(row.hard), here: old?.here ?? null, run: old?.run ?? [] };
+        return { id: row.id, grid, maxMph: maxMphFor(row.travel), startedAt: row.startedAt, mine, pending, pauses, blocks, card: row.card ?? null, playing: false, hard: Boolean(row.hard), here: old?.here ?? null, run: old?.run ?? [], runAt: old?.runAt ?? [] };
       });
       notePlaying();
     })
@@ -193,13 +194,27 @@ function checkGridCard(game: Game, fix: Fix, t: number, prev: { lat: number; lon
   if (!card || game.playing) return;
   const n = squareAt(game.grid, fix.lat, fix.lon);
   if (n < 0) return;
-  if (card.rule === "run") {
-    // Every new square passed through, in order (squares between fixes too).
+  if (card.rule === "run" || card.rule === "rush" || card.rule === "loop") {
+    // Every new square passed through, in order (squares between fixes too), and when.
     const path = prev && t - prev.t <= GAP_MS ? squaresAlong(game.grid, prev, fix) : [n];
-    for (const m of path) if (m >= 0 && !game.mine.has(m) && game.run.at(-1) !== m) game.run.push(m);
-    game.run = game.run.slice(-8);
-    const five = game.run.slice(-5);
-    if (five.length === 5 && five.at(-1) === n && straightRun(game.grid, five)) void playGrid(game, n, fix, five);
+    for (const m of path) {
+      if (m < 0 || !inGrid(game.grid, m) || game.mine.has(m) || game.run.includes(m)) continue;
+      game.run.push(m);
+      game.runAt.push(t);
+    }
+    game.run = game.run.slice(-12);
+    game.runAt = game.runAt.slice(-12);
+    if (card.rule === "run") {
+      const five = game.run.slice(-5);
+      if (five.length === 5 && five.at(-1) === n && straightRun(game.grid, five)) void playGrid(game, n, fix, five);
+    } else if (card.rule === "rush") {
+      const five = game.run.slice(-5);
+      const at = game.runAt.slice(-5);
+      if (five.length === 5 && five.at(-1) === n && at[4]! - at[0]! <= 10 * 60_000) void playGrid(game, n, fix, five, at);
+    } else if (card.squares.includes(n) && game.run.length >= 3) {
+      // Round trip: back in the card's square after three new ones.
+      void playGrid(game, n, fix, game.run.slice(-12));
+    }
     return;
   }
   if (card.rule === "dark") {
@@ -210,17 +225,18 @@ function checkGridCard(game: Game, fix: Fix, t: number, prev: { lat: number; lon
   if (card.squares.includes(n)) void playGrid(game, n, fix);
 }
 
-async function playGrid(game: Game, square: number, fix: Fix, run: number[] = []) {
+async function playGrid(game: Game, square: number, fix: Fix, run: number[] = [], times: number[] = []) {
   if (game.playing || !game.card) return;
   game.playing = true;
   const held = game.card;
   try {
     const { playCard } = await import("@/lib/city-squares");
-    const res = await playCard({ data: { id: game.id, square, run, lat: fix.lat, lon: fix.lon } });
+    const res = await playCard({ data: { id: game.id, square, run, times, lat: fix.lat, lon: fix.lon } });
     if (res.done) {
       // Done: squares count again from now, and the card's square(s) are yours.
       game.card = null;
       game.run = [];
+      game.runAt = [];
       game.blocks = game.blocks.map(([s, e]) => [s, e ?? Date.now()] as [number, number | null]);
       for (const n of unpackSquares(("squares" in res && res.squares) || "")) game.mine.add(n);
       cardFinished(game.id, held.id, cardById(held.id)?.name ?? "");
@@ -283,6 +299,9 @@ export async function flushSquares() {
             game.blocks = [...game.blocks, [res.dealt.at, res.dealt.wild ? res.dealt.at : null]];
             game.card = res.dealt.targets?.length || res.dealt.grid ? { id: res.dealt.card, targets: res.dealt.targets ?? [], ...(res.dealt.grid ? { grid: res.dealt.grid } : {}) } : null;
             game.run = [];
+            game.runAt = [];
+            // A lucky break: its squares are yours.
+            for (const n of unpackSquares(res.dealt.gift ?? "")) game.mine.add(n);
             for (const [n, t] of game.pending) if (t >= res.dealt.at && !res.dealt.wild) game.pending.delete(n);
             cardDealt(game.id, res.dealt.card);
             const card = cardById(res.dealt.card);
