@@ -19,6 +19,7 @@ import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite
 import type { HuntPhoto } from "@/lib/hunt-photos";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
+import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 
 // --- The dice.
 
@@ -26,8 +27,10 @@ import { useBackClose } from "@/lib/sheet-back";
 const CLEAR_CHANCE: Record<Creature["tier"], number> = { common: 1 / 12, regional: 1 / 25, legendary: 1 / 60 };
 
 /** This shot's odds: the creature's, nudged a little either way so it reads as conditions. */
-function rollOdds(creature: Creature) {
-  const chance = CLEAR_CHANCE[creature.tier] * (0.7 + Math.random() * 0.6);
+/** A clear lens fitted: a much better chance. */
+const LENS_BOOST = 2.5;
+function rollOdds(creature: Creature, lens = false) {
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * (0.7 + Math.random() * 0.6) * (lens ? LENS_BOOST : 1));
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }
@@ -146,6 +149,7 @@ export function CryptidCamera({
   onClose: () => void;
 }) {
   useBackClose(onClose);
+  const gadgets = useGadgets();
   const video = useRef<HTMLVideoElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const [camera, setCamera] = useState<"starting" | "live" | "blind">("starting");
@@ -439,7 +443,7 @@ export function CryptidCamera({
       }
       return;
     }
-    const { odds, clear } = rollOdds(creature);
+    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false));
     const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now() };
     setDeveloping(true);
     setNote(null);
@@ -485,6 +489,7 @@ export function CryptidCamera({
           </p>
           <p className="mt-0.5 text-[#ffb43a]">{stamp}</p>
           {camera === "blind" ? <p className="mt-1 text-white/70">No camera: shooting blind</p> : null}
+          {(gadgets?.lens.ready ?? 0) > 0 ? <p className="mt-1 text-[#9fe3ff]">Clear lens fitted ({gadgets?.lens.ready})</p> : null}
           {sensors === false ? <p className="mt-1 text-white/70">Drag to look around</p> : null}
         </div>
         <button type="button" aria-label="Put the camera away" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-black/40">

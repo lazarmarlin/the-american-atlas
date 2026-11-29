@@ -1732,10 +1732,17 @@ function AtlasShell() {
       void pump();
     }
 
+    /** The cryptid radar (if you've switched one on) hears every live fix. */
+    const radar = (fix: { lat: number; lon: number; t: number; speed?: number | null }) => {
+      void import("@/lib/hunt-gadgets").then(({ radarFix }) => radarFix(fix)).catch(() => {});
+    };
     const watch = nativeApp
       ? 0
       : navigator.geolocation.watchPosition(
-          (pos) => push([{ lat: pos.coords.latitude, lon: pos.coords.longitude }]),
+          (pos) => {
+            push([{ lat: pos.coords.latitude, lon: pos.coords.longitude }]);
+            radar({ lat: pos.coords.latitude, lon: pos.coords.longitude, t: pos.timestamp || Date.now(), speed: pos.coords.speed });
+          },
           (err) => {
             if (dead || err.code !== 1) return;
             setTrackTravel(false);
@@ -1802,6 +1809,7 @@ function AtlasShell() {
             const fix: Fix = { lat: location.latitude, lon: location.longitude, t };
             serviceFixes.add(fix);
             push([fix]);
+            if (!catchingUp) radar({ lat: fix.lat, lon: fix.lon, t, speed: location.speed });
           },
         );
       });
@@ -2321,7 +2329,8 @@ function AtlasShell() {
   const cardOnly = mapCard && focus != null;
 
   // The tab bar: Map (the menu tucked away), Chats, Boards, and You (the menu up).
-  const tabsOn = Boolean(user?.id) && !driving;
+  // The hunt has its own map: no tab bar, no atlas buttons (its card has the way out).
+  const tabsOn = Boolean(user?.id) && !driving && !hunting;
   const lastSheetUp = useRef(50);
   useEffect(() => {
     if (sheet > 12) lastSheetUp.current = sheet;
@@ -2869,7 +2878,8 @@ function AtlasShell() {
   return (
     <main
       className={"app-shell bg-bg text-ink" + (sheetInstant ? " sheet-drag" : "") + (cardOnly ? " sheet-card" : "") + (driving ? " drive-mode" : "") + (tabsOn ? " has-tabs" : "")}
-      style={cardOnly ? undefined : { ["--sheet" as string]: sheet <= 12 ? "var(--sheet-peek)" : `${sheet}dvh` }}
+      // The hunt's own map: no list sheet under it.
+      style={cardOnly ? undefined : { ["--sheet" as string]: hunting ? "0px" : sheet <= 12 ? "var(--sheet-peek)" : `${sheet}dvh` }}
     >
       {popped ? null : <UpdatePrompt hold={driving} />}
       {viewing ? (
@@ -2902,7 +2912,7 @@ function AtlasShell() {
           </button>
         </div>
       ) : null}
-      <section className={"app-map relative min-h-0" + (driving ? "" : " with-tools") + (tabsOn ? " with-tabs" : "")}>
+      <section className={"app-map relative min-h-0" + (driving ? "" : " with-tools") + (tabsOn ? " with-tabs" : "") + (hunting ? " hunting" : "")}>
         {meta ? (
           <Suspense fallback={<div className="grid h-full place-items-center text-muted">Opening the map…</div>}>
             <AtlasMap
@@ -2940,6 +2950,7 @@ function AtlasShell() {
               onLook={setLookAt}
               squares={squaresShapes}
               gameMode={gameOn}
+              huntMode={hunting}
               spots={gameOn && spotFeatures?.board === squaresOnMap ? spotFeatures.features : null}
               photoPins={photoPins}
               you={you}
@@ -3602,7 +3613,7 @@ function AtlasShell() {
               }}
             />
           ) : null}
-          <div className={"pointer-events-auto rounded-card border border-line bg-surface/95 px-3 py-2 backdrop-blur-sm " + (group || spot?.label || gameOn ? "hidden" : "")}>
+          <div className={"pointer-events-auto rounded-card border border-line bg-surface/95 px-3 py-2 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting ? "hidden" : "")}>
             <div className="font-serif text-lg leading-none">{stats.places.toLocaleString()} on the map</div>
             <div className="mt-1 text-xs text-muted">
               {stateAbbr
@@ -3629,7 +3640,7 @@ function AtlasShell() {
               </div>
             </div>
           ) : null}
-          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn ? " hidden" : "")}>
+          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting ? " hidden" : "")}>
             <div className="flex h-8 overflow-hidden rounded-full border border-line bg-surface text-[11px]">
               <button
                 type="button"
@@ -3737,7 +3748,7 @@ function AtlasShell() {
       </section>
 
       <aside
-        className={"app-sheet flex min-h-0 flex-col bg-surface" + (sheet >= 92 ? " sheet-full" : "")}
+        className={"app-sheet flex min-h-0 flex-col bg-surface" + (sheet >= 92 ? " sheet-full" : "") + (hunting ? " hidden" : "")}
         onPointerDown={driving ? () => setCardTouch((n) => n + 1) : undefined}
         onScrollCapture={driving ? () => setCardTouch((n) => n + 1) : undefined}
       >
