@@ -32,6 +32,7 @@ import { CryptidCamera } from "@/components/cryptid-camera";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
 import { refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
+import { buildTime, FIRST_KIND_XP, levelInfo, noteLevel, perksFor, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, LENS_CAP, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, RADAR_ON_MS, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
@@ -123,6 +124,19 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     }
   }
   const [mine, setMine] = useState<Specimen[] | null>(null);
+  // Your level, from your catches (and a note when it goes up).
+  const level = useMemo(() => levelInfo(xpOf(mine ?? [])), [mine]);
+  const [levelOpen, setLevelOpen] = useState(false);
+  const [levelUp, setLevelUp] = useState<number | null>(null);
+  useEffect(() => {
+    if (!mine) return;
+    if (noteLevel(level.level) != null) setLevelUp(level.level);
+  }, [mine, level.level]);
+  useEffect(() => {
+    if (!levelUp) return;
+    const t = window.setTimeout(() => setLevelUp(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [levelUp]);
   const [mapping, setMapping] = useState(false);
   useBackClose(onClose, !guide && !caught);
   // The hunt card's height, so the map's buttons can sit just above it.
@@ -301,7 +315,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   }, [fix, tiles, huntStateOf]);
   async function buildCam(sup: Supply) {
     const err = await startBuild(sup);
-    setNote(err ?? "Building a trail cam: it'll be ready in an hour. Build as many as you like, one per store a day.");
+    setNote(err ?? `Building a trail cam: ready in ${Math.round(buildTime(BUILD_MS) / 60_000)} minutes. Build as many as you like, one per store a day.`);
   }
   async function putCam(photo: string): Promise<string | null> {
     if (!fix) return "Waiting for your location.";
@@ -565,7 +579,12 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <Footprints className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
+              <p className="flex items-center gap-2 font-serif text-lg leading-tight">
+                Cryptid Hunt
+                <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}`} className="rounded-full border border-accent px-2 py-0.5 font-sans text-xs font-bold text-accent">
+                  Lv {level.level}
+                </button>
+              </p>
             </div>
             <button type="button" aria-label="Your bag" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <Backpack className="size-5" />
@@ -673,6 +692,11 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               </button>
             </div>
           ) : null}
+          {levelUp ? (
+            <button type="button" onClick={() => (setLevelOpen(true), setLevelUp(null))} className="mt-2 w-full rounded-xl bg-accent px-3 py-2 text-left text-sm text-accent-ink">
+              <span className="font-bold">⭐ Level {levelUp}!</span> Clear photos a little likelier, builds a little quicker.
+            </button>
+          ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
         </div>
       </div>
@@ -697,6 +721,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       {papersOpen ? <NewspapersScreen openId={papersOpen.id} onClose={() => setPapersOpen(null)} /> : null}
       {camsOpen ? <TrailCamsScreen openCam={camsOpen.id} onClose={() => setCamsOpen(null)} /> : null}
       {placing ? <PlaceCam onPlace={putCam} onClose={() => setPlacing(false)} /> : null}
+      {levelOpen ? <LevelSheet info={level} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
         <BagSheet
@@ -752,6 +777,45 @@ function CraftRow({ glyph, name, what, where, have, building, action, extra }: {
         </button>
       ) : null}
     </li>
+  );
+}
+
+/** Your level: progress to the next, what it gives, and how to earn more. */
+function LevelSheet({ info, onClose }: { info: LevelInfo; onClose: () => void }) {
+  useBackClose(onClose);
+  const into = info.xp - info.floor;
+  const span = Math.max(1, info.next - info.floor);
+  const next = perksFor(info.level + 1);
+  return createPortal(
+    <div role="dialog" aria-label="Your level" className="fixed inset-0 z-[66] grid place-items-end bg-black/50" onClick={onClose}>
+      <div className="w-full rounded-t-[22px] border-t border-line bg-bg px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-2xl">Level {info.level}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="mt-3 h-3 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-valuemin={0} aria-valuemax={span} aria-valuenow={into}>
+          <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (into / span) * 100)}%` }} />
+        </div>
+        <p className="mt-1.5 text-sm text-muted">
+          {info.xp.toLocaleString()} XP · {(info.next - info.xp).toLocaleString()} to level {info.level + 1}
+        </p>
+        <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">What your level gives</h3>
+        <ul className="mt-2 grid gap-1.5 text-sm">
+          <li>📸 Clear photos {info.clearBoost ? `${Math.round(info.clearBoost * 100)}% likelier` : "at their usual chance"}{next.clearBoost > info.clearBoost ? ` (${Math.round(next.clearBoost * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
+          <li>🔨 Building {info.craftCut ? `${Math.round(info.craftCut * 100)}% quicker` : "at the usual speed"}{next.craftCut > info.craftCut ? ` (${Math.round(next.craftCut * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
+        </ul>
+        <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">Earning XP</h3>
+        <ul className="mt-2 grid gap-1 text-sm text-muted">
+          <li>Common catch: {XP_FOR_TIER.common} XP</li>
+          <li>Regional legend: {XP_FOR_TIER.regional} XP</li>
+          <li>Legendary: {XP_FOR_TIER.legendary} XP</li>
+          <li>First of a kind: +{FIRST_KIND_XP} XP</li>
+        </ul>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -847,7 +911,7 @@ function BagSheet({
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
   const nowMs = Date.now();
-  const minsLeft = (at: number, ms: number) => Math.max(1, Math.ceil((at + ms - nowMs) / 60_000));
+  const minsLeft = (at: number, ms: number) => Math.max(1, Math.ceil((at + buildTime(ms) - nowMs) / 60_000));
   // A clock for the cooking countdown.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -897,7 +961,7 @@ function BagSheet({
                 glyph="📹"
                 name="Trail cam"
                 what="Leave it out around town: it lets you know when something walks past."
-                where={`At a hardware store · ${Math.round(BUILD_MS / 60_000)} min · as many as you like`}
+                where={`At a hardware store · ${Math.round(buildTime(BUILD_MS) / 60_000)} min · as many as you like`}
                 have={cams?.ready ?? 0}
                 building={(cams?.builds ?? []).map((b) => minsLeft(b.at, BUILD_MS))}
                 action={hardware ? { label: "Build", run: () => onBuildCam(hardware) } : null}
@@ -906,19 +970,19 @@ function BagSheet({
                 glyph="🔍"
                 name="Clear lens"
                 what="Fitted on your next catch photo: a much better shot at a clear picture."
-                where={`At a hardware store · ${Math.round(LENS_BUILD_MS / 60_000)} min · carry ${LENS_CAP}`}
+                where={`At a hardware store · ${Math.round(buildTime(LENS_BUILD_MS) / 60_000)} min · carry ${LENS_CAP}`}
                 have={gadgets?.lens.ready ?? 0}
                 building={(gadgets?.lens.builds ?? []).map((at) => minsLeft(at, LENS_BUILD_MS))}
-                action={hardware ? { label: "Build", run: () => void buildLens(hardware).then((err) => setCraftNote(err ?? "Grinding a clear lens: ready in 30 minutes.")) } : null}
+                action={hardware ? { label: "Build", run: () => void buildLens(hardware).then((err) => setCraftNote(err ?? `Grinding a clear lens: ready in ${Math.round(buildTime(LENS_BUILD_MS) / 60_000)} minutes.`)) } : null}
               />
               <CraftRow
                 glyph="📡"
                 name="Cryptid radar"
                 what={`Switched on, it lasts ${Math.round(RADAR_ON_MS / 3_600_000)} hours: driving under ${RADAR_MAX_MPH} mph, your phone tells you to slow down when something's out near the road. Needs location tracking on.`}
-                where={`Anywhere · ${Math.round(RADAR_BUILD_MS / 60_000)} min · no materials · carry ${RADAR_CAP}`}
+                where={`Anywhere · ${Math.round(buildTime(RADAR_BUILD_MS) / 60_000)} min · no materials · carry ${RADAR_CAP}`}
                 have={gadgets?.radar.ready ?? 0}
                 building={(gadgets?.radar.builds ?? []).map((at) => minsLeft(at, RADAR_BUILD_MS))}
-                action={{ label: "Build", run: () => void buildRadar().then((err) => setCraftNote(err ?? "Wiring up a radar: ready in 10 minutes.")) }}
+                action={{ label: "Build", run: () => void buildRadar().then((err) => setCraftNote(err ?? `Wiring up a radar: ready in ${Math.round(buildTime(RADAR_BUILD_MS) / 60_000)} minutes.`)) }}
                 extra={
                   (gadgets?.radar.onUntil ?? 0) > nowMs ? (
                     <p className="mt-1 text-xs font-semibold text-accent">On · {Math.ceil(((gadgets?.radar.onUntil ?? 0) - nowMs) / 3_600_000)} h left</p>

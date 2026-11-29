@@ -20,17 +20,23 @@ import type { HuntPhoto } from "@/lib/hunt-photos";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
+import { clearMultiplier } from "@/lib/hunt-level";
 
 // --- The dice.
 
 /** The chance of a clear photo, by how rare it is. */
 const CLEAR_CHANCE: Record<Creature["tier"], number> = { common: 1 / 12, regional: 1 / 25, legendary: 1 / 60 };
 
-/** This shot's odds: the creature's, nudged a little either way so it reads as conditions. */
 /** A clear lens fitted: a much better chance. */
 const LENS_BOOST = 2.5;
-function rollOdds(creature: Creature, lens = false) {
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * (0.7 + Math.random() * 0.6) * (lens ? LENS_BOOST : 1));
+/** Clarity: every time it moves, a little better or worse for a clear shot (never said, only hinted by how sharp it looks). */
+const CLARITY_MIN = 0.55;
+const CLARITY_MAX = 1.7;
+const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(CLARITY_MIN, c * (0.8 + Math.random() * 0.45)));
+/** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
+function rollOdds(creature: Creature, lens = false, clarity = 1) {
+  // Higher levels: a little likelier.
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * clearMultiplier());
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }
@@ -184,6 +190,8 @@ export function CryptidCamera({
   /** How wide the view is, in degrees (from the camera picture once it's running). */
   const viewDeg = useRef(VIEW_DEG);
   const moves = useRef(movesFor(creature));
+  /** How good a moment it is for a clear shot (shifts each time it moves). */
+  const clarity = useRef(0.7 + Math.random() * 0.6);
   const drag = useRef<{ x: number; y: number } | null>(null);
 
   // The camera.
@@ -305,15 +313,28 @@ export function CryptidCamera({
         where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 1 };
       }
       const it = where.current;
-      // Its moves.
-      if (moves.current === "drift") it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
+      // Its moves (and each one shifts its clarity a little).
+      if (moves.current === "drift") {
+        it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
+        if (frame % 180 === 0) clarity.current = shiftClarity(clarity.current);
+      }
       if (moves.current === "dash" && frame % 60 === 0 && Math.random() < 0.12) {
         it.heading = norm(it.heading + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 45));
         it.dist = 4 + Math.random() * 6;
         it.shown = 0;
+        clarity.current = shiftClarity(clarity.current);
+      }
+      if (moves.current === "still" && frame % 300 === 150) {
+        // A shuffle where it stands.
+        it.heading = norm(it.heading + (Math.random() - 0.5) * 3);
+        clarity.current = shiftClarity(clarity.current);
       }
       const target = moves.current === "peek" ? (Math.sin(t * 1.4) > -0.2 ? 1 : 0) : 1;
+      // Peeking back out: a new look.
+      if (moves.current === "peek" && target === 1 && it.shown < 0.1) clarity.current = shiftClarity(clarity.current);
       it.shown += (target - it.shown) * 0.08;
+      // Sharper when it's a better moment, softer when it's worse.
+      const soft = 1.5 - ((clarity.current - CLARITY_MIN) / (CLARITY_MAX - CLARITY_MIN));
 
       // A little hand shake.
       const sx = Math.sin(t * 7.3) * 0.6;
@@ -342,7 +363,7 @@ export function CryptidCamera({
           ctx.fill();
         }
         ctx.globalAlpha = Math.min(1, it.shown) * 0.9;
-        ctx.filter = "grayscale(0.45) sepia(0.3) contrast(1.05) brightness(0.78) blur(1px)";
+        ctx.filter = `grayscale(0.45) sepia(0.3) contrast(1.05) brightness(0.78) blur(${soft.toFixed(2)}px)`;
         ctx.drawImage(img, at.x - at.iw / 2, at.feetY - at.ih + bob, at.iw, at.ih);
         ctx.restore();
       }
@@ -443,7 +464,7 @@ export function CryptidCamera({
       }
       return;
     }
-    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false));
+    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), clarity.current);
     const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now() };
     setDeveloping(true);
     setNote(null);
