@@ -1,5 +1,5 @@
 -- Cryptid Hunt: gear and bait.
--- What you carry: 'gear:<kind>' (binoculars, night-vision…) or 'bait:<food>', and how many.
+-- What you carry: 'gear:<kind>', 'ing:<ingredient>', 'spec:<local specialty>' or 'bait:<food>', and how many.
 create table if not exists cryptid_bag (
   user_id text not null,
   item text not null,
@@ -34,3 +34,13 @@ create table if not exists cryptid_baits (
   caught_at timestamptz
 );
 create index if not exists cryptid_baits_user on cryptid_baits (user_id, set_at desc);
+
+-- Bait on the stove: 20 minutes, then it goes into the bag (collected the next time the bag is read).
+create table if not exists cryptid_cooking (
+  id text primary key,
+  user_id text not null,
+  food text not null,
+  started_at timestamptz not null default now(),
+  collected_at timestamptz
+);
+create index if not exists cryptid_cooking_user on cryptid_cooking (user_id, started_at desc);
