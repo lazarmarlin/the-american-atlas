@@ -19,7 +19,7 @@ const CLUSTER_KEY = "atlas.stop-cluster";
 const PENDING_KEY = "atlas.stops-pending";
 
 type Cluster = { lat: number; lon: number; start: number; end: number; n: number };
-export type FoundStop = { lat: number; lon: number; start: number; end: number };
+type FoundStop = { lat: number; lon: number; start: number; end: number };
 
 function meters(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
   return milesBetween(a.lat, a.lon, b.lat, b.lon) * 1609.34;
@@ -99,7 +99,7 @@ export async function labelStop(stop: FoundStop, states: StateInfo[]): Promise<{
   }
 }
 
-export function stopId(stop: FoundStop) {
+function stopId(stop: FoundStop) {
   return `s-${stop.start.toString(36)}`;
 }
 

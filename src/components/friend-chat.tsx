@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
 import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
-import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
+import { StateTiles } from "@/components/state-tiles";
+import { TILE_NAMES } from "@/lib/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
 import { readGps } from "@/lib/photo-file";
@@ -19,17 +20,21 @@ import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-t
 import { useSettings } from "@/lib/atlas-settings";
 import { trailCard } from "@/lib/trail-card";
 import { Clock, Copy, Download, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
-import { TripSketch, tripDates } from "@/components/trip-recap";
+import { TripSketch } from "@/components/trip-recap";
+import { tripDates } from "@/lib/trips";
 import { Images, ImageIcon, Settings } from "lucide-react";
-import { WallpaperScreen, wallpaperFor } from "@/components/chat-wallpaper";
+import { WallpaperScreen } from "@/components/chat-wallpaper";
+import { wallpaperFor } from "@/lib/wallpaper";
 import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
 import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
-import { BoardKindIcon, KIND_LOOK } from "@/components/board-ui";
-import { ChatLookScreen, applyShared } from "@/components/chat-look";
+import { BoardKindIcon } from "@/components/board-ui";
+import { KIND_LOOK } from "@/lib/board-look";
+import { ChatLookScreen } from "@/components/chat-look";
+import { applyShared } from "@/lib/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
 import { loadTheme } from "@/lib/chat-theme";
 import { SharedInChat } from "@/components/chat-shared";
@@ -2229,7 +2234,7 @@ function bubblePaint(mine: boolean, look: ChatLook): CSSProperties | undefined {
   return { backgroundColor: painted, borderColor: painted };
 }
 
-export type ChatAction = { label: string; onClick: () => void; danger?: boolean };
+type ChatAction = { label: string; onClick: () => void; danger?: boolean };
 
 /**
  * A conversation on its own screen: a header with the name, the messages, and

@@ -1,4 +1,4 @@
-export type PlaceKind = {
+type PlaceKind = {
   id: string;
   label: string;
   color: string;

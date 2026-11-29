@@ -9,8 +9,10 @@ import { useMemo, useState } from "react";
 import { Check, Minus, Trophy, Undo2 } from "lucide-react";
 import { userTag, type BoardItem } from "@/lib/boards";
 import { STATE_NAMES } from "@/lib/state-names";
-import { KIND_LOOK, Label } from "@/components/board-ui";
-import { STATE_TILES as TILES, StateTiles, TILE_NAMES } from "@/components/state-tiles";
+import { Label } from "@/components/board-ui";
+import { KIND_LOOK } from "@/lib/board-look";
+import { StateTiles } from "@/components/state-tiles";
+import { STATE_TILES as TILES, TILE_NAMES } from "@/lib/state-tiles";
 import { Card, Pill, type BoardApi } from "@/components/board-kinds";
 
 /** Players on the board, most points first. */
@@ -127,7 +129,7 @@ function seeded(text: string) {
 }
 
 /** A player's card: 24 squares from the pool, shuffled by board and player, with a free middle. */
-export function bingoCard(boardId: string, userId: string) {
+function bingoCard(boardId: string, userId: string) {
   const rand = seeded(`${boardId}:${userId}`);
   const pool = BINGO_POOL.slice();
   for (let i = pool.length - 1; i > 0; i--) {
@@ -350,7 +352,7 @@ export function CowsGame({ api }: { api: BoardApi }) {
 /* ----------------------------------------------------------- chain spotting */
 
 /** Regional chains, by where you'd find them. `match`: how the name starts in the atlas. */
-export const CHAIN_REGIONS: { id: string; name: string; chains: string[] }[] = [
+const CHAIN_REGIONS: { id: string; name: string; chains: string[] }[] = [
   { id: "texas", name: "Texas", chains: ["Whataburger", "Buc-ee's", "Shipley Do-Nuts", "Bill Miller Bar-B-Q", "Torchy's Tacos", "H-E-B", "Raising Cane's", "Church's"] },
   { id: "south", name: "The South", chains: ["Waffle House", "Cook Out", "Bojangles", "Zaxby's", "Krystal", "Publix", "Cracker Barrel", "Huddle House", "Chick-fil-A"] },
   { id: "midwest", name: "The Midwest", chains: ["Culver's", "Casey's", "Kwik Trip", "Portillo's", "Steak 'n Shake", "Hy-Vee", "Skyline Chili", "White Castle", "Menards"] },

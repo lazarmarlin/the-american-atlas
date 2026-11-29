@@ -2,7 +2,7 @@
  * Chat reactions: the seven built in (stored by name, so older apps still show them) and any other
  * single emoji you add to your row in Settings (stored as the emoji itself).
  */
-export type FixedMark = "up" | "heart" | "cry" | "pin" | "wave" | "been" | "car";
+type FixedMark = "up" | "heart" | "cry" | "pin" | "wave" | "been" | "car";
 
 export const FIXED_MARKS: [FixedMark, string][] = [
   ["up", "👍"],
@@ -52,11 +52,6 @@ export function markOf(emoji: string): string | null {
   if (isFixedMark(t)) return t;
   if (!isEmoji(t)) return null;
   return FIXED_BY_GLYPH.get(bare(t)) ?? t;
-}
-
-/** What a stored mark looks like. */
-export function glyphOf(mark: string): string {
-  return FIXED_MARKS.find(([name]) => name === mark)?.[1] ?? mark;
 }
 
 /** Your row, tidied: real emoji only, no repeats, at most MAX_REACTIONS. Empty or broken: the default. */

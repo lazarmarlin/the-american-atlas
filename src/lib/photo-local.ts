@@ -49,7 +49,7 @@ export async function listLocalPhotos(): Promise<LocalPhoto[]> {
   return rows.sort((a, b) => (b.takenAt ?? 0) - (a.takenAt ?? 0));
 }
 
-export async function getLocalPhoto(id: string): Promise<LocalPhoto | null> {
+async function getLocalPhoto(id: string): Promise<LocalPhoto | null> {
   if (!owner || typeof indexedDB === "undefined") return null;
   return (await request<LocalPhoto | undefined>("readonly", (store) => store.get(keyFor(id)))) ?? null;
 }

@@ -2,7 +2,7 @@ import { pointInPolygons } from "@/lib/geo-hit";
 
 const FILE = "/atlas/overlays/reservations.geojson";
 
-export type ReservationHit = {
+type ReservationHit = {
   id: string;
   name: string;
   st: string;
@@ -108,7 +108,7 @@ function build(features: Feature[]): Index {
   return { cells, wide, rows };
 }
 
-export function reservationsTouching(index: Index, lat: number, lon: number): ReservationHit[] {
+function reservationsTouching(index: Index, lat: number, lon: number): ReservationHit[] {
   const ids = index.cells.get(`${Math.floor(lon)},${Math.floor(lat)}`) ?? [];
   const hits: ReservationHit[] = [];
   const seen = new Set<number>();

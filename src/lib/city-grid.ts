@@ -41,7 +41,7 @@ export const POCKET_MAX = 4;
 /** More squares than this is no game (a big city at the tiny size). */
 export const MAX_SQUARES = 30_000;
 /** Skips (squares nobody can get into): one for every this many squares. */
-export const SQUARES_PER_SKIP = 50;
+const SQUARES_PER_SKIP = 50;
 
 export type Grid = { zoom: number; x0: number; y0: number; w: number; h: number; mask: Uint8Array; count: number };
 

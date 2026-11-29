@@ -34,7 +34,8 @@ import {
 import { loadSpots, pauseSquares, playCard, setupSquares, skipSquare, squaresState, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
 import { cardFinished, setSquaresOnMap, squaresChanged, useSquaresOnMap } from "@/lib/squares-map";
 import { refreshSquareGames } from "@/lib/squares-tracker";
-import { KIND_LOOK, Label } from "@/components/board-ui";
+import { Label } from "@/components/board-ui";
+import { KIND_LOOK } from "@/lib/board-look";
 import { SquareCardArt } from "@/components/square-card-art";
 import { CARD_EVERY, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
 import { lastSquaresFix } from "@/lib/squares-tracker";
@@ -76,6 +77,7 @@ async function loadPlaces(kind: SquaresPlace): Promise<TownHit[]> {
 /* ------------------------------------------------------------------ state */
 
 /** Everything the card shows, worked out from the server's state. */
+// eslint-disable-next-line react-refresh/only-export-components
 export function readSquares(state: SquaresState) {
   const game = state.game;
   if (!game) return null;
@@ -136,6 +138,8 @@ export function readSquares(state: SquaresState) {
  * The game's squares for the main map: each a little square with how it's
  * doing (s: "filled" | "walled" | "skip" | "empty") and its color.
  */
+// The map shapes for the squares game sit with the game screen that owns their colors.
+// eslint-disable-next-line react-refresh/only-export-components
 export function squareFeatures(state: SquaresState): GeoJSON.Feature[] | null {
   const view = readSquares(state);
   if (!view) return null;

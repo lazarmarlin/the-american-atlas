@@ -73,7 +73,7 @@ async function accessToken(acct: Account): Promise<string> {
   return access.token;
 }
 
-export type PokeReport = {
+type PokeReport = {
   configured: boolean;
   phones: number;
   sent: number;

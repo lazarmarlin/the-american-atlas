@@ -13,7 +13,7 @@ import { DECK_MAX, SPOT_KINDS } from "@/lib/square-cards";
 export type Spot = [string, string, string, number, number] | [string, string, string, number, number, string];
 
 /** A ball field's or playground's picture: the sport (OpenStreetMap's sport tag), a playground, or just a field. */
-export function ballLook(tags: Record<string, string>): string {
+function ballLook(tags: Record<string, string>): string {
   if (tags.leisure === "playground") return "playground";
   const sports = (tags.sport ?? "").toLowerCase().split(/[;,]/).map((part) => part.trim());
   for (const sport of sports) {
@@ -27,7 +27,7 @@ export function ballLook(tags: Record<string, string>): string {
   return "field";
 }
 
-export type Element = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
+type Element = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
 
 /** Each kind: the Overpass statement and how many to ask for at most. */
 const ASKS: [string, string, number][] = [
@@ -69,7 +69,7 @@ function nameOf(kind: string, tags: Record<string, string>) {
   return (name || SPOT_KINDS[kind] || "Place").slice(0, 80);
 }
 
-export function overpassEndpoints() {
+function overpassEndpoints() {
   // Tests point this at a stand-in.
   const only = env("OVERPASS_URL");
   if (only) return [{ url: only, headers: {} as Record<string, string> }];

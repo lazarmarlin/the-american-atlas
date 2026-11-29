@@ -28,7 +28,7 @@ function ring(flat: number[], scale: number): Position[] {
   return out;
 }
 
-export function decodeTowns(
+function decodeTowns(
   packed: Packed,
 ): FeatureCollection<Polygon | MultiPolygon, { name: string; st: string; geoid: string }> {
   const { scale } = packed;

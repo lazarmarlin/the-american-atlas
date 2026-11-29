@@ -44,7 +44,7 @@ function kindOf(t: Record<string, string>): HuntKind | "school" | null {
 }
 
 /** At most this many spots in a tile (spread out when there are more). */
-export const TILE_MAX_SPOTS = 12000;
+const TILE_MAX_SPOTS = 12000;
 
 /** Overpass's answer → hunt spots: one per place, inside the tile, none within 500 feet of a school. */
 export function spotsFromOverpass(tile: string, elements: Element[]): HuntSpot[] {

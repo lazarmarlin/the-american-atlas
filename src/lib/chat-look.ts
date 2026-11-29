@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import type { Thread } from "@/lib/messages";
+import { type SharedTheme } from "@/lib/chat-theme";
 
 export type TextSize = "sm" | "md" | "lg";
 
@@ -143,4 +144,16 @@ export function withAlpha(hex: string, fade: number) {
 export function wallVeil(dim: number) {
   const t = clamp(dim, 0, 100) / 100;
   return { top: (0.12 + t * 0.72).toFixed(2), bottom: (0.22 + t * 0.7).toFixed(2) };
+}
+
+export function applyShared(local: ChatLook, theme: SharedTheme, meId: string): ChatLook {
+  const swap = theme.owner !== meId;
+  return {
+    ...local,
+    mine: swap ? theme.theirs : theme.mine,
+    their: swap ? theme.mine : theme.theirs,
+    mineFade: swap ? theme.theirFade : theme.mineFade,
+    theirFade: swap ? theme.mineFade : theme.theirFade,
+    shared: theme.owner === meId || local.shared,
+  };
 }

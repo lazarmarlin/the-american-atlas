@@ -26,7 +26,6 @@ export type ChatPlace = {
   visited: boolean;
 };
 
-export type ReactionMark = "up" | "heart" | "cry" | "pin" | "wave" | "been" | "car";
 export type ChatReaction = {
   up: number;
   heart: number;
@@ -175,7 +174,7 @@ function cleanMedia(kind: "video" | "file", value: unknown): ChatMedia {
   };
 }
 
-export function readMedia(body: string): ChatMedia | null {
+function readMedia(body: string): ChatMedia | null {
   try {
     const row = JSON.parse(body) as ChatMedia;
     return row && typeof row.name === "string" ? row : null;
@@ -1440,7 +1439,6 @@ export const listMessages = createServerFn({ method: "POST" })
     }));
   });
 
-export const sendMessage = sendToThread;
 
 export const loadMessagePhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

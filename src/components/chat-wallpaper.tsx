@@ -12,7 +12,7 @@ import type { Thread } from "@/lib/messages";
 import { allPhotos, photoImage } from "@/lib/photo-local";
 import { listPhotos, loadPhoto, type PhotoInfo } from "@/lib/photos";
 import { useBackClose } from "@/lib/sheet-back";
-import { loadWallpaper, saveWallpaper, type Wallpaper } from "@/lib/wallpaper";
+import { saveWallpaper } from "@/lib/wallpaper";
 
 const FILTERS = [
   { id: "none", label: "None" },
@@ -35,7 +35,7 @@ function loadImage(src: string) {
 }
 
 /** The picture as a small JPEG with the filter baked in, so both phones match. */
-export async function bakeWallpaper(src: string, filter: FilterId) {
+async function bakeWallpaper(src: string, filter: FilterId) {
   const img = await loadImage(src);
   const max = 900;
   const scale = Math.min(1, max / Math.max(img.width, img.height));
@@ -74,32 +74,6 @@ export async function bakeWallpaper(src: string, filter: FilterId) {
   }
   if (url.length > 210000) throw new Error("Use a smaller picture");
   return url;
-}
-
-/** What this phone should show: your own picture, or a shared one if you haven't set one just for yourself. */
-export async function wallpaperFor(meId: string, thread: Thread): Promise<string | null> {
-  const local = await cachedWall(meId, thread);
-  let shared: Wallpaper | null = null;
-  try {
-    // Asked for as links (downloaded straight from R2); the server sends the pictures itself if that fails.
-    const remote = await loadWallpaper({ data: { thread, link: true } });
-    const pick = newestShared(remote.mine, remote.shared);
-    if (pick) {
-      const side = pick === remote.mine ? "mine" : "shared";
-      shared = { ...pick, image: await getFile(async (link) => (link ? pick : ((await loadWallpaper({ data: { thread } }))[side] ?? pick))) };
-    }
-  } catch {
-    /* offline: the saved picture still shows */
-  }
-  if (local?.image && !local.sync) return local.image;
-  if (shared) return shared.image;
-  return local?.image || null;
-}
-
-function newestShared(mine: Wallpaper | null, theirs: Wallpaper | null) {
-  const rows = [mine?.shared ? mine : null, theirs?.shared ? theirs : null].filter((row): row is Wallpaper => !!row);
-  rows.sort((a, b) => b.at - a.at);
-  return rows[0] ?? null;
 }
 
 export function WallpaperScreen({

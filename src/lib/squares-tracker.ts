@@ -303,7 +303,3 @@ export async function flushSquares() {
   }
 }
 
-/** For tests. */
-export function squaresTrackerState() {
-  return games.map((g) => ({ id: g.id, mine: g.mine.size, pending: g.pending.size }));
-}

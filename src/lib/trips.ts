@@ -348,3 +348,11 @@ export const sharedTrip = createServerFn({ method: "POST" })
     }
     return out;
   });
+
+export function tripDates(card: { from: string | null; to: string | null }) {
+  if (!card.from) return "";
+  const fmt = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return card.to && card.to !== card.from ? `${fmt(card.from)} – ${fmt(card.to)}` : fmt(card.from);
+}
+
+// ---------------------------------------------------------------- recap

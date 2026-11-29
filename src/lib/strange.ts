@@ -11,7 +11,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { hash } from "@/lib/cryptids";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 
-export const strangeById = new Map(STRANGE_DAYS.map((e) => [e.id, e]));
+const strangeById = new Map(STRANGE_DAYS.map((e) => [e.id, e]));
 
 /** Chance (out of 1000) of something strange on an ordinary day, and on an anniversary. */
 const ORDINARY_PER_MILLE = 167;
@@ -20,7 +20,7 @@ const ANNIVERSARY_PER_MILLE = 700;
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Whether `day` (YYYY-MM-DD) falls on the event's anniversary (or within its span after it). */
-export function onAnniversary(e: StrangeDay, day: string) {
+function onAnniversary(e: StrangeDay, day: string) {
   const m = DAY_RE.exec(day);
   if (!m || !e.month || !e.day) return false;
   const year = Number(m[1]);

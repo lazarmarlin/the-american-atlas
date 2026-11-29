@@ -5,6 +5,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Thread } from "@/lib/messages";
+import { getFile } from "@/lib/file-get";
+import { cachedWall } from "@/lib/chat-cache";
 
 export type Wallpaper = { image: string; filter: string; shared: boolean; at: number };
 
@@ -104,3 +106,29 @@ export const saveWallpaper = createServerFn({ method: "POST" })
     await files.dropFiles(before.map((row) => row.image).filter((old) => old !== image));
     return { ok: true };
   });
+
+/** What this phone should show: your own picture, or a shared one if you haven't set one just for yourself. */
+export async function wallpaperFor(meId: string, thread: Thread): Promise<string | null> {
+  const local = await cachedWall(meId, thread);
+  let shared: Wallpaper | null = null;
+  try {
+    // Asked for as links (downloaded straight from R2); the server sends the pictures itself if that fails.
+    const remote = await loadWallpaper({ data: { thread, link: true } });
+    const pick = newestShared(remote.mine, remote.shared);
+    if (pick) {
+      const side = pick === remote.mine ? "mine" : "shared";
+      shared = { ...pick, image: await getFile(async (link) => (link ? pick : ((await loadWallpaper({ data: { thread } }))[side] ?? pick))) };
+    }
+  } catch {
+    /* offline: the saved picture still shows */
+  }
+  if (local?.image && !local.sync) return local.image;
+  if (shared) return shared.image;
+  return local?.image || null;
+}
+
+export function newestShared(mine: Wallpaper | null, theirs: Wallpaper | null) {
+  const rows = [mine?.shared ? mine : null, theirs?.shared ? theirs : null].filter((row): row is Wallpaper => !!row);
+  rows.sort((a, b) => b.at - a.at);
+  return rows[0] ?? null;
+}

@@ -94,7 +94,7 @@ function tileKey(url: string) {
   return m ? `${m[1]}/${m[2]}/${m[3]}` : null;
 }
 
-export function toAtlas(url: string) {
+function toAtlas(url: string) {
   return url.replace(/^https?:\/\//, "atlas://");
 }
 
@@ -192,7 +192,7 @@ export async function offlineReadyStyle(): Promise<Style | string> {
 // ---------------------------------------------------------------- saving a state
 
 /** `auto`: saved ahead by the app (not picked by hand), so it can make room for newer ones. */
-export type SavedRegion = { abbr: string; zoom: number; tiles: number; bytes: number; savedAt: number; keys?: string[]; auto?: boolean };
+type SavedRegion = { abbr: string; zoom: number; tiles: number; bytes: number; savedAt: number; keys?: string[]; auto?: boolean };
 
 function lon2x(lon: number, z: number) {
   return Math.floor(((lon + 180) / 360) * 2 ** z);
@@ -203,7 +203,7 @@ function lat2y(lat: number, z: number) {
 }
 
 /** Every tile covering a box, from zoom 0 down to the deepest zoom within the budget. */
-export function tilesFor(box: { w: number; s: number; e: number; n: number }, budget = TILE_BUDGET) {
+function tilesFor(box: { w: number; s: number; e: number; n: number }, budget = TILE_BUDGET) {
   const list: [number, number, number][] = [];
   let zoom = 0;
   for (let z = 0; z <= MAX_SAVE_ZOOM; z += 1) {

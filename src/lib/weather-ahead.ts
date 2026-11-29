@@ -33,7 +33,7 @@ function along(from: Point, bearing: number, miles: number): Point {
 }
 
 /** WMO weather codes (what Open-Meteo returns) to a few kinds that matter on the road. */
-export function kindOfCode(code: number): WeatherKind {
+function kindOfCode(code: number): WeatherKind {
   if (code >= 95) return "storm";
   if (code === 56 || code === 57 || code === 66 || code === 67) return "ice";
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";

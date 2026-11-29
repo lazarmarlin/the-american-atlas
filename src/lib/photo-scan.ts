@@ -8,7 +8,7 @@
 import { registerPlugin } from "@capacitor/core";
 import { nativeApp } from "@/lib/native";
 
-export type LibraryPhoto = { uri: string; lat: number; lon: number; takenAt: number };
+type LibraryPhoto = { uri: string; lat: number; lon: number; takenAt: number };
 
 type PhotoLibraryPlugin = {
   scan(options: { since: number; limit: number }): Promise<{ photos: LibraryPhoto[]; checked: number; noLocation: number }>;

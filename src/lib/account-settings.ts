@@ -42,7 +42,7 @@ function ghost(value: unknown) {
   return GHOSTS.has(color) ? color : null;
 }
 
-export function cleanAccountSettings(input: unknown): AccountSettings {
+function cleanAccountSettings(input: unknown): AccountSettings {
   if (!input || typeof input !== "object") return {};
   const row = input as Record<string, unknown>;
   const next: AccountSettings = {};

@@ -307,7 +307,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             </div>
           ) : null}
           {strangeNow ? (
-            <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: STRANGE_PAPER, color: INK }}>
+            <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: PAPER, color: INK }}>
               <span className="grid size-11 shrink-0 place-items-center text-2xl" aria-hidden>
                 {strangeNow.glyph}
               </span>
@@ -320,7 +320,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
                 disabled={strangeBusy}
                 onClick={() => void lookStrange(strangeNow)}
                 className="flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold disabled:opacity-60"
-                style={{ background: INK, color: STRANGE_PAPER }}
+                style={{ background: INK, color: PAPER }}
               >
                 {strangeBusy ? <Loader2 className="size-4 animate-spin" /> : null}
                 Take a look
@@ -423,7 +423,7 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
 }
 
 /** Every creature, silhouettes until seen; tap one for its stack, range and legend. */
-export function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specimen[]; clippings?: Clipping[]; onClose: () => void }) {
+function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specimen[]; clippings?: Clipping[]; onClose: () => void }) {
   const [open, setOpen] = useState<Creature | null>(null);
   const [reading, setReading] = useState<StrangeDay | null>(null);
   useBackClose(onClose, !open && !reading);
@@ -487,7 +487,7 @@ export function FieldGuide({ specimens, clippings = [], onClose }: { specimens: 
                     onClick={() => setReading(e)}
                     aria-label={have ? e.title : "Unknown clipping"}
                     className="flex h-full min-h-20 w-full flex-col items-start gap-1 rounded-lg p-2.5 text-left disabled:opacity-100"
-                    style={have ? { background: STRANGE_PAPER, color: INK } : { border: "1px dashed var(--color-line, #8a857a)" }}
+                    style={have ? { background: PAPER, color: INK } : { border: "1px dashed var(--color-line, #8a857a)" }}
                   >
                     <span className="text-lg leading-none" aria-hidden>
                       {have ? e.glyph : "📰"}
@@ -592,7 +592,6 @@ const PAPER = "#f3e9d2";
  * shape by body type until it has one. Hidden: a silhouette of either.
  */
 
-const STRANGE_PAPER = "#f3e9d2";
 const INK = "#2a241c";
 
 /** The phone's date, as the server's Strange Days pick takes it. */
@@ -634,7 +633,7 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
     <div role="dialog" aria-label={`Clipping: ${event.title}`} className="fixed inset-0 z-[72] grid place-items-center bg-black/55 p-5" onClick={onClose}>
       <article
         className="w-full max-w-sm animate-[pop_0.35s_ease-out] rounded-sm p-5 shadow-2xl"
-        style={{ background: STRANGE_PAPER, color: INK, transform: "rotate(-0.6deg)" }}
+        style={{ background: PAPER, color: INK, transform: "rotate(-0.6deg)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <p className="border-b-2 border-double pb-1 text-center font-serif text-[11px] font-semibold tracking-[0.25em] uppercase" style={{ borderColor: INK }}>
@@ -650,7 +649,7 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
         <p className="mt-3 font-serif text-[15px] leading-relaxed">{event.card}</p>
         {about ? <p className="mt-3 text-sm italic opacity-80">Look for it in the field guide: {about.name}.</p> : null}
         {count > 1 ? <p className="mt-2 text-xs opacity-60">You've seen this {count} times.</p> : null}
-        <button type="button" onClick={onClose} className="mt-4 h-11 w-full rounded-full text-[15px] font-semibold" style={{ background: INK, color: STRANGE_PAPER }}>
+        <button type="button" onClick={onClose} className="mt-4 h-11 w-full rounded-full text-[15px] font-semibold" style={{ background: INK, color: PAPER }}>
           Into the scrapbook
         </button>
       </article>
@@ -660,7 +659,7 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
 }
 
 /** Placeholder creature art by body type (the real art comes from the art pass). Hidden: a silhouette. */
-export function CreatureArt({ creature, size, hidden = false, albino = false }: { creature: Creature; size: number; hidden?: boolean; albino?: boolean }) {
+function CreatureArt({ creature, size, hidden = false, albino = false }: { creature: Creature; size: number; hidden?: boolean; albino?: boolean }) {
   const art = useCreatureArt(creature.id, size > 72 ? "full" : "thumb");
   if (art) {
     if (hidden) {
