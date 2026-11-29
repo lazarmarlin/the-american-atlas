@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Creature } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
-import { OUTLINES } from "@/lib/cryptid-outlines";
+import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
@@ -42,10 +42,42 @@ function movesFor(creature: Creature): Moves {
   return kinds[h % kinds.length]!;
 }
 
-/** How wide the view is, in degrees (portrait phone camera, roughly). */
-const VIEW_DEG = 52;
-/** The low-res picture the filter draws (its width, in pixels). */
-const LO_W = 180;
+/** What the long side of a phone camera's picture takes in, in degrees (roughly). */
+const LONG_FOV = 66;
+/** Until the camera says otherwise: how wide the view is, in degrees (a tall phone, cropped). */
+const VIEW_DEG = 30;
+/** The low-res picture the filter draws (its width, in pixels): smaller is fuzzier. */
+const LO_W = 110;
+/** How high the phone is held, in meters. */
+const EYE_M = 1.4;
+/** How tall each kind is, and how far off the ground it hovers (meters). */
+const BODY_M: Record<Creature["body"], { tall: number; up: number }> = {
+  biped: { tall: 2.2, up: 0 },
+  beast: { tall: 1.4, up: 0 },
+  hound: { tall: 0.9, up: 0 },
+  small: { tall: 0.55, up: 0 },
+  hopper: { tall: 0.5, up: 0 },
+  serpent: { tall: 1.1, up: 0 },
+  winged: { tall: 1.6, up: 2.5 },
+  glow: { tall: 0.6, up: 1.2 },
+};
+
+type Where = { heading: number; dist: number; shown: number };
+
+/**
+ * Where it is on screen: a very simple floor. The phone's tilt says where the horizon is; held at
+ * eye height over flat ground, something standing `dist` meters away has its feet that far below
+ * the horizon (and hoverers float above them). Size falls off with distance.
+ */
+function placeOf(it: Where, creature: Creature, aimAt: { heading: number; pitch: number }, w: number, h: number, viewDeg: number, aspect: number) {
+  const px = w / viewDeg;
+  const { tall, up } = BODY_M[creature.body] ?? BODY_M.beast;
+  const deg = (m: number) => (Math.atan2(m - EYE_M, it.dist) * 180) / Math.PI;
+  const feetY = h / 2 - (deg(up) - aimAt.pitch) * px;
+  const headY = h / 2 - (deg(up + tall) - aimAt.pitch) * px;
+  const ih = Math.max(1, feetY - headY);
+  return { x: w / 2 + norm(it.heading - aimAt.heading) * px, feetY, ih, iw: ih * aspect, grounded: up === 0 };
+}
 const SHOTS = 3;
 
 const norm = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
@@ -64,72 +96,11 @@ function aimOf(alpha: number, beta: number, gamma: number) {
   return { heading, pitch };
 }
 
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("no image"));
-    img.src = src;
-  });
-}
 
-/** A dark silhouette of a picture (for creatures with only an outline so far). */
-function silhouette(img: HTMLImageElement, color = "#15120d") {
-  const c = document.createElement("canvas");
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
-  const ctx = c.getContext("2d")!;
-  ctx.drawImage(img, 0, 0);
-  ctx.globalCompositeOperation = "source-in";
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, c.width, c.height);
-  return c;
-}
 
-/** No drawing and no outline yet: a dark shape with eyes. */
-function blobShape() {
-  const c = document.createElement("canvas");
-  c.width = 200;
-  c.height = 300;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#15120d";
-  ctx.beginPath();
-  ctx.ellipse(100, 170, 70, 120, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(100, 60, 45, 50, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#e8d27a";
-  ctx.fillRect(80, 52, 10, 5);
-  ctx.fillRect(110, 52, 10, 5);
-  return c;
-}
 
-/** Tiles of film grain, cycled. */
-function grainTiles() {
-  return Array.from({ length: 4 }, () => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const ctx = c.getContext("2d")!;
-    const data = ctx.createImageData(64, 64);
-    for (let i = 0; i < data.data.length; i += 4) {
-      const v = Math.random() * 255;
-      data.data[i] = data.data[i + 1] = data.data[i + 2] = v;
-      data.data[i + 3] = 70;
-    }
-    ctx.putImageData(data, 0, 0);
-    return c;
-  });
-}
 
-/** "NOV 29 2026  2:20:05 PM", camcorder style. */
-function stampText(now = new Date()) {
-  const month = now.toLocaleString("en-US", { month: "short" }).toUpperCase();
-  const time = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
-  return `${month} ${now.getDate()} ${now.getFullYear()}  ${time}`;
-}
 
-type Sprite = HTMLImageElement | HTMLCanvasElement;
 
 /** The camera feed drawn to fill a box (cropped, like object-fit: cover). */
 function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number) {
@@ -144,7 +115,7 @@ function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: nu
 }
 
 /** No camera: the dark woods at night (a gradient), for shooting blind. */
-function drawBlind(ctx: CanvasRenderingContext2D, w: number, h: number, heading: number) {
+function drawBlind(ctx: CanvasRenderingContext2D, w: number, h: number, heading: number, viewDeg: number) {
   const g = ctx.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, "#1d2a22");
   g.addColorStop(0.55, "#0f1712");
@@ -155,7 +126,7 @@ function drawBlind(ctx: CanvasRenderingContext2D, w: number, h: number, heading:
   ctx.fillStyle = "#050806";
   for (let i = 0; i < 14; i++) {
     const deg = i * 26;
-    const x = ((norm(deg - heading) / VIEW_DEG) * w + w / 2) | 0;
+    const x = ((norm(deg - heading) / viewDeg) * w + w / 2) | 0;
     if (x < -40 || x > w + 40) continue;
     ctx.fillRect(x, 0, 6 + (i % 3) * 5, h);
   }
@@ -194,21 +165,20 @@ export function CryptidCamera({
     void (async () => {
       let next: Sprite | null = null;
       if (art) next = await loadImage(art).catch(() => null);
-      if (!next && OUTLINES.has(creature.id)) {
-        const img = await loadImage(`/hunt-outlines/${creature.id}.webp`).catch(() => null);
-        if (img) next = silhouette(img);
-      }
+      if (!next) next = await outlineSprite(creature);
       if (live) sprite.current = next ?? sprite.current ?? blobShape();
     })();
     if (!sprite.current) sprite.current = blobShape();
     return () => {
       live = false;
     };
-  }, [art, creature.id]);
+  }, [art, creature]);
 
   // Where you're pointing (smoothed), and where it is.
   const aim = useRef({ heading: 0, pitch: 0, ready: false });
-  const where = useRef<{ heading: number; pitch: number; size: number; shown: number } | null>(null);
+  const where = useRef<Where | null>(null);
+  /** How wide the view is, in degrees (from the camera picture once it's running). */
+  const viewDeg = useRef(VIEW_DEG);
   const moves = useRef(movesFor(creature));
   const drag = useRef<{ x: number; y: number } | null>(null);
 
@@ -318,43 +288,58 @@ export function CryptidCamera({
       const ctx = canvas.getContext("2d")!;
       const t = (performance.now() - t0) / 1000;
       const { heading, pitch } = aim.current;
+      // How wide the view is: the camera picture's long side takes in LONG_FOV, cropped to the screen.
+      const vid = video.current;
+      if (camera === "live" && vid?.videoWidth) {
+        const scale = Math.max(w / vid.videoWidth, h / vid.videoHeight);
+        viewDeg.current = (w * LONG_FOV) / (Math.max(vid.videoWidth, vid.videoHeight) * scale);
+      } else viewDeg.current = (w * LONG_FOV) / Math.max(w, h);
 
-      // It turns up off to one side of where you started.
+      // It turns up off to one side of where you started, a few steps out.
       if (!where.current) {
         const side = Math.random() < 0.5 ? -1 : 1;
-        where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), pitch: -6 + Math.random() * 10, size: 0.28 + Math.random() * 0.18, shown: 1 };
+        where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 1 };
       }
       const it = where.current;
       // Its moves.
-      if (moves.current === "drift") it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.12);
+      if (moves.current === "drift") it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
       if (moves.current === "dash" && frame % 60 === 0 && Math.random() < 0.12) {
         it.heading = norm(it.heading + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 45));
+        it.dist = 4 + Math.random() * 6;
         it.shown = 0;
       }
       const target = moves.current === "peek" ? (Math.sin(t * 1.4) > -0.2 ? 1 : 0) : 1;
       it.shown += (target - it.shown) * 0.08;
 
+      // A little hand shake.
+      const sx = Math.sin(t * 7.3) * 0.6;
+      const sy = Math.cos(t * 5.1) * 0.6;
       ctx.save();
-      ctx.filter = "grayscale(0.55) sepia(0.35) contrast(1.25) brightness(0.9)";
-      const fed = camera === "live" && video.current ? drawCover(ctx, video.current, w, h) : false;
-      if (!fed) drawBlind(ctx, w, h, heading);
+      ctx.translate(sx, sy);
+      ctx.filter = "grayscale(0.6) sepia(0.4) contrast(1.3) brightness(0.88) blur(0.7px)";
+      const fed = camera === "live" && vid ? drawCover(ctx, vid, w, h) : false;
+      if (!fed) drawBlind(ctx, w, h, heading, viewDeg.current);
       ctx.restore();
 
-      // The creature, where it is relative to where you're pointing.
-      const dx = norm(it.heading - heading);
-      const dy = it.pitch - pitch;
-      const pxPerDeg = w / VIEW_DEG;
-      const cx = w / 2 + dx * pxPerDeg;
-      const cy = h * 0.62 - dy * pxPerDeg;
+      // The creature, standing on the ground where it is (or hovering over it).
       const img = sprite.current;
+      const dx = norm(it.heading - heading);
       if (img && it.shown > 0.02) {
-        const ih = h * it.size;
-        const iw = (ih * (img.width || 1)) / (img.height || 1);
-        const bob = Math.sin(t * 2.1) * ih * 0.012;
+        const at = placeOf(it, creature, { heading, pitch }, w, h, viewDeg.current, (img.width || 1) / (img.height || 1));
+        const bob = at.grounded ? 0 : Math.sin(t * 2.1) * at.ih * 0.05;
         ctx.save();
-        ctx.globalAlpha = Math.min(1, it.shown) * 0.92;
-        ctx.filter = "grayscale(0.4) sepia(0.3) contrast(1.1) brightness(0.8) blur(0.6px)";
-        ctx.drawImage(img, cx - iw / 2, cy - ih / 2 + bob, iw, ih);
+        ctx.translate(sx, sy);
+        ctx.globalAlpha = Math.min(1, it.shown);
+        if (at.grounded) {
+          // Its shadow on the ground.
+          ctx.fillStyle = "rgba(0,0,0,0.35)";
+          ctx.beginPath();
+          ctx.ellipse(at.x, at.feetY, at.iw * 0.32, Math.max(0.8, at.ih * 0.035), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = Math.min(1, it.shown) * 0.9;
+        ctx.filter = "grayscale(0.45) sepia(0.3) contrast(1.05) brightness(0.78) blur(1px)";
+        ctx.drawImage(img, at.x - at.iw / 2, at.feetY - at.ih + bob, at.iw, at.ih);
         ctx.restore();
       }
 
@@ -377,8 +362,8 @@ export function CryptidCamera({
 
       // Which way to turn (once it's had a moment to be found), or "hold steady" when it's close.
       if (frame % 10 === 0) {
-        const off = Math.abs(dx) > VIEW_DEG / 2 + 4;
-        const next = t < 2.5 ? null : off ? (dx < 0 ? "left" : "right") : Math.abs(dx) < 8 && it.shown > 0.5 ? "steady" : null;
+        const off = Math.abs(dx) > viewDeg.current * 0.4;
+        const next = t < 2.5 ? null : off ? (dx < 0 ? "left" : "right") : Math.abs(dx) < viewDeg.current / 4 && it.shown > 0.5 ? "steady" : null;
         if (next !== lastHint.current) {
           lastHint.current = next;
           setHint(next);
@@ -387,15 +372,17 @@ export function CryptidCamera({
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [camera]);
+  }, [camera, creature]);
 
-  /** Is it in the frame right now (and showing)? */
+  /** Is it in the frame right now (and showing): its middle on screen? */
   function inFrame() {
     const it = where.current;
-    if (!it || it.shown < 0.45) return false;
-    const dx = norm(it.heading - aim.current.heading);
-    const dy = it.pitch - aim.current.pitch;
-    return Math.abs(dx) < VIEW_DEG / 2 - 4 && Math.abs(dy) < VIEW_DEG * 0.8;
+    const lo = view.current;
+    if (!it || !lo || it.shown < 0.45) return false;
+    const img = sprite.current;
+    const at = placeOf(it, creature, aim.current, lo.width, lo.height, viewDeg.current, img ? (img.width || 1) / (img.height || 1) : 0.6);
+    const midY = at.feetY - at.ih / 2;
+    return at.x > lo.width * 0.06 && at.x < lo.width * 0.94 && midY > 0 && midY < lo.height;
   }
 
   /** The photo: the bad one as it looked on screen, or (rarely) a clear one. */
@@ -409,21 +396,22 @@ export function CryptidCamera({
     const ctx = out.getContext("2d")!;
     if (!clear) {
       ctx.imageSmoothingEnabled = true;
-      ctx.filter = "blur(2px)";
+      ctx.filter = "blur(3px)";
       ctx.drawImage(lo, 0, 0, W, H);
       ctx.filter = "none";
     } else {
       const fed = camera === "live" && video.current ? drawCover(ctx, video.current, W, H) : false;
-      if (!fed) drawBlind(ctx, W, H, aim.current.heading);
-      const it = where.current!;
+      if (!fed) drawBlind(ctx, W, H, aim.current.heading, viewDeg.current);
       const img = sprite.current;
       if (img) {
-        const dx = norm(it.heading - aim.current.heading);
-        const dy = it.pitch - aim.current.pitch;
-        const pxPerDeg = W / VIEW_DEG;
-        const ih = H * it.size;
-        const iw = (ih * (img.width || 1)) / (img.height || 1);
-        ctx.drawImage(img, W / 2 + dx * pxPerDeg - iw / 2, H * 0.62 - dy * pxPerDeg - ih / 2, iw, ih);
+        const at = placeOf(where.current!, creature, aim.current, W, H, viewDeg.current, (img.width || 1) / (img.height || 1));
+        if (at.grounded) {
+          ctx.fillStyle = "rgba(0,0,0,0.3)";
+          ctx.beginPath();
+          ctx.ellipse(at.x, at.feetY, at.iw * 0.32, Math.max(2, at.ih * 0.035), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.drawImage(img, at.x - at.iw / 2, at.feetY - at.ih, at.iw, at.ih);
       }
     }
     // The date stamp, burned in.
@@ -447,7 +435,7 @@ export function CryptidCamera({
         window.setTimeout(onFled, 1400);
       } else {
         const it = where.current;
-        setNote(it && it.shown < 0.45 && Math.abs(norm(it.heading - aim.current.heading)) < VIEW_DEG / 2 ? "It ducked out of sight." : "Just trees. It's not in the frame.");
+        setNote(it && it.shown < 0.45 && Math.abs(norm(it.heading - aim.current.heading)) < viewDeg.current / 2 ? "It ducked out of sight." : "Just trees. It's not in the frame.");
       }
       return;
     }
@@ -470,7 +458,7 @@ export function CryptidCamera({
   function onMove(e: ReactPointerEvent) {
     if (sensors || !drag.current) return;
     const w = view.current?.getBoundingClientRect().width || 390;
-    const degPerPx = VIEW_DEG / w;
+    const degPerPx = viewDeg.current / w;
     aim.current.heading = norm(aim.current.heading - (e.clientX - drag.current.x) * degPerPx);
     aim.current.pitch = Math.max(-60, Math.min(60, aim.current.pitch + (e.clientY - drag.current.y) * degPerPx));
     drag.current = { x: e.clientX, y: e.clientY };
