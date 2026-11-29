@@ -25,10 +25,11 @@ export type ChatPlace = {
   visited: boolean;
 };
 
-export type ReactionMark = "up" | "heart" | "pin" | "wave" | "been" | "car";
+export type ReactionMark = "up" | "heart" | "cry" | "pin" | "wave" | "been" | "car";
 export type ChatReaction = {
   up: number;
   heart: number;
+  cry: number;
   pin: number;
   wave: number;
   been: number;
@@ -51,7 +52,7 @@ function readSticker(body: string): ChatSticker | null {
 }
 
 export function emptyReactions(): ChatReaction {
-  return { up: 0, heart: 0, pin: 0, wave: 0, been: 0, car: 0, mine: [] };
+  return { up: 0, heart: 0, cry: 0, pin: 0, wave: 0, been: 0, car: 0, mine: [] };
 }
 
 export type ChatReply = { id: string; name: string; text: string };
@@ -122,6 +123,8 @@ export type ChatMessage = {
   reactions?: ChatReaction;
   /** Stuck to the top of this chat. */
   pinned?: boolean;
+  /** Changed by its sender after it was sent. */
+  edited?: boolean;
   /** True on a message you sent once everyone else in the chat has opened it. */
   read?: boolean;
   /** When they last opened the chat, if they've seen this message. */
@@ -365,7 +368,7 @@ type Row = {
   created_at: unknown;
 };
 
-const MARKS = ["up", "heart", "pin", "wave", "been", "car"] as const;
+const MARKS = ["up", "heart", "cry", "pin", "wave", "been", "car"] as const;
 type Mark = (typeof MARKS)[number];
 
 function quoteOf(kind: ChatMessage["kind"], body: string) {
@@ -608,6 +611,13 @@ export const listThread = createServerFn({ method: "POST" })
       }
       return { ...card, votes, voters, mine };
     };
+    const textIds = rows.filter((row) => row.kind === "text").map((row) => row.id);
+    const editedRows = textIds.length
+      ? thread.kind === "group"
+        ? await sql<{ id: string }>`select id from group_messages where id = any(${textIds}::text[]) and edited_at is not null`
+        : await sql<{ id: string }>`select id from messages where id = any(${textIds}::text[]) and edited_at is not null`
+      : [];
+    const editedIds = new Set(editedRows.map((row) => row.id));
     const pinRows = await sql<{ message_id: string }>`
       select message_id from thread_pins where thread = ${readKey(thread)}
     `;
@@ -660,6 +670,7 @@ export const listThread = createServerFn({ method: "POST" })
         reply,
         reactions,
         pinned: row.id === pinId,
+        edited: editedIds.has(row.id),
         read: row.from_id === context.userId && readThrough > 0 && at <= readThrough,
         readAt: row.from_id === context.userId && readThrough > 0 && at <= readThrough ? readThrough : null,
       };
@@ -953,6 +964,33 @@ export const deleteMessage = createServerFn({ method: "POST" })
     return { removed: "you" as const };
   });
 
+/** Change the words of a text message you sent. */
+export const editMessage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const body = String(row.body ?? "").trim().slice(0, 500);
+    if (!body) throw new Error("Write something first.");
+    return { thread: parseThread(row.thread), id: parseMessageId(row.id), body };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await openThread(context.userId, data.thread);
+    const changed =
+      data.thread.kind === "group"
+        ? await sql<{ id: string }>`
+            update group_messages set body = ${data.body}, edited_at = now()
+            where id = ${data.id} and group_id = ${data.thread.id} and from_id = ${context.userId} and kind = 'text'
+            returning id
+          `
+        : await sql<{ id: string }>`
+            update messages set body = ${data.body}, edited_at = now()
+            where id = ${data.id} and from_id = ${context.userId} and kind = 'text'
+            returning id
+          `;
+    if (!changed.length) throw new Error("You can only edit your own messages.");
+    return { edited: true as const };
+  });
+
 export const toggleReaction = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
@@ -1137,7 +1175,7 @@ const preview = (kind: string, body: string) =>
 
 function reactionBody(mark: string, quote: string) {
   const line =
-    mark === "been" ? "Been here" : mark === "wave" ? "Waved" : mark === "car" ? "On the road" : mark === "heart" ? "Loved this" : mark === "pin" ? "Pinned this" : "Liked this";
+    mark === "been" ? "Been here" : mark === "wave" ? "Waved" : mark === "car" ? "On the road" : mark === "heart" ? "Loved this" : mark === "cry" ? "Cried at this" : mark === "pin" ? "Pinned this" : "Liked this";
   return quote && quote !== "Voice note" ? `${line} · ${quote}` : line;
 }
 

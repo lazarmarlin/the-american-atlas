@@ -3,7 +3,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
+import { deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
 import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
@@ -17,11 +17,11 @@ import { savePhoto } from "@/lib/save-photo";
 import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-trail";
 import { useSettings } from "@/lib/atlas-settings";
 import { trailCard } from "@/lib/trail-card";
-import { Clock, Copy, Download, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
+import { Clock, Copy, Download, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
 import { TripSketch, tripDates } from "@/components/trip-recap";
 import { Images, ImageIcon, Settings } from "lucide-react";
 import { WallpaperScreen, wallpaperFor } from "@/components/chat-wallpaper";
-import { ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -82,6 +82,7 @@ function blurb(row: ChatMessage) {
 const MARKS: [ReactionMark, string][] = [
   ["up", "👍"],
   ["heart", "❤️"],
+  ["cry", "😢"],
   ["pin", "📌"],
   ["wave", "👋"],
   ["been", "🏕️"],
@@ -224,6 +225,14 @@ export function ChatThread({
   const recordStarted = useRef(0);
   const [recording, setRecording] = useState(false);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  /** Whether you're at (or near) the newest message, and a new one came in while you weren't. */
+  const atBottom = useRef(true);
+  const [unseen, setUnseen] = useState(false);
+  /** Your text message being edited in the message box (and what the box held before). */
+  const [editing, setEditing] = useState<{ row: ChatMessage; before: string } | null>(null);
+  /** Swipe right on a message and hold a moment to reply to it. */
+  const swipeRef = useRef<{ row: ChatMessage; x: number; y: number; on: boolean; armed: boolean; timer: number } | null>(null);
+  const [swipe, setSwipe] = useState<{ id: string; dx: number; armed: boolean } | null>(null);
   /** The menu was opened by holding (not right-click): it waits for the finger to lift. */
   const menuHeld = useRef(false);
   const group = thread.kind === "group";
@@ -316,11 +325,22 @@ export function ChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadKey]);
 
+  // A new message at the bottom (yours, or theirs while you're at the bottom): scroll to it.
+  // Theirs while you're reading further up: a "New message" button instead.
+  const lastId = rows?.at(-1)?.id ?? null;
+  const lastFrom = rows?.at(-1)?.fromId ?? null;
+  const shownLast = useRef<string | null>(null);
   useEffect(() => {
     const node = scroller.current;
-    if (!node || focusId) return;
-    node.scrollTop = node.scrollHeight;
-  }, [rows?.length, focusId]);
+    if (!node || focusId || !lastId) return;
+    const first = shownLast.current == null;
+    if (shownLast.current === lastId) return;
+    shownLast.current = lastId;
+    if (first || lastFrom === meId || atBottom.current) {
+      node.scrollTo({ top: node.scrollHeight, behavior: first ? "auto" : "smooth" });
+      setUnseen(false);
+    } else setUnseen(true);
+  }, [lastId, lastFrom, focusId, meId]);
   useEffect(() => {
     if (!focusId || !rows?.some((row) => row.id === focusId)) return;
     document.getElementById(`chat-${focusId}`)?.scrollIntoView({ block: "center" });
@@ -400,7 +420,41 @@ export function ChatThread({
     pullNow.current();
   };
 
+  function startEdit(row: ChatMessage) {
+    setMenu(null);
+    setReplyTo(null);
+    setEditing({ row, before: draft });
+    setDraft(row.body);
+    window.setTimeout(() => {
+      const box = draftBox.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }, 50);
+  }
+  function cancelEdit() {
+    setDraft(editing?.before ?? "");
+    setEditing(null);
+  }
+  async function saveEdit() {
+    const target = editing;
+    const body = draft.trim();
+    if (!target || !body || busy) return;
+    setEditing(null);
+    setDraft(target.before);
+    if (body === target.row.body) return;
+    const patch = (text: string, edited: boolean) => setRows((cur) => cur?.map((row) => (row.id === target.row.id ? { ...row, body: text, edited } : row)) ?? cur);
+    patch(body, true);
+    try {
+      await editMessage({ data: { thread, id: target.row.id, body } });
+    } catch (err) {
+      patch(target.row.body, Boolean(target.row.edited));
+      setNote(err instanceof Error ? err.message : "Couldn't edit that.");
+    }
+  }
+
   async function sendText() {
+    if (editing) return saveEdit();
     const body = draft.trim();
     if (!body || busy) return;
     const kind = PHOTO_LINK.test(body) ? "link" : "text";
@@ -826,6 +880,8 @@ export function ChatThread({
       .slice(0, 5);
   }, [picking, places]);
 
+  /** Past this far right (and held there a moment), letting go replies. */
+  const SWIPE_REPLY_PX = 56;
   function holdStart(message: ChatMessage, event: React.PointerEvent) {
     menuHeld.current = false;
     if (event.button !== 0) return;
@@ -835,14 +891,56 @@ export function ChatThread({
       setMenu(message);
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
+    swipeRef.current = { row: message, x: event.clientX, y: event.clientY, on: false, armed: false, timer: 0 };
   }
   function holdMove(event: React.PointerEvent) {
     const p = press.current;
     if (p && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) holdEnd();
+    const sw = swipeRef.current;
+    if (!sw) return;
+    const dx = event.clientX - sw.x;
+    const dy = event.clientY - sw.y;
+    // A swipe is mostly sideways, to the right; anything else is a scroll.
+    if (!sw.on) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+        swipeRef.current = null;
+        return;
+      }
+      if (dx < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      sw.on = true;
+    }
+    const pull = Math.max(0, Math.min(90, dx));
+    if (pull >= SWIPE_REPLY_PX) {
+      // Held past the line for a moment: ready to reply.
+      if (!sw.armed && !sw.timer)
+        sw.timer = window.setTimeout(() => {
+          const cur = swipeRef.current;
+          if (!cur) return;
+          cur.armed = true;
+          navigator.vibrate?.(15);
+          setSwipe((s) => (s ? { ...s, armed: true } : s));
+        }, 250);
+    } else {
+      window.clearTimeout(sw.timer);
+      sw.timer = 0;
+      sw.armed = false;
+    }
+    setSwipe({ id: sw.row.id, dx: pull, armed: sw.armed });
   }
   function holdEnd() {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
+  }
+  /** The finger lifted: reply if the swipe was held past the line, and let the message slide back. */
+  function swipeEnd(reply: boolean) {
+    const sw = swipeRef.current;
+    swipeRef.current = null;
+    if (sw) window.clearTimeout(sw.timer);
+    if (reply && sw?.on && sw.armed) {
+      setReplyTo(sw.row);
+      draftBox.current?.focus();
+    }
+    setSwipe(null);
   }
 
   const veil = wallVeil(look.dim);
@@ -886,7 +984,22 @@ export function ChatThread({
           </span>
         </button>
       ) : null}
-      <div ref={scroller} className={"flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}>
+      <div
+        ref={scroller}
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
+          if (atBottom.current) setUnseen(false);
+        }}
+        // A picture that finishes loading makes the list taller: stay at the newest message.
+        onLoadCapture={() => {
+          const node = scroller.current;
+          if (node && atBottom.current) node.scrollTop = node.scrollHeight;
+        }}
+        // Long-pressing a message opens our menu, never the system's copy / select / save-image menu.
+        onContextMenu={(event) => event.preventDefault()}
+        className={"chat-messages flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
+      >
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? (
           <p className="m-auto max-w-xs text-center text-sm text-muted">
@@ -900,14 +1013,29 @@ export function ChatThread({
           // A date and time line when the day changes or after a 30-minute gap.
           const stamp = !prev || dayOf(prev.at) !== dayOf(row.at) || row.at - prev.at > 30 * 60 * 1000;
           return (
-            <div key={row.id} id={`chat-${row.id}`} className={"flex flex-col " + (mine ? "items-end" : "items-start")}>
+            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col " + (mine ? "items-end" : "items-start")}>
               {stamp ? <p className="my-1 w-full text-center text-[11px] text-faint">{stampText(row.at)}</p> : null}
               {group && !mine ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
+              {swipe?.id === row.id ? (
+                <span
+                  aria-hidden="true"
+                  className={"pointer-events-none absolute left-1 grid size-8 place-items-center rounded-full transition-colors " + (swipe.armed ? "bg-accent text-accent-ink" : "bg-elevated text-muted")}
+                  style={{ opacity: Math.min(1, swipe.dx / 56), top: "50%", marginTop: -16 }}
+                >
+                  <Reply className="size-4" />
+                </span>
+              ) : null}
               <div
                 onPointerDown={(event) => holdStart(row, event)}
                 onPointerMove={holdMove}
-                onPointerUp={holdEnd}
-                onPointerCancel={holdEnd}
+                onPointerUp={() => {
+                  holdEnd();
+                  swipeEnd(true);
+                }}
+                onPointerCancel={() => {
+                  holdEnd();
+                  swipeEnd(false);
+                }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.
@@ -920,7 +1048,13 @@ export function ChatThread({
                     ? "max-w-[78%] select-none " + textClass
                     : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
                 }
-                style={row.kind === "sticker" ? undefined : bubblePaint(mine, look)}
+                style={{
+                  ...(row.kind === "sticker" ? {} : bubblePaint(mine, look)),
+                  // Sliding right to reply (back with a little spring when let go).
+                  transform: swipe?.id === row.id ? `translateX(${swipe.dx}px)` : undefined,
+                  transition: swipe?.id === row.id ? "none" : "transform 180ms ease-out",
+                  touchAction: "pan-y",
+                }}
               >
                 {row.reply ? (
                   <p className="mb-1 truncate border-l-2 border-line pl-2 text-xs text-faint">
@@ -1122,8 +1256,11 @@ export function ChatThread({
                 </span>
               ) : lastMine ? (
                 <span className="mt-0.5 px-1 text-[11px] text-faint">
+                  {row.edited ? "Edited · " : ""}
                   {row.read ? `Read${row.readAt ? ` ${timeText(row.readAt)}` : ""}` : `Sent ${timeText(row.at)}`}
                 </span>
+              ) : row.edited ? (
+                <span className="mt-0.5 px-1 text-[11px] text-faint">Edited</span>
               ) : null}
             </div>
           );
@@ -1169,6 +1306,32 @@ export function ChatThread({
         </div>
       ) : null}
       {note ? <p className="mt-2 px-3 text-sm text-muted">{note}</p> : null}
+      {unseen ? (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+              setUnseen(false);
+            }}
+            className="absolute -top-12 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-ink px-3.5 text-sm font-medium text-bg shadow-lg"
+          >
+            New message <ArrowDown className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      {editing ? (
+        <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+          <Pencil className="size-4 shrink-0 text-muted" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-faint">Editing your message</p>
+            <p className="truncate text-sm">{editing.row.body}</p>
+          </div>
+          <button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-11 w-11 place-items-center text-muted">
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
       {replyTo ? (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
           <div className="min-w-0 flex-1">
@@ -1184,7 +1347,7 @@ export function ChatThread({
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
       <form
-        className={"flex items-end gap-1 px-2 " + (fill ? "border-t border-line bg-surface pt-2 safe-bottom" : "mt-2")}
+        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2")}
         onSubmit={(event) => {
           event.preventDefault();
           void sendText();
@@ -1196,9 +1359,9 @@ export function ChatThread({
           aria-label="Send a photo or a place"
           disabled={busy}
           onClick={() => setAttach(true)}
-          className="grid h-11 w-10 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
+          className="grid h-10 w-9 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
         >
-          <Plus className="size-6" strokeWidth={1.75} />
+          <Plus className="size-5" strokeWidth={1.9} />
         </button>
         <input
           ref={videoInput}
@@ -1253,7 +1416,7 @@ export function ChatThread({
           }}
           placeholder="Message"
           enterKeyHint="send"
-          className={"block max-h-36 min-h-11 w-full resize-none overflow-y-auto rounded-[22px] border border-line bg-bg py-2.5 pl-4 pr-11 leading-snug text-ink outline-none placeholder:text-faint focus:border-muted/60 " + textClass}
+          className={"block max-h-36 min-h-10 w-full resize-none overflow-y-auto rounded-[20px] border border-line bg-bg py-2 pl-3.5 pr-10 leading-snug text-ink outline-none placeholder:text-faint focus:border-muted/60 " + textClass}
         />
           {/* Stickers, inside the box on the right. */}
           <button
@@ -1261,20 +1424,20 @@ export function ChatThread({
             aria-label="Stickers"
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => setStickersOpen(true)}
-            className="absolute right-0.5 bottom-0 grid size-11 place-items-center rounded-full text-muted active:text-ink"
+            className="absolute right-0 bottom-0 grid size-10 place-items-center rounded-full text-muted active:text-ink"
           >
-            <Sticker className="size-5" strokeWidth={1.9} />
+            <Sticker className="size-[18px]" strokeWidth={1.9} />
           </button>
         </div>
         {draft.trim() ? (
           <button
             type="submit"
-            aria-label="Send"
+            aria-label={editing ? "Save the edit" : "Send"}
             disabled={busy}
             onPointerDown={(event) => event.preventDefault()}
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
+            className="ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
           >
-            <ArrowUp className="size-5" strokeWidth={2.25} />
+            {editing ? <Check className="size-[18px]" strokeWidth={2.5} /> : <ArrowUp className="size-[18px]" strokeWidth={2.25} />}
           </button>
         ) : (
           <>
@@ -1283,9 +1446,9 @@ export function ChatThread({
             aria-label="Take a picture"
             disabled={busy || recording}
             onClick={() => setCameraOpen(true)}
-            className="grid size-11 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
+            className="grid h-10 w-9 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
           >
-            <Camera className="size-5" />
+            <Camera className="size-[18px]" />
           </button>
           <button
             type="button"
@@ -1294,9 +1457,9 @@ export function ChatThread({
             onPointerDown={(event) => void beginVoice(event)}
             onPointerUp={() => endVoice(true)}
             onPointerCancel={() => endVoice(false)}
-            className={"grid size-11 shrink-0 touch-none place-items-center rounded-full " + (recording ? "bg-accent/15 text-accent" : "text-muted active:bg-elevated")}
+            className={"grid h-10 w-9 shrink-0 touch-none place-items-center rounded-full " + (recording ? "bg-accent/15 text-accent" : "text-muted active:bg-elevated")}
           >
-            <Mic className="size-5" />
+            <Mic className="size-[18px]" />
           </button>
           </>
         )}
@@ -1516,7 +1679,7 @@ export function ChatThread({
           <div className="overflow-hidden rounded-xl border border-line">
             <div className="grid grid-cols-6 border-b border-line">
               {MARKS.map(([mark, glyph]) => (
-                <button key={mark} type="button" onClick={() => void react(menu, mark)} className="h-12 flex-1 text-lg">
+                <button key={mark} type="button" aria-label={`React ${glyph}`} onClick={() => void react(menu, mark)} className="h-12 flex-1 text-lg">
                   {glyph}
                 </button>
               ))}
@@ -1605,6 +1768,9 @@ export function ChatThread({
                   onOpenPlace(menu.place as ChatPlace);
                 }}
               />
+            ) : null}
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) ? (
+              <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "text" || menu.kind === "link" ? (
               <MenuRow
