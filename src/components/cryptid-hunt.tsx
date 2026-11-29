@@ -1077,12 +1077,12 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
 
 type UsMap = { w: number; h: number; paths: Record<string, string>; centers: Record<string, [number, number]> };
 let usMapJob: Promise<UsMap | null> | null = null;
-/** The small US map, shipped with the app (scripts/gen-us-map.py). */
+/** The small US map, built into the app (scripts/gen-us-map.py): no download, works offline. */
 function useUsMap() {
   const [map, setMap] = useState<UsMap | null>(null);
   useEffect(() => {
-    usMapJob ??= fetch("/hunt-usmap.json")
-      .then((r) => (r.ok ? (r.json() as Promise<UsMap>) : null))
+    usMapJob ??= import("@/lib/hunt-usmap.json")
+      .then((m) => (m.default ?? m) as unknown as UsMap)
       .catch(() => null);
     let live = true;
     void usMapJob.then((m) => {
