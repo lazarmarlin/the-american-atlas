@@ -8,6 +8,7 @@ import { ArrowLeft, Camera, Hammer, RefreshCw, Trash2, X } from "lucide-react";
 import { creatureById } from "@/lib/cryptids";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
+import { buildTime } from "@/lib/hunt-level";
 import { drawPaperPhoto, keepPaperPhoto, markRead, outNow, useIssues, type Issue } from "@/lib/newspapers";
 import { BATTERY_MS, BUILD_MS, camLive, camShots, drawSighting, MAX_OUT, markSeen, nightAt, removeCam, useTrailCams, type Sighting, type TrailCam } from "@/lib/trail-cams";
 
@@ -150,7 +151,7 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
       {state?.builds.length ? (
         <ul className="mt-3 grid gap-1.5">
           {state.builds.map((b) => {
-            const left = Math.max(0, b.at + BUILD_MS - now);
+            const left = Math.max(0, b.at + buildTime(BUILD_MS) - now);
             return (
               <li key={b.id} className="flex items-center gap-3 rounded-xl border border-line p-2.5 text-sm">
                 <Hammer className="size-5 text-muted" aria-hidden />
@@ -161,7 +162,7 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
           })}
         </ul>
       ) : null}
-      <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (it takes an hour). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
+      <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (about an hour, quicker as you level up). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
       <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Your trail cams</h3>
       {state?.cams.length ? (
         <ul className="mt-2 grid gap-2">

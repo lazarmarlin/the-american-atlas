@@ -13,6 +13,7 @@ import { kvStore } from "@/lib/idb-kv";
 import { scheduleHuntNotes } from "@/lib/hunt-notify";
 import type { Supply } from "@/lib/hunt-supplies";
 import { tileQuietly } from "@/lib/hunt-tiles";
+import { buildTime } from "@/lib/hunt-level";
 
 export const LENS_BUILD_MS = 30 * 60_000;
 export const LENS_CAP = 5;
@@ -41,7 +42,9 @@ const localDay = (ms: number) => {
   return d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate();
 };
 
-function settleKit<K extends Kit>(kit: K, ms: number, cap: number, now: number): K {
+function settleKit<K extends Kit>(kit: K, baseMs: number, cap: number, now: number): K {
+  // Quicker at higher levels.
+  const ms = buildTime(baseMs);
   const done = kit.builds.filter((at) => now - at >= ms);
   if (!done.length) return kit;
   return { ...kit, builds: kit.builds.filter((at) => now - at < ms), ready: Math.min(cap, kit.ready + done.length) };

@@ -26,6 +26,7 @@ import { creatureSprite, grainTiles, loadImage, seeded, stampText } from "@/lib/
 import { kvStore } from "@/lib/idb-kv";
 import { cancelHuntNotes, scheduleHuntNotes } from "@/lib/hunt-notify";
 import type { Supply } from "@/lib/hunt-supplies";
+import { buildTime } from "@/lib/hunt-level";
 
 export const BUILD_MS = 60 * 60_000;
 export const MAX_OUT = 5;
@@ -54,9 +55,11 @@ const localDay = (ms: number) => {
 
 /** Builds that are done become trail cams. */
 function settle(state: CamState, now = Date.now()): CamState {
-  const done = state.builds.filter((b) => now - b.at >= BUILD_MS);
+  // Quicker at higher levels.
+  const ms = buildTime(BUILD_MS);
+  const done = state.builds.filter((b) => now - b.at >= ms);
   if (!done.length) return state;
-  return { ...state, builds: state.builds.filter((b) => now - b.at < BUILD_MS), ready: state.ready + done.length };
+  return { ...state, builds: state.builds.filter((b) => now - b.at < ms), ready: state.ready + done.length };
 }
 
 export async function loadCams(): Promise<CamState> {
