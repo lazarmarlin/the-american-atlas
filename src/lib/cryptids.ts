@@ -90,6 +90,9 @@ export const SHOWN_CREATURES: Creature[] = TEST_APP ? CREATURES : CREATURES.filt
 export const WINDOW_MS = 2 * 60 * 60 * 1000;
 /** The window a time falls in (shared by everyone). */
 export const windowOf = (ms: number) => Math.floor(ms / WINDOW_MS);
+/** Legendaries turn up for hunters from this level; creatures passing through or straying over from this one. */
+export const LEGEND_LEVEL = 5;
+export const PASSING_LEVEL = 3;
 /** How close a sighting has to be: the same 100 feet as "I'm here". */
 export const SIGHT_FEET = 100;
 /** Tracks show up this far out. */
@@ -189,12 +192,14 @@ export function spawnsFor(
   now = window * WINDOW_MS + WINDOW_MS / 2,
   /** With creatures not released yet (the test app, and the server checking a test app's catch). */
   preview = false,
+  /** The hunter's level: legendaries and creatures passing through or straying over wait for higher levels. */
+  level = 99,
 ): Spawn[] {
   const pool = preview ? CREATURES : CREATURES.filter((c) => !c.preview);
   const out: Spawn[] = [];
   const legendAt = new Map<string, Creature>();
   for (const creature of pool) {
-    if (creature.tier !== "legendary" || !creature.point) continue;
+    if (creature.tier !== "legendary" || !creature.point || level < LEGEND_LEVEL) continue;
     const [plat, plon] = creature.point;
     let best: HuntSpot | null = null;
     let bestFeet = LEGEND_MILES * 5280;
@@ -234,7 +239,7 @@ export function spawnsFor(
       if (r.where.includes(state)) return true;
       // Passing through on its way, or straying over the line from a state next door: only now and then
       // (one window in PASSING_EVERY at a spot), and even then a long shot.
-      if (r.extra.has(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
+      if (level >= PASSING_LEVEL && r.extra.has(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
         passing.add(c.id);
         return true;
       }
