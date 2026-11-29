@@ -225,10 +225,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   let status: string;
   if (error) status = error;
   else if (!fix) status = "Finding you…";
-  else if (mapping) status = "Mapping this area for the first time…";
-  else if (loading) status = "Looking for hunt spots around you…";
   else if (tooFast) status = "Slow down: no hunting above 15 mph.";
   else if (here) status = "Something's here…";
+  else if (mapping) status = "Mapping this area for the first time…";
+  else if (loading && !closest) status = "Looking for hunt spots around you…";
   else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
 
