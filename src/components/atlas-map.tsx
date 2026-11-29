@@ -163,7 +163,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -1801,12 +1801,34 @@ export function AtlasMap({
         },
         filter: ["match", ["get", "kind"], ["gear", "food", "bait"], true, false],
       });
+      // Up close: a round badge with the icon for what the place hands out.
+      map.addLayer({
+        id: "hunt-supply-icons",
+        type: "symbol",
+        source: "hunt-marks",
+        minzoom: 13.5,
+        layout: {
+          "icon-image": ["get", "icon"],
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 13.5, 0.7, 16, 0.95, 19, 1.25],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        filter: ["has", "icon"],
+      });
+    }
+    // The badges, one image per icon.
+    for (const m of huntMarks) {
+      if (!m.glyph) continue;
+      const name = `hunt-sup-${m.kind}-${m.glyph}`;
+      if (map.hasImage(name)) continue;
+      const img = supplyBadge(m.glyph, m.kind === "food" ? "#b45309" : m.kind === "bait" ? "#be123c" : "#0f766e");
+      if (img) map.addImage(name, img, { pixelRatio: 2 });
     }
     const features: GeoJSON.Feature[] = [];
     for (const m of huntMarks) {
       features.push({
         type: "Feature" as const,
-        properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)) },
+        properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
         geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
       });
       if (m.kind !== "tracks" && m.kind !== "fresh") continue;
@@ -2573,6 +2595,27 @@ export function AtlasMap({
       </p>
     </div>
   );
+}
+
+/** A round badge with an emoji on it (a hunt supply place), drawn once. */
+function supplyBadge(glyph: string, ring: string): ImageData | null {
+  const size = 72;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#fffaf0";
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+  ctx.font = `${Math.round(size * 0.48)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(glyph, size / 2, size / 2 + 2);
+  return ctx.getImageData(0, 0, size, size);
 }
 
 /** A cryptid's footprint (a big bare foot, toes up), white on clear, for the map to tint (an SDF icon). */

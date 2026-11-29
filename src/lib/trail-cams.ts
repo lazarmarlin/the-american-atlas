@@ -27,6 +27,7 @@ import { kvStore } from "@/lib/idb-kv";
 import { cancelHuntNotes, scheduleHuntNotes } from "@/lib/hunt-notify";
 import type { Supply } from "@/lib/hunt-supplies";
 import { buildTime, maxCamsOut, savedLevel } from "@/lib/hunt-level";
+import { wornEffects } from "@/lib/hunt-charms";
 
 export const BUILD_MS = 60 * 60_000;
 /** Trail cams out at once at level 1 (more as you level up: maxCamsOut). */
@@ -114,6 +115,7 @@ export async function startBuild(sup: Supply): Promise<string | null> {
 function planSightings(lat: number, lon: number, at: number, spots: HuntSpot[], stateOf: (lat: number, lon: number) => string | null, preview: boolean, seed: string): Sighting[] {
   const near = spots.filter((s) => feetBetween(lat, lon, s[3], s[4]) <= CAM_FEET);
   const rand = seeded(seed);
+  const deep = wornEffects().deep;
   const out: Sighting[] = [];
   const first = windowOf(at) + 1;
   const last = windowOf(at + BATTERY_MS);
@@ -136,7 +138,8 @@ function planSightings(lat: number, lon: number, at: number, spots: HuntSpot[], 
     }
     if (!pick) continue;
     // Not every one that passes gets caught on film; the first day always has a chance.
-    if (rand() > (out.length === 0 && start - at < 86_400_000 ? 0.6 : 0.35)) continue;
+    // Deep water (a charm): more of them on film.
+    if (rand() > Math.min(0.95, (out.length === 0 && start - at < 86_400_000 ? 0.6 : 0.35) * (1 + deep))) continue;
     const when = start + Math.floor(rand() * WINDOW_MS);
     out.push({ at: when, kind: pick.kind, spot: pick.spot });
     lastAt = when;
