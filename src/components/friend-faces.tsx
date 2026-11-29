@@ -1,6 +1,6 @@
 /**
- * Your friends' map avatars in a row along the bottom of the map, like chat
- * heads: tap one to open your chat with them, hold it to see them (on the map
+ * The friends whose chats you've pinned, as map avatars in a row along the
+ * bottom of the map, like chat heads: tap one to open your chat with them, hold it to see them (on the map
  * if they're sharing where they are). A face with new messages bounces and
  * carries the count; a streak shows as a little flame.
  */
@@ -67,12 +67,12 @@ export function FriendFaces({
     // New messages: the order (and the streaks) may have changed.
   }, [unreadKey]);
 
-  // New messages first, then whoever you talked to last.
+  // Only friends whose chat you've pinned: new messages first, then whoever you talked to last.
   const shown = useMemo(() => {
     if (!faces) return [];
-    // New messages first, then pinned chats, then whoever you talked to last.
-    const pin = (id: string) => (pinned.includes(`friend:${id}`) ? 1 : 0);
-    return [...faces].sort((a, b) => Math.sign(unread[b.id] ?? 0) - Math.sign(unread[a.id] ?? 0) || pin(b.id) - pin(a.id) || (b.lastAt ?? 0) - (a.lastAt ?? 0));
+    return faces
+      .filter((f) => pinned.includes(`friend:${f.id}`))
+      .sort((a, b) => Math.sign(unread[b.id] ?? 0) - Math.sign(unread[a.id] ?? 0) || (b.lastAt ?? 0) - (a.lastAt ?? 0));
   }, [faces, unread, pinned]);
 
   useEffect(() => {
