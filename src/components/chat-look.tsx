@@ -11,21 +11,9 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { LOOK_DEFAULT, writeLook, type ChatLook } from "@/lib/chat-look";
 import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
-import { saveTheme, type SharedTheme } from "@/lib/chat-theme";
+import { saveTheme } from "@/lib/chat-theme";
 
 const COLORS = ["#243044", "#1c3d36", "#1e3a5f", "#3a2748", "#4a2430", "#3d3218", "#16383a", "#3a2a22"];
-
-export function applyShared(local: ChatLook, theme: SharedTheme, meId: string): ChatLook {
-  const swap = theme.owner !== meId;
-  return {
-    ...local,
-    mine: swap ? theme.theirs : theme.mine,
-    their: swap ? theme.mine : theme.theirs,
-    mineFade: swap ? theme.theirFade : theme.mineFade,
-    theirFade: swap ? theme.mineFade : theme.theirFade,
-    shared: theme.owner === meId || local.shared,
-  };
-}
 
 export function ChatLookScreen({
   meId,

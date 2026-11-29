@@ -1,5 +1,5 @@
 /** Even-odd point test. A ring is [lon, lat][]. A point in a hole is outside. */
-export function pointInRings(lon: number, lat: number, rings: number[][][]): boolean {
+function pointInRings(lon: number, lat: number, rings: number[][][]): boolean {
   let inside = false;
   for (const ring of rings) {
     if (ringContains(lon, lat, ring)) inside = !inside;

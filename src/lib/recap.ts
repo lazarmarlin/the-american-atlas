@@ -17,7 +17,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
-export type RecapRange = { from: string; to: string; tz: number };
+type RecapRange = { from: string; to: string; tz: number };
 
 export type Recap = {
   from: string;

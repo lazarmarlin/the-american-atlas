@@ -3,7 +3,7 @@ import { getProfile, saveMarker, saveProfile, type Profile } from "@/lib/profile
 import { deleteTrip, ensureStops, listTrips, orderTripStops, saveTrip, setTripStop, type Trip, type TripStop } from "@/lib/trips";
 import { ensureVisits, type Visit } from "@/lib/visits";
 
-export type VaultSnapshot = {
+type VaultSnapshot = {
   marks: Mark[];
   trips: Trip[];
   profile: Profile;

@@ -19,6 +19,8 @@ type Question = { kind: "county" | "trivia"; key: string; q: string; answer: str
 
 const MISS_AFTER = 120_000;
 
+// The hook and its quiz card share their private types, so they live together.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useDriveGames({ driving, fix, states }: { driving: boolean; fix: Fix | null; states: StateInfo[] | null }) {
   const [games, setGames] = useState<Games | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);

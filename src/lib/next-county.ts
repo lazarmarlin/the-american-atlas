@@ -9,7 +9,7 @@ import { countyContaining, type CountyRec } from "@/lib/counties";
 export type NextCounty = { id: string; name: string; state: string; lat: number; lon: number; miles: number; toward: string };
 
 /** How far to look (miles). Beyond this the chip just isn't shown. */
-export const NEXT_COUNTY_MILES = 60;
+const NEXT_COUNTY_MILES = 60;
 
 const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 

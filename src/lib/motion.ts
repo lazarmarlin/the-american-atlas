@@ -92,7 +92,3 @@ export function zoomForSpeed(mph: number | null, current: number | undefined) {
   return steps[pick][1];
 }
 
-/** For tests. */
-export function resetMotion() {
-  points = [];
-}

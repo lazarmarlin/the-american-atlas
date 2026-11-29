@@ -87,7 +87,7 @@ const ROAD_MILES = 0.35;
 const REGISTER_MILES = 10 / 5280;
 const QUEUE_KEY = "atlas-native-fixes";
 
-export function statesTouching(fix: Fix, states: StateInfo[]) {
+function statesTouching(fix: Fix, states: StateInfo[]) {
   return states.filter(
     (state) => fix.lon >= state.w - 0.5 && fix.lon <= state.e + 0.5 && fix.lat >= state.s - 0.5 && fix.lat <= state.n + 0.5,
   );

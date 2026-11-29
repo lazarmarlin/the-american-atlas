@@ -6,7 +6,7 @@
  * here — never from the browser — so points and badges can't be faked.
  */
 
-export type CatalogEntry = {
+type CatalogEntry = {
   id: string;
   name: string;
   category: string;
@@ -47,7 +47,7 @@ async function load() {
   return loading;
 }
 
-export async function lookupPlace(id: string): Promise<CatalogEntry | null> {
+async function lookupPlace(id: string): Promise<CatalogEntry | null> {
   return (await load()).get(id) ?? null;
 }
 

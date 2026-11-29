@@ -6,7 +6,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Crown, Plus, Trash2 } from "lucide-react";
 import type { BoardItem, BoardMeta, BoardOpen, BoardPerson } from "@/lib/boards";
-import { dayCount, dayLabel, KIND_LOOK, Label, money, parseMoney, todayDay } from "@/components/board-ui";
+import { Label } from "@/components/board-ui";
+import { dayCount, dayLabel, KIND_LOOK, money, parseMoney, todayDay } from "@/lib/board-look";
 
 /** What a board kind's screen can do (from the editor in boards-page.tsx). */
 export type BoardApi = {

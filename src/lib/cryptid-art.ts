@@ -7,62 +7,14 @@
  */
 import { useEffect, useState } from "react";
 import type { ArtLinks } from "@/lib/hunt";
+import { kvStore } from "@/lib/idb-kv";
 
-export type ArtSize = "full" | "thumb";
+type ArtSize = "full" | "thumb";
 
-const DB = "atlas-art";
-let dbPromise: Promise<IDBDatabase> | null = null;
-function openDb() {
-  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains("kv")) req.result.createObjectStore("kv");
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => {
-      dbPromise = null;
-      reject(req.error);
-    };
-  });
-  return dbPromise;
-}
-async function get<T>(key: string): Promise<T | undefined> {
-  if (typeof indexedDB === "undefined") return undefined;
-  try {
-    const db = await openDb();
-    return await new Promise<T | undefined>((resolve, reject) => {
-      const req = db.transaction("kv").objectStore("kv").get(key);
-      req.onsuccess = () => resolve(req.result as T | undefined);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    return undefined;
-  }
-}
-async function put(key: string, value: unknown) {
-  if (typeof indexedDB === "undefined") return;
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("kv", "readwrite");
-      tx.objectStore("kv").put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    /* not kept, then: downloaded again next time */
-  }
-}
-async function drop(keys: string[]) {
-  if (typeof indexedDB === "undefined" || !keys.length) return;
-  try {
-    const db = await openDb();
-    const tx = db.transaction("kv", "readwrite");
-    for (const key of keys) tx.objectStore("kv").delete(key);
-  } catch {
-    /* fine */
-  }
-}
+const store = kvStore("atlas-art");
+const get = <T>(key: string) => store.get<T>(key);
+const put = (key: string, value: unknown) => store.put(key, value);
+const drop = (keys: string[]) => store.drop(keys);
 
 // --- Which drawings there are.
 

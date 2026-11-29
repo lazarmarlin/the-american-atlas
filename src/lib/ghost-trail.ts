@@ -14,7 +14,7 @@ import { milesBetween, type Fix } from "@/lib/nearby";
 /** One sample of where you were. `brk` starts a new wisp so a long jump is not a line across the map. */
 export type GhostPoint = { lat: number; lon: number; t: number; brk?: boolean };
 
-export type SavedGhost = {
+type SavedGhost = {
   id: string;
   name: string;
   savedAt: number;

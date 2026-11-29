@@ -81,7 +81,8 @@ import { fitTrail, freshPoints, GHOST_KEEP_HOURS, loadGhost, mergeLiveCache, syn
 import { feedSquares, flushSquares, localSquares, refreshSquareGames, withLocalSquares } from "@/lib/squares-tracker";
 import { useSquaresOnMap } from "@/lib/squares-map";
 import { squaresState, type SquaresState } from "@/lib/city-squares";
-import { DealtCard, GameHud, GamePaused, squareFeatures } from "@/components/city-squares";
+import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
+import { squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
 import { BookOpen, Grid3x3, MapPin, Pause, Send } from "lucide-react";
 import { spotLookOf } from "@/lib/spot-icons";
@@ -2742,6 +2743,8 @@ function AtlasShell() {
     const me = user?.id;
     if (!me) return pins;
     return pins.map((pin) => ({ ...pin, name: nickOf(me, "friend", pin.id, pin.name) }));
+    // lookVersion: nicknames live outside React; a change there has to redo the names.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [livePins, friendFix, user?.id, lookVersion]);
 
   if (settingsOpen) {
@@ -5142,6 +5145,8 @@ function Detail({
     setDetailNote(null);
     setEditing(false);
     setDropPhoto(null);
+    // Start over only for another place or a different set of visits, not on every new `mark` object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mark.id, visitKey]);
 
   useEffect(() => {

@@ -95,7 +95,7 @@ export async function keepFile(kind: "photo" | "chat" | "voice" | "wall", data: 
 }
 
 /** The file as a data: URL, wherever it's kept. */
-export async function fileData(stored: string): Promise<string> {
+async function fileData(stored: string): Promise<string> {
   if (!isRef(stored)) return stored;
   const files = r2();
   if (!files) throw new Error("That file isn't available right now.");

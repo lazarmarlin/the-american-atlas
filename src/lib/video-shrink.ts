@@ -7,12 +7,12 @@
  */
 
 /** The longest a video can be (it's shrunk on the phone, which takes a while for long ones). */
-export const VIDEO_MAX_SECONDS = 3 * 60;
+const VIDEO_MAX_SECONDS = 3 * 60;
 const LONG_SIDE = 1280;
 const VIDEO_BITRATE = 2_000_000;
 const AUDIO_BITRATE = 96_000;
 
-export type ShrunkVideo = { blob: Blob; type: string; seconds: number; w: number; h: number };
+type ShrunkVideo = { blob: Blob; type: string; seconds: number; w: number; h: number };
 
 /** Even numbers (encoders want them). */
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);

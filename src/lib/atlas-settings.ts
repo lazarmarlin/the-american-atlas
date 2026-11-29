@@ -25,7 +25,7 @@ export const GHOST_COLORS = [
   { id: "#3dbebf", label: "Teal" },
 ];
 
-export function isGhostColor(value: unknown): value is string {
+function isGhostColor(value: unknown): value is string {
   return typeof value === "string" && GHOST_COLORS.some((color) => color.id === value.toLowerCase());
 }
 

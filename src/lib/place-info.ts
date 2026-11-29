@@ -39,7 +39,7 @@ function norm(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-export function bareName(name: string) {
+function bareName(name: string) {
   return name.replace(/\s+\([^)]+\)$/, "").trim();
 }
 

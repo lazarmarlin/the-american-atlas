@@ -1219,7 +1219,7 @@ export function paintYouMarker(g: Pen, icon: string, color: string, size: number
 }
 
 /** Pixels on the map for a marker (shown at half size, so 42 px on screen). */
-export const MARKER_PIXELS = 84;
+const MARKER_PIXELS = 84;
 
 export function youMarkerImage(icon: string, color: string) {
   const canvas = document.createElement("canvas");

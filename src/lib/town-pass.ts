@@ -17,14 +17,14 @@ type TownRec = {
   polygons: number[][][];
 };
 
-export type TownIndex = {
+type TownIndex = {
   cells: Map<string, number[]>;
   wide: number[];
   towns: TownRec[];
   scale: number;
 };
 
-export type TownHit = { name: string; st: string; geoid: string };
+type TownHit = { name: string; st: string; geoid: string };
 
 function ringBox(flat: number[], scale: number) {
   let x = 0;
@@ -58,7 +58,7 @@ function decodeRing(flat: number[], scale: number) {
   return out;
 }
 
-export function buildTownIndex(packed: Packed): TownIndex {
+function buildTownIndex(packed: Packed): TownIndex {
   const cells = new Map<string, number[]>();
   const wide: number[] = [];
   const towns: TownRec[] = [];
@@ -96,7 +96,7 @@ export function buildTownIndex(packed: Packed): TownIndex {
   return { cells, wide, towns, scale };
 }
 
-export function townsTouching(index: TownIndex, lat: number, lon: number): TownHit[] {
+function townsTouching(index: TownIndex, lat: number, lon: number): TownHit[] {
   const ids = index.cells.get(`${Math.floor(lon)},${Math.floor(lat)}`) ?? [];
   const hits: TownHit[] = [];
   const seen = new Set<number>();

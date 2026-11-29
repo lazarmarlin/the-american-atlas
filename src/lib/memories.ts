@@ -6,7 +6,7 @@ import type { Mark } from "@/lib/marks";
 import { localDay } from "@/lib/drive-log";
 import { nativeApp } from "@/lib/native";
 
-export type Memory = { mark: Mark; day: string; years: number };
+type Memory = { mark: Mark; day: string; years: number };
 
 /** Places you visited on this calendar day in earlier years, most years ago first. */
 export function onThisDay(marks: Mark[], today = localDay(Date.now())): Memory[] {
@@ -38,7 +38,7 @@ function weekOf(day: string) {
   return localDay(d.getTime());
 }
 
-export type Streaks = {
+type Streaks = {
   /** Days in a row, up to today (or yesterday), with any visit. */
   days: number;
   /** Weeks in a row, up to this week (or last), with at least one new place. */
