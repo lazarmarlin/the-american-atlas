@@ -376,6 +376,15 @@ function AtlasShell() {
   const [gameMap, setGameMap] = useState(false);
   // Cryptid Hunt: open (watching your location closely) and its tracks on the map.
   const [hunting, setHunting] = useState(false);
+  // A trail cam or newspaper notification tapped: open the hunt on it.
+  useEffect(() => {
+    void import("@/lib/hunt-notify").then(({ watchHuntNotes }) =>
+      watchHuntNotes(() => {
+        setGameMap(false);
+        setHunting(true);
+      }),
+    );
+  }, []);
   const [huntMarks, setHuntMarks] = useState<HuntMark[]>([]);
   const huntCenter = useCallback((lat: number, lon: number) => {
     setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: [[lon - 0.004, lat - 0.004], [lon + 0.004, lat + 0.004]], maxZoom: 16 }));

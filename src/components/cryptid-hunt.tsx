@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Footprints, Loader2, X } from "lucide-react";
+import { Backpack, BookOpen, Cctv, Footprints, Hammer, Loader2, Newspaper, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -29,6 +29,10 @@ import {
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
+import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
+import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
+import { refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
+import { isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { kvStore } from "@/lib/idb-kv";
 import type { HuntBag, HuntTile } from "@/lib/hunt";
@@ -148,6 +152,22 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [labPick, setLabPick] = useState("");
   const [labTurn, setLabTurn] = useState(0);
   useBackClose(onClose, !guide && !caught);
+  // Trail cams and the paper (the test app, for now): all kept on the phone.
+  const cams = useTrailCams();
+  const issues = useIssues();
+  const [papersOpen, setPapersOpen] = useState<{ id: string | null } | null>(null);
+  const [camsOpen, setCamsOpen] = useState<{ id: string | null } | null>(null);
+  const [placing, setPlacing] = useState(false);
+  // A tapped notification: open what it was about.
+  useEffect(() => {
+    const show = (open: HuntOpen) => (open.open === "trailcam" ? setCamsOpen({ id: open.cam }) : setPapersOpen({ id: open.issue }));
+    const first = takeHuntOpen();
+    if (first) show(first);
+    return onHuntOpen(() => {
+      const next = takeHuntOpen();
+      if (next) show(next);
+    });
+  }, []);
 
   // High-accuracy location only while the hunt is open.
   useEffect(() => {
@@ -269,6 +289,40 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   }, [wanted]);
 
   const { huntStateOf } = useStates();
+  // The local paper: brought up to date once the spots around you are in.
+  const papered = useRef(false);
+  useEffect(() => {
+    if (!TEST_APP || papered.current || !fix || !huntStateOf) return;
+    const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
+    if (!spots.length) return;
+    papered.current = true;
+    const center = { lat: fix.lat, lon: fix.lon };
+    void refreshPapers({
+      center,
+      spots,
+      stateOf: huntStateOf,
+      preview: TEST_APP,
+      fallbackTown: async () => {
+        const county = await countyName(center.lat, center.lon).catch(() => "");
+        if (county) return /county|parish|borough/i.test(county) ? county : `${county} County`;
+        const st = huntStateOf(center.lat, center.lon);
+        return (st && STATE_NAMES[st]) || "Hometown";
+      },
+    });
+  }, [fix, tiles, huntStateOf]);
+  async function buildCam(sup: Supply) {
+    const err = await startBuild(sup);
+    setNote(err ?? "Building a trail cam: it'll be ready in an hour. Build as many as you like, one per store a day.");
+  }
+  async function putCam(photo: string): Promise<string | null> {
+    if (!fix) return "Waiting for your location.";
+    const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
+    const cam = await placeCam({ lat: fix.lat, lon: fix.lon, photo, spots, preview: TEST_APP });
+    if (typeof cam === "string") return cam;
+    setPlacing(false);
+    setNote(`Trail cam ${cam.n} is out${cam.near ? ` by ${cam.near}` : ""}. You'll get a notification when it catches something.`);
+    return null;
+  }
   const win = windowOf(Date.now());
   const spawns = useMemo(() => {
     if (!huntStateOf) return [] as (Spawn & { tile: string })[];
@@ -554,6 +608,16 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <X className="size-5" />
             </button>
           </div>
+          {TEST_APP ? (
+            <div className="mt-2 flex gap-2">
+              <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
+                <Newspaper className="size-4" /> Newspapers
+              </BadgeButton>
+              <BadgeButton label="Trail cams" count={unseenShots(cams)} onClick={() => setCamsOpen({ id: null })}>
+                <Cctv className="size-4" /> Trail cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
+              </BadgeButton>
+            </div>
+          ) : null}
           {here && !tooFast ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
               <CreatureArt creature={here.creature} size={56} hidden />
@@ -598,6 +662,16 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               busy={Boolean(picking)}
               onPick={() => void startPick(supplyHere)}
             />
+          ) : null}
+          {TEST_APP && supplyHere && isHardware(supplyHere.sup) && !tooFast ? (
+            <button type="button" onClick={() => void buildCam(supplyHere.sup)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
+              <Hammer className="size-4" /> Build a trail cam here
+            </button>
+          ) : null}
+          {TEST_APP && fix && !tooFast && (cams?.ready ?? 0) > 0 ? (
+            <button type="button" onClick={() => setPlacing(true)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
+              <Cctv className="size-4" /> Place a trail cam here ({cams?.ready} ready)
+            </button>
           ) : null}
           {strangeNow ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: PAPER, color: INK }}>
@@ -682,6 +756,9 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           }}
         />
       ) : null}
+      {papersOpen ? <NewspapersScreen openId={papersOpen.id} onClose={() => setPapersOpen(null)} /> : null}
+      {camsOpen ? <TrailCamsScreen openCam={camsOpen.id} onClose={() => setCamsOpen(null)} /> : null}
+      {placing ? <PlaceCam onPlace={putCam} onClose={() => setPlacing(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
         <BagSheet
@@ -718,6 +795,16 @@ function itemName(item: string) {
 /** "a, b and c" */
 function listWords(items: string[]) {
   return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "nothing");
+}
+
+/** A pill button with a count on it. */
+function BadgeButton({ label, count, onClick, children }: { label: string; count: number; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-label={count ? `${label} (${count} new)` : label} onClick={onClick} className="relative flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-line px-3 text-sm font-medium">
+      {children}
+      {count ? <span className="absolute -top-1 -right-1 grid min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-ink">{count}</span> : null}
+    </button>
+  );
 }
 
 /** "Catch it", or the gear you're missing (it can't be caught without it). */
