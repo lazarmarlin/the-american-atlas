@@ -96,6 +96,43 @@ export const GLYPHS: Record<string, Glyph> = {
   hole: { line: "", fill: `${box(3.4, 3.4, 4.8)}${box(9.6, 3.4, 4.8)}${box(15.8, 3.4, 4.8)}${box(3.4, 9.6, 4.8)}${box(15.8, 9.6, 4.8)}${box(3.4, 15.8, 4.8)}${box(9.6, 15.8, 4.8)}${box(15.8, 15.8, 4.8)}` },
   moon: { line: "M15.4 3.6a8.6 8.6 0 1 0 5 13.6A7.4 7.4 0 0 1 15.4 3.6z", fill: sparkle(19.2, 6, 2.6) },
   footprints: { line: "", fill: "M6.4 2.6c-1.8 0-2.9 2.6-2.9 5.4 0 2.4 1.1 3.9 2.7 3.9s2.7-1.5 2.7-3.9c0-2.8-.9-5.4-2.5-5.4zM6.6 13.4c1.4 0 2.4.7 2.4 1.8s-1 1.8-2.4 1.8-2.4-.7-2.4-1.8 1-1.8 2.4-1.8zM17.4 7c-1.8 0-2.9 2.6-2.9 5.4 0 2.4 1.1 3.9 2.7 3.9s2.7-1.5 2.7-3.9c0-2.8-.9-5.4-2.5-5.4zM17.6 17.8c1.4 0 2.4.7 2.4 1.8s-1 1.8-2.4 1.8-2.4-.7-2.4-1.8 1-1.8 2.4-1.8z" },
+
+  // ---- More cards (atlas places).
+  stadium: { line: "M3 10c0-2.5 4-4.5 9-4.5s9 2 9 4.5v5c0 2.5-4 4.5-9 4.5s-9-2-9-4.5zM3 10c0 2.5 4 4.5 9 4.5s9-2 9-4.5M7 6.2V2.8l2.4 1-2.4 1M17 6.2V2.8l2.4 1-2.4 1" },
+  paw: { line: "", fill: `${ring(6.4, 10.2, 1.9)}${ring(9.6, 6.2, 1.9)}${ring(14.4, 6.2, 1.9)}${ring(17.6, 10.2, 1.9)}M12 11.4c-3 0-5.6 3.6-5.6 6 0 1.8 1.4 2.6 3 2.2 1.1-.3 1.8-.6 2.6-.6s1.5.3 2.6.6c1.6.4 3-.4 3-2.2 0-2.4-2.6-6-5.6-6z` },
+  mortarboard: { line: "M2.5 9 12 4.5 21.5 9 12 13.5zM6.5 11v4.5c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3V11M21.5 9v5.5" },
+  lighthouse: { line: "M9.5 21 10.6 8h2.8L14.5 21zM8 21h8M10.2 8V5.6h3.6V8M12 3.2v2.4M15.8 6.2l3.4-1.2M8.2 6.2 4.8 5M10.4 12.5h3.2M10.1 16.5h3.8" },
+  cave: { line: "M2 20.5h20M3.4 20.5C3.4 13.4 7.2 8 12 8s8.6 5.4 8.6 12.5M8.6 20.5c0-3.4 1.5-6 3.4-6s3.4 2.6 3.4 6M6.4 6.4 8 4.4M12 4.8V2.6M17.6 6.4 16 4.4" },
+  bag: { line: "M5.5 8h13l-1 12.5h-11zM9 8V6.5a3 3 0 0 1 6 0V8M9 11.5a3 3 0 0 0 6 0" },
+  plane: { line: "M21 12c0-.8-.7-1.4-1.6-1.4H14L9.8 3.5H7.6l2.2 7.1H5.6L4 8.4H2.4l1.2 3.6-1.2 3.6H4l1.6-2.2h4.2l-2.2 7.1h2.2L14 13.4h5.4c.9 0 1.6-.6 1.6-1.4z" },
+  mountain: { line: "M2.5 19.5 9 8l3.4 5.6L15 10l6.5 9.5zM15 10V3.8l3.2 1.3L15 6.4" },
+  stateline: { line: "M12 2.8v2.6M12 8.2v2.6M12 13.6v2.6M12 19v2.2M8.6 12H3.4M5.4 9.6 3 12l2.4 2.4M15.4 12h5.2M18.6 9.6 21 12l-2.4 2.4" },
+  anchor: { line: `${ring(12, 4.8, 2)}M12 6.8V21M7.5 10h9M4.5 14.5c.4 3.6 3.6 6.5 7.5 6.5s7.1-2.9 7.5-6.5M4.5 14.5 3 16.3M19.5 14.5l1.5 1.8` },
+
+  // ---- More everyday places (OpenStreetMap), and their cards.
+  togo: { line: "M7.2 7.5h9.6L15.6 21H8.4zM6.2 5h11.6v2.5H6.2zM7.8 11.6h8.4M8.1 15.6h7.8M10 5l.6-2.2h2.8L14 5" },
+  cone: { line: "M7.4 10.6h9.2L12 21.5zM7.4 10.6a4.6 4.6 0 0 1 9.2 0M9.6 13.4l3.9 3.6M14.4 13.4l-3.4 3.2M12 6V3.6" },
+  books: { line: "M4 20.5V5h4v15.5zM8 20.5V7.5h4v13zM13.2 7.8l3.8-1 3.6 13.6-3.8 1zM3 20.5h18M5.2 8h1.6M9.2 10.5h1.6" },
+  palette: { line: "M12 3.5c-5 0-8.5 3.6-8.5 8.2 0 4.2 3.4 7.8 7.4 7.8 1.4 0 1.8-1 1.4-2-.5-1.2.3-2.3 1.6-2.3h2.3c2.3 0 4.3-1.8 4.3-4.2 0-4-3.7-7.5-8.5-7.5z", fill: `${ring(8, 10.2, 1.3)}${ring(11.4, 7, 1.3)}${ring(15.6, 8.2, 1.3)}${ring(8.6, 14.4, 1.3)}` },
+  fountain: { line: "M3.5 20.5h17M5.5 20.5V17h13v3.5M12 17V9M12 9c-2.2-3.2-5-3.6-7.2-2.2M12 9c2.2-3.2 5-3.6 7.2-2.2M12 9V3.4M4.8 6.8v2.4M19.2 6.8v2.4" },
+  bone: { line: "", fill: `${ring(5.4, 9, 2.5)}${ring(5.4, 15, 2.5)}${ring(18.6, 9, 2.5)}${ring(18.6, 15, 2.5)}M5.8 9.8h12.4v4.4H5.8z` },
+  binoculars: { line: `${ring(7, 15.4, 3.6)}${ring(17, 15.4, 3.6)}M10.6 15 10.8 6.4h2.4l.2 8.6M3.4 15.2 6 5.4h3M20.6 15.2 18 5.4h-3` },
+  basket: { line: "M4 11h16l-1.6 9.5H5.6zM8 11a4 4 0 0 1 8 0M4.6 14.6h14.8M9.2 11v9.5M14.8 11v9.5" },
+  golfflag: { line: "M8 21V3.5l9.5 3.6L8 10.7M4 21h11", fill: ring(18.2, 19.6, 1.7) },
+  pin: { line: "M12 3.5c1.3 0 2 1 2 2.4 0 1.3-.9 2.2-.9 3.2 0 1.3 2.4 3 2.4 6.2 0 3-1.4 5.2-3.5 5.2s-3.5-2.2-3.5-5.2c0-3.2 2.4-4.9 2.4-6.2 0-1-.9-1.9-.9-3.2 0-1.4.7-2.4 2-2.4zM10.4 9.6h3.2" },
+  joystick: { line: "M4.5 15h15v5.5h-15zM12 15V8.6", fill: `${ring(12, 6.4, 2.7)}${ring(16.4, 17.8, 1.1)}` },
+  tag: { line: "M3.5 11.6V3.5h8.1l9 9-8.1 8.1z", fill: ring(7.8, 7.8, 1.5) },
+  carwash: { line: "M4 18v-3.4l1.8-4.6h12.4l1.8 4.6V18zM4 18v2.4M20 18v2.4M6.6 15h2M15.4 15h2M8 3c0 1.6-1.3 2-1.3 3.3a1.3 1.3 0 0 0 2.6 0C9.3 5 8 4.6 8 3zM16 3c0 1.6-1.3 2-1.3 3.3a1.3 1.3 0 0 0 2.6 0C17.3 5 16 4.6 16 3z" },
+  pizza: { line: "M12 21.5 3.6 6.4c5.2-3.2 11.6-3.2 16.8 0zM5 8.9c4.4-2.4 9.6-2.4 14 0", fill: `${ring(10, 11.4, 1.3)}${ring(14.2, 12.6, 1.2)}${ring(12, 16.2, 1.1)}` },
+  donut: { line: `${ring(12, 12, 8)}${ring(12, 12, 2.8)}M7.4 8.4l1 .7M15 7l.4 1.2M17.4 12.8l-1.2.3M9.2 16.4l.7-1M14.9 16.2l-.7-1` },
+  bread: { line: "M4 18.5v-6.6A4.4 4.4 0 0 1 6.2 4h11.6A4.4 4.4 0 0 1 20 11.9v6.6zM9 7.4l1.4 2.4M12.6 7.4 14 9.8M16.2 7.4l1.2 2" },
+
+  // ---- More grid cards.
+  wall: { line: "M20.5 3.5v17M3.5 12h13M12.6 8l4 4-4 4" },
+  xmark: { line: "M3 20.5c2.6-.6 3.8-2.6 6-3.6M11.4 15.6l.8-.4M14.4 6.4l6 6M20.4 6.4l-6 6" },
+  roundtrip: { line: "M19.6 12A7.6 7.6 0 1 1 17.4 6.6M19.8 3.4v3.8H16", fill: ring(12, 12, 1.9) },
+  stopwatch: { line: `${ring(12, 13.6, 7.2)}M12 13.6V9.4M9.8 2.8h4.4M12 2.8v3.6M18.4 6.8l1.5-1.5` },
+  gift: { line: "M4 10h16v3.6H4zM5.6 13.6h12.8v7H5.6zM12 10v10.6M12 10c-1.6-3.8-5.6-4-5.6-1.8 0 1.4 2.8 1.8 5.6 1.8zM12 10c1.6-3.8 5.6-4 5.6-1.8 0 1.4-2.8 1.8-5.6 1.8z" },
 };
 
 /** Which drawing each card has (every card its own). */
@@ -106,6 +143,11 @@ export const CARD_GLYPHS: Record<string, string> = {
   library: "library", church: "church", school: "school", hall: "hall", post: "post", grocery: "grocery", fuel: "fuel",
   ball: "diamond", tower: "tower", graves: "graves", creek: "bridge", tracks: "crossing",
   corner: "corners", middle: "target", edge: "edge", far: "far", start: "back", run: "run", hole: "hole", dark: "moon", ink: "footprints",
+  gameday: "stadium", zoo: "paw", campus: "mortarboard", light: "lighthouse", cave: "cave", mall: "bag", planes: "plane", summit: "mountain",
+  line: "stateline", ships: "anchor",
+  coffee: "togo", sweet: "cone", books: "books", art: "palette", wish: "fountain", dogs: "bone", view: "binoculars", picnic: "basket",
+  putt: "golfflag", bowl: "pin", arcade: "joystick", thrift: "tag", wash: "carwash", pizza: "pizza", donut: "donut", bread: "bread",
+  side: "wall", x: "xmark", loop: "roundtrip", rush: "stopwatch", gift: "gift",
 };
 
 export function glyphFor(cardId: string): Glyph {

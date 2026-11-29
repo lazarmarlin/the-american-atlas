@@ -12,6 +12,7 @@
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
+import { STATE_NEIGHBORS } from "@/lib/state-neighbors";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
 
@@ -146,6 +147,15 @@ export function viaNow(c: Creature, ms: number): string[] {
   return MIGRATION[c.id]?.find((leg) => leg.months.includes(month))?.via ?? [];
 }
 
+/** The states bordering where a creature is this month (wherever it's migrated to): it strays over now and then. */
+export function straysNow(c: Creature, ms: number): string[] {
+  const where = statesNow(c, ms);
+  if (!where) return [];
+  const out = new Set<string>();
+  for (const st of where) for (const n of STATE_NEIGHBORS[st] ?? []) if (!where.includes(n)) out.add(n);
+  return [...out];
+}
+
 export const WHEN_NAMES: Record<When, string> = { any: "Any time", day: "Daytime", dusk: "Dusk and dawn", evening: "Evenings (7–11pm)" };
 
 /** How likely each is to be the one at a spot: a common, a regional at home, and one just passing through (rare). */
@@ -185,6 +195,8 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
     legendAt.set(best[0], creature);
   }
+  // Where each creature is this window: its states (migrated or home), and where it strays or passes through.
+  const reach = new Map(CREATURES.map((c) => [c.id, { where: statesNow(c, now), extra: new Set([...viaNow(c, now), ...straysNow(c, now)]) }]));
   for (const spot of spots) {
     const legend = legendAt.get(spot[0]);
     if (legend) {
@@ -200,13 +212,14 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     const fits = CREATURES.filter((c) => {
       if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
       // Everywhere (commons, and the few regionals with no states), or only in its states (this month's, as it migrates).
-      const where = statesNow(c, now);
-      if (!where) return true;
+      const r = reach.get(c.id)!;
+      if (!r.where) return true;
       state ??= stateOf(spot[3], spot[4]);
       if (!state) return false;
-      if (where.includes(state)) return true;
-      // Passing through: only now and then (one window in PASSING_EVERY at a spot), and even then a long shot.
-      if (viaNow(c, now).includes(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
+      if (r.where.includes(state)) return true;
+      // Passing through on its way, or straying over the line from a state next door: only now and then
+      // (one window in PASSING_EVERY at a spot), and even then a long shot.
+      if (r.extra.has(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
         passing.add(c.id);
         return true;
       }

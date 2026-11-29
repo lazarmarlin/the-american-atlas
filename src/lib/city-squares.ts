@@ -19,13 +19,18 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARD_EVERY, CARD_REACH_MILES, CARD_SWAPS, DECK_MAX, SQUARE_CARDS, cardById, drawCard, type DealContext, type Deck, type GridRule, type SquareCard } from "@/lib/square-cards";
+import { CARD_SURE_AFTER, cardEvery, CARD_REACH_MILES, CARD_SWAPS, DECK_MAX, SQUARE_CARDS, cardById, drawCard, type DealContext, type Deck, type GridRule, type SquareCard } from "@/lib/square-cards";
 import {
   MAX_SQUARES,
   SQUARE_SIZES,
   type TravelMode,
+  SIDES,
+  chainOk,
   cornerSquares,
   edgeSquares,
+  openNeighbors,
+  sideSquares,
+  targetSquare,
   farSquare,
   holeSquares,
   inGrid,
@@ -127,7 +132,7 @@ async function deckOf(sql: Sql, board: string): Promise<Deck | null> {
     const spots = readSpots(rows[0]?.spots);
     if (!spots.length) return deck;
     const out: Deck = { ...(deck ?? {}) };
-    for (const card of SQUARE_CARDS) if (card.osm) out[card.id] = spots.filter((spot) => spot[1] === card.osm).map(([id, , name, lat, lon]) => [id, name, lat, lon]);
+    for (const card of SQUARE_CARDS) if (card.osm) out[card.id] = spots.filter((spot) => spot[1] === card.osm && spot[1] !== SPOTS_MARK).map(([id, , name, lat, lon]) => [id, name, lat, lon]);
     return out;
   } catch {
     return null;
@@ -137,6 +142,10 @@ async function deckOf(sql: Sql, board: string): Promise<Deck | null> {
 /** [osm id, kind, name, lat, lon] */
 /** [osm id, kind, name, lat, lon, look?] (see spots.server.ts) */
 export type GameSpot = [string, string, string, number, number] | [string, string, string, number, number, string];
+
+/** Saved with a game's places: which lookup they're from (an older one is looked up again for the newer kinds). */
+const SPOTS_MARK = "_version";
+const SPOTS_VERSION = "2";
 
 function readSpots(raw: unknown): GameSpot[] {
   const list = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
@@ -215,7 +224,8 @@ async function blocksOf(sql: Sql, board: string, me: string): Promise<Pauses> {
   return (await cardsOf(sql, board, me)).map((row) => [row.dealt, row.done]);
 }
 
-type Dealt = { card: string; at: number; wild: boolean; targets: [string, string, number, number][]; grid?: HeldGrid };
+/** gift: a lucky break's squares, now yours (packed). */
+type Dealt = { card: string; at: number; wild: boolean; targets: [string, string, number, number][]; grid?: HeldGrid; gift?: string };
 
 /** Where a grid card points, for this player now (empty for the ones checked as you go: a run, after dark). */
 function gridSquares(rule: GridRule, grid: Grid, game: SquaresGame, me: string, visits: { square: number; user: string }[], from: number | null): number[] {
@@ -239,6 +249,15 @@ function gridSquares(rule: GridRule, grid: Grid, game: SquaresGame, me: string, 
     return first ? [first.square] : [];
   }
   if (rule === "hole") return holeSquares(grid, ours, visited);
+  if (rule === "side") return sideSquares(grid, SIDES[Math.floor(Math.random() * SIDES.length)]!);
+  if (rule === "target") {
+    // About half a mile to a mile away, whatever the square size (a square is ~150 m at zoom 18, twice that per level out).
+    const side = 150 * 2 ** (18 - grid.zoom);
+    const t = targetSquare(grid, from ?? middleSquare(grid), visited, 800 / side, 1600 / side);
+    return t == null ? [] : [t];
+  }
+  // Back to where you got the card.
+  if (rule === "loop") return from != null && inGrid(grid, from) ? [from] : [];
   if (rule === "ink") {
     const firsts = new Map<number, string>();
     for (const v of visits) if (!firsts.has(v.square)) firsts.set(v.square, v.user);
@@ -265,12 +284,15 @@ async function deal(sql: Sql, board: string, me: string, not: string | null, swa
     ctx.hasStart = mine.size > 1;
     ctx.nearDark = isDark(clat, clon, Date.now(), 2 * 3600_000);
     ctx.swap = swap;
+    ctx.openNear = openNeighbors(grid, game.mode === "together" ? visited : mine, visited, from).length;
     // Grid cards only in a game the new app has opened (it looks up the places, so spots_at is set);
     // an older app would be dealt a card it can't do.
     const opened = await sql<{ ok: boolean }>`select spots_at is not null as ok from square_games where board_id = ${board}`;
     ctx.noGrid = !opened[0]?.ok;
   }
-  const card = (force ? cardById(force) : null) ?? drawCard(not, deck, ctx);
+  let card = (force ? cardById(force) : null) ?? drawCard(not, deck, ctx);
+  // A round trip needs the square you're in.
+  if (card.grid === "loop" && (from == null || !grid || !inGrid(grid, from))) card = drawCard(card.id, deck, { ...ctx, noGrid: true });
   const base = await cardCount(sql, me, card);
   const squares = card.grid && game && grid ? gridSquares(card.grid, grid, game, me, visits, from) : null;
   const rows = await sql<{ at: number }>`
@@ -278,10 +300,26 @@ async function deal(sql: Sql, board: string, me: string, not: string | null, swa
     values (${board}, ${me}, ${card.id}, ${base}, ${card.wild ? new Date() : null}, ${squares ? JSON.stringify(squares) : null}::jsonb)
     returning (extract(epoch from dealt_at) * 1000)::float8 as at
   `;
+  // A lucky break: empty squares next to yours, yours now.
+  let gift: number[] = [];
+  if (card.gift && game && grid) {
+    const visited = new Set(visits.map((v) => v.square));
+    const ours = new Set(visits.filter((v) => game.mode === "together" || v.user === me).map((v) => v.square));
+    gift = openNeighbors(grid, ours, visited, from)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, card.gift);
+    if (gift.length)
+      await sql`
+        insert into square_visits (board_id, user_id, square, at, how)
+        select ${board}, ${me}, s, now(), 'visit' from unnest(${gift}::int[]) as s
+        on conflict (board_id, user_id, square) do update set how = 'visit', at = least(square_visits.at, excluded.at) where square_visits.how = 'skip'
+      `;
+  }
   return {
     card: card.id,
     at: Math.round(Number(rows[0]?.at ?? Date.now())),
     wild: Boolean(card.wild),
+    ...(gift.length ? { gift: packSquares(gift) } : {}),
     targets: card.cats || card.osm ? await targetsFor(sql, board, me, card.id, deck) : [],
     ...(card.grid ? { grid: { rule: card.grid, squares: squares ?? [] } } : {}),
   };
@@ -594,9 +632,20 @@ export const addSquares = createServerFn({ method: "POST" })
     // A visited square no longer needs anyone's skip.
     await sql`delete from square_visits where board_id = ${data.id} and how = 'skip' and square = any(${fresh}::int[])`;
     if (added.length) await sql`update boards set updated_at = now() where id = ${data.id}`;
-    // Now and then a new square deals a card.
+    // Now and then a new square deals a card: more often with bigger squares (about one per mile or so of new
+    // ground), and for sure once it's been a good while without one.
     let dealt: Dealt | null = null;
-    if (game.cards && added.length && added.some(() => Math.random() < 1 / CARD_EVERY)) {
+    const every = cardEvery(game.zoom);
+    let due = game.cards && added.length > 0 && added.some(() => Math.random() < 1 / every);
+    if (game.cards && added.length && !due) {
+      const since = await sql<{ n: number }>`
+        select count(*)::int as n from square_visits
+        where board_id = ${data.id} and user_id = ${context.userId} and how = 'visit'
+          and at > coalesce((select max(dealt_at) from square_cards where board_id = ${data.id} and user_id = ${context.userId}), to_timestamp(0))
+      `;
+      due = Number(since[0]?.n ?? 0) >= Math.round(every * CARD_SURE_AFTER);
+    }
+    if (due) {
       const last = (await cardsOf(sql, data.id, context.userId)).at(-1)?.card ?? null;
       dealt = await deal(sql, data.id, context.userId, last, false, Number(added.at(-1)?.square ?? fresh.at(-1)));
     }
@@ -737,11 +786,13 @@ export const playCard = createServerFn({ method: "POST" })
     const place = String(row.place ?? "").slice(0, 140);
     const square = Number(row.square);
     const run = Array.isArray(row.run) ? row.run.map(Number).filter((n) => Number.isInteger(n) && n >= 0).slice(0, 12) : [];
+    // When each square of a run was reached (Beat the clock).
+    const times = Array.isArray(row.times) ? row.times.map(Number).filter((t) => Number.isFinite(t)).slice(0, 12) : [];
     if (!place && !Number.isInteger(square)) throw new Error("Which place?");
     const lat = Number(row.lat);
     const lon = Number(row.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("Where are you?");
-    return { id: idOf(input), place, square: Number.isInteger(square) ? square : null, run, lat, lon };
+    return { id: idOf(input), place, square: Number.isInteger(square) ? square : null, run, times, lat, lon };
   })
   .handler(async ({ context, data }) => {
     const { getSql } = await import("@/lib/db");
@@ -765,6 +816,27 @@ export const playCard = createServerFn({ method: "POST" })
       if (rule === "run") {
         earned = data.run.length >= 5 ? data.run.slice(-5) : [];
         ok = earned.length === 5 && earned.at(-1) === data.square && straightRun(grid, earned) && earned.every((n) => inGrid(grid, n) && !mine.has(n));
+      } else if (rule === "rush") {
+        // Five new squares, in one trip, inside ten minutes, all since the card came.
+        earned = data.run.length >= 5 ? data.run.slice(-5) : [];
+        const times = data.times.slice(-5);
+        ok =
+          earned.length === 5 &&
+          times.length === 5 &&
+          earned.at(-1) === data.square &&
+          new Set(earned).size === 5 &&
+          earned.every((n) => inGrid(grid, n) && !mine.has(n)) &&
+          chainOk(grid, earned) &&
+          times[0]! >= held.dealt - 5_000 &&
+          times[4]! - times[0]! <= 10 * 60_000 &&
+          Math.abs(Date.now() - times[4]!) < 3 * 60_000;
+        if (!ok && times.length === 5 && times[4]! - times[0]! > 10 * 60_000) return { done: false, why: "Too slow: five inside ten minutes." };
+      } else if (rule === "loop") {
+        // Three new squares (or more), then back in the square the card came in.
+        const went = [...new Set(data.run)].filter((n) => inGrid(grid, n) && !mine.has(n) && n !== data.square);
+        ok = (held2?.squares ?? []).includes(data.square) && went.length >= 3;
+        if (!ok && (held2?.squares ?? []).includes(data.square)) return { done: false, why: "Three new squares first, then come back." };
+        earned = went;
       } else if (rule === "dark") {
         const [clat, clon] = squareCenter(grid, data.square);
         ok = !mine.has(data.square) && isDark(clat, clon);
@@ -813,9 +885,10 @@ export const loadSpots = createServerFn({ method: "POST" })
     const rows = await sql<{ spots: unknown; tried: number | null }>`
       select spots, (extract(epoch from spots_at) * 1000)::float8 as tried from square_games where board_id = ${data.id}
     `;
-    const saved = rows[0]?.spots != null ? readSpots(rows[0].spots) : null;
-    // Looked up before ball fields got their sport (each its own picture): looked up again once.
-    if (saved && !saved.some((spot) => spot[1] === "ball" && spot.length < 6)) return { spots: saved };
+    const stored = rows[0]?.spots != null ? readSpots(rows[0].spots) : null;
+    const saved = stored ? stored.filter((spot) => spot[1] !== SPOTS_MARK) : null;
+    // Looked up before the latest kinds of places (coffee shops, murals, mini golf…): looked up again once.
+    if (stored && saved && stored.some((spot) => spot[1] === SPOTS_MARK && spot[2] === SPOTS_VERSION)) return { spots: saved };
     const tried = rows[0]?.tried == null ? 0 : Number(rows[0].tried);
     if (Date.now() - tried < 10 * 60_000) return { spots: saved };
     await sql`update square_games set spots_at = now() where board_id = ${data.id}`;
@@ -824,7 +897,8 @@ export const loadSpots = createServerFn({ method: "POST" })
     try {
       const { lookUpSpots } = await import("@/lib/spots.server");
       const spots = await lookUpSpots(box, (lat, lon) => squareAt(grid, lat, lon) >= 0);
-      await sql`update square_games set spots = ${JSON.stringify(spots)}::jsonb where board_id = ${data.id}`;
+      const mark: GameSpot = ["osm:v", SPOTS_MARK, SPOTS_VERSION, 0, 0];
+      await sql`update square_games set spots = ${JSON.stringify([...spots, mark])}::jsonb where board_id = ${data.id}`;
       return { spots };
     } catch {
       return { spots: saved };
@@ -834,12 +908,16 @@ export const loadSpots = createServerFn({ method: "POST" })
 /** Development only (browser tests): deal a particular card, so each kind can be tried. */
 export const devDealCard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => ({ id: idOf(input), card: String((input as { card?: unknown } | null)?.card ?? "") }))
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { card?: unknown; from?: unknown };
+    const from = Number(row.from);
+    return { id: idOf(input), card: String(row.card ?? ""), from: Number.isInteger(from) && from >= 0 ? from : null };
+  })
   .handler(async ({ context, data }) => {
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await open(sql, context.userId, data.id);
     await sql`update square_cards set done_at = now() where board_id = ${data.id} and user_id = ${context.userId} and done_at is null`;
-    return { dealt: await deal(sql, data.id, context.userId, null, false, null, data.card) };
+    return { dealt: await deal(sql, data.id, context.userId, null, false, data.from, data.card) };
   });
