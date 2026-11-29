@@ -39,6 +39,7 @@ import { ChatCamera } from "@/components/chat-camera";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { MessageBoard } from "@/components/friend-chat";
 import { BoardsPage } from "@/components/boards-page";
+import { ImportLogButton } from "@/components/import-log-button";
 import { StopsLog, type GroupSpot } from "@/components/stops-log";
 import { comingUp, type Ahead } from "@/lib/coming-up";
 import { useDrive } from "@/lib/drive-settings";
@@ -48,7 +49,7 @@ import { STATE_NAMES } from "@/lib/state-names";
 
 import { nameHere, setHereStates } from "@/lib/here";
 import { flushStops, forgetPendingStop, keepStop, noteStopFixes, pendingStops } from "@/lib/stop-detect";
-import { listStops, removeStop, type GpsStop } from "@/lib/stops";
+import { listStops, removeStop, saveStops, type GpsStop } from "@/lib/stops";
 import { TripRecap, type TripCard } from "@/components/trip-recap";
 import { flushTripTrack, noteTripFixes, trackLines } from "@/lib/trip-track";
 import { AtlasSplash, LoginScreen } from "@/components/login-screen";
@@ -1062,6 +1063,8 @@ function AtlasShell() {
   metaRef.current = meta;
   // Stops found from GPS while tracking (the Stops view shows them with your places).
   const [gpsStops, setGpsStops] = useState<GpsStop[]>([]);
+  /** What the last travel-log import did, shown at the top of your places until dismissed. */
+  const [importSaid, setImportSaid] = useState<string | null>(null);
   useEffect(() => {
     if (!user?.id) return;
     let dead = false;
@@ -1889,6 +1892,75 @@ function AtlasShell() {
     } catch {
       setError("Couldn't save those visits.");
     }
+  }
+
+  /**
+   * Bring back a travel log exported from the Stops view (another phone, or the app's old server):
+   * its places with their visits, dates and notes, and its GPS stops. A place already saved gets the
+   * visits it doesn't have yet. Returns what happened, in words.
+   */
+  async function importTravelLog(file: File): Promise<string> {
+    const { readTravelLog, findLoggedPlace } = await import("@/lib/import-log");
+    const log = readTravelLog(await file.text());
+    let added = 0;
+    let merged = 0;
+    let visits = 0;
+    const missed: string[] = [];
+    for (const row of log.places) {
+      const mark = await findLoggedPlace(row, meta?.states ?? []);
+      if (!mark) {
+        missed.push(row.name);
+        continue;
+      }
+      const incoming: Visit[] = row.visits.map((v) => ({ ...freshVisit(), visitedOn: v.visitedOn, note: v.note }));
+      const have = marksRef.current.find((item) => item.id === mark.id);
+      if (have) {
+        // Only visits it doesn't have yet (same day and note = the same visit).
+        const known = new Set(have.visits.map((v) => `${v.visitedOn ?? ""}|${v.note}`));
+        const fresh = incoming.filter((v) => !known.has(`${v.visitedOn ?? ""}|${v.note}`));
+        if (!fresh.length) continue;
+        const all = [...have.visits, ...fresh]
+          .sort((a, b) => (a.visitedOn ?? "").localeCompare(b.visitedOn ?? ""))
+          .slice(-12);
+        await saveVisits(mark.id, all);
+        merged++;
+        visits += fresh.length;
+        continue;
+      }
+      const sorted = incoming.sort((a, b) => (a.visitedOn ?? "").localeCompare(b.visitedOn ?? "")).slice(-12);
+      const latest = sorted[sorted.length - 1];
+      const clean: Mark = { ...mark, visits: sorted, visitedOn: latest?.visitedOn ?? null, note: latest?.note ?? "", photo: "" };
+      setMarks((prev) => (prev.some((item) => item.id === clean.id) ? prev : [clean, ...prev]));
+      marksRef.current = [clean, ...marksRef.current];
+      try {
+        await vaultSaveMark(clean);
+        added++;
+        visits += sorted.length;
+      } catch {
+        missed.push(row.name);
+      }
+    }
+    noteBadges(badgeViewsFromMarks(marksRef.current));
+    setPendingSync((await readVault()).pending);
+    // Stops, a hundred at a time (the same file twice doesn't double them: their ids come from time and place).
+    // Only stops this account doesn't have yet (an import's stop ids come from their time and place).
+    const knownStops = new Set(gpsStops.map((stop) => stop.id));
+    const newStops = log.stops.filter((stop) => !knownStops.has(stop.id));
+    let stopsSaved = 0;
+    for (let i = 0; i < newStops.length; i += 100) {
+      const { saved } = await saveStops({ data: { stops: newStops.slice(i, i + 100) } });
+      stopsSaved += saved;
+    }
+    if (newStops.length) setGpsStops((cur) => [...newStops.filter((s) => !cur.some((c) => c.id === s.id)), ...cur].sort((a, b) => b.start - a.start));
+    const parts = [
+      added ? `${added} ${added === 1 ? "place" : "places"} added` : "",
+      merged ? `${merged} already here got more visits` : "",
+      visits ? `${visits} ${visits === 1 ? "visit" : "visits"}` : "",
+      stopsSaved ? `${stopsSaved} ${stopsSaved === 1 ? "stop" : "stops"}` : "",
+    ].filter(Boolean);
+    let text = parts.length ? `Imported: ${parts.join(", ")}.` : "Nothing new in that file: it's all here already.";
+    if (missed.length) text += ` Couldn't find ${missed.length} on the atlas: ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? "…" : ""}.`;
+    return text;
   }
 
   /** One more visit when tracking enters a place already on the atlas. Twelve is the most kept. */
@@ -3815,6 +3887,14 @@ function AtlasShell() {
                 void removeStop({ data: { id } }).catch(() => {});
               }}
               onShareDay={setShareDay}
+              onImport={async (file) => {
+                setImportSaid(null);
+                const said = await importTravelLog(file).catch((err: unknown) => (err instanceof Error ? err.message : "Couldn't import that file."));
+                setImportSaid(said);
+                return said;
+              }}
+              importSaid={importSaid}
+              onDismissImport={() => setImportSaid(null)}
               stateAbbr={stateAbbr}
               stateName={stateName}
               selected={selected}
@@ -4132,9 +4212,16 @@ function Yours({
   onShowOnMap,
   onRemoveStop,
   onShareDay,
+  onImport,
+  importSaid,
+  onDismissImport,
 }: {
   marks: Mark[];
   gpsStops: GpsStop[];
+  /** Bring back an exported travel log; resolves to what happened, in words. */
+  onImport: (file: File) => Promise<string>;
+  importSaid: string | null;
+  onDismissImport: () => void;
   stateAbbr: string | null;
   stateName: string | null;
   selected: string | null;
@@ -4158,9 +4245,18 @@ function Yours({
       /* fine */
     }
   }, [view]);
+  const importNote = importSaid ? (
+    <div role="status" className="mx-1 mb-2 flex items-start gap-2 rounded-card border border-line bg-surface px-3 py-2 text-sm">
+      <p className="min-w-0 flex-1">{importSaid}</p>
+      <button type="button" onClick={onDismissImport} aria-label="Dismiss" className="-my-1 -mr-1 grid size-8 shrink-0 place-items-center text-muted">
+        <X className="size-4" />
+      </button>
+    </div>
+  ) : null;
   if (marks.length === 0) {
     return (
       <div className="px-2 py-6">
+        {importNote}
         {stateAbbr ? (
           <button type="button" onClick={onBack} className="mb-3 flex h-11 items-center gap-1 text-sm text-muted">
             <ChevronLeft className="size-4" aria-hidden="true" />
@@ -4171,11 +4267,17 @@ function Yours({
         <p className="mt-2 text-sm text-muted">
           Add places from the Add tab.
         </p>
+        <div className="mt-5 rounded-card border border-line p-3">
+          <p className="text-sm font-medium">Have a travel log?</p>
+          <p className="mt-0.5 text-xs text-muted">Bring back the places, visits and stops you exported from the Stops view.</p>
+          <ImportLogButton onImport={onImport} className="mt-2" />
+        </div>
       </div>
     );
   }
   return (
     <div>
+      {importNote}
       {stateAbbr ? (
         <div className="mb-2 flex items-center gap-2 pr-2">
           <button type="button" onClick={onBack} className="flex h-11 min-w-0 flex-1 items-center gap-1 px-2 text-sm text-muted">
@@ -4214,6 +4316,7 @@ function Yours({
           onShowOnMap={onShowOnMap}
           onRemoveStop={onRemoveStop}
           onShareDay={onShareDay}
+          onImport={onImport}
         />
       ) : (
         <ul>
