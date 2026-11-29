@@ -528,3 +528,19 @@
   92% { transform: translateY(-3px); }
 }
 @media (prefers-reduced-motion: reduce) { .face-bounce { animation: none; } }
+
+/* Chat messages: a long press opens the app's own menu, never the system's text selection, copy or save-image menu. */
+.chat-messages,
+.chat-messages * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.chat-messages :is(input, textarea, [contenteditable="true"]) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.chat-messages img {
+  -webkit-user-drag: none;
+}
