@@ -3272,6 +3272,8 @@ function AtlasShell() {
                       setGhostOpen(false);
                       setMailOpen(false);
                       setSheet(8);
+                      // One game on the map at a time: the hunt takes over from City squares.
+                      if (!hunting) setGameMap(false);
                       setHunting((on) => !on);
                     }}
                     className="relative flex w-14 shrink-0 flex-col items-center select-none"
@@ -3289,6 +3291,8 @@ function AtlasShell() {
                       onClick={() => {
                         const next = !gameOn;
                         setGameMap(next);
+                        // One game on the map at a time: City squares takes over from the hunt.
+                        if (next) setHunting(false);
                         const game = squaresView.game;
                         if (next && game) {
                           // Over to the game's area.
