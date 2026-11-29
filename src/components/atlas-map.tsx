@@ -140,6 +140,8 @@ type Props = {
   squares?: GeoJSON.Feature[] | null;
   /** The game map: the atlas fades back and the game takes over (squares lit up, today's glowing, the everyday places). */
   gameMode?: boolean;
+  /** Cryptid Hunt: the map is the hunt's (the atlas's own layers step back). */
+  huntMode?: boolean;
   /** The game's everyday places (libraries, water towers…), points with kind and name. */
   spots?: GeoJSON.Feature[] | null;
   onView: (zoom: number, base: number | null) => void;
@@ -398,6 +400,7 @@ export function AtlasMap({
   onLook,
   squares,
   gameMode = false,
+  huntMode = false,
   spots = null,
   onView,
   homeTick = 0,
@@ -1553,6 +1556,14 @@ export function AtlasMap({
     }, 120);
     return () => window.clearInterval(timer);
   }, [ready, gameMode]);
+
+  // The hunt's map: the atlas's own layers step back while it's on.
+  useEffect(() => {
+    const hider = hiderRef.current;
+    if (!ready || !hider) return;
+    if (huntMode) hider.hide("hunt", ATLAS_LAYERS);
+    else hider.show("hunt");
+  }, [ready, huntMode]);
 
   // Which friend the map is zoomed in on (atlas-app asks their phone for a fresh location).
   const onLookRef = useRef(onLook);

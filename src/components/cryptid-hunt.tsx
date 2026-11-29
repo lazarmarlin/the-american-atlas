@@ -32,9 +32,10 @@ import { CryptidCamera } from "@/components/cryptid-camera";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
 import { refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
-import { isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
+import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
+import { buildLens, buildRadar, LENS_BUILD_MS, LENS_CAP, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, RADAR_ON_MS, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
-import { kvStore } from "@/lib/idb-kv";
+import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntTile } from "@/lib/hunt";
 import {
   BAIT_ARRIVES_MS,
@@ -66,31 +67,8 @@ export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" 
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
-/** Areas this session, and kept on the phone a week (so reopening the hunt needs nothing from the server). */
-const spotCache = new Map<string, HuntTile>();
-// v3: areas with ingredient places (ones kept before them are looked up again).
-const tileStore = kvStore("hunt-tiles-v3");
-const TILE_KEEP_MS = 7 * 86_400_000;
+/** Areas: kept on the phone a week (so reopening the hunt needs nothing from the server). */
 type KeptTile = { at: number; tile: HuntTile };
-async function keptTile(tile: string): Promise<HuntTile | null> {
-  const kept = await tileStore.get<KeptTile>(tile).catch(() => undefined);
-  // Kept before gear and bait (no supplies list): looked up again.
-  if (!kept || Date.now() - kept.at > TILE_KEEP_MS || !Array.isArray(kept.tile?.supplies)) return null;
-  return kept.tile;
-}
-/** Forget a kept area (the server's copy changed: a spot's gone). */
-function forgetTile(tile: string) {
-  spotCache.delete(tile);
-  void tileStore.drop([tile]).catch(() => undefined);
-}
-
-/** An area's file from R2: { spots, supplies }, or (kept from before gear and bait) just the spots. */
-function readTileFile(data: unknown): HuntTile {
-  if (Array.isArray(data)) return { spots: data as HuntSpot[], supplies: [] };
-  const row = (data ?? {}) as { spots?: unknown; supplies?: unknown };
-  const supplies = Array.isArray(row.supplies) ? (row.supplies as Supply[]).filter((p) => Array.isArray(p) && (isIngredient(p[1]) || GEAR_KINDS.includes(p[1] as GearKind))) : [];
-  return { spots: Array.isArray(row.spots) ? (row.spots as HuntSpot[]) : [], supplies };
-}
 
 /** Supplies within this far show on the map and in the status. */
 const SUPPLY_MILES = 0.5;
@@ -147,6 +125,19 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [mine, setMine] = useState<Specimen[] | null>(null);
   const [mapping, setMapping] = useState(false);
   useBackClose(onClose, !guide && !caught);
+  // The hunt card's height, so the map's buttons can sit just above it.
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(() => root.style.setProperty("--hunt-card-h", `${node.offsetHeight}px`));
+    watch.observe(node);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--hunt-card-h");
+    };
+  }, []);
   // Trail cams and the paper: all kept on the phone.
   const cams = useTrailCams();
   const issues = useIssues();
@@ -155,7 +146,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [placing, setPlacing] = useState(false);
   // A tapped notification: open what it was about.
   useEffect(() => {
-    const show = (open: HuntOpen) => (open.open === "trailcam" ? setCamsOpen({ id: open.cam }) : setPapersOpen({ id: open.issue }));
+    const show = (open: HuntOpen) => {
+      if (open.open === "trailcam") setCamsOpen({ id: open.cam });
+      else if (open.open === "newspaper") setPapersOpen({ id: open.issue });
+    };
     const first = takeHuntOpen();
     if (first) show(first);
     return onHuntOpen(() => {
@@ -556,18 +550,22 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   else if (loading && !closest) status = "Looking for hunt spots around you…";
   else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
+  // Hot, warm or cold, big and colored, with how far and which way.
+  const closestWarmth =
+    closest && fix && status.startsWith(warmth(closest.feet))
+      ? { word: warmth(closest.feet), rest: `Tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}` }
+      : null;
 
   return (
     <>
-      <div className="pointer-events-none absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+150px)] z-[6] flex justify-center">
-        <div role="status" className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface/95 p-3 shadow-md backdrop-blur-sm">
+      <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
+        <div ref={cardRef} role="status" className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface/95 p-3 shadow-md backdrop-blur-sm">
           <div className="flex items-center gap-3">
             <span className={"grid size-10 shrink-0 place-items-center rounded-full " + (here ? "bg-accent text-accent-ink" : "bg-elevated")}>
               <Footprints className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
-              <p className="truncate text-sm text-muted">{status}</p>
             </div>
             <button type="button" aria-label="Your bag" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <Backpack className="size-5" />
@@ -579,6 +577,18 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <X className="size-5" />
             </button>
           </div>
+          {closestWarmth ? (
+            <p role="note" aria-label="How close" className="mt-2 flex items-baseline gap-2 text-[15px] leading-snug">
+              <span className="text-lg font-bold" style={{ color: WARMTH_COLORS[closestWarmth.word] }}>
+                {closestWarmth.word}
+              </span>
+              <span className="text-ink">{closestWarmth.rest}</span>
+            </p>
+          ) : (
+            <p role="note" aria-label="How close" className="mt-2 text-[15px] leading-snug text-muted">
+              {status}
+            </p>
+          )}
           <div className="mt-2 flex gap-2">
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Newspapers
@@ -696,6 +706,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           nearest={supplies.find((s) => !isIngredient(s.sup[1])) ?? null}
           onSet={(food) => void setOut(food)}
           onCook={(food) => void cook(food)}
+          hardware={supplyHere && isHardware(supplyHere.sup) ? supplyHere.sup : null}
+          onBuildCam={(sup) => void buildCam(sup)}
           onClose={() => setBagOpen(false)}
         />
       ) : null}
@@ -716,6 +728,31 @@ function itemName(item: string) {
 /** "a, b and c" */
 function listWords(items: string[]) {
   return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "nothing");
+}
+
+/** Something you can build: what it does, where and how long, how many you have, and a button. */
+function CraftRow({ glyph, name, what, where, have, building, action, extra }: { glyph: string; name: string; what: string; where: string; have: number; building: number[]; action: { label: string; run: () => void } | null; extra?: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-3 px-3 py-3">
+      <span className="mt-0.5 text-2xl" aria-hidden>
+        {glyph}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[15px] font-medium">
+          {name} <span className="text-muted">×{have}</span>
+        </p>
+        <p className="text-xs text-muted">{what}</p>
+        <p className="mt-0.5 text-xs text-faint">{where}</p>
+        {building.length ? <p className="mt-1 text-xs">🔨 Building {building.length > 1 ? `${building.length}: ` : ""}ready in {Math.min(...building)} min</p> : null}
+        {extra}
+      </div>
+      {action ? (
+        <button type="button" onClick={action.run} className="h-10 shrink-0 rounded-full bg-accent px-3.5 text-sm font-semibold text-accent-ink">
+          {action.label}
+        </button>
+      ) : null}
+    </li>
+  );
 }
 
 /** A pill button with a count on it. */
@@ -789,6 +826,8 @@ function BagSheet({
   nearest,
   onSet,
   onCook,
+  hardware,
+  onBuildCam,
   onClose,
 }: {
   bag: HuntBag | null;
@@ -797,9 +836,18 @@ function BagSheet({
   nearest: { sup: Supply; feet: number } | null;
   onSet: (food: string) => void;
   onCook: (food: string) => void;
+  /** Standing at a hardware store: trail cams and lenses can be built. */
+  hardware: Supply | null;
+  onBuildCam: (sup: Supply) => void;
   onClose: () => void;
 }) {
   useBackClose(onClose);
+  const [tab, setTab] = useState<"bag" | "craft">("bag");
+  const cams = useTrailCams();
+  const gadgets = useGadgets();
+  const [craftNote, setCraftNote] = useState<string | null>(null);
+  const nowMs = Date.now();
+  const minsLeft = (at: number, ms: number) => Math.max(1, Math.ceil((at + ms - nowMs) / 60_000));
   // A clock for the cooking countdown.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -808,12 +856,19 @@ function BagSheet({
     return () => window.clearInterval(t);
   }, [bag?.cooking]);
   const have = (k: Ingredient) => bag?.ingredients[k] ?? 0;
+  const hasSpecial = (name: string) => (bag?.specials[name] ?? 0) > 0;
   const specials = Object.entries(bag?.specials ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   // Recipes worth showing: ones you have the specialty for, and the foods from anywhere.
+  // Every recipe: what you can cook now first, then what's closest.
+  const [allRecipes, setAllRecipes] = useState(false);
   const recipes = Object.entries(RECIPES)
-    .filter(([, r]) => (r.special ? (bag?.specials[r.special] ?? 0) > 0 : true))
-    .map(([food, r]) => ({ food, r, ready: Object.entries(r.needs).every(([k, n]) => have(k as Ingredient) >= n!) }))
-    .sort((a, b) => Number(b.ready) - Number(a.ready) || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food));
+    .map(([food, r]) => {
+      const hasSpecial = r.special ? (bag?.specials[r.special] ?? 0) > 0 : true;
+      const short = Object.entries(r.needs).reduce((n, [k, need]) => n + Math.max(0, need! - have(k as Ingredient)), 0) + (hasSpecial ? 0 : 1);
+      return { food, r, hasSpecial, short, ready: short === 0 };
+    })
+    .filter((x) => allRecipes || x.hasSpecial)
+    .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food));
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
     <div role="dialog" aria-label="Your bag" className="fixed inset-0 z-[65] flex flex-col bg-bg">
@@ -823,8 +878,63 @@ function BagSheet({
           <X className="size-5" />
         </button>
       </div>
+      <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
+        {(["bag", "craft"] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"h-9 flex-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
+            {t === "bag" ? "Bag" : "Crafting"}
+          </button>
+        ))}
+      </div>
       <div className="flex-1 overflow-y-auto px-4 pb-10">
         {!bag ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
+        {tab === "craft" ? (
+          <section className="mt-4">
+            <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Workshop</h3>
+            <p className="mt-1 text-sm text-muted">Things you build take time. Start them, keep hunting, and they're ready when you come back.</p>
+            {craftNote ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{craftNote}</p> : null}
+            <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
+              <CraftRow
+                glyph="📹"
+                name="Trail cam"
+                what="Leave it out around town: it lets you know when something walks past."
+                where={`At a hardware store · ${Math.round(BUILD_MS / 60_000)} min · as many as you like`}
+                have={cams?.ready ?? 0}
+                building={(cams?.builds ?? []).map((b) => minsLeft(b.at, BUILD_MS))}
+                action={hardware ? { label: "Build", run: () => onBuildCam(hardware) } : null}
+              />
+              <CraftRow
+                glyph="🔍"
+                name="Clear lens"
+                what="Fitted on your next catch photo: a much better shot at a clear picture."
+                where={`At a hardware store · ${Math.round(LENS_BUILD_MS / 60_000)} min · carry ${LENS_CAP}`}
+                have={gadgets?.lens.ready ?? 0}
+                building={(gadgets?.lens.builds ?? []).map((at) => minsLeft(at, LENS_BUILD_MS))}
+                action={hardware ? { label: "Build", run: () => void buildLens(hardware).then((err) => setCraftNote(err ?? "Grinding a clear lens: ready in 30 minutes.")) } : null}
+              />
+              <CraftRow
+                glyph="📡"
+                name="Cryptid radar"
+                what={`Switched on, it lasts ${Math.round(RADAR_ON_MS / 3_600_000)} hours: driving under ${RADAR_MAX_MPH} mph, your phone tells you to slow down when something's out near the road. Needs location tracking on.`}
+                where={`Anywhere · ${Math.round(RADAR_BUILD_MS / 60_000)} min · no materials · carry ${RADAR_CAP}`}
+                have={gadgets?.radar.ready ?? 0}
+                building={(gadgets?.radar.builds ?? []).map((at) => minsLeft(at, RADAR_BUILD_MS))}
+                action={{ label: "Build", run: () => void buildRadar().then((err) => setCraftNote(err ?? "Wiring up a radar: ready in 10 minutes.")) }}
+                extra={
+                  (gadgets?.radar.onUntil ?? 0) > nowMs ? (
+                    <p className="mt-1 text-xs font-semibold text-accent">On · {Math.ceil(((gadgets?.radar.onUntil ?? 0) - nowMs) / 3_600_000)} h left</p>
+                  ) : (gadgets?.radar.ready ?? 0) > 0 ? (
+                    <button type="button" onClick={() => void radarOn().then((err) => setCraftNote(err ?? "Radar on for 12 hours. Drive safe: it'll tell you when to slow down."))} className="mt-1.5 h-8 rounded-full border border-accent px-3 text-xs font-semibold text-accent">
+                      Switch one on
+                    </button>
+                  ) : null
+                }
+              />
+            </ul>
+            {!hardware ? <p className="mt-2 text-xs text-muted">Trail cams and lenses are built at hardware and craft stores: stand at one to start.</p> : null}
+          </section>
+        ) : null}
+        {tab === "bag" ? (
+          <>
         <section className="mt-4">
           <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Gear</h3>
           <p className="mt-1 text-sm text-muted">Most creatures can only be caught with the right gear, and a catch uses a piece up.</p>
@@ -874,39 +984,6 @@ function BagSheet({
           ) : null}
         </section>
         <section className="mt-6">
-          <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Cook</h3>
-          <p className="mt-1 text-sm text-muted">Cooking takes {Math.round(COOK_MS / 60_000)} minutes, one dish at a time. Plan ahead.</p>
-          {bag?.cooking ? (
-            <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">
-              🍳 {bag.cooking.food} is cooking · ready in {Math.max(1, Math.ceil((bag.cooking.readyAt - Date.now()) / 60_000))} min
-            </p>
-          ) : null}
-          <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
-            {recipes.map(({ food, r, ready }) => (
-              <li key={food} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-medium">{food}</p>
-                  <p className="text-xs text-muted">
-                    {[
-                      ...(r.special ? [r.special] : []),
-                      ...Object.entries(r.needs).map(([k, n]) => {
-                        const short = have(k as Ingredient) < n!;
-                        return `${n! > 1 ? `${n} ` : ""}${INGREDIENT_NAMES[k as Ingredient].toLowerCase()}${short ? ` (have ${have(k as Ingredient)})` : ""}`;
-                      }),
-                    ].join(" + ")}
-                  </p>
-                </div>
-                {ready && !bag?.cooking ? (
-                  <button type="button" onClick={() => onCook(food)} className="h-10 shrink-0 rounded-full bg-accent px-3.5 text-sm font-semibold text-accent-ink">
-                    Cook
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-muted">Regional bait needs its local specialty: pick one up at a place to eat in that region.</p>
-        </section>
-        <section className="mt-6">
           <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Bait</h3>
           <p className="mt-1 text-sm text-muted">
             Set it out at a hunt spot and something that eats it comes in about {Math.round(BAIT_ARRIVES_MS / 60_000)} minutes, then waits
@@ -939,6 +1016,69 @@ function BagSheet({
             <p className="mt-2 text-sm text-muted">No bait yet. Cook some from your pantry.</p>
           )}
         </section>
+        <section className="mt-6">
+          <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Built</h3>
+          <ul className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+            {(
+              [
+                ["📹", "Trail cams", cams?.ready ?? 0],
+                ["🔍", "Clear lenses", gadgets?.lens.ready ?? 0],
+                ["📡", (gadgets?.radar.onUntil ?? 0) > nowMs ? "Radar: on" : "Radars", gadgets?.radar.ready ?? 0],
+              ] as const
+            ).map(([g, label, n]) => (
+              <li key={label} className="rounded-xl border border-line bg-surface px-1 py-2">
+                <span className="text-xl" aria-hidden>
+                  {g}
+                </span>
+                <span className="block text-[11px] text-muted">{label}</span>
+                <span className={"text-base font-semibold tabular-nums " + (n ? "" : "text-faint")}>{n}</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setTab("craft")} className="mt-2 text-sm font-medium text-accent">
+            Open crafting
+          </button>
+        </section>
+          </>
+        ) : null}
+        {tab === "craft" ? (
+        <section className="mt-6">
+          <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Kitchen</h3>
+          <p className="mt-1 text-sm text-muted">Cooking takes {Math.round(COOK_MS / 60_000)} minutes, one dish at a time. Plan ahead.</p>
+          {bag?.cooking ? (
+            <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">
+              🍳 {bag.cooking.food} is cooking · ready in {Math.max(1, Math.ceil((bag.cooking.readyAt - Date.now()) / 60_000))} min
+            </p>
+          ) : null}
+          <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
+            {recipes.map(({ food, r, ready }) => (
+              <li key={food} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium">{food}</p>
+                  <p className="text-xs text-muted">
+                    {[
+                      ...(r.special ? [`${r.special}${hasSpecial(r.special) ? "" : ` (from ${(BAIT_STATES.get(food) ?? []).join(", ") || "anywhere"})`}`] : []),
+                      ...Object.entries(r.needs).map(([k, n]) => {
+                        const short = have(k as Ingredient) < n!;
+                        return `${n! > 1 ? `${n} ` : ""}${INGREDIENT_NAMES[k as Ingredient].toLowerCase()}${short ? ` (have ${have(k as Ingredient)})` : ""}`;
+                      }),
+                    ].join(" + ")}
+                  </p>
+                </div>
+                {ready && !bag?.cooking ? (
+                  <button type="button" onClick={() => onCook(food)} className="h-10 shrink-0 rounded-full bg-accent px-3.5 text-sm font-semibold text-accent-ink">
+                    Cook
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setAllRecipes((v) => !v)} className="mt-2 text-sm font-medium text-accent">
+            {allRecipes ? "Only what I have the specialty for" : `Show every recipe (${Object.keys(RECIPES).length})`}
+          </button>
+          <p className="mt-1 text-xs text-muted">Regional bait needs its local specialty: pick one up at a place to eat in that region.</p>
+        </section>
+        ) : null}
       </div>
     </div>,
     document.body,
@@ -960,6 +1100,8 @@ async function countyName(lat: number, lon: number) {
   const rows = await loadCounties(state);
   return countyContaining(lat, lon, rows as never)?.name ?? "";
 }
+
+const WARMTH_COLORS: Record<string, string> = { Hot: "#ff5a3c", Warm: "#f0a640", Cold: "#7fb8e6" };
 
 function warmth(feet: number) {
   if (feet < 400) return "Hot";
@@ -1057,11 +1199,30 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
     for (const list of map.values()) list.sort((a, b) => specimenRank(b) - specimenRank(a));
     return map;
   }, [specimens]);
-  const groups: [string, Creature[]][] = [
-    ["Legendary", SHOWN_CREATURES.filter((c) => c.tier === "legendary")],
-    ["Regional legends", SHOWN_CREATURES.filter((c) => c.tier === "regional").sort((a, b) => (a.states?.[0] ?? "").localeCompare(b.states?.[0] ?? ""))],
-    ["Everywhere", SHOWN_CREATURES.filter((c) => c.tier === "common")],
-  ];
+  // Search (names of ones you've seen, and states) and a region or state.
+  const [query, setQuery] = useState("");
+  const [area, setArea] = useState("");
+  const [notYet, setNotYet] = useState(false);
+  const areaStates = area.startsWith("region:") ? new Set(REGIONS[area.slice(7)] ?? []) : area ? new Set([area]) : null;
+  const q = query.trim().toLowerCase();
+  const shows = (c: Creature) => {
+    const where = c.states ?? (c.state ? [c.state] : null);
+    if (areaStates && where && !where.some((st) => areaStates.has(st))) return false;
+    if (notYet && byKind.has(c.id)) return false;
+    if (!q) return true;
+    if (byKind.has(c.id) && c.name.toLowerCase().includes(q)) return true;
+    return (where ?? []).some((st) => st.toLowerCase() === q || (STATE_NAMES[st] ?? "").toLowerCase().includes(q));
+  };
+  const groups: [string, Creature[]][] = (
+    [
+      ["Legendary", SHOWN_CREATURES.filter((c) => c.tier === "legendary")],
+      ["Regional legends", SHOWN_CREATURES.filter((c) => c.tier === "regional").sort((a, b) => (a.states?.[0] ?? "").localeCompare(b.states?.[0] ?? ""))],
+      ["Everywhere", SHOWN_CREATURES.filter((c) => c.tier === "common")],
+    ] as [string, Creature[]][]
+  )
+    .map(([title, list]) => [title, list.filter(shows)] as [string, Creature[]])
+    .filter(([, list]) => list.length);
+  const filtering = Boolean(q || area || notYet);
   const seen = SHOWN_CREATURES.filter((c) => byKind.has(c.id)).length;
   return createPortal(
     <div role="dialog" aria-label="Field guide" className="fixed inset-0 z-[65] flex flex-col bg-bg">
@@ -1074,7 +1235,46 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
           <X className="size-5" />
         </button>
       </div>
+      <div className="flex flex-wrap gap-2 border-b border-line px-4 py-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search names or states"
+          aria-label="Search the field guide"
+          className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm"
+        />
+        <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Region or state" className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-sm">
+          <option value="">All of the US</option>
+          <optgroup label="Regions">
+            {Object.keys(REGIONS).map((r) => (
+              <option key={r} value={`region:${r}`}>
+                {r}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="States">
+            {Object.entries(STATE_NAMES)
+              .sort((a, b) => a[1].localeCompare(b[1]))
+              .map(([abbr, name]) => (
+                <option key={abbr} value={abbr}>
+                  {name}
+                </option>
+              ))}
+          </optgroup>
+        </select>
+        <button type="button" aria-pressed={notYet} onClick={() => setNotYet((v) => !v)} className={"h-9 shrink-0 rounded-full border px-3 text-xs font-medium " + (notYet ? "border-accent bg-accent text-accent-ink" : "border-line text-muted")}>
+          Not caught yet
+        </button>
+        {filtering ? (
+          <button type="button" onClick={() => (setQuery(""), setArea(""), setNotYet(false))} className="h-8 px-2 text-xs font-medium text-accent">
+            Clear
+          </button>
+        ) : null}
+      </div>
       <div className="flex-1 overflow-y-auto px-4 pb-10">
+        {filtering && !groups.length ? <p className="mt-6 text-center text-sm text-muted">Nothing matches. Unknown creatures only show their name once you've caught one.</p> : null}
+        {areaStates ? <p className="mt-3 text-xs text-muted">Creatures from &ldquo;Everywhere&rdquo; turn up in every state.</p> : null}
         {groups.map(([title, list]) => (
           <section key={title} className="mt-4">
             <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
@@ -1094,6 +1294,7 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
             </ul>
           </section>
         ))}
+        {filtering ? null : (
         <section className="mt-6">
           <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
             Clippings · {kept.size} of {STRANGE_DAYS.length}
@@ -1123,6 +1324,7 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
             })}
           </ul>
         </section>
+        )}
       </div>
       {reading ? <ClippingCard event={reading} count={kept.get(reading.id)?.count ?? 1} onClose={() => setReading(null)} /> : null}
       {open ? <CreaturePage creature={open} specimens={byKind.get(open.id) ?? []} onClose={() => setOpen(null)} /> : null}
@@ -1130,6 +1332,15 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
     document.body,
   );
 }
+
+/** Regions of the country, for the field guide's filter. */
+const REGIONS: Record<string, string[]> = {
+  Northeast: ["CT", "ME", "MA", "NH", "RI", "VT", "NJ", "NY", "PA"],
+  Southeast: ["DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL", "KY", "TN", "AL", "MS", "AR", "LA"],
+  Midwest: ["OH", "IN", "IL", "MI", "WI", "MN", "IA", "MO", "ND", "SD", "NE", "KS"],
+  Southwest: ["TX", "OK", "NM", "AZ"],
+  West: ["CO", "WY", "MT", "ID", "UT", "NV", "CA", "OR", "WA", "AK", "HI"],
+};
 
 type UsMap = { w: number; h: number; paths: Record<string, string>; centers: Record<string, [number, number]> };
 let usMapJob: Promise<UsMap | null> | null = null;
@@ -1306,13 +1517,8 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
               <dd>{creature.first}</dd>
             </>
           ) : null}
-          {seen && creature.bait ? (
-            <>
-              <dt className="text-muted">Drawn to</dt>
-              <dd>{creature.bait}</dd>
-            </>
-          ) : null}
         </dl>
+        {creature.bait && !creature.sacred ? <BaitTip food={creature.bait} /> : null}
         {creature.tier === "regional" && !creature.sacred ? <MigrationMap creature={creature} /> : null}
         {creature.sacred ? <p className="mt-3 text-xs text-muted">From {creature.tradition} tradition. Told here with respect; it can't be traded or released.</p> : null}
         {seen ? (
@@ -1359,6 +1565,28 @@ function SpecimenThumb({ specimen, creature }: { specimen: Specimen; creature: C
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** The bait to craft for a creature: the dish, what goes in it, and where its specialty comes from. */
+function BaitTip({ food }: { food: string }) {
+  const r = RECIPES[food];
+  const states = BAIT_STATES.get(food);
+  const parts = r
+    ? [...(r.special ? [r.special] : []), ...Object.entries(r.needs).map(([k, n]) => `${n! > 1 ? `${n} ` : ""}${INGREDIENT_NAMES[k as Ingredient].toLowerCase()}`)]
+    : [];
+  return (
+    <div className="mt-4 rounded-xl border border-line bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Bait to craft</p>
+      <p className="mt-1 text-[15px] font-medium">🍽️ {food}</p>
+      {parts.length ? <p className="mt-0.5 text-sm text-muted">Cook it from {parts.join(" + ")} ({Math.round(COOK_MS / 60_000)} min, in your bag under Crafting).</p> : null}
+      {r?.special ? (
+        <p className="mt-1 text-xs text-muted">
+          {r.special} comes from places to eat in {states?.length ? states.map((st) => STATE_NAMES[st] ?? st).join(", ") : "its region"}.
+        </p>
+      ) : null}
+      <p className="mt-1 text-xs text-muted">Set it out at a hunt spot it likes, and it comes to you in about {Math.round(BAIT_ARRIVES_MS / 60_000)} minutes.</p>
+    </div>
   );
 }
 

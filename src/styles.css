@@ -369,6 +369,11 @@
   bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) - 10px);
 }
 
+/* Cryptid Hunt's own map: the zoom and locate buttons sit just above the hunt card. */
+.app-map.hunting .maplibregl-map .maplibregl-ctrl-bottom-right {
+  bottom: calc(var(--hunt-card-h, 220px) + max(0.75rem, env(safe-area-inset-bottom)) + 8px);
+}
+
 .app-map .maplibregl-map .maplibregl-ctrl-bottom-left {
   left: env(safe-area-inset-left);
   bottom: env(safe-area-inset-bottom);
