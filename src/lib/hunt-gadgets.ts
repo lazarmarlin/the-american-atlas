@@ -13,6 +13,7 @@ import { kvStore } from "@/lib/idb-kv";
 import { scheduleHuntNotes } from "@/lib/hunt-notify";
 import type { Supply } from "@/lib/hunt-supplies";
 import { tileQuietly } from "@/lib/hunt-tiles";
+import { buildTime, lensCap, radarHours, savedLevel } from "@/lib/hunt-level";
 
 export const LENS_BUILD_MS = 30 * 60_000;
 export const LENS_CAP = 5;
@@ -41,7 +42,9 @@ const localDay = (ms: number) => {
   return d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate();
 };
 
-function settleKit<K extends Kit>(kit: K, ms: number, cap: number, now: number): K {
+function settleKit<K extends Kit>(kit: K, baseMs: number, cap: number, now: number): K {
+  // Quicker at higher levels.
+  const ms = buildTime(baseMs);
   const done = kit.builds.filter((at) => now - at >= ms);
   if (!done.length) return kit;
   return { ...kit, builds: kit.builds.filter((at) => now - at < ms), ready: Math.min(cap, kit.ready + done.length) };
@@ -51,7 +54,7 @@ export async function loadGadgets(): Promise<Gadgets> {
   const raw = cache ?? (await store.get<Gadgets>("state").catch(() => undefined)) ?? EMPTY;
   const base: Gadgets = { lens: { ...EMPTY.lens, ...raw.lens }, radar: { ...EMPTY.radar, ...raw.radar } };
   const now = Date.now();
-  const next: Gadgets = { lens: settleKit(base.lens, LENS_BUILD_MS, LENS_CAP, now), radar: settleKit(base.radar, RADAR_BUILD_MS, RADAR_CAP, now) };
+  const next: Gadgets = { lens: settleKit(base.lens, LENS_BUILD_MS, lensCap(savedLevel()), now), radar: settleKit(base.radar, RADAR_BUILD_MS, RADAR_CAP, now) };
   if (next.lens !== base.lens || next.radar !== base.radar) await saveGadgets(next);
   else cache = next;
   return next;
@@ -82,7 +85,8 @@ export function useGadgets(): Gadgets | null {
 /** Build a clear lens at this hardware store (one a day per store). */
 export async function buildLens(sup: Supply): Promise<string | null> {
   const g = await loadGadgets();
-  if (g.lens.ready + g.lens.builds.length >= LENS_CAP) return `You can carry ${LENS_CAP} lenses.`;
+  const cap = lensCap(savedLevel());
+  if (g.lens.ready + g.lens.builds.length >= cap) return `You can carry ${cap} lenses (more as you level up).`;
   const today = localDay(Date.now());
   if (g.lens.storeDays[sup[0]] === today) return "You've already made a lens here today. Try another store tomorrow.";
   await saveGadgets({ ...g, lens: { ...g.lens, builds: [...g.lens.builds, Date.now()], storeDays: { ...g.lens.storeDays, [sup[0]]: today } } });
@@ -110,7 +114,8 @@ export async function radarOn(): Promise<string | null> {
   const g = await loadGadgets();
   if (g.radar.onUntil > Date.now()) return null;
   if (g.radar.ready <= 0) return "Build a radar first.";
-  await saveGadgets({ ...g, radar: { ...g.radar, ready: g.radar.ready - 1, onUntil: Date.now() + RADAR_ON_MS } });
+  // A longer battery at higher levels.
+  await saveGadgets({ ...g, radar: { ...g.radar, ready: g.radar.ready - 1, onUntil: Date.now() + radarHours(savedLevel()) * 3_600_000 } });
   return null;
 }
 
@@ -138,7 +143,7 @@ export async function radarFix(fix: { lat: number; lon: number; t: number; speed
     if (!near.length) return;
     const { huntStateOf } = await import("@/lib/hunt-states");
     const win = windowOf(now);
-    const out = spawnsFor(near, win, huntStateOf, undefined, TEST_APP)
+    const out = spawnsFor(near, win, huntStateOf, undefined, TEST_APP, savedLevel())
       .map((s) => ({ s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       .sort((a, b) => a.feet - b.feet)[0];
     if (!out) return;

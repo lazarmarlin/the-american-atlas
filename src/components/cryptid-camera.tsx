@@ -20,20 +20,111 @@ import type { HuntPhoto } from "@/lib/hunt-photos";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
+import { clearMultiplier, FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
 
 // --- The dice.
 
 /** The chance of a clear photo, by how rare it is. */
 const CLEAR_CHANCE: Record<Creature["tier"], number> = { common: 1 / 12, regional: 1 / 25, legendary: 1 / 60 };
 
-/** This shot's odds: the creature's, nudged a little either way so it reads as conditions. */
 /** A clear lens fitted: a much better chance. */
 const LENS_BOOST = 2.5;
-function rollOdds(creature: Creature, lens = false) {
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * (0.7 + Math.random() * 0.6) * (lens ? LENS_BOOST : 1));
+/** Clarity: every time it moves, a little better or worse for a clear shot (never said, only hinted by how sharp it looks). */
+const CLARITY_MIN = 0.55;
+const CLARITY_MAX = 1.7;
+const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(CLARITY_MIN, c * (0.8 + Math.random() * 0.45)));
+/** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
+function rollOdds(creature: Creature, lens = false, clarity = 1) {
+  // Higher levels: a little likelier.
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * clearMultiplier());
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }
+
+// --- Looks and frames (unlocked by level).
+
+/** The camera's color for each look (blur added on top live). */
+const LOOK_FILTER: Record<FilterId, string> = {
+  trail: "grayscale(0.6) sepia(0.4) contrast(1.3) brightness(0.88)",
+  vhs: "saturate(1.6) contrast(1.15) brightness(0.95) hue-rotate(-10deg)",
+  sepia: "sepia(1) contrast(1.15) brightness(0.92)",
+  infrared: "grayscale(1) contrast(1.6) brightness(1.1)",
+};
+
+/** A look's finishing touches, over the whole picture. */
+function lookPass(ctx: CanvasRenderingContext2D, look: FilterId, w: number, h: number, frame: number) {
+  if (look === "vhs") {
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    for (let y = 0; y < h; y += 2) ctx.fillRect(0, y, w, 1);
+    if (frame % 40 < 6) {
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(0, (h * 0.7 + ((frame * 5) % (h * 0.3))) | 0, w, Math.max(2, h * 0.02));
+    }
+  } else if (look === "infrared") {
+    // Heat colors, by how bright it is.
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#3a0ca3");
+    g.addColorStop(0.5, "#d00070");
+    g.addColorStop(1, "#ff9500");
+    ctx.save();
+    ctx.globalCompositeOperation = "color";
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  } else if (look === "sepia") {
+    const v = ctx.createRadialGradient(w / 2, h / 2, w * 0.2, w / 2, h / 2, w * 0.8);
+    v.addColorStop(0, "rgba(60,30,0,0)");
+    v.addColorStop(1, "rgba(60,30,0,0.45)");
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+/** A frame around the photo. */
+function framed(photo: HTMLCanvasElement, frame: FrameId, caption: string): HTMLCanvasElement {
+  if (frame === "none") return photo;
+  const W = photo.width;
+  const H = photo.height;
+  const pad = frame === "evidence" ? Math.round(W * 0.03) : Math.round(W * 0.05);
+  const bottom = frame === "polaroid" ? Math.round(W * 0.18) : frame === "guide" ? Math.round(W * 0.12) : Math.round(W * 0.09);
+  const out = document.createElement("canvas");
+  out.width = W + pad * 2;
+  out.height = H + pad + bottom;
+  const ctx = out.getContext("2d")!;
+  ctx.fillStyle = frame === "polaroid" ? "#f7f5ef" : frame === "guide" ? "#f3e9d2" : "#111";
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(photo, pad, pad);
+  if (frame === "polaroid") {
+    ctx.fillStyle = "#2a2a2a";
+    ctx.font = `${Math.round(W * 0.06)}px "Bradley Hand", "Segoe Print", cursive`;
+    ctx.fillText(caption, pad, H + pad + bottom * 0.6);
+  } else if (frame === "guide") {
+    ctx.strokeStyle = "#2a241c";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pad - 6, pad - 6, W + 12, H + 12);
+    ctx.fillStyle = "#2a241c";
+    ctx.font = `italic ${Math.round(W * 0.042)}px Georgia, serif`;
+    ctx.fillText(`Fig. ${1 + Math.floor(Math.random() * 99)}. ${caption}`, pad, H + pad + bottom * 0.62);
+  } else {
+    const tagW = W * 0.62;
+    ctx.fillStyle = "#f5d000";
+    ctx.fillRect(pad, H + pad + bottom * 0.18, tagW, bottom * 0.64);
+    ctx.fillStyle = "#111";
+    ctx.font = `bold ${Math.round(W * 0.036)}px ui-monospace, monospace`;
+    ctx.fillText(`EVIDENCE · CASE #${1000 + Math.floor(Math.random() * 9000)}`, pad + W * 0.02, H + pad + bottom * 0.62);
+  }
+  return out;
+}
+
+const pickSaved = <T extends string>(key: string, list: readonly { id: T; level: number }[], level: number): T => {
+  let saved = "";
+  try {
+    saved = localStorage.getItem(key) ?? "";
+  } catch {
+    saved = "";
+  }
+  return (list.find((x) => x.id === saved && x.level <= level)?.id ?? list[0]!.id) as T;
+};
 
 // --- How it moves.
 
@@ -159,6 +250,22 @@ export function CryptidCamera({
   const [developing, setDeveloping] = useState(false);
   const [hint, setHint] = useState<"left" | "right" | "steady" | null>(null);
   const [stamp, setStamp] = useState(stampText());
+  // Your camera look and photo frame (the ones your level has unlocked).
+  const myLevel = savedLevel();
+  const [look, setLook] = useState<FilterId>(() => pickSaved("hunt-look", FILTERS, myLevel));
+  const [frameId, setFrameId] = useState<FrameId>(() => pickSaved("hunt-frame", FRAMES, myLevel));
+  const lookRef = useRef(look);
+  lookRef.current = look;
+  const cycle = <T extends string>(list: readonly { id: T; level: number }[], cur: T, key: string, set: (v: T) => void) => {
+    const open = list.filter((x) => x.level <= myLevel);
+    const next = open[(open.findIndex((x) => x.id === cur) + 1) % open.length]!.id;
+    set(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      // Not kept.
+    }
+  };
   const [sensors, setSensors] = useState<boolean | null>(null);
 
   // Its art: the drawing if there is one, else a silhouette of its outline, else a shape.
@@ -184,6 +291,8 @@ export function CryptidCamera({
   /** How wide the view is, in degrees (from the camera picture once it's running). */
   const viewDeg = useRef(VIEW_DEG);
   const moves = useRef(movesFor(creature));
+  /** How good a moment it is for a clear shot (shifts each time it moves). */
+  const clarity = useRef(0.7 + Math.random() * 0.6);
   const drag = useRef<{ x: number; y: number } | null>(null);
 
   // The camera.
@@ -305,22 +414,35 @@ export function CryptidCamera({
         where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 1 };
       }
       const it = where.current;
-      // Its moves.
-      if (moves.current === "drift") it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
+      // Its moves (and each one shifts its clarity a little).
+      if (moves.current === "drift") {
+        it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
+        if (frame % 180 === 0) clarity.current = shiftClarity(clarity.current);
+      }
       if (moves.current === "dash" && frame % 60 === 0 && Math.random() < 0.12) {
         it.heading = norm(it.heading + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 45));
         it.dist = 4 + Math.random() * 6;
         it.shown = 0;
+        clarity.current = shiftClarity(clarity.current);
+      }
+      if (moves.current === "still" && frame % 300 === 150) {
+        // A shuffle where it stands.
+        it.heading = norm(it.heading + (Math.random() - 0.5) * 3);
+        clarity.current = shiftClarity(clarity.current);
       }
       const target = moves.current === "peek" ? (Math.sin(t * 1.4) > -0.2 ? 1 : 0) : 1;
+      // Peeking back out: a new look.
+      if (moves.current === "peek" && target === 1 && it.shown < 0.1) clarity.current = shiftClarity(clarity.current);
       it.shown += (target - it.shown) * 0.08;
+      // Sharper when it's a better moment, softer when it's worse.
+      const soft = 1.5 - ((clarity.current - CLARITY_MIN) / (CLARITY_MAX - CLARITY_MIN));
 
       // A little hand shake.
       const sx = Math.sin(t * 7.3) * 0.6;
       const sy = Math.cos(t * 5.1) * 0.6;
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.filter = "grayscale(0.6) sepia(0.4) contrast(1.3) brightness(0.88) blur(0.7px)";
+      ctx.filter = `${LOOK_FILTER[lookRef.current]} blur(0.7px)`;
       const fed = camera === "live" && vid ? drawCover(ctx, vid, w, h) : false;
       if (!fed) drawBlind(ctx, w, h, heading, viewDeg.current);
       ctx.restore();
@@ -342,7 +464,8 @@ export function CryptidCamera({
           ctx.fill();
         }
         ctx.globalAlpha = Math.min(1, it.shown) * 0.9;
-        ctx.filter = "grayscale(0.45) sepia(0.3) contrast(1.05) brightness(0.78) blur(1px)";
+        // Warm-blooded under infrared: it glows.
+        ctx.filter = `${lookRef.current === "infrared" ? "grayscale(1) brightness(2.4)" : LOOK_FILTER[lookRef.current]} brightness(0.85) blur(${soft.toFixed(2)}px)`;
         ctx.drawImage(img, at.x - at.iw / 2, at.feetY - at.ih + bob, at.iw, at.ih);
         ctx.restore();
       }
@@ -362,6 +485,7 @@ export function CryptidCamera({
         ctx.fillStyle = "rgba(255,255,255,0.08)";
         ctx.fillRect(0, ((frame * 7) % h) | 0, w, 3);
       }
+      lookPass(ctx, lookRef.current, w, h, frame);
       frame++;
 
       // Which way to turn (once it's had a moment to be found), or "hold steady" when it's close.
@@ -404,8 +528,11 @@ export function CryptidCamera({
       ctx.drawImage(lo, 0, 0, W, H);
       ctx.filter = "none";
     } else {
+      // Sharp, in your camera's look.
+      ctx.filter = LOOK_FILTER[look];
       const fed = camera === "live" && video.current ? drawCover(ctx, video.current, W, H) : false;
       if (!fed) drawBlind(ctx, W, H, aim.current.heading, viewDeg.current);
+      ctx.filter = look === "infrared" ? "grayscale(1) brightness(2.2)" : LOOK_FILTER[look];
       const img = sprite.current;
       if (img) {
         const at = placeOf(where.current!, creature, aim.current, W, H, viewDeg.current, (img.width || 1) / (img.height || 1));
@@ -417,6 +544,8 @@ export function CryptidCamera({
         }
         ctx.drawImage(img, at.x - at.iw / 2, at.feetY - at.ih, at.iw, at.ih);
       }
+      ctx.filter = "none";
+      lookPass(ctx, look, W, H, 0);
     }
     // The date stamp, burned in.
     ctx.font = `bold ${Math.round(W * 0.04)}px ui-monospace, monospace`;
@@ -424,7 +553,7 @@ export function CryptidCamera({
     ctx.shadowColor = "rgba(0,0,0,0.6)";
     ctx.shadowBlur = 4;
     ctx.fillText(stampText(), W * 0.05, H - W * 0.06);
-    return out.toDataURL("image/jpeg", 0.82);
+    return framed(out, frameId, clear ? `${creature.name}!` : `${creature.name}?`).toDataURL("image/jpeg", 0.82);
   }
 
   async function shoot() {
@@ -443,7 +572,7 @@ export function CryptidCamera({
       }
       return;
     }
-    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false));
+    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), clarity.current);
     const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now() };
     setDeveloping(true);
     setNote(null);
@@ -508,6 +637,16 @@ export function CryptidCamera({
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 pb-[calc(env(safe-area-inset-bottom)+28px)]">
         {note ? <p className="rounded-full bg-black/55 px-3 py-1 font-mono text-sm">{note}</p> : null}
         {developing ? <p className="rounded-full bg-black/55 px-3 py-1 font-mono text-sm">Developing…</p> : null}
+        <div className="flex gap-2 font-mono text-xs">
+          <button type="button" aria-label="Camera look" onClick={() => cycle(FILTERS, look, "hunt-look", setLook)} className="rounded-full bg-black/55 px-3 py-1.5">
+            🎞 {FILTERS.find((f) => f.id === look)?.name}
+            {FILTERS.some((f) => f.level <= myLevel && f.id !== look) ? " ›" : ""}
+          </button>
+          <button type="button" aria-label="Photo frame" onClick={() => cycle(FRAMES, frameId, "hunt-frame", setFrameId)} className="rounded-full bg-black/55 px-3 py-1.5">
+            🖼 {FRAMES.find((f) => f.id === frameId)?.name}
+            {FRAMES.some((f) => f.level <= myLevel && f.id !== frameId) ? " ›" : ""}
+          </button>
+        </div>
         <div className="flex items-center gap-6">
           <p className="w-16 text-right font-mono text-xs text-white/80" aria-label={`${shots} shots left`}>
             {"●".repeat(shots)}

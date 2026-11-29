@@ -26,8 +26,10 @@ import { creatureSprite, grainTiles, loadImage, seeded, stampText } from "@/lib/
 import { kvStore } from "@/lib/idb-kv";
 import { cancelHuntNotes, scheduleHuntNotes } from "@/lib/hunt-notify";
 import type { Supply } from "@/lib/hunt-supplies";
+import { buildTime, maxCamsOut, savedLevel } from "@/lib/hunt-level";
 
 export const BUILD_MS = 60 * 60_000;
+/** Trail cams out at once at level 1 (more as you level up: maxCamsOut). */
 export const MAX_OUT = 5;
 export const BATTERY_MS = 3 * 86_400_000;
 /** What a cam watches: the hunt spots this close to it. */
@@ -54,9 +56,11 @@ const localDay = (ms: number) => {
 
 /** Builds that are done become trail cams. */
 function settle(state: CamState, now = Date.now()): CamState {
-  const done = state.builds.filter((b) => now - b.at >= BUILD_MS);
+  // Quicker at higher levels.
+  const ms = buildTime(BUILD_MS);
+  const done = state.builds.filter((b) => now - b.at >= ms);
   if (!done.length) return state;
-  return { ...state, builds: state.builds.filter((b) => now - b.at < BUILD_MS), ready: state.ready + done.length };
+  return { ...state, builds: state.builds.filter((b) => now - b.at < ms), ready: state.ready + done.length };
 }
 
 export async function loadCams(): Promise<CamState> {
@@ -119,7 +123,7 @@ function planSightings(lat: number, lon: number, at: number, spots: HuntSpot[], 
     if (start - lastAt < GAP_MS) continue;
     let pick: { kind: string; spot: string } | null = null;
     if (near.length) {
-      const passing = spawnsFor(near, w, stateOf, undefined, preview).filter((s) => !s.creature.sacred);
+      const passing = spawnsFor(near, w, stateOf, undefined, preview, savedLevel()).filter((s) => !s.creature.sacred);
       if (passing.length) {
         const s = passing[Math.floor(rand() * passing.length)]!;
         pick = { kind: s.creature.id, spot: s.spot[2] };
@@ -146,7 +150,8 @@ const noteKey = (cam: TrailCam, s: Sighting) => `trailcam:${cam.id}:${s.at}`;
 export async function placeCam(input: { lat: number; lon: number; photo: string; spots: HuntSpot[]; preview: boolean }): Promise<TrailCam | string> {
   const state = await loadCams();
   if (state.ready <= 0) return "You don't have a trail cam. Build one at a hardware store.";
-  if (state.cams.filter((c) => camLive(c)).length >= MAX_OUT) return `You already have ${MAX_OUT} trail cams out.`;
+  const most = maxCamsOut(savedLevel());
+  if (state.cams.filter((c) => camLive(c)).length >= most) return `You already have ${most} trail cams out (more as you level up).`;
   const { huntStateOf } = await import("@/lib/hunt-states");
   const id = crypto.randomUUID();
   const at = Date.now();

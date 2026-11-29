@@ -18,6 +18,7 @@ import { formatMiles, trailLines, type GhostLines } from "@/lib/ghost-trail";
 import type { PackedPoint } from "@/lib/ghost-sync";
 import { apiOrigin, nativeApp } from "@/lib/native";
 import { friendPhotos, loadFriendPhoto, type PhotoInfo } from "@/lib/photos";
+import { HuntRankLine } from "@/components/hunt-rank-line";
 import { nickOf, useLookVersion } from "@/lib/chat-look";
 import { cacheFriendPage, cacheFriends, cacheGroups, cachedFriendPage, cachedFriends, cachedGroups } from "@/lib/chat-cache";
 import { ChatScreen, Sheet, type ChatPhoto, type ChatPlaceOption } from "@/components/friend-chat";
@@ -471,6 +472,7 @@ export function FriendsPanel({
               Message {page.name.split(" ")[0]}
               {unread.friends[page.id] ? <Count n={unread.friends[page.id] ?? 0} label="new messages" /> : null}
             </button>
+            <HuntRankLine friendId={page.id} name={page.name} />
 
             {page.places ? (
               <CompareCard

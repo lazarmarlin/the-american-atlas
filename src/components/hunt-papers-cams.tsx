@@ -8,6 +8,7 @@ import { ArrowLeft, Camera, Hammer, RefreshCw, Trash2, X } from "lucide-react";
 import { creatureById } from "@/lib/cryptids";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
+import { buildTime } from "@/lib/hunt-level";
 import { drawPaperPhoto, keepPaperPhoto, markRead, outNow, useIssues, type Issue } from "@/lib/newspapers";
 import { BATTERY_MS, BUILD_MS, camLive, camShots, drawSighting, MAX_OUT, markSeen, nightAt, removeCam, useTrailCams, type Sighting, type TrailCam } from "@/lib/trail-cams";
 
@@ -110,6 +111,13 @@ function Article({ issue, onClose }: { issue: Issue; onClose: () => void }) {
         {photo ? <img src={photo} alt={`A grainy photo, supposedly of a ${creature?.name ?? "creature"}`} className="mt-4 w-full" /> : <div className="mt-4 aspect-[3/2] w-full animate-pulse" style={{ background: `${INK}22` }} />}
         <p className="mt-1 text-xs italic opacity-70">Photo submitted by a reader.</p>
         <p className="mt-4 font-serif text-[17px] leading-relaxed">{issue.body}</p>
+        {issue.byline ? (
+          <div className="mt-5 border-t-2 pt-3" style={{ borderColor: INK }}>
+            <p className="text-xs font-bold tracking-widest uppercase">From our readers</p>
+            <h2 className="mt-1 font-serif text-xl leading-tight font-bold">{issue.byline.headline}</h2>
+            <p className="mt-1 font-serif text-[16px] leading-relaxed">{issue.byline.body}</p>
+          </div>
+        ) : null}
         <div className="mt-5 border-t-2 pt-3" style={{ borderColor: INK }}>
           <p className="text-xs font-bold tracking-widest uppercase">Hunter's tip</p>
           <p className="mt-1 font-serif text-[16px] leading-relaxed">{issue.tip}</p>
@@ -150,7 +158,7 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
       {state?.builds.length ? (
         <ul className="mt-3 grid gap-1.5">
           {state.builds.map((b) => {
-            const left = Math.max(0, b.at + BUILD_MS - now);
+            const left = Math.max(0, b.at + buildTime(BUILD_MS) - now);
             return (
               <li key={b.id} className="flex items-center gap-3 rounded-xl border border-line p-2.5 text-sm">
                 <Hammer className="size-5 text-muted" aria-hidden />
@@ -161,7 +169,7 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
           })}
         </ul>
       ) : null}
-      <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (it takes an hour). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
+      <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (about an hour, quicker as you level up). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
       <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Your trail cams</h3>
       {state?.cams.length ? (
         <ul className="mt-2 grid gap-2">
@@ -237,6 +245,12 @@ function ShotView({ cam, sighting, onClose }: { cam: TrailCam; sighting: Sightin
   useBackClose(onClose);
   const creature = creatureById.get(sighting.kind);
   const [shot, setShot] = useState<string | null>(sighting.shot ?? null);
+  // A new sighting: XP (up to 10 a day).
+  useEffect(() => {
+    if (sighting.seen) return;
+    void import("@/lib/hunt").then(({ awardXp }) => awardXp({ data: { source: "sighting", ref: `${cam.id}:${sighting.at}` } })).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (sighting.shot) {
       if (!sighting.seen) void markSeen(cam.id, sighting.at);

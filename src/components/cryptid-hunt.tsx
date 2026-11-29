@@ -31,12 +31,13 @@ import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
-import { refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
+import { loadIssues, refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
+import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
-import { buildLens, buildRadar, LENS_BUILD_MS, LENS_CAP, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, RADAR_ON_MS, radarOn, useGadgets } from "@/lib/hunt-gadgets";
+import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
-import type { HuntBag, HuntTile } from "@/lib/hunt";
+import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
 import {
   BAIT_ARRIVES_MS,
   BAIT_STAYS_MS,
@@ -59,6 +60,7 @@ import {
 import { MIGRATION, type MigrationLeg } from "@/lib/cryptid-migration";
 import { COOK_MS, INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, INGREDIENT_WHERE, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 import { useBackClose } from "@/lib/sheet-back";
+import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
@@ -123,6 +125,39 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     }
   }
   const [mine, setMine] = useState<Specimen[] | null>(null);
+  const me = useCurrentUser();
+  // Your level, from your catches (and a note when it goes up).
+  // From the server (catches, streaks, clippings, photos, sightings, tips); from catches alone until it answers.
+  const [serverLevel, setServerLevel] = useState<LevelInfo | null>(null);
+  const level = useMemo(() => serverLevel ?? levelInfo(xpOf(mine ?? [])), [serverLevel, mine]);
+  const [levelOpen, setLevelOpen] = useState(false);
+  const [levelUp, setLevelUp] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("@/lib/hunt")
+      .then(({ huntLevel }) => huntLevel())
+      .then((info) => live && setServerLevel(info))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [mine]);
+  useEffect(() => {
+    if (!serverLevel) return;
+    if (noteLevel(serverLevel.level) != null) setLevelUp(serverLevel.level);
+  }, [serverLevel]);
+  /** XP for something besides a catch (the server checks it and says your new level). */
+  function earn(data: { source: "clear" | "sighting" | "tip"; ref: string; specimen?: string; kind?: string }) {
+    void import("@/lib/hunt")
+      .then(({ awardXp }) => awardXp({ data }))
+      .then(setServerLevel)
+      .catch(() => {});
+  }
+  useEffect(() => {
+    if (!levelUp) return;
+    const t = window.setTimeout(() => setLevelUp(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [levelUp]);
   const [mapping, setMapping] = useState(false);
   useBackClose(onClose, !guide && !caught);
   // The hunt card's height, so the map's buttons can sit just above it.
@@ -281,7 +316,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   // The local paper: brought up to date once the spots around you are in.
   const papered = useRef(false);
   useEffect(() => {
-    if (papered.current || !fix || !huntStateOf) return;
+    if (papered.current || !fix || !huntStateOf || !mine) return;
     const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
     if (!spots.length) return;
     papered.current = true;
@@ -297,11 +332,21 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
         const st = huntStateOf(center.lat, center.lon);
         return (st && STATE_NAMES[st]) || "Hometown";
       },
+      // From level 5 the paper writes about your own catches too.
+      hunter: {
+        name: me?.displayName ?? "",
+        level: level.level,
+        recent: (() => {
+          const firstAt = new Map<string, number>();
+          for (const sp of mine) if (!sp.test) firstAt.set(sp.kind, Math.min(firstAt.get(sp.kind) ?? Infinity, sp.caughtAt));
+          return mine.filter((sp) => !sp.test).slice(0, 40).map((sp) => ({ kind: sp.kind, spot: sp.spotName, at: sp.caughtAt, first: firstAt.get(sp.kind) === sp.caughtAt }));
+        })(),
+      },
     });
-  }, [fix, tiles, huntStateOf]);
+  }, [fix, tiles, huntStateOf, mine, me, level.level]);
   async function buildCam(sup: Supply) {
     const err = await startBuild(sup);
-    setNote(err ?? "Building a trail cam: it'll be ready in an hour. Build as many as you like, one per store a day.");
+    setNote(err ?? `Building a trail cam: ready in ${Math.round(buildTime(BUILD_MS) / 60_000)} minutes. Build as many as you like, one per store a day.`);
   }
   async function putCam(photo: string): Promise<string | null> {
     if (!fix) return "Waiting for your location.";
@@ -319,11 +364,11 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     for (const [tile, data] of Object.entries(tiles)) {
       if (!data) continue;
       // Day and night go by the window's middle, as on the server: what's at a spot holds all window.
-      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP)) out.push({ ...s, tile });
+      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, level.level)) out.push({ ...s, tile });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf]);
+  }, [tiles, win, tick, huntStateOf, level.level]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -527,6 +572,15 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
         data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile } : { ...where, bait: target.bait },
       });
       if (photo) await saveHuntPhoto(specimen.id, photo);
+      // XP: a clear photo, and catching the creature the paper tipped you about.
+      if (photo?.clear) earn({ source: "clear", ref: specimen.id });
+      void loadIssues().then((issues) => {
+        const tip = issues.find((i) => i.at <= Date.now() && i.kind === specimen.kind && Math.abs(specimen.caughtAt - i.back) < 3 * 3_600_000);
+        if (tip) {
+          earn({ source: "tip", ref: tip.id, specimen: specimen.id, kind: specimen.kind });
+          setNote(`Just like ${tip.paper} said: +${XP_FOR.tip} XP.`);
+        }
+      });
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
       return true;
@@ -565,7 +619,12 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <Footprints className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
+              <p className="flex items-center gap-2 font-serif text-lg leading-tight">
+                Cryptid Hunt
+                <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="rounded-full border border-accent px-2 py-0.5 font-sans text-xs font-bold text-accent">
+                  Lv {level.level}
+                </button>
+              </p>
             </div>
             <button type="button" aria-label="Your bag" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <Backpack className="size-5" />
@@ -673,6 +732,11 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               </button>
             </div>
           ) : null}
+          {levelUp ? (
+            <button type="button" onClick={() => (setLevelOpen(true), setLevelUp(null))} className="mt-2 w-full rounded-xl bg-accent px-3 py-2 text-left text-sm text-accent-ink">
+              <span className="font-bold">⭐ Level {levelUp}!</span> Clear photos a little likelier, builds a little quicker.
+            </button>
+          ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
         </div>
       </div>
@@ -697,6 +761,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       {papersOpen ? <NewspapersScreen openId={papersOpen.id} onClose={() => setPapersOpen(null)} /> : null}
       {camsOpen ? <TrailCamsScreen openCam={camsOpen.id} onClose={() => setCamsOpen(null)} /> : null}
       {placing ? <PlaceCam onPlace={putCam} onClose={() => setPlacing(false)} /> : null}
+      {levelOpen ? <LevelSheet info={level} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
         <BagSheet
@@ -707,6 +772,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           onSet={(food) => void setOut(food)}
           onCook={(food) => void cook(food)}
           hardware={supplyHere && isHardware(supplyHere.sup) ? supplyHere.sup : null}
+          level={level.level}
           onBuildCam={(sup) => void buildCam(sup)}
           onClose={() => setBagOpen(false)}
         />
@@ -752,6 +818,119 @@ function CraftRow({ glyph, name, what, where, have, building, action, extra }: {
         </button>
       ) : null}
     </li>
+  );
+}
+
+/** Your level: rank, progress to the next, what it gives, what's coming, how to earn more, and your friends. */
+function LevelSheet({ info, onClose }: { info: LevelInfo; onClose: () => void }) {
+  useBackClose(onClose);
+  const [board, setBoard] = useState(false);
+  const into = info.xp - info.floor;
+  const span = Math.max(1, info.next - info.floor);
+  const next = perksFor(info.level + 1);
+  // What the next few levels open up.
+  const coming: [number, string[]][] = [];
+  for (let l = info.level + 1; l <= info.level + 12 && coming.length < 4; l++) {
+    const list = unlocksAt(l);
+    if (list.length) coming.push([l, list]);
+  }
+  const p = info.parts;
+  return createPortal(
+    <div role="dialog" aria-label="Your level" className="fixed inset-0 z-[66] grid place-items-end bg-black/50" onClick={onClose}>
+      <div className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-serif text-2xl leading-tight">Level {info.level}</h2>
+            <p className="text-sm font-semibold text-accent">{info.rank}</p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="mt-3 h-3 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-valuemin={0} aria-valuemax={span} aria-valuenow={into}>
+          <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (into / span) * 100)}%` }} />
+        </div>
+        <p className="mt-1.5 text-sm text-muted">
+          {info.xp.toLocaleString()} XP · {(info.next - info.xp).toLocaleString()} to level {info.level + 1}
+        </p>
+        <button type="button" onClick={() => setBoard(true)} className="mt-3 h-10 w-full rounded-full border border-line text-sm font-semibold">
+          🏆 Friends leaderboard
+        </button>
+        <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">What your level gives</h3>
+        <ul className="mt-2 grid gap-1.5 text-sm">
+          <li>📸 Clear photos {info.clearBoost ? `${Math.round(info.clearBoost * 100)}% likelier` : "at their usual chance"}{next.clearBoost > info.clearBoost ? ` (${Math.round(next.clearBoost * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
+          <li>🔨 Building and cooking {info.craftCut ? `${Math.round(info.craftCut * 100)}% quicker` : "at the usual speed"}{next.craftCut > info.craftCut ? ` (${Math.round(next.craftCut * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
+          <li>📹 {maxCamsOut(info.level)} trail cams out · 🔍 carry {lensCap(info.level)} lenses · 📡 radar lasts {radarHours(info.level)} h</li>
+          <li>{info.level >= LEGEND_LEVEL ? "🐉 Legendaries can turn up" : `🐉 Legendaries turn up from level ${LEGEND_LEVEL}`}</li>
+          <li>{info.level >= PASSING_LEVEL ? "🧭 Creatures passing through and straying over can turn up" : `🧭 Creatures passing through turn up from level ${PASSING_LEVEL}`}</li>
+        </ul>
+        {coming.length ? (
+          <>
+            <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">Coming up</h3>
+            <ul className="mt-2 grid gap-1.5 text-sm">
+              {coming.map(([l, list]) => (
+                <li key={l}>
+                  <span className="font-semibold">Level {l}:</span> <span className="text-muted">{list.join(" · ")}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">Earning XP</h3>
+        <ul className="mt-2 grid gap-1 text-sm text-muted">
+          <li>Catches: {XP_FOR_TIER.common} common · {XP_FOR_TIER.regional} regional · {XP_FOR_TIER.legendary} legendary{p ? ` (${p.catches.toLocaleString()} so far)` : ""}</li>
+          <li>First of a kind: +{FIRST_KIND_XP}{p ? ` (${p.firsts.toLocaleString()})` : ""}</li>
+          <li>Catching something every day: +5 a day in a row, up to +50{p ? ` (${p.streak.toLocaleString()})` : ""}</li>
+          <li>Strange Days clippings: +{XP_FOR.clipping} each{p ? ` (${p.clippings.toLocaleString()})` : ""}</li>
+          <li>A clear photo +{XP_FOR.clear} · a trail cam sighting +{XP_FOR.sighting} · the paper's tip, caught +{XP_FOR.tip}{p ? ` (${p.extra.toLocaleString()})` : ""}</li>
+        </ul>
+      </div>
+      {board ? <HuntBoard onClose={() => setBoard(false)} /> : null}
+    </div>,
+    document.body,
+  );
+}
+
+/** You and your friends: level, rank, catches. */
+function HuntBoard({ onClose }: { onClose: () => void }) {
+  useBackClose(onClose);
+  const [rows, setRows] = useState<HuntBoardRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    import("@/lib/hunt")
+      .then(({ huntBoard }) => huntBoard())
+      .then(setRows)
+      .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load the leaderboard."));
+  }, []);
+  return createPortal(
+    <div role="dialog" aria-label="Friends leaderboard" className="fixed inset-0 z-[67] flex flex-col bg-bg" onClick={(e) => e.stopPropagation()}>
+      <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
+        <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Leaderboard</h2>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 pb-10">
+        {error ? <p className="mt-6 text-sm text-muted">{error}</p> : null}
+        {!rows && !error ? <p className="mt-6 text-sm text-muted">Counting catches…</p> : null}
+        {rows && rows.length <= 1 ? <p className="mt-4 text-sm text-muted">Add friends to see how you stack up.</p> : null}
+        <ol className="mt-3 grid gap-1.5">
+          {(rows ?? []).map((r, i) => (
+            <li key={r.id} className={"flex items-center gap-3 rounded-xl border p-2.5 " + (r.me ? "border-accent bg-accent/5" : "border-line")}>
+              <span className="w-6 text-center font-semibold tabular-nums text-muted">{i + 1}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{r.me ? `${r.name} (you)` : r.name}</span>
+                <span className="block text-xs text-muted">
+                  {r.rank} · {r.catches} {r.catches === 1 ? "catch" : "catches"} · {r.kinds} kinds
+                </span>
+              </span>
+              <span className="rounded-full border border-accent px-2 py-0.5 text-xs font-bold text-accent">Lv {r.level}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -827,6 +1006,7 @@ function BagSheet({
   onSet,
   onCook,
   hardware,
+  level,
   onBuildCam,
   onClose,
 }: {
@@ -838,6 +1018,8 @@ function BagSheet({
   onCook: (food: string) => void;
   /** Standing at a hardware store: trail cams and lenses can be built. */
   hardware: Supply | null;
+  /** Your level: what you can carry and how long things last. */
+  level: number;
   onBuildCam: (sup: Supply) => void;
   onClose: () => void;
 }) {
@@ -847,7 +1029,7 @@ function BagSheet({
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
   const nowMs = Date.now();
-  const minsLeft = (at: number, ms: number) => Math.max(1, Math.ceil((at + ms - nowMs) / 60_000));
+  const minsLeft = (at: number, ms: number) => Math.max(1, Math.ceil((at + buildTime(ms) - nowMs) / 60_000));
   // A clock for the cooking countdown.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -897,7 +1079,7 @@ function BagSheet({
                 glyph="📹"
                 name="Trail cam"
                 what="Leave it out around town: it lets you know when something walks past."
-                where={`At a hardware store · ${Math.round(BUILD_MS / 60_000)} min · as many as you like`}
+                where={`At a hardware store · ${Math.round(buildTime(BUILD_MS) / 60_000)} min · as many as you like`}
                 have={cams?.ready ?? 0}
                 building={(cams?.builds ?? []).map((b) => minsLeft(b.at, BUILD_MS))}
                 action={hardware ? { label: "Build", run: () => onBuildCam(hardware) } : null}
@@ -906,24 +1088,24 @@ function BagSheet({
                 glyph="🔍"
                 name="Clear lens"
                 what="Fitted on your next catch photo: a much better shot at a clear picture."
-                where={`At a hardware store · ${Math.round(LENS_BUILD_MS / 60_000)} min · carry ${LENS_CAP}`}
+                where={`At a hardware store · ${Math.round(buildTime(LENS_BUILD_MS) / 60_000)} min · carry ${lensCap(level)}`}
                 have={gadgets?.lens.ready ?? 0}
                 building={(gadgets?.lens.builds ?? []).map((at) => minsLeft(at, LENS_BUILD_MS))}
-                action={hardware ? { label: "Build", run: () => void buildLens(hardware).then((err) => setCraftNote(err ?? "Grinding a clear lens: ready in 30 minutes.")) } : null}
+                action={hardware ? { label: "Build", run: () => void buildLens(hardware).then((err) => setCraftNote(err ?? `Grinding a clear lens: ready in ${Math.round(buildTime(LENS_BUILD_MS) / 60_000)} minutes.`)) } : null}
               />
               <CraftRow
                 glyph="📡"
                 name="Cryptid radar"
-                what={`Switched on, it lasts ${Math.round(RADAR_ON_MS / 3_600_000)} hours: driving under ${RADAR_MAX_MPH} mph, your phone tells you to slow down when something's out near the road. Needs location tracking on.`}
-                where={`Anywhere · ${Math.round(RADAR_BUILD_MS / 60_000)} min · no materials · carry ${RADAR_CAP}`}
+                what={`Switched on, it lasts ${radarHours(level)} hours: driving under ${RADAR_MAX_MPH} mph, your phone tells you to slow down when something's out near the road. Needs location tracking on.`}
+                where={`Anywhere · ${Math.round(buildTime(RADAR_BUILD_MS) / 60_000)} min · no materials · carry ${RADAR_CAP}`}
                 have={gadgets?.radar.ready ?? 0}
                 building={(gadgets?.radar.builds ?? []).map((at) => minsLeft(at, RADAR_BUILD_MS))}
-                action={{ label: "Build", run: () => void buildRadar().then((err) => setCraftNote(err ?? "Wiring up a radar: ready in 10 minutes.")) }}
+                action={{ label: "Build", run: () => void buildRadar().then((err) => setCraftNote(err ?? `Wiring up a radar: ready in ${Math.round(buildTime(RADAR_BUILD_MS) / 60_000)} minutes.`)) }}
                 extra={
                   (gadgets?.radar.onUntil ?? 0) > nowMs ? (
                     <p className="mt-1 text-xs font-semibold text-accent">On · {Math.ceil(((gadgets?.radar.onUntil ?? 0) - nowMs) / 3_600_000)} h left</p>
                   ) : (gadgets?.radar.ready ?? 0) > 0 ? (
-                    <button type="button" onClick={() => void radarOn().then((err) => setCraftNote(err ?? "Radar on for 12 hours. Drive safe: it'll tell you when to slow down."))} className="mt-1.5 h-8 rounded-full border border-accent px-3 text-xs font-semibold text-accent">
+                    <button type="button" onClick={() => void radarOn().then((err) => setCraftNote(err ?? `Radar on for ${radarHours(level)} hours. Drive safe: it'll tell you when to slow down.`))} className="mt-1.5 h-8 rounded-full border border-accent px-3 text-xs font-semibold text-accent">
                       Switch one on
                     </button>
                   ) : null
