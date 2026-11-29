@@ -10,6 +10,8 @@
  */
 
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
+import { CATALOG } from "@/lib/cryptid-catalog";
+
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
 
 /** [id, kind, name, lat, lon] */
@@ -44,33 +46,35 @@ export type Creature = {
   body: Body;
   color: string;
   legend: string;
+  /** Legendaries: the state its spot is in. */
+  state?: string | null;
+  /** Weather it shows up in (fog, rain, storm, snow…). Not checked yet. */
+  weather?: string[];
+  /** Only in these months (1–12), if set. */
+  months?: number[];
+  /** Where the story comes from: Folklore, Modern sighting, Tall tale, Indigenous, Original… */
+  origin?: string;
+  /** A traditional figure of a living culture: told with credit to its people and met, not caught
+   *  (no rolled traits or nicknames, no bait, no trading). */
+  sacred?: boolean;
+  /** Whose tradition, for sacred figures ("Tlingit", "Hawaiian"…). */
+  tradition?: string;
+  /** Made up for the game. */
+  original?: boolean;
+  /** Its home, in words. */
+  home?: string;
+  /** Gear that helps (round two). */
+  gear?: string;
+  /** Regional food that draws it (round two). */
+  bait?: string;
+  /** First reported. */
+  first?: string;
+  /** Has a hard night-forest variant (round two). */
+  nightVariant?: boolean;
 };
 
-export const CREATURES: Creature[] = [
-  // Legendaries
-  { id: "jackalope", name: "Jackalope", tier: "legendary", habitats: [], point: [42.7597, -105.3822], when: "dusk", body: "hopper", color: "#b08a5a", legend: "Antlered jackrabbit that sings in cowboy voices. Douglas, Wyoming is its capital." },
-  { id: "mothman", name: "Mothman", tier: "legendary", habitats: [], point: [38.8445, -82.1371], when: "evening", body: "winged", color: "#5a4a4a", legend: "Red-eyed winged man seen around Point Pleasant in 1966." },
-  { id: "jersey-devil", name: "Jersey Devil", tier: "legendary", habitats: [], point: [39.6427, -74.6466], when: "evening", body: "winged", color: "#6b3b2e", legend: "Mother Leeds' 13th child, hooved and winged, flew up the chimney into the Pine Barrens." },
-  // Regional legends
-  { id: "bigfoot", name: "Bigfoot", tier: "regional", habitats: ["woods", "high"], states: ["WA", "OR", "CA", "ID"], when: "any", body: "biped", color: "#6d5238", legend: "The big one, seen across the forested Northwest." },
-  { id: "skunk-ape", name: "Skunk Ape", tier: "regional", habitats: ["water", "woods"], states: ["FL"], when: "dusk", body: "biped", color: "#5f6b3a", legend: "Stinking swamp ape of the Florida backcountry." },
-  { id: "fouke", name: "Fouke Monster", tier: "regional", habitats: ["woods", "water"], states: ["AR"], when: "evening", body: "biped", color: "#4e3b2c", legend: "Hairy creature of Boggy Creek, near Fouke." },
-  { id: "champ", name: "Champ", tier: "regional", habitats: ["water"], states: ["VT", "NY"], when: "day", body: "serpent", color: "#3f6b6a", legend: "Long-necked monster of Lake Champlain." },
-  { id: "hodag", name: "Hodag", tier: "regional", habitats: ["woods", "park"], states: ["WI"], when: "any", body: "beast", color: "#3c4a2e", legend: "Horned, spiked lumber-camp beast first 'caught' in Rhinelander." },
-  { id: "lizard-man", name: "Lizard Man", tier: "regional", habitats: ["water", "woods"], states: ["SC"], when: "evening", body: "biped", color: "#3f7a3a", legend: "Green, three-toed lizard man of Scape Ore Swamp." },
-  { id: "dogman", name: "Dogman", tier: "regional", habitats: ["woods"], states: ["MI"], when: "evening", body: "hound", color: "#3a3330", legend: "Seven-foot dog-headed man of northern Michigan." },
-  { id: "snallygaster", name: "Snallygaster", tier: "regional", habitats: ["high", "woods"], states: ["MD"], when: "dusk", body: "winged", color: "#4b5a6b", legend: "One-eyed dragon-bird of Frederick County. Hex signs keep it off barns." },
-  { id: "mogollon", name: "Mogollon Monster", tier: "regional", habitats: ["woods", "high"], states: ["AZ"], when: "evening", body: "biped", color: "#5a4636", legend: "Arizona's foul-smelling Bigfoot of the Mogollon Rim." },
-  { id: "honey-island", name: "Honey Island Swamp Monster", tier: "regional", habitats: ["water", "woods"], states: ["LA"], when: "dusk", body: "biped", color: "#6a6a5a", legend: "Gray-haired, yellow-eyed swamp ape near Slidell." },
-  // Commons (original creatures)
-  { id: "tick-mite", name: "Trailhead Tick-Mite", tier: "common", habitats: ["woods"], when: "day", body: "small", color: "#8a6d3b", legend: "Hitchhikes on your boot. Harmless. Annoying." },
-  { id: "swamp-glim", name: "Swamp Glim", tier: "common", habitats: ["water"], when: "dusk", body: "glow", color: "#6fd18a", legend: "A floating green glow-light that blinks in patterns." },
-  { id: "grave-hound", name: "Grave Hound", tier: "common", habitats: ["graves"], when: "day", body: "hound", color: "#9a9a9a", legend: "A polite ghost-dog that guards old cemeteries." },
-  { id: "culvert-grub", name: "Culvert Grub", tier: "common", habitats: ["bridge", "water"], when: "any", body: "serpent", color: "#7a6a52", legend: "Lives under bridges and in drainpipes. Hums when trucks pass." },
-  { id: "shusher", name: "Library Shusher", tier: "common", habitats: ["library"], when: "day", body: "small", color: "#7a5a8a", legend: "Tiny, dusty, very strict about noise." },
-  { id: "canyon-echo", name: "Canyon Echo", tier: "common", habitats: ["high", "ruins"], when: "any", body: "glow", color: "#c9a26b", legend: "Repeats what you said, slightly wrong." },
-  { id: "bench-gremlin", name: "Bench Gremlin", tier: "common", habitats: ["park"], when: "day", body: "small", color: "#5a7a8a", legend: "Lives under park benches and steals the last crumb." },
-];
+/** The team-approved catalog (generated from the sheet: see cryptid-catalog.ts). */
+export const CREATURES: Creature[] = CATALOG;
 
 export const creatureById = new Map(CREATURES.map((c) => [c.id, c]));
 
@@ -119,6 +123,11 @@ export function whenOk(when: When, hour: number) {
   return hour >= 19 && hour < 23;
 }
 
+/** In season: no months set, or this month (local to the spot, near enough) is one of them. */
+export function monthOk(months: number[] | undefined, ms: number) {
+  return !months?.length || months.includes(new Date(ms).getUTCMonth() + 1);
+}
+
 export const WHEN_NAMES: Record<When, string> = { any: "Any time", day: "Daytime", dusk: "Dusk and dawn", evening: "Evenings (7–11pm)" };
 
 /** Spawns a spot gets: about a third of spots have something in a window. */
@@ -148,7 +157,7 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
       }
     }
     if (!best) continue;
-    if (!whenOk(creature.when, sunHour(now, best[4]))) continue;
+    if (!whenOk(creature.when, sunHour(now, best[4])) || !monthOk(creature.months, now)) continue;
     if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
     legendAt.set(best[0], creature);
   }
@@ -163,8 +172,9 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     const hour = sunHour(now, spot[4]);
     let state: string | null | undefined;
     const fits = CREATURES.filter((c) => {
-      if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour)) return false;
-      if (c.tier === "common") return true;
+      if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
+      // Everywhere (commons, and the few regionals with no states), or only in its states.
+      if (!c.states) return true;
       state ??= stateOf(spot[3], spot[4]);
       return Boolean(state && c.states?.includes(state));
     });
@@ -291,7 +301,7 @@ export function cryptidBadges(specimens: { kind: string; state: string; notable:
     ["cryptid:regional:3", "Out of your range", "Catch 3 different regional legends.", regionals.filter((c) => kinds.has(c.id)).length, 3],
     ["cryptid:states:5", "Monster road trip", "Catch cryptids in 5 states.", states.size, 5],
     ["cryptid:legend:1", "Legend hunter", "Catch a legendary.", legends.size, 1],
-    ["cryptid:legend:all", "Every legendary", "Catch every legendary.", legends.size, CREATURES.filter((c) => c.tier === "legendary").length],
+    ["cryptid:legend:all", "Every legendary", "Catch every legendary.", legends.size, CREATURES.filter((c) => c.tier === "legendary" && c.point).length],
     ["cryptid:notable", "Somebody special", "Catch a notable individual (a giant, an albino or an odd-marked one).", notables, 1],
   ];
   return defs.map(([id, name, detail, have, total]) => ({ id, group: "Cryptids", name, detail, have: Math.min(have, total), total, earned: have >= total }));

@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
+  type Creature,
   DAILY_CAP,
   HUNT_MAX_MPH,
   SIGHT_FEET,
@@ -253,7 +254,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
       const miles = feetBetween(Number(last[0].lat), Number(last[0].lon), spot[3], spot[4]) / 5280;
       if (miles > 1 && miles / hours > 80) throw new Error("That's a long way from your last sighting in a short time.");
     }
-    const { traits, notable } = rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+    const { traits, notable } = traitsFor(creature);
     const id = `cs-${crypto.randomUUID()}`;
     const rows = await sql`
       insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable)
@@ -299,11 +300,17 @@ export const huntArt = createServerFn({ method: "GET" })
     return { art };
   });
 
+/** Rolled traits, except for a sacred figure: met as it is, with no size, temper or nickname. */
+function traitsFor(creature: Creature | undefined) {
+  if (creature?.sacred) return { traits: { size: "", markings: "", temperament: "" }, notable: null };
+  return rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+}
+
 /** A lab catch (test app only): whatever creature was asked for, right where you are, marked as a test. */
 async function labCatch(userId: string, kind: string, lat: number, lon: number, county: string): Promise<Specimen> {
   const sql = await openSql();
   const { huntStateOf } = await import("@/lib/hunt-states");
-  const { traits, notable } = rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+  const { traits, notable } = traitsFor(creatureById.get(kind));
   const id = `cs-${crypto.randomUUID()}`;
   const rows = await sql`
     insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable, test)
