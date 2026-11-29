@@ -132,8 +132,8 @@ export async function sweepSome(sql: Sql, budgetMs: number, now = Date.now()): P
   try {
     while (Date.now() < until) {
       const page = await listFiles(cursor, 200);
-      // Cryptid Hunt's area files are kept by their place, not by a row: never swept.
-      const old = page.keys.filter((k) => now - k.at >= SWEEP_MIN_AGE_MS && !k.key.startsWith("hunt/tiles/")).map((k) => REF + k.key);
+      // Cryptid Hunt's files (area spots, creature art) are kept by their place, not by a row: never swept.
+      const old = page.keys.filter((k) => now - k.at >= SWEEP_MIN_AGE_MS && !k.key.startsWith("hunt/")).map((k) => REF + k.key);
       if (old.length) {
         const used = await sql<{ image: string }>`
           select image from photos where image = any(${old})
