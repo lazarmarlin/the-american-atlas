@@ -1066,12 +1066,13 @@ function MigrationMap({ creature }: { creature: Creature }) {
             {Object.entries(map.paths).map(([st, d]) => {
               const isHome = home.includes(st);
               const away = legs.some((l) => l.states.includes(st));
+              const via = !away && legs.some((l) => l.via?.includes(st));
               const here = (nowLeg ? nowLeg.states : home).includes(st);
               return (
                 <path
                   key={st}
                   d={d}
-                  fill={isHome ? color : away ? `${color}55` : "#e9dfc8"}
+                  fill={isHome ? color : away ? `${color}55` : via ? `${color}22` : "#e9dfc8"}
                   fillOpacity={isHome ? 0.85 : 1}
                   stroke={here ? INK : "#b5a685"}
                   strokeWidth={here ? 2.2 : 0.8}
@@ -1112,6 +1113,12 @@ function MigrationMap({ creature }: { creature: Creature }) {
             <span className="inline-block size-3 rounded-sm align-middle" style={{ background: `${color}55` }} aria-hidden /> <span className="font-medium">{monthSpan(leg.months)}</span>:{" "}
             {leg.states.map((st) => STATE_NAMES[st] ?? st).join(", ")}
             {leg.note ? <span className="text-muted"> · {leg.note}</span> : null}
+            {leg.via?.length ? (
+              <span className="block text-xs text-muted">
+                <span className="inline-block size-2.5 rounded-sm align-middle" style={{ background: `${color}22`, outline: `1px solid ${color}55` }} aria-hidden /> Passing through
+                (now and then): {leg.via.map((st) => STATE_NAMES[st] ?? st).join(", ")}
+              </span>
+            ) : null}
           </li>
         ))}
         {note ? <li className="text-muted">{note}</li> : null}

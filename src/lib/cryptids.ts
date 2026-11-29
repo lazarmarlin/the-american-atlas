@@ -139,7 +139,20 @@ export function statesNow(c: Creature, ms: number): string[] | undefined {
   return MIGRATION[c.id]?.find((leg) => leg.months.includes(month))?.states ?? c.states;
 }
 
+/** The states a migrating creature passes through this month, on its way: it turns up there now and then. */
+export function viaNow(c: Creature, ms: number): string[] {
+  if (!c.states) return [];
+  const month = new Date(ms).getUTCMonth() + 1;
+  return MIGRATION[c.id]?.find((leg) => leg.months.includes(month))?.via ?? [];
+}
+
 export const WHEN_NAMES: Record<When, string> = { any: "Any time", day: "Daytime", dusk: "Dusk and dawn", evening: "Evenings (7–11pm)" };
+
+/** How likely each is to be the one at a spot: a common, a regional at home, and one just passing through (rare). */
+const COMMON_WEIGHT = 12;
+const REGIONAL_WEIGHT = 8;
+const PASSING_WEIGHT = 1;
+const PASSING_EVERY = 8;
 
 /** Spawns a spot gets: about a third of spots have something in a window. */
 const SPAWN_PER_MILLE = 350;
@@ -182,16 +195,25 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     if (h % 1000 >= SPAWN_PER_MILLE) continue;
     const hour = sunHour(now, spot[4]);
     let state: string | null | undefined;
+    // Passing through on its way somewhere: it can turn up, but rarely.
+    const passing = new Set<string>();
     const fits = CREATURES.filter((c) => {
       if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
       // Everywhere (commons, and the few regionals with no states), or only in its states (this month's, as it migrates).
       const where = statesNow(c, now);
       if (!where) return true;
       state ??= stateOf(spot[3], spot[4]);
-      return Boolean(state && where.includes(state));
+      if (!state) return false;
+      if (where.includes(state)) return true;
+      // Passing through: only now and then (one window in PASSING_EVERY at a spot), and even then a long shot.
+      if (viaNow(c, now).includes(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
+        passing.add(c.id);
+        return true;
+      }
+      return false;
     });
     if (!fits.length) continue;
-    const weights = fits.map((c) => (c.tier === "regional" ? 4 : 6));
+    const weights = fits.map((c) => (passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT));
     let pick = hash(`${spot[0]}|${window}|pick`) % weights.reduce((a, b) => a + b, 0);
     let chosen = fits[0]!;
     for (let i = 0; i < fits.length; i++) {
