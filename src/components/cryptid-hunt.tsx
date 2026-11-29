@@ -26,6 +26,7 @@ import {
   type Specimen,
 } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
+import { OUTLINES } from "@/lib/cryptid-outlines";
 import { useBackClose } from "@/lib/sheet-back";
 import { HUNT_LAB, LAB_REANCHOR_FEET, LAB_SPOTS } from "@/lib/hunt-lab";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
@@ -735,20 +736,30 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
   );
 }
 
-/** Placeholder creature art by body type (the real art comes from the art pass). Hidden: a silhouette. */
+/** An outline (shipped with the app) as a solid shape in one color. */
+function OutlineShape({ src, color, size }: { src: string; color: string; size: number }) {
+  const mask = { WebkitMaskImage: `url(${src})`, maskImage: `url(${src})`, WebkitMaskSize: "contain", maskSize: "contain", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat", WebkitMaskPosition: "center", maskPosition: "center" } as CSSProperties;
+  return <span className="absolute" style={{ ...mask, background: color, inset: `${Math.round(size * 0.06)}px` }} />;
+}
+
+/**
+ * A creature's picture. Unseen: its outline, shipped with the app, so the field guide needs no
+ * download. Seen: the drawing from R2 (kept on the phone), with the outline standing in until it
+ * arrives. The body-type shapes below are only for a creature with no drawing yet.
+ */
 function CreatureArt({ creature, size, hidden = false, albino = false }: { creature: Creature; size: number; hidden?: boolean; albino?: boolean }) {
-  const art = useCreatureArt(creature.id, size > 72 ? "full" : "thumb");
-  if (art) {
-    if (hidden) {
-      // The drawing's outline, filled with the line color: a "???" that still hints at the shape.
-      const mask = { WebkitMaskImage: `url(${art})`, maskImage: `url(${art})`, WebkitMaskSize: "contain", maskSize: "contain", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat", WebkitMaskPosition: "center", maskPosition: "center" } as CSSProperties;
-      return (
-        <span aria-hidden="true" className="relative grid place-items-center" style={{ width: size, height: size }}>
-          <span className="absolute inset-[6%]" style={{ ...mask, background: "var(--color-line, #8a857a)" }} />
-          <span className="relative font-bold text-faint" style={{ fontSize: Math.max(12, size * 0.3) }}>?</span>
-        </span>
-      );
-    }
+  const outline = OUTLINES.has(creature.id) ? `/hunt-outlines/${creature.id}.webp` : null;
+  // An unseen creature never downloads its drawing: the outline is all it shows.
+  const art = useCreatureArt(hidden && outline ? null : creature.id, size > 72 ? "full" : "thumb");
+  if (hidden && outline) {
+    return (
+      <span aria-hidden="true" className="relative grid place-items-center" style={{ width: size, height: size }}>
+        <OutlineShape src={outline} color="var(--color-line, #8a857a)" size={size} />
+        <span className="relative font-bold text-faint" style={{ fontSize: Math.max(12, size * 0.3) }}>?</span>
+      </span>
+    );
+  }
+  if (art && !hidden) {
     return (
       <span aria-hidden="true" className="grid place-items-center overflow-hidden" style={{ width: size, height: size, background: PAPER, borderRadius: Math.round(size * 0.14) }}>
         <img
@@ -759,6 +770,14 @@ function CreatureArt({ creature, size, hidden = false, albino = false }: { creat
           // An albino: the same engraving, pale.
           style={albino ? { filter: "grayscale(1) brightness(1.45) contrast(0.75)" } : undefined}
         />
+      </span>
+    );
+  }
+  if (outline && !hidden) {
+    // Seen, drawing still downloading (or no signal yet): its shape on the paper card.
+    return (
+      <span aria-hidden="true" className="relative grid place-items-center overflow-hidden" style={{ width: size, height: size, background: PAPER, borderRadius: Math.round(size * 0.14) }}>
+        <OutlineShape src={outline} color="rgba(42, 36, 28, 0.28)" size={size} />
       </span>
     );
   }

@@ -106,13 +106,18 @@ export async function creatureArt(id: string, size: ArtSize): Promise<string | n
   return job;
 }
 
-/** The drawing for a creature (null until it's ready, or if it has none yet). */
-export function useCreatureArt(id: string, size: ArtSize): string | null {
+/** The drawing for a creature (null until it's ready, or if it has none yet). A null id downloads nothing. */
+export function useCreatureArt(id: string | null, size: ArtSize): string | null {
   const [url, setUrl] = useState<string | null>(() => {
+    if (!id) return null;
     for (const [key, value] of shown) if (key.startsWith(`${id}:`) && key.endsWith(`:${size}`)) return value;
     return null;
   });
   useEffect(() => {
+    if (!id) {
+      setUrl(null);
+      return;
+    }
     let live = true;
     void creatureArt(id, size).then((next) => {
       if (live) setUrl(next);
