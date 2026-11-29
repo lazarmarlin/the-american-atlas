@@ -20,6 +20,7 @@ import type { HuntPhoto } from "@/lib/hunt-photos";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
+import { wornEffects } from "@/lib/hunt-charms";
 import { clearMultiplier, FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
 
 // --- The dice.
@@ -36,7 +37,8 @@ const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(CLARITY_MIN, 
 /** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
 function rollOdds(creature: Creature, lens = false, clarity = 1) {
   // Higher levels: a little likelier.
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * clearMultiplier());
+  // Keen eyes (a charm): likelier still.
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * clearMultiplier() * (1 + wornEffects().keen));
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }
@@ -244,7 +246,9 @@ export function CryptidCamera({
   const video = useRef<HTMLVideoElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const [camera, setCamera] = useState<"starting" | "live" | "blind">("starting");
-  const [shots, setShots] = useState(SHOTS);
+  // Patience (a charm): an extra shot or two.
+  const [allShots] = useState(() => SHOTS + wornEffects().shots);
+  const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const [developing, setDeveloping] = useState(false);
@@ -291,6 +295,8 @@ export function CryptidCamera({
   /** How wide the view is, in degrees (from the camera picture once it's running). */
   const viewDeg = useRef(VIEW_DEG);
   const moves = useRef(movesFor(creature));
+  /** Steady (a charm): it dashes off less. */
+  const steadyRef = useRef(wornEffects().steady);
   /** How good a moment it is for a clear shot (shifts each time it moves). */
   const clarity = useRef(0.7 + Math.random() * 0.6);
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -419,7 +425,7 @@ export function CryptidCamera({
         it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
         if (frame % 180 === 0) clarity.current = shiftClarity(clarity.current);
       }
-      if (moves.current === "dash" && frame % 60 === 0 && Math.random() < 0.12) {
+      if (moves.current === "dash" && frame % 60 === 0 && Math.random() < 0.12 * (1 - steadyRef.current)) {
         it.heading = norm(it.heading + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 45));
         it.dist = 4 + Math.random() * 6;
         it.shown = 0;
@@ -650,7 +656,7 @@ export function CryptidCamera({
         <div className="flex items-center gap-6">
           <p className="w-16 text-right font-mono text-xs text-white/80" aria-label={`${shots} shots left`}>
             {"●".repeat(shots)}
-            <span className="text-white/25">{"●".repeat(SHOTS - shots)}</span>
+            <span className="text-white/25">{"●".repeat(Math.max(0, allShots - shots))}</span>
           </p>
           <button
             type="button"

@@ -14,6 +14,7 @@ import { scheduleHuntNotes } from "@/lib/hunt-notify";
 import type { Supply } from "@/lib/hunt-supplies";
 import { tileQuietly } from "@/lib/hunt-tiles";
 import { buildTime, lensCap, radarHours, savedLevel } from "@/lib/hunt-level";
+import { wornEffects } from "@/lib/hunt-charms";
 
 export const LENS_BUILD_MS = 30 * 60_000;
 export const LENS_CAP = 5;
@@ -139,7 +140,9 @@ export async function radarFix(fix: { lat: number; lon: number; t: number; speed
   try {
     const tile = await tileQuietly(huntTile(fix.lat, fix.lon));
     if (!tile) return;
-    const near = tile.spots.filter((s) => feetBetween(fix.lat, fix.lon, s[3], s[4]) <= RADAR_FEET);
+    // Night light (a charm): it reaches farther.
+    const reach = RADAR_FEET * (1 + wornEffects().nightlight);
+    const near = tile.spots.filter((s) => feetBetween(fix.lat, fix.lon, s[3], s[4]) <= reach);
     if (!near.length) return;
     const { huntStateOf } = await import("@/lib/hunt-states");
     const win = windowOf(now);

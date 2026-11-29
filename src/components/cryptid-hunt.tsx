@@ -29,6 +29,10 @@ import {
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
+import { ShelfScreen } from "@/components/hunt-shelf";
+import { PickupScene } from "@/components/hunt-pickup-scene";
+import { refreshShelf, useShelf } from "@/lib/hunt-shelf";
+import { PART_GLYPH, partName, wornEffects } from "@/lib/hunt-charms";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
 import { loadIssues, refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
@@ -65,7 +69,7 @@ import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
 
-export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number };
+export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string };
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
@@ -179,6 +183,9 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [papersOpen, setPapersOpen] = useState<{ id: string | null } | null>(null);
   const [camsOpen, setCamsOpen] = useState<{ id: string | null } | null>(null);
   const [placing, setPlacing] = useState(false);
+  const [shelfOpen, setShelfOpen] = useState(false);
+  // Your worn charms (kept on the phone for the camera, trail cams, radar and builds).
+  useShelf();
   // A tapped notification: open what it was about.
   useEffect(() => {
     const show = (open: HuntOpen) => {
@@ -419,6 +426,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   }, [tiles, fix, picked]);
   const supplyHere = supplies.find((s) => s.feet <= PICKUP_FEET + slack) ?? null;
   /** The hunt spot you're standing at (for setting bait). */
+  // Quick feet (a charm): quicker pickups (the server checks the same).
+  const pickupSecs = PICKUP_SECONDS * (1 - wornEffects().quick);
   const spotHere = useMemo(() => {
     if (!fix) return null;
     let best: { spot: HuntSpot; tile: string; feet: number } | null = null;
@@ -434,6 +443,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
 
   // Picking up: 20 seconds within reach (walk off and it stops).
   const [picking, setPicking] = useState<{ sup: Supply; tile: string; startedAt: number } | null>(null);
+  /** The pickup pop-up (the little shop), and what you got for its last moment. */
+  const [scene, setScene] = useState<{ sup: Supply; got: string | null } | null>(null);
   const [clock, setClock] = useState(0);
   const finishing = useRef(false);
   useEffect(() => {
@@ -445,11 +456,12 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
     if (!picking || !fix) return;
     if (feetBetween(fix.lat, fix.lon, picking.sup[3], picking.sup[4]) > PICKUP_FEET + slack + 30) {
       setPicking(null);
+      setScene(null);
       setNote("You walked off before you'd picked it up.");
     }
   }, [fix, picking, slack]);
   useEffect(() => {
-    if (!picking || !fix || finishing.current || clock - picking.startedAt < PICKUP_SECONDS * 1000) return;
+    if (!picking || !fix || finishing.current || clock - picking.startedAt < pickupSecs * 1000) return;
     finishing.current = true;
     const job = picking;
     void (async () => {
@@ -457,17 +469,21 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
         const { pickUp } = await import("@/lib/hunt");
         const res = await pickUp({ data: { phase: "finish", supply: job.sup[0], tile: job.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
         if (res.bag) setBag(res.bag);
-        setNote(`Got ${listWords((res.items ?? []).map(itemName))}.`);
+        const got = listWords((res.items ?? []).map(itemName));
+        setNote(`Got ${got}.`);
+        setScene((cur) => (cur ? { ...cur, got } : cur));
+        window.setTimeout(() => setScene(null), 2200);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Couldn't pick it up.";
         if (/isn't on the map/.test(msg)) forgetTile(job.tile);
         setNote(msg);
+        setScene(null);
       } finally {
         finishing.current = false;
         setPicking(null);
       }
     })();
-  }, [clock, picking, fix]);
+  }, [clock, picking, fix, pickupSecs]);
   async function startPick(target: { sup: Supply; tile: string }) {
     if (!fix || picking) return;
     setNote(null);
@@ -477,6 +493,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       const at = Date.now();
       setClock(at);
       setPicking({ ...target, startedAt: at });
+      setScene({ sup: target.sup, got: null });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Couldn't pick it up.";
       if (/isn't on the map/.test(msg)) forgetTile(target.tile);
@@ -527,13 +544,45 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       }
       return { id: s.spot[0], kind: "tracks" as const, lat: area.lat, lon: area.lon, feet: area.feet };
     });
-    const dots: HuntMark[] = supplies.slice(0, 30).map((s) => ({ id: `sup:${s.sup[0]}`, kind: isIngredient(s.sup[1]) ? ("food" as const) : ("gear" as const), lat: s.sup[3], lon: s.sup[4], feet: 0 }));
-    if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0 });
+    // Each place with an icon for what it hands out (a hardware store's a hammer: trail cams and lenses are built there).
+    const dots: HuntMark[] = supplies.slice(0, 30).map((s) => ({
+      id: `sup:${s.sup[0]}`,
+      kind: isIngredient(s.sup[1]) ? ("food" as const) : ("gear" as const),
+      lat: s.sup[3],
+      lon: s.sup[4],
+      feet: 0,
+      glyph: supplyGlyph(s.sup[1]),
+    }));
+    if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "🍽️" });
     onMarks([...tracks, ...dots]);
   }, [near, supplies, out, onMarks]);
   useEffect(() => () => onMarks([]), [onMarks]);
 
   const here = near.find((s) => s.feet <= SIGHT_FEET + slack);
+  // Something you're not ready for (a legendary, or one passing through) at the spot you're at.
+  const gated = useMemo(() => {
+    if (!spotHere || !huntStateOf || here || level.level >= 99) return null;
+    const data = tiles[spotHere.tile];
+    if (!data) return null;
+    const pick = spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, 99).find((x) => x.spot[0] === spotHere.spot[0]);
+    if (!pick || pick.creature.sacred) return null;
+    return { creature: pick.creature, need: pick.creature.tier === "legendary" ? LEGEND_LEVEL : PASSING_LEVEL };
+  }, [spotHere, huntStateOf, here, tiles, win, level.level]);
+  const [searched, setSearched] = useState<Set<string>>(() => new Set());
+  async function searchHere() {
+    if (!spotHere || !fix) return;
+    const key = `${spotHere.spot[0]}|${win}`;
+    setSearched((cur) => new Set(cur).add(key));
+    try {
+      const { searchTraces } = await import("@/lib/hunt");
+      const res = await searchTraces({ data: { spot: spotHere.spot[0], tile: spotHere.tile, lat: fix.lat, lon: fix.lon, reason: "gated", preview: TEST_APP } });
+      const c = res.found ? creatureById.get(res.found) : null;
+      setNote(c ? `You found a ${partName(c)}! It's on your Shelf.` : "Nothing but a strange smell. Try another time.");
+      if (c) void refreshShelf().catch(() => {});
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't search here.");
+    }
+  }
   const needGear = here ? gearFor(here.creature) : [];
   // Not known yet (bag still loading): let the server say.
   const missingGear = bag ? needGear.filter((k) => !(bag.gear[k] ?? 0)) : [];
@@ -598,7 +647,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   if (error) status = error;
   else if (!fix) status = "Finding you…";
   else if (tooFast) status = "Slow down: no hunting above 15 mph.";
-  else if (picking) status = `Picking up… ${Math.max(0, Math.ceil(PICKUP_SECONDS - (clock - picking.startedAt) / 1000))}s`;
+  else if (picking) status = `Picking up… ${Math.max(0, Math.ceil(pickupSecs - (clock - picking.startedAt) / 1000))}s`;
   else if (here || baitHere) status = "Something's here…";
   else if (mapping) status = "Mapping this area for the first time…";
   else if (loading && !closest) status = "Looking for hunt spots around you…";
@@ -619,12 +668,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <Footprints className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-2 font-serif text-lg leading-tight">
-                Cryptid Hunt
-                <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="rounded-full border border-accent px-2 py-0.5 font-sans text-xs font-bold text-accent">
-                  Lv {level.level}
-                </button>
-              </p>
+              <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
             </div>
             <button type="button" aria-label="Your bag" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <Backpack className="size-5" />
@@ -648,12 +692,18 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               {status}
             </p>
           )}
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="flex h-9 items-center rounded-full border border-accent px-3 text-sm font-bold whitespace-nowrap text-accent">
+              Lv {level.level}
+            </button>
+            <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
+              🫙 Shelf
+            </BadgeButton>
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
-              <Newspaper className="size-4" /> Newspapers
+              <Newspaper className="size-4" /> Papers
             </BadgeButton>
             <BadgeButton label="Trail cams" count={unseenShots(cams)} onClick={() => setCamsOpen({ id: null })}>
-              <Cctv className="size-4" /> Trail cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
+              <Cctv className="size-4" /> Cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
             </BadgeButton>
           </div>
           {here && !tooFast ? (
@@ -664,6 +714,23 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
                 <p className="text-xs text-muted">{here.spot[2] || "Right here"}</p>
               </div>
               <CatchButton busy={busy} need={needGear} missing={missingGear} onCatch={() => startCatch({ spawn: here }, here.creature)} />
+            </div>
+          ) : null}
+          {gated && !tooFast && level.level < gated.need ? (
+            <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
+              <CreatureArt creature={gated.creature} size={56} hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium">Something {sizeWord(gated.creature)} passed through here</p>
+                <p className="text-xs text-muted">You'll need level {gated.need} to catch it. It may have left traces.</p>
+              </div>
+              <button
+                type="button"
+                disabled={spotHere ? searched.has(`${spotHere.spot[0]}|${win}`) : true}
+                onClick={() => void searchHere()}
+                className="h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-semibold text-accent-ink disabled:opacity-50"
+              >
+                Search
+              </button>
             </div>
           ) : null}
           {out && !tooFast ? (
@@ -696,7 +763,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             <SupplyRow
               target={supplyHere}
               special={isIngredient(supplyHere.sup[1]) && huntStateOf ? (specialAt(supplyHere.sup[0], huntStateOf(supplyHere.sup[3], supplyHere.sup[4]), day)?.special ?? null) : null}
-              left={picking?.sup[0] === supplyHere.sup[0] ? Math.max(0, PICKUP_SECONDS - (clock - picking.startedAt) / 1000) : null}
+              left={picking?.sup[0] === supplyHere.sup[0] ? Math.max(0, pickupSecs - (clock - picking.startedAt) / 1000) : null}
               busy={Boolean(picking)}
               onPick={() => void startPick(supplyHere)}
             />
@@ -747,8 +814,20 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           creature={camera.creature}
           onClose={() => setCamera(null)}
           onFled={() => {
-            setFled((cur) => new Set(cur).add(fledKey(camera.target)));
+            const target = camera.target;
+            setFled((cur) => new Set(cur).add(fledKey(target)));
             setCamera(null);
+            // It bolted: maybe it left something behind.
+            if ("spawn" in target && fix) {
+              void import("@/lib/hunt")
+                .then(({ searchTraces }) => searchTraces({ data: { spot: target.spawn.spot[0], tile: target.spawn.tile, lat: fix.lat, lon: fix.lon, reason: "bolt", preview: TEST_APP } }))
+                .then((res) => {
+                  const c = res.found ? creatureById.get(res.found) : null;
+                  setNote(c ? `It bolted, but it left something behind: a ${partName(c)}! It's on your Shelf.` : "It bolted. Nothing left behind this time.");
+                  if (c) void refreshShelf().catch(() => {});
+                })
+                .catch(() => setNote("It bolted."));
+            }
           }}
           onSnap={async (photo) => {
             const ok = await catchIt(camera.target, photo);
@@ -761,6 +840,16 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       {papersOpen ? <NewspapersScreen openId={papersOpen.id} onClose={() => setPapersOpen(null)} /> : null}
       {camsOpen ? <TrailCamsScreen openCam={camsOpen.id} onClose={() => setCamsOpen(null)} /> : null}
       {placing ? <PlaceCam onPlace={putCam} onClose={() => setPlacing(false)} /> : null}
+      {scene ? (
+        <PickupScene
+          sup={scene.sup}
+          total={pickupSecs}
+          left={picking ? Math.max(0, pickupSecs - (clock - picking.startedAt) / 1000) : 0}
+          got={scene.got}
+          onHide={() => setScene(null)}
+        />
+      ) : null}
+      {shelfOpen ? <ShelfScreen onClose={() => setShelfOpen(false)} /> : null}
       {levelOpen ? <LevelSheet info={level} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
@@ -919,7 +1008,10 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
             <li key={r.id} className={"flex items-center gap-3 rounded-xl border p-2.5 " + (r.me ? "border-accent bg-accent/5" : "border-line")}>
               <span className="w-6 text-center font-semibold tabular-nums text-muted">{i + 1}</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{r.me ? `${r.name} (you)` : r.name}</span>
+                <span className="block truncate font-medium">
+                  {r.me ? `${r.name} (you)` : r.name}
+                  {r.charms.length ? <span className="ml-1.5" title="Charms worn">{r.charms.map((k) => { const c = creatureById.get(k); return c ? PART_GLYPH[c.body] : ""; }).join("")}</span> : null}
+                </span>
                 <span className="block text-xs text-muted">
                   {r.rank} · {r.catches} {r.catches === 1 ? "catch" : "catches"} · {r.kinds} kinds
                 </span>
@@ -1285,6 +1377,12 @@ async function countyName(lat: number, lon: number) {
 
 const WARMTH_COLORS: Record<string, string> = { Hot: "#ff5a3c", Warm: "#f0a640", Cold: "#7fb8e6" };
 
+/** The icon for a supply place: what it hands out. */
+function supplyGlyph(kind: Supply[1]) {
+  if (kind === "plaster-kit") return "🔨";
+  return isIngredient(kind) ? INGREDIENT_GLYPHS[kind] : GEAR_GLYPHS[kind as GearKind];
+}
+
 function warmth(feet: number) {
   if (feet < 400) return "Hot";
   if (feet < 1200) return "Warm";
@@ -1353,6 +1451,9 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
             ))}
           </div>
         )}
+        {specimen.found && creatureById.get(specimen.found) ? (
+          <p className="mt-3 rounded-xl bg-accent/15 px-3 py-2 text-center text-sm font-medium">🫙 You also found a {partName(creatureById.get(specimen.found)!)}! It's on your Shelf.</p>
+        ) : null}
         <p className="mt-3 text-center text-sm text-muted">
           {specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]}
           {specimen.county ? ` · ${specimen.county}` : ""}
@@ -1411,7 +1512,7 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-serif text-2xl leading-tight">Field guide</h2>
-          <p className="text-sm text-muted">{seen} of {SHOWN_CREATURES.length} seen · {specimens.length} {specimens.length === 1 ? "specimen" : "specimens"}</p>
+          <p className="text-sm text-muted">{seen} of {SHOWN_CREATURES.length} seen · {specimens.length} {specimens.length === 1 ? "catch" : "catches"}</p>
         </div>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
@@ -1712,7 +1813,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
           <>
             <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Range · {states.length} {states.length === 1 ? "state" : "states"}, {counties.length} {counties.length === 1 ? "county" : "counties"}</h3>
             <p className="mt-1 text-sm">{counties.join(" · ") || states.join(", ")}</p>
-            <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">{creature.sacred ? "Your encounters" : "Your specimens"} · {specimens.length}</h3>
+            <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">{creature.sacred ? "Your encounters" : "Your catches"} · {specimens.length}</h3>
             <ul className="mt-2 grid gap-1.5">
               {specimens.map((s, i) => (
                 <li key={s.id} className={"flex items-center gap-3 rounded-xl border p-2 " + (i === 0 ? "border-accent bg-accent/5" : "border-line")}>

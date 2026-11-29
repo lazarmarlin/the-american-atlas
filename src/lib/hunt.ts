@@ -47,7 +47,8 @@ import {
   type Supply,
   type SupplyKind,
 } from "@/lib/hunt-supplies";
-import { gearCap, levelInfo, perksFor, SIGHTING_XP_A_DAY, XP_FOR, xpParts, xpTotal, type LevelInfo, type XpSource } from "@/lib/hunt-level";
+import { CHARM_MS, charmSlots, effectsOf, FIND_ON_BOLT, FIND_ON_CATCH, FIND_ON_SEARCH } from "@/lib/hunt-charms";
+import { gearCap, levelInfo, perksFor, SIGHTING_XP_A_DAY, XP_FOR, XP_FOR_TIER, xpParts, xpTotal, type LevelInfo, type XpSource } from "@/lib/hunt-level";
 import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
@@ -317,7 +318,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
       await giveBackGear(sql, context.userId, used);
       throw new Error("You already caught the one here.");
     }
-    return rowToSpecimen(rows[0] as Record<string, unknown>);
+    return afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
   });
 
 /** The daily cap per kind, and no catches faster than you could get there on foot. */
@@ -515,7 +516,9 @@ export const pickUp = createServerFn({ method: "POST" })
       `;
       return { startedAt: now };
     }
-    if (!had[0] || now - Number(had[0].started) < (PICKUP_SECONDS - 2) * 1000) throw new Error(`Hang on: it takes ${PICKUP_SECONDS} seconds.`);
+    // Quick feet (a charm): quicker pickups.
+    const pickupSecs = PICKUP_SECONDS * (1 - effectsOf(await wornKinds(sql, context.userId)).quick);
+    if (!had[0] || now - Number(had[0].started) < (pickupSecs - 2) * 1000) throw new Error(`Hang on: it takes ${Math.round(pickupSecs)} seconds.`);
     // What it hands out: [item, cap, name].
     const gets: [string, number, string][] = [];
     if (isIngredient(sup[1])) {
@@ -574,7 +577,7 @@ export const cookBait = createServerFn({ method: "POST" })
       taken.push([item, n]);
     }
     // Quicker at higher levels.
-    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut));
+    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose));
     await sql`insert into cryptid_cooking (id, user_id, food, ms) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food}, ${ms})`;
     return bagFor(sql, context.userId);
   });
@@ -664,7 +667,7 @@ async function baitCatch(userId: string, baitId: string, data: { lat: number; lo
               ${Number(bait.lat)}, ${Number(bait.lon)}, ${windowOf(now)}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb)
       returning *, (extract(epoch from caught_at) * 1000)::float8 as at
     `;
-    return rowToSpecimen(made[0] as Record<string, unknown>);
+    return afterCatch(sql, userId, creature, rowToSpecimen(made[0] as Record<string, unknown>));
   } catch (err) {
     await giveBackGear(sql, userId, used);
     await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`.catch(() => undefined);
@@ -835,7 +838,7 @@ export const awardXp = createServerFn({ method: "POST" })
     return userLevel(sql, context.userId);
   });
 
-export type HuntBoardRow = { id: string; name: string; me: boolean; level: number; rank: string; xp: number; catches: number; kinds: number };
+export type HuntBoardRow = { id: string; name: string; me: boolean; level: number; rank: string; xp: number; catches: number; kinds: number; charms: string[] };
 
 /** You and your friends: level, rank and catches. */
 export const huntBoard = createServerFn({ method: "GET" })
@@ -852,12 +855,166 @@ export const huntBoard = createServerFn({ method: "GET" })
     `;
     const rows = await Promise.all(
       people.slice(0, 200).map(async (person) => {
-        const [info, counts] = await Promise.all([
+        const [info, counts, charms] = await Promise.all([
           userLevel(sql, person.id),
           sql<{ n: number; k: number }>`select count(*)::int as n, count(distinct kind)::int as k from cryptid_specimens where user_id = ${person.id} and not test`,
+          wornKinds(sql, person.id),
         ]);
-        return { id: person.id, name: person.name, me: person.id === context.userId, level: info.level, rank: info.rank, xp: info.xp, catches: Number(counts[0]?.n ?? 0), kinds: Number(counts[0]?.k ?? 0) };
+        return { id: person.id, name: person.name, me: person.id === context.userId, level: info.level, rank: info.rank, xp: info.xp, catches: Number(counts[0]?.n ?? 0), kinds: Number(counts[0]?.k ?? 0), charms };
       }),
     );
     return rows.sort((a, b) => b.xp - a.xp || b.catches - a.catches);
+  });
+
+// --- The Shelf: specimens and charms
+
+/** The charms someone's wearing (ready ones), by creature. */
+async function wornKinds(sql: Sql, userId: string): Promise<string[]> {
+  const rows = await sql<{ kind: string }>`select kind from cryptid_charms where user_id = ${userId} and worn and ready_at <= now()`;
+  return rows.map((r) => r.kind);
+}
+
+/** Put a specimen in a jar. */
+async function addRelic(sql: Sql, userId: string, kind: string) {
+  await sql`
+    insert into cryptid_relics (user_id, kind, n, found) values (${userId}, ${kind}, 1, 1)
+    on conflict (user_id, kind) do update set n = cryptid_relics.n + 1, found = cryptid_relics.found + 1
+  `;
+}
+
+/** After a catch: XP from the charms you're wearing, and now and then a specimen. */
+async function afterCatch(sql: Sql, userId: string, creature: Creature, specimen: Specimen): Promise<Specimen> {
+  const fx = effectsOf(await wornKinds(sql, userId));
+  if (fx.xp > 0) {
+    const bonus = Math.max(1, Math.round(XP_FOR_TIER[creature.tier] * fx.xp));
+    await sql`insert into cryptid_xp (user_id, source, ref, xp) values (${userId}, 'charm', ${specimen.id}, ${bonus}) on conflict do nothing`.catch(() => undefined);
+  }
+  if (!creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky)) {
+    await addRelic(sql, userId, creature.id);
+    return { ...specimen, found: creature.id };
+  }
+  return specimen;
+}
+
+export type Shelf = {
+  relics: { kind: string; n: number; found: number }[];
+  charms: { id: string; kind: string; readyAt: number; worn: boolean }[];
+  slots: number;
+  level: number;
+};
+
+async function shelfFor(sql: Sql, userId: string): Promise<Shelf> {
+  const [relics, charms, info] = await Promise.all([
+    sql<{ kind: string; n: number; found: number }>`select kind, n, found from cryptid_relics where user_id = ${userId} and found > 0 order by kind`,
+    sql<{ id: string; kind: string; ready: number; worn: boolean }>`
+      select id, kind, worn, (extract(epoch from ready_at) * 1000)::float8 as ready from cryptid_charms where user_id = ${userId} order by made_at
+    `,
+    userLevel(sql, userId),
+  ]);
+  return {
+    relics: relics.map((r) => ({ kind: r.kind, n: Number(r.n), found: Number(r.found) })),
+    charms: charms.map((c) => ({ id: c.id, kind: c.kind, readyAt: Number(c.ready), worn: Boolean(c.worn) })),
+    slots: charmSlots(info.level),
+    level: info.level,
+  };
+}
+
+/** Your Shelf: the specimens you've found and the charms you've made. */
+export const huntShelf = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Shelf> => shelfFor(await openSql(), context.userId));
+
+/** Make a charm from one of a creature's specimens (it takes a while, quicker as you level up). */
+export const craftCharm = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const kind = String((input as { kind?: unknown })?.kind ?? "");
+    if (!creatureById.has(kind)) throw new Error("Unknown specimen");
+    return { kind };
+  })
+  .handler(async ({ context, data }): Promise<Shelf> => {
+    const sql = await openSql();
+    const took = await sql`update cryptid_relics set n = n - 1 where user_id = ${context.userId} and kind = ${data.kind} and n >= 1 returning n`;
+    if (!took[0]) throw new Error("You don't have that specimen.");
+    const info = await userLevel(sql, context.userId);
+    const ms = Math.round(CHARM_MS * (1 - perksFor(info.level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose));
+    await sql`insert into cryptid_charms (id, user_id, kind, ready_at) values (${`ch-${crypto.randomUUID()}`}, ${context.userId}, ${data.kind}, now() + make_interval(secs => ${ms / 1000}))`;
+    return shelfFor(sql, context.userId);
+  });
+
+/** Put a charm on (if there's a free slot) or take it off. */
+export const wearCharm = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    return { id: String(row.id ?? "").slice(0, 60), on: row.on === true };
+  })
+  .handler(async ({ context, data }): Promise<Shelf> => {
+    const sql = await openSql();
+    const charm = await sql<{ ready: boolean; worn: boolean }>`select ready_at <= now() as ready, worn from cryptid_charms where id = ${data.id} and user_id = ${context.userId}`;
+    if (!charm[0]) throw new Error("Unknown charm");
+    if (data.on) {
+      if (!charm[0].ready) throw new Error("It isn't finished yet.");
+      const shelf = await shelfFor(sql, context.userId);
+      const worn = shelf.charms.filter((c) => c.worn && c.id !== data.id).length;
+      if (worn >= shelf.slots) throw new Error(`You can wear ${shelf.slots} ${shelf.slots === 1 ? "charm" : "charms"} at your level. Take one off first.`);
+    }
+    await sql`update cryptid_charms set worn = ${data.on} where id = ${data.id} and user_id = ${context.userId}`;
+    return shelfFor(sql, context.userId);
+  });
+
+/**
+ * Search a spot for traces: where a creature just bolted from your camera, or where something
+ * you're not ready for yet has been. Once a spot a window; now and then there's a specimen.
+ */
+export const searchTraces = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const spot = String(row.spot ?? "");
+    const tile = String(row.tile ?? "");
+    const reason = row.reason === "gated" ? "gated" : "bolt";
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!SPOT_RE.test(spot) || !TILE_RE.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
+    return { spot, tile, reason, lat, lon, preview: row.preview === true } as const;
+  })
+  .handler(async ({ context, data }): Promise<{ found: string | null; kind: string | null }> => {
+    const sql = await openSql();
+    const spots = await serverSpots(sql, data.tile);
+    const spot = spots?.find((p) => p[0] === data.spot);
+    if (!spots || !spot) throw new Error("That spot isn't on the map anymore.");
+    if (feetBetween(data.lat, data.lon, spot[3], spot[4]) > SIGHT_FEET + 50) throw new Error("Get closer to the spot.");
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const win = windowOf(Date.now());
+    const hunter = await userLevel(sql, context.userId);
+    const mine = spawnsFor(spots, win, huntStateOf, undefined, data.preview, hunter.level).find((s) => s.spot[0] === spot[0]);
+    let creature: Creature | null = null;
+    if (data.reason === "bolt") creature = mine?.creature ?? null;
+    else if (!mine) creature = spawnsFor(spots, win, huntStateOf, undefined, data.preview, 99).find((s) => s.spot[0] === spot[0])?.creature ?? null;
+    if (!creature || creature.sacred) throw new Error("There's nothing to find here.");
+    const fresh = await sql`insert into cryptid_searches (user_id, spot_id, win, reason) values (${context.userId}, ${spot[0]}, ${win}, ${data.reason}) on conflict do nothing returning win`;
+    if (!fresh[0]) throw new Error("You've already searched here. Try again later.");
+    const fx = effectsOf(await wornKinds(sql, context.userId));
+    const chance = (data.reason === "bolt" ? FIND_ON_BOLT : FIND_ON_SEARCH) * (1 + fx.lucky);
+    if (Math.random() < chance) {
+      await addRelic(sql, context.userId, creature.id);
+      return { found: creature.id, kind: creature.id };
+    }
+    return { found: null, kind: creature.id };
+  });
+
+/** Development only (browser tests): put specimens on your shelf, and a finished charm. */
+export const devShelf = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    return { kind: String(row.kind ?? ""), n: Math.min(9, Number(row.n) || 0), charm: row.charm === true };
+  })
+  .handler(async ({ context, data }): Promise<Shelf> => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    for (let i = 0; i < data.n; i++) await addRelic(sql, context.userId, data.kind);
+    if (data.charm) await sql`insert into cryptid_charms (id, user_id, kind, ready_at) values (${`ch-${crypto.randomUUID()}`}, ${context.userId}, ${data.kind}, now() - interval '1 minute')`;
+    return shelfFor(sql, context.userId);
   });
