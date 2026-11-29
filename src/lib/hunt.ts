@@ -30,7 +30,6 @@ import {
   BAIT_ARRIVES_MS,
   BAIT_CAP,
   BAIT_STAYS_MS,
-  GEAR_CAP,
   GEAR_KINDS,
   GEAR_NAMES,
   PICKUP_FEET,
@@ -48,6 +47,7 @@ import {
   type Supply,
   type SupplyKind,
 } from "@/lib/hunt-supplies";
+import { gearCap, levelInfo, perksFor, SIGHTING_XP_A_DAY, XP_FOR, xpParts, xpTotal, type LevelInfo, type XpSource } from "@/lib/hunt-level";
 import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
@@ -283,9 +283,11 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const { huntStateOf } = await import("@/lib/hunt-states");
     const win = windowOf(now);
     const candidates = [win, ...(now - win * WINDOW_MS < 10 * 60_000 ? [win - 1] : [])];
+    // What turns up for you goes by your level.
+    const hunter = await userLevel(sql, context.userId);
     let found: { kind: string; win: number } | null = null;
     for (const w of candidates) {
-      const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview).find((s) => s.spot[0] === spot[0]);
+      const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level).find((s) => s.spot[0] === spot[0]);
       if (spawn) {
         found = { kind: spawn.creature.id, win: w };
         break;
@@ -364,7 +366,7 @@ async function giveBackGear(sql: Sql, userId: string, kinds: GearKind[]) {
   for (const kind of kinds) {
     await sql`
       insert into cryptid_bag (user_id, item, n) values (${userId}, ${gearItem(kind)}, 1)
-      on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${GEAR_CAP})
+      on conflict (user_id, item) do update set n = cryptid_bag.n + 1
     `.catch(() => undefined);
   }
 }
@@ -433,7 +435,7 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
   // Bait that's done cooking goes into the bag.
   const done = await sql<{ food: string }>`
     update cryptid_cooking set collected_at = now()
-    where user_id = ${userId} and collected_at is null and started_at <= now() - make_interval(secs => ${COOK_MS / 1000})
+    where user_id = ${userId} and collected_at is null and started_at <= now() - make_interval(secs => coalesce(ms, ${COOK_MS}) / 1000.0)
     returning food
   `;
   for (const { food } of done) {
@@ -446,8 +448,8 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
     sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and n > 0`,
     sql<{ supply_id: string }>`select supply_id from cryptid_pickups where user_id = ${userId} and day = ${day} and done_at is not null`,
     activeBait(sql, userId),
-    sql<{ food: string; at: number }>`
-      select food, (extract(epoch from started_at) * 1000)::float8 as at from cryptid_cooking
+    sql<{ food: string; at: number; ms: number | null }>`
+      select food, ms, (extract(epoch from started_at) * 1000)::float8 as at from cryptid_cooking
       where user_id = ${userId} and collected_at is null order by started_at desc limit 1
     `,
   ]);
@@ -460,7 +462,7 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
     else if (kind === "spec") bag.specials[name] = Number(n);
     else if (kind === "bait") bag.bait[name] = Number(n);
   }
-  if (stove[0]) bag.cooking = { food: stove[0].food, readyAt: Number(stove[0].at) + COOK_MS };
+  if (stove[0]) bag.cooking = { food: stove[0].food, readyAt: Number(stove[0].at) + Number(stove[0].ms ?? COOK_MS) };
   return bag;
 }
 
@@ -522,7 +524,7 @@ export const pickUp = createServerFn({ method: "POST" })
       const local = specialAt(sup[0], huntStateOf(sup[3], sup[4]), day);
       if (local) gets.push([specItem(local.special), INGREDIENT_CAP, local.special]);
     } else {
-      gets.push([gearItem(sup[1]), GEAR_CAP, GEAR_NAMES[sup[1]]]);
+      gets.push([gearItem(sup[1]), gearCap((await userLevel(sql, context.userId)).level), GEAR_NAMES[sup[1]]]);
     }
     const held = await sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${context.userId} and item = any(${gets.map((g) => g[0])})`;
     const heldOf = (item: string) => Number(held.find((h) => h.item === item)?.n ?? 0);
@@ -571,7 +573,9 @@ export const cookBait = createServerFn({ method: "POST" })
       }
       taken.push([item, n]);
     }
-    await sql`insert into cryptid_cooking (id, user_id, food) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food})`;
+    // Quicker at higher levels.
+    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut));
+    await sql`insert into cryptid_cooking (id, user_id, food, ms) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food}, ${ms})`;
     return bagFor(sql, context.userId);
   });
 
@@ -775,4 +779,85 @@ export const devAgeBait = createServerFn({ method: "POST" })
     await sql`update cryptid_baits set set_at = set_at - make_interval(mins => ${data.minutes}) where user_id = ${context.userId} and caught_at is null`;
     await sql`update cryptid_cooking set started_at = started_at - make_interval(mins => ${data.minutes}) where user_id = ${context.userId} and collected_at is null`;
     return { ok: true };
+  });
+
+// --- Levels
+
+/** A hunter's XP and level: catches, firsts, streaks and clippings from their tables, and the rest from cryptid_xp. */
+async function userLevel(sql: Sql, userId: string): Promise<LevelInfo> {
+  const [catches, clips, extra] = await Promise.all([
+    sql<{ kind: string; at: number }>`select kind, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens where user_id = ${userId} and not test`,
+    sql<{ n: number }>`select count(*)::int as n from strange_clippings where user_id = ${userId}`,
+    sql<{ n: number }>`select coalesce(sum(xp), 0)::int as n from cryptid_xp where user_id = ${userId}`,
+  ]);
+  const parts = xpParts({ catches: catches.map((c) => ({ kind: c.kind, at: Number(c.at) })), clippings: Number(clips[0]?.n ?? 0), extra: Number(extra[0]?.n ?? 0) });
+  return levelInfo(xpTotal(parts), parts);
+}
+
+/** Your level (and where your XP came from). */
+export const huntLevel = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<LevelInfo> => userLevel(await openSql(), context.userId));
+
+/**
+ * XP for something besides a catch: a clear photo (of one of your catches), a trail cam sighting
+ * (up to 10 a day), or catching the creature a newspaper tipped you about. Each counts once.
+ */
+export const awardXp = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const source = String(row.source ?? "") as XpSource;
+    if (source !== "clear" && source !== "sighting" && source !== "tip") throw new Error("Unknown XP");
+    const ref = String(row.ref ?? "").slice(0, 120);
+    if (!ref) throw new Error("Unknown XP");
+    return { source, ref, specimen: row.specimen == null ? null : String(row.specimen).slice(0, 80), kind: row.kind == null ? null : String(row.kind).slice(0, 60) };
+  })
+  .handler(async ({ context, data }): Promise<LevelInfo> => {
+    const sql = await openSql();
+    if (data.source === "clear" || data.source === "tip") {
+      // One of your own catches (a tip: of the creature the paper named, in the last day).
+      const id = data.source === "clear" ? data.ref : data.specimen;
+      const own = await sql<{ kind: string; at: number }>`
+        select kind, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens where id = ${id ?? ""} and user_id = ${context.userId} and not test
+      `;
+      if (!own[0]) throw new Error("That isn't one of your catches.");
+      if (data.source === "tip" && (own[0].kind !== data.kind || Date.now() - Number(own[0].at) > 86_400_000)) throw new Error("That isn't the creature from the paper.");
+    }
+    if (data.source === "sighting") {
+      const today = await sql<{ n: number }>`select count(*)::int as n from cryptid_xp where user_id = ${context.userId} and source = 'sighting' and at > now() - interval '1 day'`;
+      if (Number(today[0]?.n ?? 0) >= SIGHTING_XP_A_DAY) return userLevel(sql, context.userId);
+    }
+    await sql`
+      insert into cryptid_xp (user_id, source, ref, xp) values (${context.userId}, ${data.source}, ${data.ref}, ${XP_FOR[data.source]})
+      on conflict do nothing
+    `;
+    return userLevel(sql, context.userId);
+  });
+
+export type HuntBoardRow = { id: string; name: string; me: boolean; level: number; rank: string; xp: number; catches: number; kinds: number };
+
+/** You and your friends: level, rank and catches. */
+export const huntBoard = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<HuntBoardRow[]> => {
+    const sql = await openSql();
+    const people = await sql<{ id: string; name: string }>`
+      select ${context.userId}::text as id, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'You') as name
+      from (select 1) x left join profiles p on p.user_id = ${context.userId} left join "user" u on u.id = ${context.userId}
+      union all
+      select f.friend_id as id, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'Friend') as name
+      from friendships f left join profiles p on p.user_id = f.friend_id left join "user" u on u.id = f.friend_id
+      where f.user_id = ${context.userId}
+    `;
+    const rows = await Promise.all(
+      people.slice(0, 200).map(async (person) => {
+        const [info, counts] = await Promise.all([
+          userLevel(sql, person.id),
+          sql<{ n: number; k: number }>`select count(*)::int as n, count(distinct kind)::int as k from cryptid_specimens where user_id = ${person.id} and not test`,
+        ]);
+        return { id: person.id, name: person.name, me: person.id === context.userId, level: info.level, rank: info.rank, xp: info.xp, catches: Number(counts[0]?.n ?? 0), kinds: Number(counts[0]?.k ?? 0) };
+      }),
+    );
+    return rows.sort((a, b) => b.xp - a.xp || b.catches - a.catches);
   });

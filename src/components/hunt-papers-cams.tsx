@@ -111,6 +111,13 @@ function Article({ issue, onClose }: { issue: Issue; onClose: () => void }) {
         {photo ? <img src={photo} alt={`A grainy photo, supposedly of a ${creature?.name ?? "creature"}`} className="mt-4 w-full" /> : <div className="mt-4 aspect-[3/2] w-full animate-pulse" style={{ background: `${INK}22` }} />}
         <p className="mt-1 text-xs italic opacity-70">Photo submitted by a reader.</p>
         <p className="mt-4 font-serif text-[17px] leading-relaxed">{issue.body}</p>
+        {issue.byline ? (
+          <div className="mt-5 border-t-2 pt-3" style={{ borderColor: INK }}>
+            <p className="text-xs font-bold tracking-widest uppercase">From our readers</p>
+            <h2 className="mt-1 font-serif text-xl leading-tight font-bold">{issue.byline.headline}</h2>
+            <p className="mt-1 font-serif text-[16px] leading-relaxed">{issue.byline.body}</p>
+          </div>
+        ) : null}
         <div className="mt-5 border-t-2 pt-3" style={{ borderColor: INK }}>
           <p className="text-xs font-bold tracking-widest uppercase">Hunter's tip</p>
           <p className="mt-1 font-serif text-[16px] leading-relaxed">{issue.tip}</p>
@@ -238,6 +245,12 @@ function ShotView({ cam, sighting, onClose }: { cam: TrailCam; sighting: Sightin
   useBackClose(onClose);
   const creature = creatureById.get(sighting.kind);
   const [shot, setShot] = useState<string | null>(sighting.shot ?? null);
+  // A new sighting: XP (up to 10 a day).
+  useEffect(() => {
+    if (sighting.seen) return;
+    void import("@/lib/hunt").then(({ awardXp }) => awardXp({ data: { source: "sighting", ref: `${cam.id}:${sighting.at}` } })).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (sighting.shot) {
       if (!sighting.seen) void markSeen(cam.id, sighting.at);
