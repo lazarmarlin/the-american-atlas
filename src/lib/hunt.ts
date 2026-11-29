@@ -57,8 +57,8 @@ const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", 
 const KEEP_MS = 30 * 86_400_000;
 const HOLD_MS = 55_000;
 
-/** Where an area's spots are kept on R2. tiles2: with gear and bait places (an area kept before them is looked up again). */
-const TILE_DIR = "hunt/tiles2/";
+/** Where an area's spots are kept on R2. tiles3: with gear and ingredient places (an area kept before them is looked up again). */
+const TILE_DIR = "hunt/tiles3/";
 const tileKey = (tile: string) => `${TILE_DIR}${HUNT_TILE_ZOOM}/${tile}.json`;
 
 function readSpots(value: unknown): HuntSpot[] {
