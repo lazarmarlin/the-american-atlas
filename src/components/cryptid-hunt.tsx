@@ -323,7 +323,7 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
   const creature = creatureById.get(specimen.kind);
   if (!creature) return null;
   return createPortal(
-    <div role="dialog" aria-label={`You caught a ${creature.name}`} className="fixed inset-0 z-[70] grid place-items-center bg-black/55 p-6" onClick={onClose}>
+    <div role="dialog" aria-label={creature.sacred ? `You encountered ${creature.name}` : `You caught a ${creature.name}`} className="fixed inset-0 z-[70] grid place-items-center bg-black/55 p-6" onClick={onClose}>
       <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border-4 bg-surface p-4 shadow-2xl" style={{ borderColor: creature.color }} onClick={(e) => e.stopPropagation()}>
         <p className="text-center text-xs font-semibold tracking-wide text-muted uppercase">{TIER_NAMES[creature.tier]}</p>
         <div className="mx-auto mt-2 grid size-40 place-items-center rounded-2xl" style={{ background: `${creature.color}22` }}>
@@ -331,11 +331,16 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
         </div>
         <h2 className="mt-3 text-center font-serif text-2xl leading-tight">{specimen.notable ? `“${specimen.notable.nickname}”` : creature.name}</h2>
         {specimen.notable ? <p className="text-center text-sm font-medium" style={{ color: creature.color }}>{`${specimen.notable.kind} ${creature.name}`}</p> : null}
-        <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-          {[specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].map((t) => (
-            <span key={t} className="rounded-full bg-elevated px-2.5 py-1 text-xs font-medium">{t}</span>
-          ))}
-        </div>
+        {creature.sacred ? (
+          // A traditional figure: met, not caught, and its story credited to its people.
+          <p className="mt-2 text-center text-sm leading-snug text-muted">An encounter from {creature.tradition} tradition.</p>
+        ) : (
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {[specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].filter(Boolean).map((t) => (
+              <span key={t} className="rounded-full bg-elevated px-2.5 py-1 text-xs font-medium">{t}</span>
+            ))}
+          </div>
+        )}
         <p className="mt-3 text-center text-sm text-muted">
           {specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]}
           {specimen.county ? ` · ${specimen.county}` : ""}
@@ -426,24 +431,49 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
         <p className="mt-2 text-center text-sm font-medium text-muted">{TIER_NAMES[creature.tier]}</p>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted">Where</dt>
-          <dd>{creature.states ? creature.states.map((s) => STATE_NAMES[s] ?? s).join(", ") : creature.tier === "legendary" ? "One real spot" : "Anywhere"}</dd>
+          <dd>
+            {creature.tier === "legendary"
+              ? [creature.home, creature.state ? STATE_NAMES[creature.state] ?? creature.state : ""].filter(Boolean).join(", ") || "One real spot"
+              : creature.states
+                ? creature.states.map((s) => STATE_NAMES[s] ?? s).join(", ")
+                : "Anywhere"}
+          </dd>
           <dt className="text-muted">Habitat</dt>
           <dd>{creature.tier === "legendary" ? "Its home turf" : creature.habitats.map((h) => HUNT_KIND_NAMES[h]).join(", ")}</dd>
           <dt className="text-muted">When</dt>
-          <dd>{WHEN_NAMES[creature.when]}</dd>
+          <dd>{[WHEN_NAMES[creature.when], ...(creature.weather ?? []).map((w) => w[0]!.toUpperCase() + w.slice(1))].join(" · ")}</dd>
+          {seen && creature.first ? (
+            <>
+              <dt className="text-muted">First told</dt>
+              <dd>{creature.first}</dd>
+            </>
+          ) : null}
+          {seen && creature.bait ? (
+            <>
+              <dt className="text-muted">Drawn to</dt>
+              <dd>{creature.bait}</dd>
+            </>
+          ) : null}
         </dl>
-        {seen ? <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p> : <p className="mt-4 text-sm text-muted">Catch one to read its legend.</p>}
+        {creature.sacred ? <p className="mt-3 text-xs text-muted">From {creature.tradition} tradition. Told here with respect; it can't be traded or released.</p> : null}
+        {seen ? (
+          <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p>
+        ) : (
+          <p className="mt-4 text-sm text-muted">{creature.sacred ? "Encounter it to read its story." : "Catch one to read its legend."}</p>
+        )}
         {seen ? (
           <>
             <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Range · {states.length} {states.length === 1 ? "state" : "states"}, {counties.length} {counties.length === 1 ? "county" : "counties"}</h3>
             <p className="mt-1 text-sm">{counties.join(" · ") || states.join(", ")}</p>
-            <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Your specimens · {specimens.length}</h3>
+            <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">{creature.sacred ? "Your encounters" : "Your specimens"} · {specimens.length}</h3>
             <ul className="mt-2 grid gap-1.5">
               {specimens.map((s, i) => (
                 <li key={s.id} className={"flex items-center gap-3 rounded-xl border p-2 " + (i === 0 ? "border-accent bg-accent/5" : "border-line")}>
                   <CreatureArt creature={creature} size={36} albino={s.notable?.kind === "Albino"} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{s.notable ? `“${s.notable.nickname}” · ${s.notable.kind}` : `${s.traits.size} · ${s.traits.markings} · ${s.traits.temperament}`}</p>
+                    <p className="truncate text-sm font-medium">
+                      {creature.sacred ? "Encounter" : s.notable ? `“${s.notable.nickname}” · ${s.notable.kind}` : [s.traits.size, s.traits.markings, s.traits.temperament].filter(Boolean).join(" · ")}
+                    </p>
                     <p className="truncate text-xs text-faint">{(s.spotName || HUNT_KIND_NAMES[s.spotKind]) + (s.county ? ` · ${s.county}` : "") + (s.state ? `, ${s.state}` : "")} · {shortDate(s.caughtAt)}</p>
                   </div>
                   {i === 0 ? <span className="text-[11px] font-semibold text-accent">Best</span> : null}
