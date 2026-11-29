@@ -161,7 +161,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh"; lat: number; lon: number; feet: number }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -524,7 +524,7 @@ export function AtlasMap({
             const button = document.createElement("button");
             button.type = "button";
             button.className = "atlas-locate-button";
-            button.setAttribute("aria-label", "Show me. Double-tap for friends");
+            button.setAttribute("aria-label", "Follow me. Double-tap for friends");
             button.setAttribute("aria-pressed", "false");
             button.innerHTML = LOCATE_SVG;
             button.addEventListener("click", () => locateTap.current());
@@ -547,20 +547,11 @@ export function AtlasMap({
       map.dragRotate.disable();
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
-      // Dragging the map ends the locate button's follow; north comes back up when you let go.
-      let turnedByLocate = false;
+      // Dragging the map ends looking at a friend (following you stays locked on until the button's tapped again).
       const live = map;
       live.on("dragstart", (event) => {
-        if (!(event as { originalEvent?: unknown }).originalEvent || locateRef.current === "off") return;
-        turnedByLocate = locateRef.current === "you" && followRef.current == null && Math.abs(live.getBearing()) > 0.5;
+        if (!(event as { originalEvent?: unknown }).originalEvent || locateRef.current !== "friend") return;
         locateDrag.current();
-      });
-      live.on("dragend", () => {
-        if (!turnedByLocate) return;
-        turnedByLocate = false;
-        // After the drag's own glide has finished (it would cancel this).
-        const north = () => followRef.current == null && locateRef.current !== "you" && live.easeTo({ bearing: 0, duration: duration() });
-        window.setTimeout(() => (live.isMoving() ? live.once("moveend", north) : north()), 0);
       });
       // For browser tests in development only.
       if (import.meta.env.DEV) (window as Window & { __atlasMap?: unknown }).__atlasMap = map;
@@ -1741,12 +1732,17 @@ export function AtlasMap({
     });
   }, [groupSpots, ready]);
 
-  // Cryptid Hunt's tracks: soft areas sized in feet (so they keep their size on the ground as you zoom).
+  // Cryptid Hunt's tracks: a trail of footprints across the area to search (the area itself a faint wash),
+  // sized in feet so they keep their size on the ground as you zoom. Gear, food and bait places: dots.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     if (!map.getSource("hunt-marks")) {
       if (!huntMarks.length) return;
+      if (!map.hasImage("hunt-print")) {
+        const print = footprintImage();
+        if (print) map.addImage("hunt-print", print, { pixelRatio: 2, sdf: true });
+      }
       map.addSource("hunt-marks", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "hunt-areas",
@@ -1756,22 +1752,77 @@ export function AtlasMap({
           // Pixels for its size in feet: feet * 0.3048 * 2^zoom / (78271.5 * cos(lat)), given at zoom 10 and grown ×2 a level.
           "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, ["get", "r10"], 20, ["*", ["get", "r10"], 1024]],
           "circle-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
-          "circle-opacity": ["match", ["get", "kind"], "fresh", 0.22, 0.14],
-          "circle-stroke-width": 2,
-          "circle-stroke-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
-          "circle-stroke-opacity": 0.7,
+          "circle-opacity": ["match", ["get", "kind"], "fresh", 0.1, 0.06],
           "circle-pitch-alignment": "map",
         },
+        filter: ["match", ["get", "kind"], ["tracks", "fresh"], true, false],
+      });
+      map.addLayer({
+        id: "hunt-prints",
+        type: "symbol",
+        source: "hunt-marks",
+        layout: {
+          "icon-image": "hunt-print",
+          // A print's size on the ground (about a big foot, scaled up so it shows), growing ×2 a zoom level.
+          "icon-size": ["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], 0.09], 15, ["*", ["get", "s"], 0.7], 18, ["*", ["get", "s"], 2.2]],
+          "icon-rotate": ["get", "rot"],
+          "icon-rotation-alignment": "map",
+          "icon-pitch-alignment": "map",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        paint: {
+          "icon-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#6b4423"],
+          "icon-opacity": ["match", ["get", "kind"], "fresh", 0.95, 0.75],
+        },
+        filter: ["==", ["get", "print"], true],
+      });
+      // Gear (teal) and bait (amber) to pick up, and your bait out (red): dots that keep a size you can see.
+      map.addLayer({
+        id: "hunt-supplies",
+        type: "circle",
+        source: "hunt-marks",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 7, 19, 10],
+          "circle-color": ["match", ["get", "kind"], "gear", "#0f766e", "food", "#b45309", "#be123c"],
+          "circle-stroke-width": ["match", ["get", "kind"], "bait", 3, 2],
+          "circle-stroke-color": ["match", ["get", "kind"], "bait", "#fde68a", "#ffffff"],
+        },
+        filter: ["match", ["get", "kind"], ["gear", "food", "bait"], true, false],
       });
     }
-    (map.getSource("hunt-marks") as GeoJSONSource).setData({
-      type: "FeatureCollection",
-      features: huntMarks.map((m) => ({
+    const features: GeoJSON.Feature[] = [];
+    for (const m of huntMarks) {
+      features.push({
         type: "Feature" as const,
         properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)) },
         geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
-      })),
-    });
+      });
+      if (m.kind !== "tracks" && m.kind !== "fresh") continue;
+      // A trail of prints through the area, left and right, heading one way (the same way each time for this spot).
+      const n = m.kind === "fresh" ? 6 : 8;
+      let h = 0;
+      for (let i = 0; i < m.id.length; i++) h = (h * 31 + m.id.charCodeAt(i)) >>> 0;
+      const heading = h % 360;
+      const rad = (heading * Math.PI) / 180;
+      const length = m.feet * (m.kind === "fresh" ? 1.1 : 0.9);
+      const stride = length / (n - 1);
+      const side = Math.min(40, stride * 0.35);
+      const ftLat = 1 / 364_000;
+      const ftLon = 1 / (364_000 * Math.cos((m.lat * Math.PI) / 180));
+      for (let k = 0; k < n; k++) {
+        const along = -length / 2 + k * stride;
+        const off = k % 2 ? side : -side;
+        const north = along * Math.cos(rad) - off * Math.sin(rad);
+        const east = along * Math.sin(rad) + off * Math.cos(rad);
+        features.push({
+          type: "Feature" as const,
+          properties: { kind: m.kind, print: true, rot: heading, s: m.kind === "fresh" ? 0.8 : 1 },
+          geometry: { type: "Point" as const, coordinates: [m.lon + east * ftLon, m.lat + north * ftLat] },
+        });
+      }
+    }
+    (map.getSource("hunt-marks") as GeoJSONSource).setData({ type: "FeatureCollection", features });
   }, [huntMarks, ready]);
 
   // Driving: place icons and dots about twice the size, so they're easy to hit with a finger.
@@ -1902,6 +1953,8 @@ export function AtlasMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !fitTo?.points.length) return;
+    // Going somewhere else on the map lets go of following you.
+    if (locateRef.current === "you") locateDrag.current();
     const xs = fitTo.points.map((p) => p[0]);
     const ys = fitTo.points.map((p) => p[1]);
     map.fitBounds(
@@ -2086,7 +2139,8 @@ export function AtlasMap({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
-  // The locate button. "you": following you (until you drag the map); "friend": looking at a friend.
+  // The locate button. "you": locked on you, facing the way you're going, until it's tapped again (or a
+  // double-tap goes to a friend); the map can't be dragged off you meanwhile. "friend": looking at a friend.
   const locateRef = useRef<"off" | "you" | "friend">("off");
   const locateEls = useRef<{ button: HTMLButtonElement; chip: HTMLButtonElement } | null>(null);
   const locateTap = useRef<() => void>(() => undefined);
@@ -2100,7 +2154,16 @@ export function AtlasMap({
   const youRef = useRef(you);
   youRef.current = you;
   const setLocate = (mode: "off" | "you" | "friend", chip: string | null = null) => {
+    const was = locateRef.current;
     locateRef.current = mode;
+    // Locked on you: no dragging the map away (pinching to zoom still works).
+    const map = mapRef.current;
+    if (map) {
+      if (mode === "you") map.dragPan.disable();
+      else map.dragPan.enable();
+      // Unlocked: north back up.
+      if (was === "you" && mode === "off" && followRef.current == null) map.easeTo({ bearing: 0, duration: duration() });
+    }
     const els = locateEls.current;
     if (!els) return;
     els.button.setAttribute("aria-pressed", mode === "you" ? "true" : "false");
@@ -2121,7 +2184,7 @@ export function AtlasMap({
       setLocate("off", "Location isn't on");
       return;
     }
-    setLocate("you");
+    setLocate("you", "Following you · tap again to stop");
     const mph = speedMph();
     map.easeTo({
       center: at as [number, number],
@@ -2165,7 +2228,9 @@ export function AtlasMap({
     }
     tapTimer.current = window.setTimeout(() => {
       tapTimer.current = 0;
-      showMe();
+      // Locked on you already: a tap lets go.
+      if (locateRef.current === "you") setLocate("off", "Stopped following you");
+      else showMe();
     }, 260);
   };
   const locateDrag = useRef<() => void>(() => undefined);
@@ -2497,4 +2562,39 @@ export function AtlasMap({
       </p>
     </div>
   );
+}
+
+/** A cryptid's footprint (a big bare foot, toes up), white on clear, for the map to tint (an SDF icon). */
+function footprintImage(): ImageData | null {
+  if (typeof document === "undefined") return null;
+  const w = 48;
+  const h = 72;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#ffffff";
+  // The sole: wide at the ball, narrow at the arch, round at the heel.
+  g.beginPath();
+  g.moveTo(24, 22);
+  g.bezierCurveTo(37, 21, 40, 32, 36, 42);
+  g.bezierCurveTo(33, 50, 33, 56, 32, 61);
+  g.bezierCurveTo(30, 69, 18, 69, 16, 61);
+  g.bezierCurveTo(15, 55, 15, 50, 12, 43);
+  g.bezierCurveTo(8, 33, 11, 22, 24, 22);
+  g.fill();
+  // Five toes, big to small.
+  for (const [x, y, r] of [
+    [13, 15, 5.2],
+    [21.5, 11, 4.4],
+    [29, 11.5, 3.9],
+    [35, 14.5, 3.4],
+    [39.5, 19.5, 2.9],
+  ] as const) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  return g.getImageData(0, 0, w, h);
 }

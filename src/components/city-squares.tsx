@@ -16,6 +16,7 @@ import {
   biggestPatch,
   CORNER_NAMES,
   cornerSquares,
+  sideOf,
   neighbors,
   POCKET_MAX,
   POCKET_MAX_HARD,
@@ -37,7 +38,8 @@ import { refreshSquareGames } from "@/lib/squares-tracker";
 import { Label } from "@/components/board-ui";
 import { KIND_LOOK } from "@/lib/board-look";
 import { SquareCardArt } from "@/components/square-card-art";
-import { CARD_EVERY, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
+import { CardGallery } from "@/components/card-gallery";
+import { cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
 import { lastSquaresFix } from "@/lib/squares-tracker";
 import { Card, Pill, type BoardApi } from "@/components/board-kinds";
 
@@ -251,6 +253,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   const chosen = sizes.find((s) => s.zoom === zoom);
   // Where the cards can send you: the state's places of each card's kinds inside the area.
   const [deck, setDeck] = useState<Deck | null>(null);
+  const [gallery, setGallery] = useState(false);
   useEffect(() => {
     setDeck(null);
     if (!town || !chosen || !cards) return;
@@ -408,6 +411,10 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                       <SquareCardArt key={card.id} id={card.id} width={34} />
                     ))}
                   </div>
+                  <button type="button" onClick={() => setGallery(true)} className="mt-2 h-8 rounded-full border border-line px-3 text-xs">
+                    What each card does
+                  </button>
+                  {gallery ? <CardGallery deck={deck} zoom={chosen?.zoom} onClose={() => setGallery(false)} /> : null}
                   <p className="mt-2 text-xs text-faint">
                     {dealable(deck).length} cards can come up here. "Go to" cards only if there's somewhere to go inside {town.name}
                     {SQUARE_CARDS.some((c) => c.cats && !deck[c.id]?.length) ? ` (no ${SQUARE_CARDS.filter((c) => c.cats && !deck[c.id]?.length).map((c) => c.name.toLowerCase()).slice(0, 3).join(", ")}…)` : ""}.
@@ -767,6 +774,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
   const targets = mine?.targets ?? [];
   const gridCard = mine?.grid ?? null;
   const view = useMemo(() => readSquares(state), [state]);
+  const [gallery, setGallery] = useState(false);
   /** Where a grid card points, in words. */
   const gridWhere = (() => {
     if (!gridCard || !view) return null;
@@ -780,6 +788,10 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
     if (gridCard.rule === "ink") return `Any of ${gridCard.squares.length.toLocaleString()} squares a friend has.`;
     if (gridCard.rule === "run") return "Go in a straight line through five squares you don't have.";
     if (gridCard.rule === "dark") return "Any square you don't have yet, once the sun's down.";
+    if (gridCard.rule === "side") return `The ${sideOf(view.grid, gridCard.squares) ?? "lit-up"} side of the map: any square along it. It's lit up.`;
+    if (gridCard.rule === "target") return gridCard.squares.length ? "It's marked on the map." : null;
+    if (gridCard.rule === "loop") return "Go through three squares you don't have, then come back to this one (it's lit up).";
+    if (gridCard.rule === "rush") return "The clock starts with your first new square: five inside ten minutes.";
     return null;
   })();
 
@@ -815,7 +827,13 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
   const left = card?.wait && mine ? Math.max(0, Math.ceil((mine.since + card.wait * 60_000 - Date.now()) / 60_000)) : null;
   return (
     <Card>
-      <Label>Your card</Label>
+      <div className="flex items-center justify-between gap-2">
+        <Label>Your card</Label>
+        <button type="button" onClick={() => setGallery(true)} className="h-8 rounded-full border border-line px-3 text-xs">
+          All cards
+        </button>
+      </div>
+      {gallery ? <CardGallery zoom={view?.grid.zoom} onClose={() => setGallery(false)} /> : null}
       {card && mine ? (
         <div className="mt-3 flex gap-4">
           {targets.length ? (
@@ -852,7 +870,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
           </div>
         </div>
       ) : (
-        <p className="mt-1 text-sm text-muted">No card. About 1 in {CARD_EVERY} new squares deals one.</p>
+        <p className="mt-1 text-sm text-muted">No card. About 1 in {cardEvery(view?.grid.zoom ?? 17)} new squares deals one, and a long stretch without one always ends with one.</p>
       )}
       {friends.length ? (
         <div className="mt-4">

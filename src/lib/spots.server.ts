@@ -43,9 +43,43 @@ const ASKS: [string, string, number][] = [
   ["graves", 'nwr["landuse"="cemetery"];nwr["amenity"="grave_yard"]', 150],
   ["bridge", 'way["bridge"="yes"]["highway"~"^(primary|secondary|tertiary|residential|unclassified|footway|cycleway|path|pedestrian)$"]', 400],
   ["crossing", 'node["railway"="level_crossing"]', 250],
+  ["cafe", 'nwr["amenity"="cafe"]', 200],
+  ["icecream", 'nwr["amenity"="ice_cream"];nwr["cuisine"="ice_cream"]', 120],
+  ["books", 'nwr["shop"="books"]', 80],
+  ["art", 'nwr["tourism"="artwork"]', 200],
+  ["fountain", 'nwr["amenity"="fountain"]', 120],
+  ["dogpark", 'nwr["leisure"="dog_park"]', 80],
+  ["view", 'nwr["tourism"="viewpoint"]', 100],
+  ["picnic", 'nwr["tourism"="picnic_site"]', 120],
+  ["minigolf", 'nwr["leisure"="miniature_golf"]', 60],
+  ["bowling", 'nwr["leisure"="bowling_alley"]', 60],
+  ["arcade", 'nwr["leisure"="amusement_arcade"]', 60],
+  ["thrift", 'nwr["shop"~"^(second_hand|charity)$"]', 100],
+  ["carwash", 'nwr["amenity"="car_wash"]', 100],
+  ["pizza", 'nwr["cuisine"~"pizza"]', 150],
+  ["donut", 'nwr["cuisine"~"donut"];nwr["shop"="doughnut"]', 100],
+  ["bakery", 'nwr["shop"="bakery"]', 120],
 ];
 
 function kindOf(tags: Record<string, string>): string | null {
+  const cuisine = (tags.cuisine ?? "").toLowerCase();
+  // Food first by what it serves (a pizza place that's also a cafe is a pizza place).
+  if (/donut/.test(cuisine) || tags.shop === "doughnut") return "donut";
+  if (/pizza/.test(cuisine)) return "pizza";
+  if (tags.amenity === "ice_cream" || cuisine === "ice_cream") return "icecream";
+  if (tags.amenity === "cafe") return "cafe";
+  if (tags.shop === "bakery") return "bakery";
+  if (tags.shop === "books") return "books";
+  if (tags.tourism === "artwork") return "art";
+  if (tags.amenity === "fountain") return "fountain";
+  if (tags.leisure === "dog_park") return "dogpark";
+  if (tags.tourism === "viewpoint") return "view";
+  if (tags.tourism === "picnic_site") return "picnic";
+  if (tags.leisure === "miniature_golf") return "minigolf";
+  if (tags.leisure === "bowling_alley") return "bowling";
+  if (tags.leisure === "amusement_arcade") return "arcade";
+  if (tags.shop === "second_hand" || tags.shop === "charity") return "thrift";
+  if (tags.amenity === "car_wash") return "carwash";
   if (tags.amenity === "library") return "library";
   if (tags.amenity === "place_of_worship") return "church";
   if (tags.amenity === "school") return "school";

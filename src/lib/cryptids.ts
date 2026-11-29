@@ -11,6 +11,8 @@
 
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
 import { CATALOG } from "@/lib/cryptid-catalog";
+import { MIGRATION } from "@/lib/cryptid-migration";
+import { STATE_NEIGHBORS } from "@/lib/state-neighbors";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
 
@@ -71,12 +73,19 @@ export type Creature = {
   first?: string;
   /** Has a hard night-forest variant (round two). */
   nightVariant?: boolean;
+  /** New and not released yet: only the test app sees it (and the server, when the test app asks). */
+  preview?: boolean;
 };
 
 /** The team-approved catalog (generated from the sheet: see cryptid-catalog.ts). */
 export const CREATURES: Creature[] = CATALOG;
 
 export const creatureById = new Map(CREATURES.map((c) => [c.id, c]));
+
+/** The test app (Atlas Test): it also gets creatures that aren't released yet (preview). */
+export const TEST_APP = import.meta.env?.VITE_UPDATE_CHANNEL === "test";
+/** The creatures this app shows: released ones, and (in the test app) new ones not released yet. */
+export const SHOWN_CREATURES: Creature[] = TEST_APP ? CREATURES : CREATURES.filter((c) => !c.preview);
 
 export const WINDOW_MS = 2 * 60 * 60 * 1000;
 /** The window a time falls in (shared by everyone). */
@@ -86,7 +95,7 @@ export const SIGHT_FEET = 100;
 /** Tracks show up this far out. */
 export const TRACKS_MILES = 0.5;
 /** A legendary shows up at the hunt spot nearest its point, if one is this close. */
-const LEGEND_MILES = 1.5;
+export const LEGEND_MILES = 1.5;
 /** No sightings above this speed. */
 export const HUNT_MAX_MPH = 15;
 /** Catches of one kind a day. */
@@ -124,11 +133,43 @@ export function whenOk(when: When, hour: number) {
 }
 
 /** In season: no months set, or this month (local to the spot, near enough) is one of them. */
-function monthOk(months: number[] | undefined, ms: number) {
+export function monthOk(months: number[] | undefined, ms: number) {
   return !months?.length || months.includes(new Date(ms).getUTCMonth() + 1);
 }
 
+/**
+ * Where a regional creature is this month: its home states, or the states it travels to in this
+ * part of the year (cryptid-migration.ts). Undefined: it's everywhere.
+ */
+export function statesNow(c: Creature, ms: number): string[] | undefined {
+  if (!c.states) return undefined;
+  const month = new Date(ms).getUTCMonth() + 1;
+  return MIGRATION[c.id]?.find((leg) => leg.months.includes(month))?.states ?? c.states;
+}
+
+/** The states a migrating creature passes through this month, on its way: it turns up there now and then. */
+export function viaNow(c: Creature, ms: number): string[] {
+  if (!c.states) return [];
+  const month = new Date(ms).getUTCMonth() + 1;
+  return MIGRATION[c.id]?.find((leg) => leg.months.includes(month))?.via ?? [];
+}
+
+/** The states bordering where a creature is this month (wherever it's migrated to): it strays over now and then. */
+export function straysNow(c: Creature, ms: number): string[] {
+  const where = statesNow(c, ms);
+  if (!where) return [];
+  const out = new Set<string>();
+  for (const st of where) for (const n of STATE_NEIGHBORS[st] ?? []) if (!where.includes(n)) out.add(n);
+  return [...out];
+}
+
 export const WHEN_NAMES: Record<When, string> = { any: "Any time", day: "Daytime", dusk: "Dusk and dawn", evening: "Evenings (7–11pm)" };
+
+/** How likely each is to be the one at a spot: a common, a regional at home, and one just passing through (rare). */
+const COMMON_WEIGHT = 12;
+const REGIONAL_WEIGHT = 8;
+const PASSING_WEIGHT = 1;
+const PASSING_EVERY = 8;
 
 /** Spawns a spot gets: about a third of spots have something in a window. */
 const SPAWN_PER_MILLE = 350;
@@ -141,10 +182,18 @@ export type Spawn = { creature: Creature; spot: HuntSpot; window: number };
  * (regionals only show up in theirs). Legendaries take the spot nearest
  * their point.
  */
-export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: number, lon: number) => string | null, now = window * WINDOW_MS + WINDOW_MS / 2): Spawn[] {
+export function spawnsFor(
+  spots: HuntSpot[],
+  window: number,
+  stateOf: (lat: number, lon: number) => string | null,
+  now = window * WINDOW_MS + WINDOW_MS / 2,
+  /** With creatures not released yet (the test app, and the server checking a test app's catch). */
+  preview = false,
+): Spawn[] {
+  const pool = preview ? CREATURES : CREATURES.filter((c) => !c.preview);
   const out: Spawn[] = [];
   const legendAt = new Map<string, Creature>();
-  for (const creature of CREATURES) {
+  for (const creature of pool) {
     if (creature.tier !== "legendary" || !creature.point) continue;
     const [plat, plon] = creature.point;
     let best: HuntSpot | null = null;
@@ -161,6 +210,8 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
     legendAt.set(best[0], creature);
   }
+  // Where each creature is this window: its states (migrated or home), and where it strays or passes through.
+  const reach = new Map(pool.map((c) => [c.id, { where: statesNow(c, now), extra: new Set([...viaNow(c, now), ...straysNow(c, now)]) }]));
   for (const spot of spots) {
     const legend = legendAt.get(spot[0]);
     if (legend) {
@@ -171,15 +222,26 @@ export function spawnsFor(spots: HuntSpot[], window: number, stateOf: (lat: numb
     if (h % 1000 >= SPAWN_PER_MILLE) continue;
     const hour = sunHour(now, spot[4]);
     let state: string | null | undefined;
-    const fits = CREATURES.filter((c) => {
+    // Passing through on its way somewhere: it can turn up, but rarely.
+    const passing = new Set<string>();
+    const fits = pool.filter((c) => {
       if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
-      // Everywhere (commons, and the few regionals with no states), or only in its states.
-      if (!c.states) return true;
+      // Everywhere (commons, and the few regionals with no states), or only in its states (this month's, as it migrates).
+      const r = reach.get(c.id)!;
+      if (!r.where) return true;
       state ??= stateOf(spot[3], spot[4]);
-      return Boolean(state && c.states?.includes(state));
+      if (!state) return false;
+      if (r.where.includes(state)) return true;
+      // Passing through on its way, or straying over the line from a state next door: only now and then
+      // (one window in PASSING_EVERY at a spot), and even then a long shot.
+      if (r.extra.has(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
+        passing.add(c.id);
+        return true;
+      }
+      return false;
     });
     if (!fits.length) continue;
-    const weights = fits.map((c) => (c.tier === "regional" ? 4 : 6));
+    const weights = fits.map((c) => (passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT));
     let pick = hash(`${spot[0]}|${window}|pick`) % weights.reduce((a, b) => a + b, 0);
     let chosen = fits[0]!;
     for (let i = 0; i < fits.length; i++) {

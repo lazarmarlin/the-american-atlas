@@ -3,8 +3,8 @@
   "installCommand": "npm install --omit=dev --no-audit --no-fund",
   "git": {
     "deploymentEnabled": {
-      "test/**": false,
-      "data/**": false
+      "**": false,
+      "main": true
     }
   }
 }

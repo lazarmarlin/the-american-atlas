@@ -444,6 +444,71 @@ export function holeSquares(grid: Grid, mine: Set<number>, visited: Set<number>)
   return allSquares(grid).filter((i) => !visited.has(i) && neighbors(grid, i).filter((n) => mine.has(n)).length >= 3);
 }
 
+export type Side = "north" | "south" | "east" | "west";
+export const SIDES: Side[] = ["north", "south", "east", "west"];
+
+/** One side of the area's outline: the outermost square of each column (north, south) or row (east, west). */
+export function sideSquares(grid: Grid, side: Side): number[] {
+  const best = new Map<number, number>();
+  for (const i of allSquares(grid)) {
+    const [x, y] = xy(grid, i);
+    const key = side === "north" || side === "south" ? x : y;
+    const at = best.get(key);
+    if (at == null) {
+      best.set(key, i);
+      continue;
+    }
+    const [ax, ay] = xy(grid, at);
+    if ((side === "north" && y < ay) || (side === "south" && y > ay) || (side === "west" && x < ax) || (side === "east" && x > ax)) best.set(key, i);
+  }
+  return [...best.values()];
+}
+
+/** Which side of the area a set of squares is on (for saying so on the card). */
+export function sideOf(grid: Grid, squares: number[]): Side | null {
+  if (!squares.length) return null;
+  const pts = squares.map((i) => xy(grid, i));
+  const xs = pts.map(([x]) => x);
+  const ys = pts.map(([, y]) => y);
+  const spread = (v: number[]) => Math.max(...v) - Math.min(...v);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  // A north or south side runs across (many columns); east or west runs down.
+  if (spread(xs) >= spread(ys)) return mean(ys) < grid.h / 2 ? "north" : "south";
+  return mean(xs) < grid.w / 2 ? "west" : "east";
+}
+
+/** An empty square somewhere between `near` and `far` squares from `from` (any empty one if none is). */
+export function targetSquare(grid: Grid, from: number, visited: Set<number>, near: number, far: number, pick: () => number = Math.random): number | null {
+  const [fx, fy] = xy(grid, from);
+  const open = allSquares(grid).filter((i) => !visited.has(i));
+  if (!open.length) return null;
+  const ring = open.filter((i) => {
+    const [x, y] = xy(grid, i);
+    const d = Math.hypot(x - fx, y - fy);
+    return d >= near && d <= far;
+  });
+  const pool = ring.length ? ring : open;
+  return pool[Math.floor(pick() * pool.length)] ?? null;
+}
+
+/** Empty squares touching yours (up to `max`, closest to `from` first when you have none). */
+export function openNeighbors(grid: Grid, mine: Set<number>, visited: Set<number>, from: number | null): number[] {
+  const out = new Set<number>();
+  for (const n of mine) for (const m of neighbors(grid, n)) if (!visited.has(m)) out.add(m);
+  if (!out.size && from != null && inGrid(grid, from)) for (const m of [from, ...neighbors(grid, from)]) if (!visited.has(m)) out.add(m);
+  return [...out];
+}
+
+/** Whether a list of squares could be one trip, in order: each within `step` squares of the one before. */
+export function chainOk(grid: Grid, run: number[], step = 3) {
+  for (let k = 1; k < run.length; k++) {
+    const [ax, ay] = xy(grid, run[k - 1]);
+    const [bx, by] = xy(grid, run[k]);
+    if (Math.max(Math.abs(ax - bx), Math.abs(ay - by)) > step) return false;
+  }
+  return true;
+}
+
 /** Whether these squares, in order, are a straight run: each next to the one before, all in one row or column. */
 export function straightRun(grid: Grid, run: number[]) {
   if (run.length < 2) return false;
