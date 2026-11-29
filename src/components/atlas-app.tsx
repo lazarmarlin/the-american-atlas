@@ -35,6 +35,8 @@ import type { HuntMark } from "@/components/cryptid-hunt";
 const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
 import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
 import { FriendFaces } from "@/components/friend-faces";
+import { WikiCard, type WikiPlace } from "@/components/wiki-card";
+import { wikiWorthy } from "@/lib/wiki";
 import { ChatCamera } from "@/components/chat-camera";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { MessageBoard } from "@/components/friend-chat";
@@ -510,6 +512,8 @@ function AtlasShell() {
   }, [pendingSync]);
   const [passedNote, setPassedNote] = useState<string | null>(null);
   const [addedFlash, setAddedFlash] = useState<Mark | null>(null);
+  /** A spot's Wikipedia card, floating in the middle: when you get somewhere new (quiet: closes itself if there's no article), or from its page. */
+  const [wikiCard, setWikiCard] = useState<{ place: WikiPlace; quiet: boolean } | null>(null);
   const [pops, setPops] = useState<BadgeView[]>([]);
   const [packStamp, setPackStamp] = useState(0);
   const [tourOpen, setTourOpen] = useState(false);
@@ -982,6 +986,9 @@ function AtlasShell() {
       setPendingSync((await readVault()).pending);
       await noteTrip(clean.id);
       if (clean.category !== "county") void addCountyFor(clean, visitedOn);
+      // Got somewhere new (not a road, county, town or store): its Wikipedia card, unless you're driving.
+      if (wikiWorthy(clean.category) && clean.lat != null && !driving && document.visibilityState === "visible")
+        setWikiCard((cur) => cur ?? { place: { id: clean.id, name: clean.name, lat: clean.lat, lon: clean.lon, state: clean.state }, quiet: true });
       return true;
     } catch {
       setMarks((prev) => prev.filter((item) => item.id !== clean.id));
@@ -3751,8 +3758,10 @@ function AtlasShell() {
             onOpenPhoto={(id) => setViewing({ list: photos.filter((photo) => photo.poiId === focus.id), id })}
             onDeletePhoto={(id) => void removePlacePhoto(id)}
             onAddPhoto={(file) => addPlacePhoto(focus, file)}
+            onWiki={() => setWikiCard({ place: { id: focus.id, name: focus.name, lat: focus.lat, lon: focus.lon, state: focus.state }, quiet: false })}
           />
         ) : null}
+        {wikiCard ? <WikiCard place={wikiCard.place} quiet={wikiCard.quiet} onClose={() => setWikiCard(null)} /> : null}
         {/* The menu stays put under a card (hidden), so going back finds it as it was. */}
         <div className={cardOnly && focus ? "hidden" : "contents"}>
         <div className="sheet-handle">
@@ -5200,6 +5209,7 @@ function Detail({
   onDeletePhoto,
   onAddPhoto,
   onSend,
+  onWiki,
   solo = false,
   small = false,
   onShrink,
@@ -5223,6 +5233,8 @@ function Detail({
   onAddPhoto?: (file: File) => Promise<void>;
   /** Send this place to a friend or a trip chat. */
   onSend?: () => void;
+  /** Its Wikipedia article, in a card in the middle of the screen. */
+  onWiki?: () => void;
   solo?: boolean;
   /** Tucked down to the short card: its name, points and Add (with the chevrons, like the main menu). */
   small?: boolean;
@@ -5514,7 +5526,12 @@ function Detail({
       <div className={small ? "hidden" : ""}>
       {/* Wikipedia, Google Maps and Send: one row of buttons. */}
       <div className={"mt-3 grid gap-2 " + ([blurb?.url, true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url, true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
-        {blurb?.url ? (
+        {blurb?.url && onWiki ? (
+          <button type="button" onClick={onWiki} aria-label="Wikipedia" className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm">
+            <BookOpen className="size-4 shrink-0" aria-hidden />
+            Wikipedia
+          </button>
+        ) : blurb?.url ? (
           <a
             href={blurb.url}
             target="_blank"
