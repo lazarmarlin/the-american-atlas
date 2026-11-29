@@ -28,6 +28,8 @@ import {
 } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
+import { CryptidCamera } from "@/components/cryptid-camera";
+import { oddsText, saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { kvStore } from "@/lib/idb-kv";
 import type { HuntBag, HuntTile } from "@/lib/hunt";
 import {
@@ -475,8 +477,20 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const tooFast = fix?.mph != null && fix.mph > HUNT_MAX_MPH;
   const loading = Boolean(fix) && Object.keys(tiles).length === 0;
 
-  async function catchIt(target: { spawn: Spawn & { tile: string } } | { bait: string; lat: number; lon: number }) {
-    if (!fix || busy) return;
+  type CatchTarget = { spawn: Spawn & { tile: string } } | { bait: string; lat: number; lon: number };
+  /** The test app: the catch is a photo (the camera opens first). */
+  const [camera, setCamera] = useState<{ target: CatchTarget; creature: Creature } | null>(null);
+  /** Spots (and bait) where it bolted from the camera: gone until the next window. */
+  const [fled, setFled] = useState<Set<string>>(() => new Set());
+  const fledKey = (target: CatchTarget) => ("spawn" in target ? `${target.spawn.spot[0]}:${windowOf(Date.now())}` : `bait:${target.bait}`);
+  function startCatch(target: CatchTarget, creature: Creature | undefined) {
+    if (!TEST_APP || !creature) return void catchIt(target);
+    if (fled.has(fledKey(target))) return setNote("It's spooked. Another may turn up later.");
+    setCamera({ target, creature });
+  }
+
+  async function catchIt(target: CatchTarget, photo?: HuntPhoto): Promise<boolean> {
+    if (!fix || busy) return false;
     setBusy(true);
     setNote(null);
     try {
@@ -493,10 +507,13 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             });
       // The lab's next creature, in turn.
       if (spawn?.tile === "lab" && !labPick) setLabTurn((t) => t + 1);
+      if (photo) await saveHuntPhoto(specimen.id, photo);
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
+      return true;
     } catch (err) {
       setNote(err instanceof Error ? err.message : "It got away.");
+      return false;
     } finally {
       setBusy(false);
       // Gear used (or bait caught): what's left.
@@ -544,7 +561,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
                 <p className="text-[15px] font-medium">Something {sizeWord(here.creature)} near the {(HUNT_KIND_NAMES[here.spot[1]] ?? "spot").toLowerCase()}</p>
                 <p className="text-xs text-muted">{here.spot[2] || "Right here"}</p>
               </div>
-              <CatchButton busy={busy} need={needGear} missing={missingGear} onCatch={() => void catchIt({ spawn: here })} />
+              <CatchButton busy={busy} need={needGear} missing={missingGear} onCatch={() => startCatch({ spawn: here }, here.creature)} />
             </div>
           ) : null}
           {out && !tooFast ? (
@@ -569,7 +586,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
                 </p>
               </div>
               {baitCreature && baitHere ? (
-                <CatchButton busy={busy} need={baitNeed} missing={baitMissing} onCatch={() => void catchIt({ bait: out.id, lat: out.lat, lon: out.lon })} />
+                <CatchButton busy={busy} need={baitNeed} missing={baitMissing} onCatch={() => startCatch({ bait: out.id, lat: out.lat, lon: out.lon }, baitCreature)} />
               ) : null}
             </div>
           ) : null}
@@ -649,6 +666,22 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       </div>
       {drift ? <StrangeDrift glyph={drift} /> : null}
       {clipping ? <ClippingCard event={clipping} count={strange?.clippings.find((c) => c.id === clipping.id)?.count ?? 1} onClose={() => setClipping(null)} /> : null}
+      {camera ? (
+        <CryptidCamera
+          creature={camera.creature}
+          onClose={() => setCamera(null)}
+          onFled={() => {
+            setFled((cur) => new Set(cur).add(fledKey(camera.target)));
+            setCamera(null);
+          }}
+          onSnap={async (photo) => {
+            const ok = await catchIt(camera.target, photo);
+            // Caught, or the server said no (that note shows on the hunt card).
+            setCamera(null);
+            return ok;
+          }}
+        />
+      ) : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
         <BagSheet
@@ -951,15 +984,31 @@ const TIER_NAMES = { common: "Common", regional: "Regional legend", legendary: "
 /** The card that comes up when you catch one. */
 function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: () => void }) {
   useBackClose(onClose);
+  const photo = useHuntPhoto(specimen.id);
   const creature = creatureById.get(specimen.kind);
   if (!creature) return null;
   return createPortal(
     <div role="dialog" aria-label={creature.sacred ? `You encountered ${creature.name}` : `You caught a ${creature.name}`} className="fixed inset-0 z-[70] grid place-items-center bg-black/55 p-6" onClick={onClose}>
       <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border-4 bg-surface p-4 shadow-2xl" style={{ borderColor: creature.color }} onClick={(e) => e.stopPropagation()}>
         <p className="text-center text-xs font-semibold tracking-wide text-muted uppercase">{TIER_NAMES[creature.tier]}</p>
-        <div className="mx-auto mt-2 grid size-40 place-items-center rounded-2xl" style={{ background: `${creature.color}22` }}>
-          <CreatureArt creature={creature} size={140} albino={specimen.notable?.kind === "Albino"} />
-        </div>
+        {photo ? (
+          <figure className="mt-2">
+            <img src={photo.url} alt={`Your photo of the ${creature.name}`} className="mx-auto max-h-56 w-full rounded-xl object-cover" />
+            <figcaption className="mt-1.5 text-center text-xs text-muted">
+              {photo.clear ? (
+                <span className="font-semibold" style={{ color: creature.color }}>
+                  A clear photo! You had a {oddsText(photo.odds)} chance.
+                </span>
+              ) : (
+                <>Blurry, like all the best evidence. Clear-shot odds: {oddsText(photo.odds)}.</>
+              )}
+            </figcaption>
+          </figure>
+        ) : (
+          <div className="mx-auto mt-2 grid size-40 place-items-center rounded-2xl" style={{ background: `${creature.color}22` }}>
+            <CreatureArt creature={creature} size={140} albino={specimen.notable?.kind === "Albino"} />
+          </div>
+        )}
         <h2 className="mt-3 text-center font-serif text-2xl leading-tight">{specimen.notable ? `“${specimen.notable.nickname}”` : creature.name}</h2>
         {specimen.notable ? <p className="text-center text-sm font-medium" style={{ color: creature.color }}>{`${specimen.notable.kind} ${creature.name}`}</p> : null}
         {creature.sacred ? (
@@ -1273,7 +1322,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
             <ul className="mt-2 grid gap-1.5">
               {specimens.map((s, i) => (
                 <li key={s.id} className={"flex items-center gap-3 rounded-xl border p-2 " + (i === 0 ? "border-accent bg-accent/5" : "border-line")}>
-                  <CreatureArt creature={creature} size={36} albino={s.notable?.kind === "Albino"} />
+                  <SpecimenThumb specimen={s} creature={creature} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
                       {creature.sacred ? "Encounter" : s.notable ? `“${s.notable.nickname}” · ${s.notable.kind}` : [s.traits.size, s.traits.markings, s.traits.temperament].filter(Boolean).join(" · ")}
@@ -1288,6 +1337,22 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** A specimen's photo (with a mark for a clear one), or its drawing if it was caught before the camera. */
+function SpecimenThumb({ specimen, creature }: { specimen: Specimen; creature: Creature }) {
+  const photo = useHuntPhoto(specimen.id);
+  if (!photo) return <CreatureArt creature={creature} size={36} albino={specimen.notable?.kind === "Albino"} />;
+  return (
+    <span className="relative shrink-0">
+      <img src={photo.url} alt={photo.clear ? "Clear photo" : "Blurry photo"} className="size-12 rounded-lg object-cover" />
+      {photo.clear ? (
+        <span className="absolute -right-1 -bottom-1 rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink" title={`Clear photo (${oddsText(photo.odds)})`}>
+          CLEAR
+        </span>
+      ) : null}
+    </span>
   );
 }
 
