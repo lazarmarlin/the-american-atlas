@@ -2,9 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ScreenHeader } from "@/components/screen-header";
 import { createPortal } from "react-dom";
 import { useBackClose } from "@/lib/sheet-back";
-import { listFriends, type FriendRow } from "@/lib/friends";
-import { listGroups, type ChatGroup } from "@/lib/chat-groups";
-import { sendToThread, type Thread } from "@/lib/messages";
+import { SendToSheet } from "@/components/chat-send";
+import { sendToThread } from "@/lib/messages";
 import { tripTrack, type Trip, type TripCard } from "@/lib/trips";
 
 export type { TripCard };
@@ -234,55 +233,14 @@ export function TripRecap({
 }
 
 function SendTripSheet({ card, onClose }: { card: TripCard; onClose: () => void }) {
-  const [friends, setFriends] = useState<FriendRow[] | null>(null);
-  const [groups, setGroups] = useState<ChatGroup[]>([]);
-  const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void Promise.all([listFriends().catch(() => []), listGroups().catch(() => [])]).then(([f, g]) => {
-      setFriends(f);
-      setGroups(g);
-    });
-  }, []);
-  useBackClose(onClose);
-  async function send(thread: Thread, label: string) {
-    setBusy(true);
-    try {
-      await sendToThread({ data: { thread, id: `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, kind: "trip", trip: card } });
-      setNote(`Sent to ${label}.`);
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Couldn't send it.");
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-black/50" onClick={onClose}>
-      <div className="safe-bottom max-h-[70dvh] w-full overflow-y-auto rounded-t-2xl border-t border-line bg-surface px-4 pt-4" onClick={(event) => event.stopPropagation()}>
-        <p className="font-serif text-xl">Send the recap</p>
-        {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
-        {friends === null ? <p className="mt-2 text-sm text-muted">Loading…</p> : null}
-        {friends && !friends.length && !groups.length ? <p className="mt-2 text-sm text-muted">Add a friend first, then you can send them trips.</p> : null}
-        <ul className="mt-2 grid gap-2">
-          {groups.map((group) => (
-            <li key={group.id}>
-              <button type="button" disabled={busy} onClick={() => void send({ kind: "group", id: group.id }, group.name)} className="h-11 w-full rounded-lg border border-line px-3 text-left text-sm">
-                {group.name} <span className="text-faint">· trip chat</span>
-              </button>
-            </li>
-          ))}
-          {friends?.map((friend) => (
-            <li key={friend.id}>
-              <button type="button" disabled={busy} onClick={() => void send({ kind: "friend", id: friend.id }, friend.name)} className="h-11 w-full rounded-lg border border-line px-3 text-left text-sm">
-                {friend.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button type="button" onClick={onClose} className="mt-3 mb-1 h-11 w-full text-sm text-muted">
-          Done
-        </button>
-      </div>
-    </div>
+    <SendToSheet
+      label="Send the recap"
+      hint={card.states.length ? `Through ${card.states.join(", ")}.` : undefined}
+      onClose={onClose}
+      onSend={async (thread) => {
+        await sendToThread({ data: { thread, id: `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, kind: "trip", trip: card } });
+      }}
+    />
   );
 }

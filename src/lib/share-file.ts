@@ -16,3 +16,46 @@ export async function shareTextFile(filename: string, text: string, mime: string
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return "saved";
 }
+
+function blobToBase64(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error ?? new Error("Couldn't read the file"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** A file name that's safe on the phone's storage. */
+function safeName(name: string) {
+  return [...name].map((c) => (c.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(c) ? "_" : c)).join("").slice(0, 100) || "file";
+}
+
+/**
+ * A file someone sent in a chat: downloaded, unpacked if it was packed, then
+ * handed to the phone's share sheet (open it in another app or save it) on
+ * the app, or downloaded on the website.
+ */
+export async function openSentFile(link: string, name: string, type: string, gz: boolean): Promise<"shared" | "saved"> {
+  const res = await fetch(link);
+  if (!res.ok) throw new Error(res.status === 404 ? "That file is gone." : "Couldn't download it.");
+  let blob = await res.blob();
+  if (gz) {
+    const { unpackFile } = await import("@/lib/video-shrink");
+    blob = await unpackFile(blob, type);
+  } else if (type) blob = new Blob([blob], { type });
+  const filename = safeName(name);
+  if (nativeApp) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
+    const file = await Filesystem.writeFile({ path: filename, data: await blobToBase64(blob), directory: Directory.Cache });
+    await Share.share({ title: name, files: [file.uri], dialogTitle: `Open ${name}` });
+    return "shared";
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return "saved";
+}

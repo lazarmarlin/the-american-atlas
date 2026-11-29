@@ -84,13 +84,6 @@ export function noteStopFixes(fixes: Fix[]): FoundStop[] {
   return stops;
 }
 
-/** Where you've been sitting for 10+ minutes right now, if anywhere. */
-export function currentStop(): FoundStop | null {
-  const c = readJson<Cluster | null>(CLUSTER_KEY, null);
-  if (!c || c.end - c.start < MIN_STOP_MS || Date.now() - c.end > 6 * 3600_000) return null;
-  return { lat: c.lat, lon: c.lon, start: c.start, end: c.end };
-}
-
 /** A name for the spot: a place on the atlas right there, else the nearest town. */
 export async function labelStop(stop: FoundStop, states: StateInfo[]): Promise<{ label: string; state: string; poiId: string | null }> {
   try {
