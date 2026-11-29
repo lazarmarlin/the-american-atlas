@@ -37,6 +37,22 @@ export const SPOT_LOOKS: Record<string, { glyph: string; color: string }> = {
   volleyball: { glyph: "volleyball", color: PAINT.green },
   playground: { glyph: "playground", color: PAINT.green },
   field: { glyph: "field", color: PAINT.green },
+  cafe: { glyph: "togo", color: PAINT.yellow },
+  icecream: { glyph: "cone", color: PAINT.red },
+  books: { glyph: "books", color: PAINT.blue },
+  art: { glyph: "palette", color: PAINT.red },
+  fountain: { glyph: "fountain", color: PAINT.blue },
+  dogpark: { glyph: "bone", color: PAINT.green },
+  view: { glyph: "binoculars", color: PAINT.green },
+  picnic: { glyph: "basket", color: PAINT.green },
+  minigolf: { glyph: "golfflag", color: PAINT.green },
+  bowling: { glyph: "pin", color: PAINT.red },
+  arcade: { glyph: "joystick", color: PAINT.yellow },
+  thrift: { glyph: "tag", color: PAINT.yellow },
+  carwash: { glyph: "carwash", color: PAINT.blue },
+  pizza: { glyph: "pizza", color: PAINT.red },
+  donut: { glyph: "donut", color: PAINT.yellow },
+  bakery: { glyph: "bread", color: PAINT.yellow },
 };
 
 /** The superellipse ("squircle") a token is cut to, centered in a box. */
