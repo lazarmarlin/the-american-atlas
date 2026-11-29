@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ImportLogButton } from "@/components/import-log-button";
 import { Calendar, CalendarDays, CalendarRange, ChevronDown, CircleParking, Download, Map as MapIcon, MapPinned, X } from "lucide-react";
 import { localDay } from "@/lib/drive-log";
 import type { Mark } from "@/lib/marks";
@@ -213,8 +214,11 @@ export function StopsLog({
   onShowOnMap,
   onRemoveStop,
   onShareDay,
+  onImport,
 }: {
   marks: Mark[];
+  /** Bring back an exported travel log; resolves to what happened, in words. */
+  onImport?: (file: File) => Promise<string>;
   gpsStops?: GpsStop[];
   onOpen: (mark: Mark) => void;
   /** Show a group's spots on the map, under this label. */
@@ -327,6 +331,7 @@ export function StopsLog({
           Export
         </button>
       </div>
+      {onImport ? <ImportLogButton onImport={onImport} compact className="mt-2 flex flex-col items-end" /> : null}
       <p className="mt-2 px-1 text-xs text-muted">
         {counts(entries)} · {plural(states, "state", "states")}
       </p>

@@ -265,3 +265,32 @@ export async function searchStatePlaces(state: string, query: string, limit = 30
     .slice(0, limit)
     .map(({ place, category }) => ({ place, category }));
 }
+
+/**
+ * The place in a state with exactly this name (not roads), preferring ones whose kind fits and, among
+ * those, the nearest to `lat`/`lon`: the travel-log import finding a logged place again.
+ */
+export async function findStatePlace(
+  state: string,
+  name: string,
+  kindFits: (category: string, name: string) => boolean,
+  lat: number | null,
+  lon: number | null,
+): Promise<{ place: CatalogPlace; category: string } | null> {
+  const want = norm(name);
+  if (!want) return null;
+  const bundle = await stateBundle(state);
+  if (!bundle) return null;
+  const hits: { place: CatalogPlace; category: string; fits: boolean; far: number }[] = [];
+  for (const [category, rows] of Object.entries(bundle)) {
+    if (!Array.isArray(rows) || category === "road") continue;
+    for (const place of rows) {
+      if (norm(place.name) !== want) continue;
+      const far = lat != null && lon != null && place.lat != null && place.lon != null ? (place.lat - lat) ** 2 + ((place.lon - lon) * Math.cos((lat * Math.PI) / 180)) ** 2 : Infinity;
+      hits.push({ place, category, fits: kindFits(category, place.name), far });
+    }
+  }
+  hits.sort((a, b) => Number(b.fits) - Number(a.fits) || a.far - b.far);
+  const best = hits[0];
+  return best ? { place: best.place, category: best.category } : null;
+}

@@ -10,7 +10,7 @@ import { hasGateSessionMarker } from "@/lib/auth/gate-session-marker";
 import { useOfflinePack } from "@/lib/offline-pack";
 import { memoryReminders, setMemoryReminders } from "@/lib/memories";
 import { askBatteryUnrestricted, batteryUnrestricted, notificationStatus, openNotificationSettings } from "@/lib/power";
-import { nativeApp } from "@/lib/native";
+import { apiOrigin, nativeApp } from "@/lib/native";
 import type { SettingsPageId } from "@/lib/settings-route";
 import { requestTrackingPermission } from "@/lib/background-location";
 import { formatBytes, useOfflineMaps } from "@/lib/offline-maps";
@@ -908,7 +908,7 @@ function PushCard() {
       const text = err instanceof Error ? err.message : "";
       setNote(
         /fetch|network|load failed/i.test(text)
-          ? "The server didn't answer properly (it may have crashed, or still be deploying). Open traveltrack.grok.me/api/push-status in a browser to see how push stands on the server."
+          ? `The server didn't answer properly (it may have crashed, or still be deploying). Open ${(apiOrigin || window.location.origin).replace(/^https?:\/\//, "")}/api/push-status in a browser to see how push stands on the server.`
           : text || "Couldn't run the test.",
       );
     } finally {

@@ -82,9 +82,18 @@ const grokIssuer = env("GROK_AUTH_ISSUER") ?? GROK_ISSUER_DEFAULT;
 const grokClientId = env("GROK_AUTH_CLIENT_ID") ?? PREVIEW_CLIENT_ID;
 const grokClientSecret = env("GROK_AUTH_CLIENT_SECRET") ?? PREVIEW_CLIENT_SECRET;
 
+// The app's own Google sign-in key (Google Cloud → Credentials → OAuth client, type Web). When both
+// are set, Google sign-in goes straight to Google instead of through the broker; the provider id
+// stays "grok-google", so accounts and the phone flow are unchanged, and people already signed up
+// with Google are matched to their account by their (verified) Gmail address.
+// Redirect URI to register with Google: <BETTER_AUTH_URL>/api/auth/oauth2/callback/grok-google
+const googleClientId = env("GOOGLE_CLIENT_ID");
+const googleClientSecret = env("GOOGLE_CLIENT_SECRET");
+export const ownGoogle = Boolean(googleClientId && googleClientSecret);
+
 /** True when federated sign-in is active (real auth is enforced). */
 export const authConfigured =
-  !authDisabled && Boolean(grokClientId && grokClientSecret);
+  !authDisabled && (ownGoogle || Boolean(grokClientId && grokClientSecret));
 
 // This app's own Better Auth origin. When deployed the deployer injects the
 // public URL. In the sandbox live preview there's no fixed URL (each preview gets
@@ -152,7 +161,28 @@ export const SESSION_TOKEN_COOKIE = "__Host-grok-auth.session_token";
 
 // Built separately so the `betterAuth({...})` call stays easy to edit without
 // breaking brackets (models often trip on the conditional plugin spread).
-const grokOAuthPlugin = authConfigured
+const ownGooglePlugin = ownGoogle
+  ? genericOAuth({
+      config: [
+        {
+          providerId: "grok-google",
+          clientId: googleClientId as string,
+          clientSecret: googleClientSecret as string,
+          authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          userInfoUrl: "https://openidconnect.googleapis.com/v1/userinfo",
+          scopes: ["openid", "profile", "email"],
+          pkce: true,
+          // Always the account chooser, so people can pick or switch Google accounts.
+          authorizationUrlParams: { prompt: "select_account" },
+        },
+      ],
+    })
+  : null;
+
+const grokOAuthPlugin = ownGoogle
+  ? ownGooglePlugin
+  : authConfigured
   ? genericOAuth({
       config: GROK_PROVIDERS.map(({ providerId, idp }) => ({
         providerId,
