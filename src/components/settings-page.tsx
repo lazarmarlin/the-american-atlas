@@ -28,6 +28,7 @@ import { readLook, type ChatLook } from "@/lib/chat-look";
 import type { PhotoInfo } from "@/lib/photos";
 import { listGroups, type ChatGroup } from "@/lib/chat-groups";
 import { listFriends, type FriendRow } from "@/lib/friends";
+import { DEFAULT_REACTIONS, MAX_REACTIONS, isEmoji, markOf } from "@/lib/reaction-emoji";
 import { cachedFriends, cachedGroups } from "@/lib/chat-cache";
 import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
@@ -193,7 +194,12 @@ export function SettingsPage({
         </nav>
       ) : null}
 
-      {page === "chats" ? <ChatLooks meId={meId} /> : null}
+      {page === "chats" ? (
+        <>
+          <ReactionRow />
+          <ChatLooks meId={meId} />
+        </>
+      ) : null}
 
       {page === "account" ? (
       <>
@@ -1018,6 +1024,104 @@ function NotificationsSection() {
 }
 
 /** Pick a chat, then its bubble color and wallpaper. Both stay on this phone unless the wallpaper is shared. */
+/** A few to pick from; any emoji can be typed or pasted too. */
+const REACTION_IDEAS = ["😂", "🔥", "😮", "🎉", "👀", "🙏", "💯", "🤠", "😍", "🤔", "👏", "🫡", "🦬", "🌵", "⛰️", "🗺️", "🍔", "⛽"];
+
+/** Your reaction row in chats: add any emoji, tap one to take it out. Kept on your account. */
+function ReactionRow() {
+  const row = useSettings((state) => state.reactions);
+  const setReactions = useSettings((state) => state.setReactions);
+  const [typed, setTyped] = useState("");
+  const [why, setWhy] = useState<string | null>(null);
+  const has = (emoji: string) => row.some((item) => markOf(item) === markOf(emoji));
+  const full = row.length >= MAX_REACTIONS;
+  const add = (emoji: string) => {
+    const t = emoji.trim();
+    if (!t) return;
+    if (!isEmoji(t)) {
+      setWhy("That's not a single emoji.");
+      return;
+    }
+    if (has(t)) {
+      setWhy("Already in your row.");
+      return;
+    }
+    if (full) {
+      setWhy(`Up to ${MAX_REACTIONS}. Take one out first.`);
+      return;
+    }
+    setWhy(null);
+    setTyped("");
+    setReactions([...row, t]);
+  };
+  const isDefault = row.length === DEFAULT_REACTIONS.length && row.every((item, i) => item === DEFAULT_REACTIONS[i]);
+  return (
+    <section className="mt-8">
+      <h2 className="font-serif text-2xl">Reactions</h2>
+      <p className="mt-1 text-sm text-muted">The emoji you get when you hold a message. Tap one to take it out. Friends see whatever you react with.</p>
+      <ul className="mt-3 flex flex-wrap gap-2" aria-label="Your reactions">
+        {row.map((emoji) => (
+          <li key={emoji}>
+            <button
+              type="button"
+              aria-label={`Take out ${emoji}`}
+              disabled={row.length <= 1}
+              onClick={() => setReactions(row.filter((item) => item !== emoji))}
+              className="relative grid size-12 place-items-center rounded-full border border-line bg-surface text-2xl disabled:opacity-60"
+            >
+              {emoji}
+              {row.length > 1 ? <span className="absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-elevated text-[11px] text-muted">×</span> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-4 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          add(typed);
+        }}
+      >
+        <input
+          value={typed}
+          onChange={(event) => {
+            setWhy(null);
+            setTyped(event.target.value.slice(0, 16));
+          }}
+          placeholder="Type or paste an emoji"
+          aria-label="Add an emoji"
+          enterKeyHint="done"
+          disabled={full}
+          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-bg px-4 text-lg outline-none placeholder:text-base placeholder:text-faint focus:border-muted/60"
+        />
+        <button type="submit" disabled={full || !typed.trim()} className="h-11 shrink-0 rounded-full bg-ink px-5 text-[15px] font-semibold text-bg disabled:opacity-50">
+          Add
+        </button>
+      </form>
+      {why ? <p className="mt-2 text-sm text-accent">{why}</p> : null}
+      <p className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">Ideas</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {REACTION_IDEAS.filter((emoji) => !has(emoji)).map((emoji) => (
+          <button key={emoji} type="button" aria-label={`Add ${emoji}`} disabled={full} onClick={() => add(emoji)} className="grid size-10 place-items-center rounded-full bg-elevated text-xl disabled:opacity-40">
+            {emoji}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-faint">
+        {row.length} of {MAX_REACTIONS}
+        {isDefault ? null : (
+          <>
+            {" · "}
+            <button type="button" onClick={() => setReactions(DEFAULT_REACTIONS)} className="underline">
+              Back to the usual seven
+            </button>
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
+
 function ChatLooks({ meId }: { meId: string }) {
   const [friends, setFriends] = useState<FriendRow[] | null>(null);
   const [groups, setGroups] = useState<ChatGroup[] | null>(null);

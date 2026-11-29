@@ -1,6 +1,6 @@
 import { nativeApp } from "@/lib/native";
 
-export type TrackPermission = "always" | "while-using" | "denied";
+type TrackPermission = "always" | "while-using" | "denied";
 
 /** Asks the phone app for location, including with the screen off. The website skips this. */
 export async function requestTrackingPermission(): Promise<TrackPermission> {

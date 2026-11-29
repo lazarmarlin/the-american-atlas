@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { deleteMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type ReactionMark, type Thread } from "@/lib/messages";
-import { StateTiles, TILE_NAMES } from "@/components/state-tiles";
+import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
+import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
+import { StateTiles } from "@/components/state-tiles";
+import { TILE_NAMES } from "@/lib/state-tiles";
 import { loadMeta } from "@/lib/atlas-model";
 import { milesBetween, readDeviceLocation, type Fix } from "@/lib/nearby";
 import { readGps } from "@/lib/photo-file";
@@ -12,23 +14,27 @@ import { categoryName } from "@/lib/place-kinds";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 import { nameHere } from "@/lib/here";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
-import { cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread } from "@/lib/chat-cache";
+import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
 import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-trail";
 import { useSettings } from "@/lib/atlas-settings";
 import { trailCard } from "@/lib/trail-card";
-import { Clock, Copy, Download, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
-import { TripSketch, tripDates } from "@/components/trip-recap";
+import { Clock, Copy, Download, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
+import { TripSketch } from "@/components/trip-recap";
+import { tripDates } from "@/lib/trips";
 import { Images, ImageIcon, Settings } from "lucide-react";
-import { WallpaperScreen, wallpaperFor } from "@/components/chat-wallpaper";
-import { ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { WallpaperScreen } from "@/components/chat-wallpaper";
+import { wallpaperFor } from "@/lib/wallpaper";
+import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
 import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
-import { BoardKindIcon, KIND_LOOK } from "@/components/board-ui";
-import { ChatLookScreen, applyShared } from "@/components/chat-look";
+import { BoardKindIcon } from "@/components/board-ui";
+import { KIND_LOOK } from "@/lib/board-look";
+import { ChatLookScreen } from "@/components/chat-look";
+import { applyShared } from "@/lib/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
 import { loadTheme } from "@/lib/chat-theme";
 import { SharedInChat } from "@/components/chat-shared";
@@ -79,14 +85,14 @@ function blurb(row: ChatMessage) {
   return row.body;
 }
 
-const MARKS: [ReactionMark, string][] = [
-  ["up", "👍"],
-  ["heart", "❤️"],
-  ["pin", "📌"],
-  ["wave", "👋"],
-  ["been", "🏕️"],
-  ["car", "🚗"],
-];
+/** The reactions on a message, built-ins first: [stored mark, emoji, count]. */
+function reactionList(reactions: ChatMessage["reactions"]): [string, string, number][] {
+  if (!reactions) return [];
+  const out: [string, string, number][] = [];
+  for (const [mark, glyph] of FIXED_MARKS) if (reactions[mark]) out.push([mark, glyph, reactions[mark]]);
+  for (const [emoji, n] of Object.entries(reactions.more ?? {})) if (n > 0) out.push([emoji, emoji, n]);
+  return out;
+}
 
 function linkParts(text: string) {
   return text.split(/(https?:\/\/\S+)/g).map((part, index) =>
@@ -101,6 +107,47 @@ function linkParts(text: string) {
 }
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+/** Messages drawn at once; more as you scroll back (the rest wait on the phone, not on screen). */
+const SHOW_STEP = 120;
+
+/** Message a comes before message b (the server's order: time, then id). */
+const earlier = (a: ChatMessage, b: ChatMessage) => a.at < b.at || (a.at === b.at && a.id < b.id);
+
+/**
+ * The newest page from the server, with the older messages already on the phone in front of it.
+ * `whole`: the page is the whole conversation, so anything else on the phone was deleted.
+ */
+function withOlder(prev: ChatMessage[], recent: ChatMessage[], whole: boolean): ChatMessage[] {
+  if (whole || !recent.length) return recent;
+  const first = recent[0];
+  const have = new Set(recent.map((row) => row.id));
+  const older = prev.filter((row) => !have.has(row.id) && earlier(row, first));
+  // One pin per chat: a pin in the newest page wins over an older one remembered.
+  const pinnedNow = recent.some((row) => row.pinned);
+  return [...(pinnedNow ? older.map((row) => (row.pinned ? { ...row, pinned: false } : row)) : older), ...recent];
+}
+
+/**
+ * An older page from the server put in place: messages from `page[0]` up to `upTo` (exclusive) are
+ * now exactly the page (fresh reactions/edits, deleted ones gone); everything else stays. Thumbs the
+ * phone already had are kept when the server left them out.
+ */
+function withPage(cur: ChatMessage[], page: ChatMessage[], upTo: ChatMessage | null, toStart: boolean): ChatMessage[] {
+  const thumbs = new Map(cur.filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
+  const fresh = page.map((row) => (row.thumb ? row : { ...row, thumb: thumbs.get(row.id) ?? "" }));
+  const from = page[0];
+  const inRange = (row: ChatMessage) => (upTo ? earlier(row, upTo) : true) && (toStart || !from || !earlier(row, from));
+  const ids = new Set(page.map((row) => row.id));
+  const rest = cur.filter((row) => !ids.has(row.id) && !inRange(row));
+  return [...fresh, ...rest].sort((a, b) => (earlier(a, b) ? -1 : earlier(b, a) ? 1 : 0));
+}
+
+/** What's worth saving again: count, ends, and the newest messages' state. */
+function cacheSig(rows: ChatMessage[]) {
+  const tail = rows.slice(-PAGE_SIZE).map((row) => [row.id, row.body, row.edited, row.pinned, row.read, row.reactions, row.poll?.votes, row.thumb ? 1 : 0]);
+  return `${rows.length}|${rows[0]?.id}|${JSON.stringify(tail)}`;
+}
 
 /** Search your places by name ("adams wi" narrows by state). */
 function searchPlaces(places: ChatPlaceOption[], query: string) {
@@ -175,6 +222,7 @@ export function ChatThread({
   const [cameraOpen, setCameraOpen] = useState(false);
   const markerIcon = useSettings((state) => state.markerIcon);
   const markerColor = useSettings((state) => state.markerColor);
+  const reactionRow = useSettings((state) => state.reactions);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [query, setQuery] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -224,15 +272,117 @@ export function ChatThread({
   const recordStarted = useRef(0);
   const [recording, setRecording] = useState(false);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  /** Whether you're at (or near) the newest message, and a new one came in while you weren't. */
+  const atBottom = useRef(true);
+  const [unseen, setUnseen] = useState(false);
+  /** Your text message being edited in the message box (and what the box held before). */
+  const [editing, setEditing] = useState<{ row: ChatMessage; before: string } | null>(null);
+  /** Swipe right on a message and hold a moment to reply to it. */
+  const swipeRef = useRef<{ row: ChatMessage; x: number; y: number; on: boolean; armed: boolean; timer: number } | null>(null);
+  const [swipe, setSwipe] = useState<{ id: string; dx: number; armed: boolean } | null>(null);
   /** The menu was opened by holding (not right-click): it waits for the finger to lift. */
   const menuHeld = useRef(false);
   const group = thread.kind === "group";
   const threadKey = `${thread.kind}:${thread.id}`;
+  const threadKeyRef = useRef(threadKey);
+  threadKeyRef.current = threadKey;
 
   /** Messages being sent right now: kept on screen even if a check comes back without them yet. */
   const sending = useRef(new Set<string>());
   const rowsRef = useRef<ChatMessage[] | null>(null);
   rowsRef.current = rows;
+  /** How many of the newest messages are drawn. */
+  const [shownCount, setShownCount] = useState(SHOW_STEP);
+  /** Older history: the oldest message checked against the server so far, and whether that's the start. */
+  const checkedFrom = useRef<ChatMessage | null>(null);
+  const atStart = useRef(false);
+  const olderBusy = useRef<Promise<void> | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  /** Keeps the screen still while older messages are drawn above. */
+  const keepPlace = useRef<{ height: number; top: number } | null>(null);
+  const savedSig = useRef("");
+  const saveTimer = useRef(0);
+  /** Save the conversation on the phone (at most every few seconds, and only if it changed). */
+  function saveSoon() {
+    if (saveTimer.current) return;
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = 0;
+      const list = rowsRef.current;
+      if (!list) return;
+      const sig = cacheSig(list);
+      if (sig === savedSig.current) return;
+      savedSig.current = sig;
+      void cacheThread(meId, thread, list.filter((row) => !sending.current.has(row.id)));
+    }, 2500);
+  }
+  /** The page before the oldest message checked so far: new history, or a fresh look at what's saved. */
+  function loadOlder(): Promise<void> {
+    if (olderBusy.current) return olderBusy.current;
+    const upTo = checkedFrom.current;
+    if (atStart.current || !upTo) return Promise.resolve();
+    const key = threadKey;
+    setLoadingOlder(true);
+    const list = rowsRef.current ?? [];
+    // Pictures for saved messages from here back: already on the phone.
+    const have = list.filter((row) => row.thumb && earlier(row, upTo)).slice(-500).map((row) => row.id);
+    const job = listThread({ data: { thread, before: upTo.id, have, media: true } })
+      .then((page) => {
+        if (key !== threadKeyRef.current) return;
+        const toStart = page.length < PAGE_SIZE;
+        const cur = rowsRef.current ?? [];
+        // Everything here was already saved, unchanged: the rest of what's saved is good too.
+        const before = cur.filter((row) => earlier(row, upTo) && (!page[0] || !earlier(row, page[0])));
+        const same =
+          !toStart &&
+          before.length === page.length &&
+          page.every((row) => {
+            const old = cur.find((item) => item.id === row.id);
+            return old && old.body === row.body && JSON.stringify(old.reactions) === JSON.stringify(row.reactions);
+          });
+        setRows((now) => {
+          const merged = withPage(now ?? [], page, upTo, toStart);
+          rowsRef.current = merged;
+          if (merged.length >= THREAD_CACHE_MAX) atStart.current = true;
+          return merged;
+        });
+        checkedFrom.current = page[0] ?? upTo;
+        if (toStart) atStart.current = true;
+        else if (same && cur.some((row) => earlier(row, page[0]))) {
+          // Jump to the oldest saved message and keep going from there (anything older than it is new).
+          checkedFrom.current = cur.find((row) => !sending.current.has(row.id)) ?? page[0];
+        }
+        saveSoon();
+      })
+      .catch(() => {})
+      .finally(() => {
+        olderBusy.current = null;
+        setLoadingOlder(false);
+      });
+    olderBusy.current = job;
+    return job;
+  }
+  /** Draw more of the older messages (fetching them first if they aren't on the phone yet). */
+  async function showOlder() {
+    const list = rowsRef.current;
+    if (!list) return;
+    if (list.length <= shownCount) {
+      if (atStart.current) return;
+      await loadOlder();
+    }
+    const node = scroller.current;
+    if (node) keepPlace.current = { height: node.scrollHeight, top: node.scrollTop };
+    setShownCount((n) => n + SHOW_STEP);
+  }
+  /** Make sure a message is drawn (to jump to it). */
+  function reveal(id: string | undefined) {
+    const list = rowsRef.current;
+    if (!id || !list) return;
+    const index = list.findIndex((row) => row.id === id);
+    if (index < 0) return;
+    const need = list.length - index + 20;
+    if (need > shownCount) setShownCount(need);
+    window.requestAnimationFrame(() => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" }));
+  }
   const pullNow = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -250,7 +400,9 @@ export function ChatThread({
       }
       inFlight = true;
       const known = new Map((rowsRef.current ?? []).filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
-      listThread({ data: { thread, have: [...known.keys()], media: true } })
+      // Only the newest messages come back, so only their pictures need mentioning.
+      const recentHave = (rowsRef.current ?? []).slice(-PAGE_SIZE * 2).filter((row) => row.thumb).map((row) => row.id);
+      listThread({ data: { thread, have: recentHave, media: true } })
         .then((fresh) => {
           if (dead) return;
           shown = true;
@@ -261,10 +413,17 @@ export function ChatThread({
             // On the server now: no longer needs keeping by hand.
             for (const id of have) sending.current.delete(id);
             const pending = (cur ?? []).filter((row) => sending.current.has(row.id) && !have.has(row.id));
-            const merged = pending.length ? [...next, ...pending].sort((a, b) => a.at - b.at) : next;
-            void cacheThread(meId, thread, merged);
+            const whole = fresh.length < PAGE_SIZE;
+            if (whole) atStart.current = true;
+            // Older history checks start from the oldest message in this page.
+            if (!checkedFrom.current) checkedFrom.current = next[0] ?? null;
+            const base = withOlder((cur ?? []).filter((row) => !sending.current.has(row.id)), next, whole);
+            const merged = pending.length ? [...base, ...pending].sort((a, b) => a.at - b.at) : base;
+            rowsRef.current = merged;
             return merged;
           });
+          saveSoon();
+          if (!filling) void fillHistory();
           if (offline) setNote(null);
           offline = false;
           void useChat.getState().refresh();
@@ -287,12 +446,36 @@ export function ChatThread({
           }
         });
     };
+    // Save the whole conversation on the phone: older pages, a few at a time, while the chat is open.
+    let filling = false;
+    const fillHistory = async () => {
+      filling = true;
+      for (let pages = 0; pages < THREAD_CACHE_MAX / PAGE_SIZE && !dead && !atStart.current; pages++) {
+        if (document.visibilityState !== "visible") break;
+        const at = checkedFrom.current?.id;
+        await loadOlder();
+        if (dead || checkedFrom.current?.id === at) break;
+        await new Promise((r) => window.setTimeout(r, 250));
+      }
+      filling = false;
+    };
     pullNow.current = pull;
     setRows(null);
+    rowsRef.current = null;
+    checkedFrom.current = null;
+    atStart.current = false;
+    savedSig.current = "";
+    setShownCount(SHOW_STEP);
     // Saved messages first, so the chat opens straight away (and with no signal).
     void cachedThread(meId, thread).then((saved) => {
       if (dead || !saved?.length) return;
-      setRows((cur) => cur ?? saved);
+      savedSig.current = cacheSig(saved);
+      // The server answered first: put the saved older messages in front of what it sent.
+      setRows((cur) => {
+        const next = cur ? (atStart.current ? cur : withOlder(saved, cur, false)) : saved;
+        rowsRef.current = next;
+        return next;
+      });
       if (!shown) {
         shown = true;
         if (offline) setNote("No connection. Showing saved messages.");
@@ -316,15 +499,36 @@ export function ChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadKey]);
 
+  // A new message at the bottom (yours, or theirs while you're at the bottom): scroll to it.
+  // Theirs while you're reading further up: a "New message" button instead.
+  const lastId = rows?.at(-1)?.id ?? null;
+  const lastFrom = rows?.at(-1)?.fromId ?? null;
+  const shownLast = useRef<string | null>(null);
   useEffect(() => {
     const node = scroller.current;
-    if (!node || focusId) return;
-    node.scrollTop = node.scrollHeight;
-  }, [rows?.length, focusId]);
+    if (!node || focusId || !lastId) return;
+    const first = shownLast.current == null;
+    if (shownLast.current === lastId) return;
+    shownLast.current = lastId;
+    if (first || lastFrom === meId || atBottom.current) {
+      node.scrollTo({ top: node.scrollHeight, behavior: first ? "auto" : "smooth" });
+      setUnseen(false);
+    } else setUnseen(true);
+  }, [lastId, lastFrom, focusId, meId]);
   useEffect(() => {
     if (!focusId || !rows?.some((row) => row.id === focusId)) return;
-    document.getElementById(`chat-${focusId}`)?.scrollIntoView({ block: "center" });
+    reveal(focusId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, rows]);
+  // Older messages drawn above: keep what you were looking at in the same spot.
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    const keep = keepPlace.current;
+    if (!node || !keep) return;
+    keepPlace.current = null;
+    node.scrollTop = node.scrollHeight - keep.height + keep.top;
+  }, [shownCount]);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   // The keyboard opening shrinks the screen: keep the newest message in view.
   useEffect(() => {
     const vv = window.visualViewport;
@@ -377,6 +581,8 @@ export function ChatThread({
   // Messages still waiting to go out: shown in the chat (also after the app was closed).
   const waiting = useOutbox((state) => state.entries);
   const loaded = rows !== null;
+  const shownRows = rows ? rows.slice(-shownCount) : null;
+  const lastMineId = useMemo(() => (rows ? [...rows].reverse().find((item) => item.fromId === meId)?.id : undefined), [rows, meId]);
   const waitingHere = useMemo(() => new Map(waiting.filter((e) => e.thread.kind === thread.kind && e.thread.id === thread.id).map((e) => [e.id, e])), [waiting, thread.kind, thread.id]);
   useEffect(() => {
     if (!waitingHere.size) return;
@@ -400,7 +606,41 @@ export function ChatThread({
     pullNow.current();
   };
 
+  function startEdit(row: ChatMessage) {
+    setMenu(null);
+    setReplyTo(null);
+    setEditing({ row, before: draft });
+    setDraft(row.body);
+    window.setTimeout(() => {
+      const box = draftBox.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }, 50);
+  }
+  function cancelEdit() {
+    setDraft(editing?.before ?? "");
+    setEditing(null);
+  }
+  async function saveEdit() {
+    const target = editing;
+    const body = draft.trim();
+    if (!target || !body || busy) return;
+    setEditing(null);
+    setDraft(target.before);
+    if (body === target.row.body) return;
+    const patch = (text: string, edited: boolean) => setRows((cur) => cur?.map((row) => (row.id === target.row.id ? { ...row, body: text, edited } : row)) ?? cur);
+    patch(body, true);
+    try {
+      await editMessage({ data: { thread, id: target.row.id, body } });
+    } catch (err) {
+      patch(target.row.body, Boolean(target.row.edited));
+      setNote(err instanceof Error ? err.message : "Couldn't edit that.");
+    }
+  }
+
   async function sendText() {
+    if (editing) return saveEdit();
     const body = draft.trim();
     if (!body || busy) return;
     const kind = PHOTO_LINK.test(body) ? "link" : "text";
@@ -742,21 +982,23 @@ export function ChatThread({
     }
   }
 
-  async function react(message: ChatMessage, mark: ReactionMark) {
+  /** React with an emoji (or a stored mark), or take your reaction back. */
+  async function react(message: ChatMessage, emoji: string) {
     setMenu(null);
+    const mark = markOf(emoji);
+    if (!mark) return;
     setRows((prev) =>
       (prev ?? []).map((row) => {
         if (row.id !== message.id) return row;
         const current = row.reactions ?? emptyReactions();
         const on = current.mine.includes(mark);
-        return {
-          ...row,
-          reactions: {
-            ...current,
-            [mark]: Math.max(0, current[mark] + (on ? -1 : 1)),
-            mine: on ? current.mine.filter((item) => item !== mark) : [...current.mine, mark],
-          },
-        };
+        const step = on ? -1 : 1;
+        const mine = on ? current.mine.filter((item) => item !== mark) : [...current.mine, mark];
+        if (isFixedMark(mark)) return { ...row, reactions: { ...current, [mark]: Math.max(0, current[mark] + step), mine } };
+        const more = { ...(current.more ?? {}) };
+        more[mark] = Math.max(0, (more[mark] ?? 0) + step);
+        if (!more[mark]) delete more[mark];
+        return { ...row, reactions: { ...current, more, mine } };
       }),
     );
     try {
@@ -826,6 +1068,8 @@ export function ChatThread({
       .slice(0, 5);
   }, [picking, places]);
 
+  /** Past this far right (and held there a moment), letting go replies. */
+  const SWIPE_REPLY_PX = 56;
   function holdStart(message: ChatMessage, event: React.PointerEvent) {
     menuHeld.current = false;
     if (event.button !== 0) return;
@@ -835,14 +1079,56 @@ export function ChatThread({
       setMenu(message);
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
+    swipeRef.current = { row: message, x: event.clientX, y: event.clientY, on: false, armed: false, timer: 0 };
   }
   function holdMove(event: React.PointerEvent) {
     const p = press.current;
     if (p && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) holdEnd();
+    const sw = swipeRef.current;
+    if (!sw) return;
+    const dx = event.clientX - sw.x;
+    const dy = event.clientY - sw.y;
+    // A swipe is mostly sideways, to the right; anything else is a scroll.
+    if (!sw.on) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+        swipeRef.current = null;
+        return;
+      }
+      if (dx < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      sw.on = true;
+    }
+    const pull = Math.max(0, Math.min(90, dx));
+    if (pull >= SWIPE_REPLY_PX) {
+      // Held past the line for a moment: ready to reply.
+      if (!sw.armed && !sw.timer)
+        sw.timer = window.setTimeout(() => {
+          const cur = swipeRef.current;
+          if (!cur) return;
+          cur.armed = true;
+          navigator.vibrate?.(15);
+          setSwipe((s) => (s ? { ...s, armed: true } : s));
+        }, 250);
+    } else {
+      window.clearTimeout(sw.timer);
+      sw.timer = 0;
+      sw.armed = false;
+    }
+    setSwipe({ id: sw.row.id, dx: pull, armed: sw.armed });
   }
   function holdEnd() {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
+  }
+  /** The finger lifted: reply if the swipe was held past the line, and let the message slide back. */
+  function swipeEnd(reply: boolean) {
+    const sw = swipeRef.current;
+    swipeRef.current = null;
+    if (sw) window.clearTimeout(sw.timer);
+    if (reply && sw?.on && sw.armed) {
+      setReplyTo(sw.row);
+      draftBox.current?.focus();
+    }
+    setSwipe(null);
   }
 
   const veil = wallVeil(look.dim);
@@ -867,7 +1153,7 @@ export function ChatThread({
       {rows?.find((row) => row.pinned) ? (
         <button
           type="button"
-          onClick={() => document.getElementById(`chat-${rows.find((row) => row.pinned)?.id}`)?.scrollIntoView({ block: "center" })}
+          onClick={() => reveal(rows.find((row) => row.pinned)?.id)}
           className="mx-3 mt-2 flex h-11 items-center gap-2 rounded-lg border border-line px-3 text-left text-sm"
         >
           <Pin className="size-4 shrink-0 text-faint" />
@@ -886,28 +1172,62 @@ export function ChatThread({
           </span>
         </button>
       ) : null}
-      <div ref={scroller} className={"flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}>
+      <div
+        ref={scroller}
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
+          if (atBottom.current) setUnseen(false);
+          if (node.scrollTop < 400 && !keepPlace.current && !olderBusy.current && rows && (rows.length > shownCount || !atStart.current)) void showOlder();
+        }}
+        // A picture that finishes loading makes the list taller: stay at the newest message.
+        onLoadCapture={() => {
+          const node = scroller.current;
+          if (node && atBottom.current) node.scrollTop = node.scrollHeight;
+        }}
+        // Long-pressing a message opens our menu, never the system's copy / select / save-image menu.
+        onContextMenu={(event) => event.preventDefault()}
+        className={"chat-messages flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
+      >
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? (
           <p className="m-auto max-w-xs text-center text-sm text-muted">
             No messages yet. Say hi 👋
           </p>
         ) : null}
-        {rows?.map((row, index) => {
+        {rows && rows.length > 0 && (rows.length > shownCount || !atStart.current) ? (
+          <p className="py-2 text-center text-xs text-faint">{loadingOlder ? "Loading earlier messages…" : "Scroll up for earlier messages"}</p>
+        ) : null}
+        {shownRows?.map((row, index) => {
           const mine = row.fromId === meId;
-          const lastMine = [...rows].reverse().find((item) => item.fromId === meId)?.id === row.id;
-          const prev = rows[index - 1];
+          const lastMine = row.id === lastMineId;
+          const prev = index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1];
           // A date and time line when the day changes or after a 30-minute gap.
           const stamp = !prev || dayOf(prev.at) !== dayOf(row.at) || row.at - prev.at > 30 * 60 * 1000;
           return (
-            <div key={row.id} id={`chat-${row.id}`} className={"flex flex-col " + (mine ? "items-end" : "items-start")}>
+            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col " + (mine ? "items-end" : "items-start")}>
               {stamp ? <p className="my-1 w-full text-center text-[11px] text-faint">{stampText(row.at)}</p> : null}
               {group && !mine ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
+              {swipe?.id === row.id ? (
+                <span
+                  aria-hidden="true"
+                  className={"pointer-events-none absolute left-1 grid size-8 place-items-center rounded-full transition-colors " + (swipe.armed ? "bg-accent text-accent-ink" : "bg-elevated text-muted")}
+                  style={{ opacity: Math.min(1, swipe.dx / 56), top: "50%", marginTop: -16 }}
+                >
+                  <Reply className="size-4" />
+                </span>
+              ) : null}
               <div
                 onPointerDown={(event) => holdStart(row, event)}
                 onPointerMove={holdMove}
-                onPointerUp={holdEnd}
-                onPointerCancel={holdEnd}
+                onPointerUp={() => {
+                  holdEnd();
+                  swipeEnd(true);
+                }}
+                onPointerCancel={() => {
+                  holdEnd();
+                  swipeEnd(false);
+                }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.
@@ -920,7 +1240,13 @@ export function ChatThread({
                     ? "max-w-[78%] select-none " + textClass
                     : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
                 }
-                style={row.kind === "sticker" ? undefined : bubblePaint(mine, look)}
+                style={{
+                  ...(row.kind === "sticker" ? {} : bubblePaint(mine, look)),
+                  // Sliding right to reply (back with a little spring when let go).
+                  transform: swipe?.id === row.id ? `translateX(${swipe.dx}px)` : undefined,
+                  transition: swipe?.id === row.id ? "none" : "transform 180ms ease-out",
+                  touchAction: "pan-y",
+                }}
               >
                 {row.reply ? (
                   <p className="mb-1 truncate border-l-2 border-line pl-2 text-xs text-faint">
@@ -1082,20 +1408,19 @@ export function ChatThread({
                 {row.kind === "text" ? <p className="break-words">{linkParts(row.body)}</p> : null}
                 {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
               </div>
-              {row.reactions && MARKS.some(([mark]) => row.reactions?.[mark]) ? (
-                <div className="mt-0.5 flex gap-1 px-1">
-                  {MARKS.map(([mark, glyph]) =>
-                    row.reactions?.[mark] ? (
-                      <button
-                        key={mark}
-                        type="button"
-                        onClick={() => void react(row, mark)}
-                        className={"h-7 rounded-full border px-2 text-xs " + (row.reactions.mine.includes(mark) ? "border-ink bg-elevated" : "border-line")}
-                      >
-                        {glyph} {row.reactions[mark]}
-                      </button>
-                    ) : null,
-                  )}
+              {reactionList(row.reactions).length ? (
+                <div className={"mt-0.5 flex max-w-[85%] flex-wrap gap-1 px-1 " + (mine ? "justify-end" : "")}>
+                  {reactionList(row.reactions).map(([mark, glyph, n]) => (
+                    <button
+                      key={mark}
+                      type="button"
+                      aria-label={`${glyph} ${n}`}
+                      onClick={() => void react(row, mark)}
+                      className={"h-7 rounded-full border px-2 text-xs " + (row.reactions?.mine.includes(mark) ? "border-ink bg-elevated" : "border-line")}
+                    >
+                      {glyph} {n}
+                    </button>
+                  ))}
                 </div>
               ) : null}
               {waitingHere.get(row.id)?.state === "failed" ? (
@@ -1122,8 +1447,11 @@ export function ChatThread({
                 </span>
               ) : lastMine ? (
                 <span className="mt-0.5 px-1 text-[11px] text-faint">
+                  {row.edited ? "Edited · " : ""}
                   {row.read ? `Read${row.readAt ? ` ${timeText(row.readAt)}` : ""}` : `Sent ${timeText(row.at)}`}
                 </span>
+              ) : row.edited ? (
+                <span className="mt-0.5 px-1 text-[11px] text-faint">Edited</span>
               ) : null}
             </div>
           );
@@ -1169,6 +1497,32 @@ export function ChatThread({
         </div>
       ) : null}
       {note ? <p className="mt-2 px-3 text-sm text-muted">{note}</p> : null}
+      {unseen ? (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+              setUnseen(false);
+            }}
+            className="absolute -top-12 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-ink px-3.5 text-sm font-medium text-bg shadow-lg"
+          >
+            New message <ArrowDown className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      {editing ? (
+        <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+          <Pencil className="size-4 shrink-0 text-muted" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-faint">Editing your message</p>
+            <p className="truncate text-sm">{editing.row.body}</p>
+          </div>
+          <button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-11 w-11 place-items-center text-muted">
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
       {replyTo ? (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
           <div className="min-w-0 flex-1">
@@ -1184,7 +1538,7 @@ export function ChatThread({
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
       <form
-        className={"flex items-end gap-1 px-2 " + (fill ? "border-t border-line bg-surface pt-2 safe-bottom" : "mt-2")}
+        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2")}
         onSubmit={(event) => {
           event.preventDefault();
           void sendText();
@@ -1196,9 +1550,9 @@ export function ChatThread({
           aria-label="Send a photo or a place"
           disabled={busy}
           onClick={() => setAttach(true)}
-          className="grid h-11 w-10 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
+          className="grid h-10 w-9 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
         >
-          <Plus className="size-6" strokeWidth={1.75} />
+          <Plus className="size-5" strokeWidth={1.9} />
         </button>
         <input
           ref={videoInput}
@@ -1253,7 +1607,7 @@ export function ChatThread({
           }}
           placeholder="Message"
           enterKeyHint="send"
-          className={"block max-h-36 min-h-11 w-full resize-none overflow-y-auto rounded-[22px] border border-line bg-bg py-2.5 pl-4 pr-11 leading-snug text-ink outline-none placeholder:text-faint focus:border-muted/60 " + textClass}
+          className={"block max-h-36 min-h-10 w-full resize-none overflow-y-auto rounded-[20px] border border-line bg-bg py-2 pl-3.5 pr-10 leading-snug text-ink outline-none placeholder:text-faint focus:border-muted/60 " + textClass}
         />
           {/* Stickers, inside the box on the right. */}
           <button
@@ -1261,20 +1615,20 @@ export function ChatThread({
             aria-label="Stickers"
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => setStickersOpen(true)}
-            className="absolute right-0.5 bottom-0 grid size-11 place-items-center rounded-full text-muted active:text-ink"
+            className="absolute right-0 bottom-0 grid size-10 place-items-center rounded-full text-muted active:text-ink"
           >
-            <Sticker className="size-5" strokeWidth={1.9} />
+            <Sticker className="size-[18px]" strokeWidth={1.9} />
           </button>
         </div>
         {draft.trim() ? (
           <button
             type="submit"
-            aria-label="Send"
+            aria-label={editing ? "Save the edit" : "Send"}
             disabled={busy}
             onPointerDown={(event) => event.preventDefault()}
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
+            className="ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
           >
-            <ArrowUp className="size-5" strokeWidth={2.25} />
+            {editing ? <Check className="size-[18px]" strokeWidth={2.5} /> : <ArrowUp className="size-[18px]" strokeWidth={2.25} />}
           </button>
         ) : (
           <>
@@ -1283,9 +1637,9 @@ export function ChatThread({
             aria-label="Take a picture"
             disabled={busy || recording}
             onClick={() => setCameraOpen(true)}
-            className="grid size-11 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
+            className="grid h-10 w-9 shrink-0 place-items-center rounded-full text-muted active:bg-elevated"
           >
-            <Camera className="size-5" />
+            <Camera className="size-[18px]" />
           </button>
           <button
             type="button"
@@ -1294,9 +1648,9 @@ export function ChatThread({
             onPointerDown={(event) => void beginVoice(event)}
             onPointerUp={() => endVoice(true)}
             onPointerCancel={() => endVoice(false)}
-            className={"grid size-11 shrink-0 touch-none place-items-center rounded-full " + (recording ? "bg-accent/15 text-accent" : "text-muted active:bg-elevated")}
+            className={"grid h-10 w-9 shrink-0 touch-none place-items-center rounded-full " + (recording ? "bg-accent/15 text-accent" : "text-muted active:bg-elevated")}
           >
-            <Mic className="size-5" />
+            <Mic className="size-[18px]" />
           </button>
           </>
         )}
@@ -1514,12 +1868,24 @@ export function ChatThread({
             </div>
           </div>
           <div className="overflow-hidden rounded-xl border border-line">
-            <div className="grid grid-cols-6 border-b border-line">
-              {MARKS.map(([mark, glyph]) => (
-                <button key={mark} type="button" onClick={() => void react(menu, mark)} className="h-12 flex-1 text-lg">
-                  {glyph}
-                </button>
-              ))}
+            {/* Your reaction row (Settings → Chats), up to 7 a line. */}
+            <div className="grid border-b border-line" style={{ gridTemplateColumns: `repeat(${Math.min(7, reactionRow.length)}, minmax(0, 1fr))` }}>
+              {reactionRow.map((glyph) => {
+                const mark = markOf(glyph);
+                const on = Boolean(mark && menu.reactions?.mine.includes(mark));
+                return (
+                  <button
+                    key={glyph}
+                    type="button"
+                    aria-label={`React ${glyph}`}
+                    aria-pressed={on}
+                    onClick={() => void react(menu, glyph)}
+                    className={"h-12 text-lg " + (on ? "bg-elevated" : "")}
+                  >
+                    {glyph}
+                  </button>
+                );
+              })}
             </div>
             <MenuRow
               icon={<Reply className="size-[18px]" />}
@@ -1605,6 +1971,9 @@ export function ChatThread({
                   onOpenPlace(menu.place as ChatPlace);
                 }}
               />
+            ) : null}
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) ? (
+              <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "text" || menu.kind === "link" ? (
               <MenuRow
@@ -1865,7 +2234,7 @@ function bubblePaint(mine: boolean, look: ChatLook): CSSProperties | undefined {
   return { backgroundColor: painted, borderColor: painted };
 }
 
-export type ChatAction = { label: string; onClick: () => void; danger?: boolean };
+type ChatAction = { label: string; onClick: () => void; danger?: boolean };
 
 /**
  * A conversation on its own screen: a header with the name, the messages, and

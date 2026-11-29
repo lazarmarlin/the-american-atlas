@@ -63,7 +63,7 @@ export function tokenColor(name: string, fallback: string) {
   return value || fallback;
 }
 
-export function norm(value: string) {
+function norm(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 

@@ -17,7 +17,7 @@ import { pointsForVisit } from "@/lib/visits";
  * place was added.
  */
 
-export type StopGroup = "day" | "week" | "month" | "state";
+type StopGroup = "day" | "week" | "month" | "state";
 type Show = "all" | "places" | "stops";
 
 type Entry =

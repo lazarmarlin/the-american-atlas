@@ -11,6 +11,7 @@ import { thinLines, trackLines, trackMiles, waitingPoints } from "@/lib/trip-tra
 import { localDay } from "@/lib/drive-log";
 import { pointsForVisit } from "@/lib/visits";
 import type { Mark } from "@/lib/marks";
+import { tripDates } from "@/lib/trips";
 
 
 // ---------------------------------------------------------------- sketch
@@ -108,7 +109,7 @@ export function TripSketch({ lines, dots, height = 190 }: { lines: [number, numb
   );
 }
 
-export function TripStats({ card }: { card: TripCard }) {
+function TripStats({ card }: { card: TripCard }) {
   const stat = (n: string | number, label: string) => (
     <div className="rounded-lg border border-line px-2 py-2 text-center">
       <p className="font-serif text-xl leading-tight">{n}</p>
@@ -127,16 +128,8 @@ export function TripStats({ card }: { card: TripCard }) {
   );
 }
 
-export function tripDates(card: { from: string | null; to: string | null }) {
-  if (!card.from) return "";
-  const fmt = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  return card.to && card.to !== card.from ? `${fmt(card.from)} – ${fmt(card.to)}` : fmt(card.from);
-}
-
-// ---------------------------------------------------------------- recap
-
 /** Work out a trip's recap from its stops, your places, and its route. */
-export async function buildTripCard(trip: Trip, marks: Mark[]): Promise<TripCard> {
+async function buildTripCard(trip: Trip, marks: Mark[]): Promise<TripCard> {
   const track = [...(await tripTrack({ data: trip.id }).catch(() => [])), ...waitingPoints(trip.id)].sort((a, b) => a[2] - b[2]);
   const from = trip.startedAt ? localDay(trip.startedAt) : null;
   const to = from ? localDay(trip.endedAt ?? Date.now()) : null;

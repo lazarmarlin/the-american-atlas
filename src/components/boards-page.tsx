@@ -43,7 +43,8 @@ import { loadMeta } from "@/lib/atlas-model";
 import { readDeviceLocation } from "@/lib/nearby";
 import { stateAtPoint } from "@/lib/next-county";
 import { listFriends, type FriendRow } from "@/lib/friends";
-import { agoText, Bar, BoardKindIcon, dayCount, dayLabel, itemId, KIND_LOOK, Label, money, parseMoney, progressWords, todayDay } from "@/components/board-ui";
+import { Bar, BoardKindIcon, Label } from "@/components/board-ui";
+import { agoText, dayCount, dayLabel, itemId, KIND_LOOK, money, parseMoney, progressWords, todayDay } from "@/lib/board-look";
 import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
 
@@ -1038,7 +1039,7 @@ function jobsFor(board: BoardOpen, car: BoardCar | null) {
 type JobState = { tone: "ok" | "soon" | "over" | "unknown"; line: string; used: number };
 
 /** Where a job stands: by miles (from the odometer) or by time, whichever comes first. */
-export function jobState(item: BoardItem, odometer: number | null, now = Date.now()): JobState {
+function jobState(item: BoardItem, odometer: number | null, now = Date.now()): JobState {
   const milesLeft = item.everyMiles && item.lastMiles != null && odometer != null ? item.lastMiles + item.everyMiles - odometer : null;
   const due = item.everyMonths && item.lastDate ? Date.parse(`${item.lastDate}T12:00:00`) + item.everyMonths * 30.44 * 86_400_000 : null;
   const daysLeft = due != null ? Math.round((due - now) / 86_400_000) : null;
@@ -1415,7 +1416,7 @@ function CarAdd({ board, car, onAdd }: { board: BoardOpen; car: BoardCar; onAdd:
 /* ----------------------------------------------------------- split costs */
 
 /** Each person's balance in cents: + they're owed, − they owe. */
-export function balances(items: BoardItem[], people: string[]) {
+function balances(items: BoardItem[], people: string[]) {
   const out = new Map(people.map((id) => [id, 0]));
   for (const item of items) {
     if (!item.amount || !item.paidBy) continue;
@@ -1434,7 +1435,7 @@ export function balances(items: BoardItem[], people: string[]) {
 }
 
 /** The fewest payments that settle everyone up. */
-export function settleUp(balance: Map<string, number>) {
+function settleUp(balance: Map<string, number>) {
   const owe = [...balance].filter(([, v]) => v < 0).map(([id, v]) => ({ id, v: -v })).sort((a, b) => b.v - a.v);
   const owed = [...balance].filter(([, v]) => v > 0).map(([id, v]) => ({ id, v })).sort((a, b) => b.v - a.v);
   const out: { from: string; to: string; cents: number }[] = [];

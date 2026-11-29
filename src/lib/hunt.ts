@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
+  type Creature,
   DAILY_CAP,
   HUNT_MAX_MPH,
   SIGHT_FEET,
@@ -253,7 +254,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
       const miles = feetBetween(Number(last[0].lat), Number(last[0].lon), spot[3], spot[4]) / 5280;
       if (miles > 1 && miles / hours > 80) throw new Error("That's a long way from your last sighting in a short time.");
     }
-    const { traits, notable } = rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+    const { traits, notable } = traitsFor(creature);
     const id = `cs-${crypto.randomUUID()}`;
     const rows = await sql`
       insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable)
@@ -266,11 +267,50 @@ export const catchCryptid = createServerFn({ method: "POST" })
     return rowToSpecimen(rows[0] as Record<string, unknown>);
   });
 
+/** The creature art on R2 (hunt/art/index.json, kept a few minutes). */
+let artIndex: { at: number; index: Record<string, string> } | null = null;
+
+export type ArtLinks = Record<string, { v: string; full: string; thumb: string }>;
+
+/**
+ * Creature drawings: for each creature that has one, its version and signed links (good for two
+ * days). Phones keep each version they load, so they only ask for links to new or changed ones.
+ */
+export const huntArt = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async (): Promise<{ art: ArtLinks }> => {
+    const { filesOn, linkTo, readText } = await import("@/lib/files.server");
+    if (!filesOn()) return { art: {} };
+    if (!artIndex || Date.now() - artIndex.at > 5 * 60_000) {
+      const text = await readText("hunt/art/index.json").catch(() => null);
+      let index: Record<string, string> = {};
+      try {
+        index = text ? (JSON.parse(text) as Record<string, string>) : {};
+      } catch {
+        index = {};
+      }
+      artIndex = { at: Date.now(), index };
+    }
+    const art: ArtLinks = {};
+    for (const [id, v] of Object.entries(artIndex.index)) {
+      if (!creatureById.has(id) || !/^[a-f0-9]{12}$/.test(v)) continue;
+      const [full, thumb] = await Promise.all([linkTo(`hunt/art/${id}.${v}.webp`), linkTo(`hunt/art/${id}.${v}-t.webp`)]);
+      art[id] = { v, full, thumb };
+    }
+    return { art };
+  });
+
+/** Rolled traits, except for a sacred figure: met as it is, with no size, temper or nickname. */
+function traitsFor(creature: Creature | undefined) {
+  if (creature?.sacred) return { traits: { size: "", markings: "", temperament: "" }, notable: null };
+  return rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+}
+
 /** A lab catch (test app only): whatever creature was asked for, right where you are, marked as a test. */
 async function labCatch(userId: string, kind: string, lat: number, lon: number, county: string): Promise<Specimen> {
   const sql = await openSql();
   const { huntStateOf } = await import("@/lib/hunt-states");
-  const { traits, notable } = rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+  const { traits, notable } = traitsFor(creatureById.get(kind));
   const id = `cs-${crypto.randomUUID()}`;
   const rows = await sql`
     insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable, test)

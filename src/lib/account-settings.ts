@@ -4,6 +4,7 @@
  * somewhere new never starts tracking there. The location marker is saved
  * separately (src/lib/profile.ts).
  */
+import { cleanReactionRow } from "@/lib/reaction-emoji";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { BORDER_COLORS, GHOST_COLORS } from "@/lib/atlas-settings";
@@ -24,6 +25,8 @@ export type AccountSettings = {
   ghostHours?: number;
   ghostColor?: string;
   keepGhost?: boolean;
+  /** Your chat reaction row. */
+  reactions?: string[];
 };
 
 const BORDERS = new Set(BORDER_COLORS.map((color) => color.id));
@@ -39,7 +42,7 @@ function ghost(value: unknown) {
   return GHOSTS.has(color) ? color : null;
 }
 
-export function cleanAccountSettings(input: unknown): AccountSettings {
+function cleanAccountSettings(input: unknown): AccountSettings {
   if (!input || typeof input !== "object") return {};
   const row = input as Record<string, unknown>;
   const next: AccountSettings = {};
@@ -64,6 +67,7 @@ export function cleanAccountSettings(input: unknown): AccountSettings {
   if (ghostColor) next.ghostColor = ghostColor;
   const hours = Math.round(Number(row.ghostHours));
   if (Number.isFinite(hours)) next.ghostHours = Math.min(24, Math.max(1, hours));
+  if (Array.isArray(row.reactions)) next.reactions = cleanReactionRow(row.reactions);
   return next;
 }
 

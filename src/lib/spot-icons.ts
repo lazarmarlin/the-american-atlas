@@ -63,7 +63,7 @@ function shade(hex: string, k: number) {
 }
 
 /** One token, 64 × 64 (shown at half size: pixelRatio 2): a drawing in white on a color. Null off the browser. */
-export function drawToken(glyph: Glyph, color: string): ImageData | null {
+function drawToken(glyph: Glyph, color: string): ImageData | null {
   if (typeof document === "undefined") return null;
   const size = 64;
   const canvas = document.createElement("canvas");

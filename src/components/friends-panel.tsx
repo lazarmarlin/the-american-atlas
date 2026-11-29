@@ -168,7 +168,8 @@ export function FriendsPanel({
         void cachedGroups<ChatGroup>(meId).then((saved) => setGroups(saved ?? []));
       });
   }
-  useEffect(loadGroups, []);
+  // Again for another account (same device, different sign-in).
+  useEffect(loadGroups, [meId]);
   // Back closes an open group chat (and the new-chat form).
   useEffect(() => {
     if (!groupId && !making) return;
@@ -346,7 +347,7 @@ export function FriendsPanel({
     return () => {
       dead = true;
     };
-  }, [openId]);
+  }, [openId, meId]);
   // Back from a place someone sent: straight back into that conversation.
   useEffect(() => {
     if (!resume) return;

@@ -6,9 +6,9 @@ export type Visit = {
 };
 
 /** Share of the place's points each visit is worth. After the fifth, a visit is tracked and worth nothing. */
-export const VISIT_SHARES = [1, 0.85, 0.5, 0.25, 0.1];
+const VISIT_SHARES = [1, 0.85, 0.5, 0.25, 0.1];
 
-export function shareForVisit(index: number) {
+function shareForVisit(index: number) {
   return VISIT_SHARES[index] ?? 0;
 }
 

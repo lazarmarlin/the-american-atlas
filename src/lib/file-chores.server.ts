@@ -76,7 +76,7 @@ async function release(sql: Sql, name: string, patch: { cursor?: string | null; 
 const MOVE_AGAIN_MS = 6 * 3600 * 1000;
 
 /** Move up to a few inline files to R2 within the time budget. Returns how many moved. */
-export async function moveSome(sql: Sql, budgetMs: number, now = Date.now()): Promise<number> {
+async function moveSome(sql: Sql, budgetMs: number, now = Date.now()): Promise<number> {
   if (!filesOn()) return 0;
   const until = Date.now() + budgetMs;
   if (!(await due(sql, "move", MOVE_AGAIN_MS, now))) return 0;
@@ -116,7 +116,7 @@ const SWEEP_EVERY_MS = 7 * 24 * 3600 * 1000;
 const SWEEP_MIN_AGE_MS = 24 * 3600 * 1000;
 
 /** The weekly sweep, a page at a time: files no row points to are deleted. Returns how many. */
-export async function sweepSome(sql: Sql, budgetMs: number, now = Date.now()): Promise<number> {
+async function sweepSome(sql: Sql, budgetMs: number, now = Date.now()): Promise<number> {
   if (!filesOn()) return 0;
   const until = Date.now() + budgetMs;
   if (!(await due(sql, "sweep", SWEEP_EVERY_MS, now))) return 0;
@@ -132,8 +132,8 @@ export async function sweepSome(sql: Sql, budgetMs: number, now = Date.now()): P
   try {
     while (Date.now() < until) {
       const page = await listFiles(cursor, 200);
-      // Cryptid Hunt's area files are kept by their place, not by a row: never swept.
-      const old = page.keys.filter((k) => now - k.at >= SWEEP_MIN_AGE_MS && !k.key.startsWith("hunt/tiles/")).map((k) => REF + k.key);
+      // Cryptid Hunt's files (area spots, creature art) are kept by their place, not by a row: never swept.
+      const old = page.keys.filter((k) => now - k.at >= SWEEP_MIN_AGE_MS && !k.key.startsWith("hunt/")).map((k) => REF + k.key);
       if (old.length) {
         const used = await sql<{ image: string }>`
           select image from photos where image = any(${old})

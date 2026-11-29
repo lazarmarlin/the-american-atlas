@@ -12,7 +12,7 @@ import { sendToThread, type ChatMessage, type Thread } from "@/lib/messages";
 /** What sendToThread takes (checked on the server). */
 type SendData = { id: string; thread: Thread; kind: string; [field: string]: unknown };
 
-export type OutboxEntry = {
+type OutboxEntry = {
   id: string;
   thread: Thread;
   data: SendData;
@@ -29,8 +29,6 @@ type OutboxState = {
 };
 
 export const useOutbox = create<OutboxState>(() => ({ me: null, entries: [] }));
-
-const keyOf = (thread: Thread) => `${thread.kind}:${thread.id}`;
 
 function save() {
   const { me, entries } = useOutbox.getState();
@@ -59,7 +57,7 @@ let flushing = false;
 let again = false;
 
 /** Try to send everything waiting, oldest first. Stops at the first message that still can't go. */
-export async function flushOutbox() {
+async function flushOutbox() {
   if (flushing) {
     again = true;
     return;

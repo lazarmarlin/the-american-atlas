@@ -31,7 +31,7 @@ export type BoardKind =
   | "trivia"
   | "squares";
 export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares"];
-export type BoardCategory = "plan" | "money" | "car" | "play" | "memories";
+type BoardCategory = "plan" | "money" | "car" | "play" | "memories";
 /** Small extra facts on an item or a board (a game's score, a fill-up's gallons). */
 export type BoardMeta = Record<string, string | number | boolean | null>;
 export type BoardRole = "owner" | "edit" | "check";
@@ -147,7 +147,7 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "postcards", name: "Postcards", line: "Who to send one to, and who's had theirs.", cats: ["memories"] },
 ];
 
-export const BOARD_RE = /^bd-[a-z0-9]{8,24}$/;
+const BOARD_RE = /^bd-[a-z0-9]{8,24}$/;
 const ITEM_RE = /^bi-[a-z0-9]{6,16}$/;
 const USER_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const GROUP_RE = /^cg-[a-z0-9]{6,24}$/;
@@ -191,7 +191,7 @@ export function userTag(id: string) {
 const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 /** One line for the boards list. */
-export function boardSummary(kind: BoardKind, doc: BoardDoc): string | null {
+function boardSummary(kind: BoardKind, doc: BoardDoc): string | null {
   const items = doc.items;
   const players = new Set(items.map((item) => item.by).filter(Boolean)).size;
   switch (kind) {
@@ -239,7 +239,7 @@ export function boardSummary(kind: BoardKind, doc: BoardDoc): string | null {
   }
 }
 
-export function kindOf(value: unknown): BoardKind {
+function kindOf(value: unknown): BoardKind {
   return ALL_KINDS.includes(value as BoardKind) ? (value as BoardKind) : "todo";
 }
 
@@ -260,11 +260,11 @@ function day(value: unknown) {
 /** Games keep a row per player per square (bingo, the alphabet), so they get more room. */
 const MAX_ITEMS = 400;
 
-export function emptyDoc(): BoardDoc {
+function emptyDoc(): BoardDoc {
   return { start: null, end: null, items: [] };
 }
 
-export function cleanDoc(value: unknown): BoardDoc {
+function cleanDoc(value: unknown): BoardDoc {
   const row = (value ?? {}) as Record<string, unknown>;
   const items: BoardItem[] = [];
   for (const item of Array.isArray(row.items) ? row.items.slice(0, MAX_ITEMS) : []) {
@@ -331,7 +331,7 @@ export function cleanDoc(value: unknown): BoardDoc {
  * I didn't touch keeps the other person's version, items they added stay,
  * and items I removed go. My order wins for the items I have.
  */
-export function mergeDoc(base: BoardDoc, mine: BoardDoc, theirs: BoardDoc): BoardDoc {
+function mergeDoc(base: BoardDoc, mine: BoardDoc, theirs: BoardDoc): BoardDoc {
   const baseById = new Map(base.items.map((item) => [item.id, item]));
   const theirById = new Map(theirs.items.map((item) => [item.id, item]));
   const mineIds = new Set(mine.items.map((item) => item.id));
@@ -531,7 +531,7 @@ function prevDay(value: string) {
   return d.toISOString().slice(0, 10);
 }
 
-export function nextDay(value: string) {
+function nextDay(value: string) {
   const d = new Date(`${value}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
@@ -549,7 +549,7 @@ export function carOdometer(car: BoardCar | null, miles: Record<string, number> 
 }
 
 /** How many car jobs are due within 300 miles or 3 weeks. */
-export function carDue(doc: BoardDoc, miles: Record<string, number>, now = Date.now()) {
+function carDue(doc: BoardDoc, miles: Record<string, number>, now = Date.now()) {
   return doc.items.filter((item) => {
     const odometer = carOdometer(jobCar(doc, item), miles);
     const byMiles = item.everyMiles && odometer != null ? (item.lastMiles ?? 0) + item.everyMiles - odometer <= 300 : false;
@@ -562,7 +562,7 @@ export function carDue(doc: BoardDoc, miles: Record<string, number>, now = Date.
 }
 
 /** Split costs: cents spent, not counting payments between people. */
-export function spentOf(doc: BoardDoc) {
+function spentOf(doc: BoardDoc) {
   return doc.items.reduce((sum, item) => sum + (item.payment ? 0 : item.amount ?? 0), 0);
 }
 

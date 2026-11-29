@@ -346,7 +346,7 @@ function dotFeatures(items: Mark[]) {
 const EMPTY_SPOTS: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[] = [];
 const EMPTY_HUNT: { id: string; lat: number; lon: number; kind: "tracks" | "fresh"; feet: number }[] = [];
 
-export type MapPad = { top: number; left: number; right: number; bottom: number };
+type MapPad = { top: number; left: number; right: number; bottom: number };
 const NO_PAD: MapPad = { top: 0, left: 0, right: 0, bottom: 0 };
 
 export function AtlasMap({
@@ -1485,6 +1485,8 @@ export function AtlasMap({
       }
       prevCounties.current = visitedCounties;
     }
+    // ensureTowns / usaPadding are helpers remade every render: listing them would rerun this every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countiesReady, countyColor, marks, preview, ready, reservationColor, selected, showCounties, showParks, showReservations, showRoads, showTowns, stateAbbr, stateBorder, states, townColor, useIcons, visitedOnly, you]);
 
   useEffect(() => {
@@ -1887,6 +1889,8 @@ export function AtlasMap({
       propsRef.current.onView(map.getZoom(), null);
       map.fitBounds(USA, { padding: usaPadding(), duration: duration() });
     }
+    // ensureTowns / usaPadding are helpers remade every render: listing them would rerun this every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, selected, stateAbbr, states, you]);
 
   useEffect(() => {
@@ -2004,6 +2008,8 @@ export function AtlasMap({
     baseRef.current = null;
     applyFilters(map);
     map.fitBounds(USA, { padding: usaPadding(), duration: duration() });
+    // ensureTowns / usaPadding are helpers remade every render: listing them would rerun this every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeTick, ready]);
 
   useEffect(() => {
@@ -2021,6 +2027,8 @@ export function AtlasMap({
       map.setPaintProperty("town-outline", "line-color", color);
     }
     map.setFilter("town-outline", ["==", ["get", "geoid"], geoid]);
+    // ensureTowns / usaPadding are helpers remade every render: listing them would rerun this every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, preview, ready, selected]);
 
   useEffect(() => {

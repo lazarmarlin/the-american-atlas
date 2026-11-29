@@ -10,7 +10,7 @@ import { glyphFor } from "@/lib/glyphs";
 import { GlyphArt } from "@/components/glyph-art";
 
 
-export const CARD_COLORS: Record<CardColor, string> = {
+const CARD_COLORS: Record<CardColor, string> = {
   red: "#d64a3a",
   yellow: "#e3ad35",
   green: "#3f9a5c",

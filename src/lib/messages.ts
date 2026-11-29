@@ -4,6 +4,7 @@
  * someone adds it to the map themselves; it keeps where and when it was taken,
  * so the app can suggest the place.
  */
+import { isEmoji, markOf } from "@/lib/reaction-emoji";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { TripCard } from "@/lib/trips";
@@ -25,15 +26,18 @@ export type ChatPlace = {
   visited: boolean;
 };
 
-export type ReactionMark = "up" | "heart" | "pin" | "wave" | "been" | "car";
 export type ChatReaction = {
   up: number;
   heart: number;
+  cry: number;
   pin: number;
   wave: number;
   been: number;
   car: number;
-  mine: ReactionMark[];
+  /** Any other emoji people reacted with (from their own reaction rows), and how many. */
+  more?: Record<string, number>;
+  /** Yours: built-in names, or the emoji itself. */
+  mine: string[];
 };
 
 function readSticker(body: string): ChatSticker | null {
@@ -51,7 +55,7 @@ function readSticker(body: string): ChatSticker | null {
 }
 
 export function emptyReactions(): ChatReaction {
-  return { up: 0, heart: 0, pin: 0, wave: 0, been: 0, car: 0, mine: [] };
+  return { up: 0, heart: 0, cry: 0, pin: 0, wave: 0, been: 0, car: 0, more: {}, mine: [] };
 }
 
 export type ChatReply = { id: string; name: string; text: string };
@@ -122,6 +126,8 @@ export type ChatMessage = {
   reactions?: ChatReaction;
   /** Stuck to the top of this chat. */
   pinned?: boolean;
+  /** Changed by its sender after it was sent. */
+  edited?: boolean;
   /** True on a message you sent once everyone else in the chat has opened it. */
   read?: boolean;
   /** When they last opened the chat, if they've seen this message. */
@@ -168,7 +174,7 @@ function cleanMedia(kind: "video" | "file", value: unknown): ChatMedia {
   };
 }
 
-export function readMedia(body: string): ChatMedia | null {
+function readMedia(body: string): ChatMedia | null {
   try {
     const row = JSON.parse(body) as ChatMedia;
     return row && typeof row.name === "string" ? row : null;
@@ -365,7 +371,7 @@ type Row = {
   created_at: unknown;
 };
 
-const MARKS = ["up", "heart", "pin", "wave", "been", "car"] as const;
+const MARKS = ["up", "heart", "cry", "pin", "wave", "been", "car"] as const;
 type Mark = (typeof MARKS)[number];
 
 function quoteOf(kind: ChatMessage["kind"], body: string) {
@@ -520,41 +526,76 @@ function cleanDay(value: unknown): ChatDay {
   return { day, places, stops, trail };
 }
 
-async function listRows(sql: Sql, userId: string, thread: Thread): Promise<Row[]> {
+/** One page of a conversation, newest first: the latest messages, or (with `before`) the ones before that message. */
+export const PAGE_SIZE = 100;
+async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null): Promise<Row[]> {
   if (thread.kind === "group") {
-    return sql<Row>`
-      select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
-      from group_messages m
-      where group_id = ${thread.id}
-        and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
-      order by created_at desc
-      limit 100
-    `;
+    const anchor = before ? (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${before} and group_id = ${thread.id}`)[0] : null;
+    if (before && !anchor) return [];
+    return anchor
+      ? sql<Row>`
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+          from group_messages m
+          where group_id = ${thread.id}
+            and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
+            and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+          order by created_at desc, id desc
+          limit ${PAGE_SIZE}
+        `
+      : sql<Row>`
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+          from group_messages m
+          where group_id = ${thread.id}
+            and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+          order by created_at desc, id desc
+          limit ${PAGE_SIZE}
+        `;
   }
-  return sql<Row>`
-    select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
-    from messages m
-    where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
-      and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
-    order by created_at desc
-    limit 100
-  `;
+  const anchor = before
+    ? (
+        await sql<{ created_at: unknown }>`
+          select created_at from messages
+          where id = ${before} and ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+        `
+      )[0]
+    : null;
+  if (before && !anchor) return [];
+  return anchor
+    ? sql<Row>`
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+        from messages m
+        where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+          and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
+          and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+        order by created_at desc, id desc
+        limit ${PAGE_SIZE}
+      `
+    : sql<Row>`
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+        from messages m
+        where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+          and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+        order by created_at desc, id desc
+        limit ${PAGE_SIZE}
+      `;
 }
 
 /** The conversation, oldest first. Opening it marks it read. */
 export const listThread = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown };
+    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown; before?: unknown };
     // Photo messages whose preview the phone already has: their preview isn't sent again,
     // so checking for new messages every few seconds stays small.
     const have = Array.isArray(row.have) ? row.have.filter((id): id is string => typeof id === "string").slice(0, 500) : [];
     // An app that shows videos and files says so; older ones get a line of text for those.
-    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true };
+    // Older messages: the page before this one (scrolling back, or saving the whole chat on the phone).
+    const before = row.before == null ? null : parseMessageId(row.before);
+    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true, before };
   })
-  .handler(async ({ context, data: { thread, have, media } }): Promise<ChatMessage[]> => {
+  .handler(async ({ context, data: { thread, have, media, before } }): Promise<ChatMessage[]> => {
     const sql = await openThread(context.userId, thread);
-    const rows = (await listRows(sql, context.userId, thread)).reverse();
+    const rows = (await listRows(sql, context.userId, thread, before)).reverse();
     const names = await namesFor(sql, [...new Set(rows.map((row) => row.from_id))]);
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
@@ -608,6 +649,13 @@ export const listThread = createServerFn({ method: "POST" })
       }
       return { ...card, votes, voters, mine };
     };
+    const textIds = rows.filter((row) => row.kind === "text").map((row) => row.id);
+    const editedRows = textIds.length
+      ? thread.kind === "group"
+        ? await sql<{ id: string }>`select id from group_messages where id = any(${textIds}::text[]) and edited_at is not null`
+        : await sql<{ id: string }>`select id from messages where id = any(${textIds}::text[]) and edited_at is not null`
+      : [];
+    const editedIds = new Set(editedRows.map((row) => row.id));
     const pinRows = await sql<{ message_id: string }>`
       select message_id from thread_pins where thread = ${readKey(thread)}
     `;
@@ -626,6 +674,10 @@ export const listThread = createServerFn({ method: "POST" })
           const key = mark.mark as Mark;
           reactions[key] += 1;
           if (mark.user_id === context.userId) reactions.mine.push(key);
+        } else if (isEmoji(mark.mark)) {
+          const more = (reactions.more ??= {});
+          more[mark.mark] = (more[mark.mark] ?? 0) + 1;
+          if (mark.user_id === context.userId) reactions.mine.push(mark.mark);
         }
       }
       const source = row.reply_to ? byId.get(row.reply_to) : undefined;
@@ -660,6 +712,7 @@ export const listThread = createServerFn({ method: "POST" })
         reply,
         reactions,
         pinned: row.id === pinId,
+        edited: editedIds.has(row.id),
         read: row.from_id === context.userId && readThrough > 0 && at <= readThrough,
         readAt: row.from_id === context.userId && readThrough > 0 && at <= readThrough ? readThrough : null,
       };
@@ -953,13 +1006,41 @@ export const deleteMessage = createServerFn({ method: "POST" })
     return { removed: "you" as const };
   });
 
+/** Change the words of a text message you sent. */
+export const editMessage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const body = String(row.body ?? "").trim().slice(0, 500);
+    if (!body) throw new Error("Write something first.");
+    return { thread: parseThread(row.thread), id: parseMessageId(row.id), body };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await openThread(context.userId, data.thread);
+    const changed =
+      data.thread.kind === "group"
+        ? await sql<{ id: string }>`
+            update group_messages set body = ${data.body}, edited_at = now()
+            where id = ${data.id} and group_id = ${data.thread.id} and from_id = ${context.userId} and kind = 'text'
+            returning id
+          `
+        : await sql<{ id: string }>`
+            update messages set body = ${data.body}, edited_at = now()
+            where id = ${data.id} and from_id = ${context.userId} and kind = 'text'
+            returning id
+          `;
+    if (!changed.length) throw new Error("You can only edit your own messages.");
+    return { edited: true as const };
+  });
+
 export const toggleReaction = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    const mark = String(row.mark ?? "");
-    if (!MARKS.includes(mark as Mark)) throw new Error("Unknown reaction");
-    return { thread: parseThread(row.thread), id: parseMessageId(row.id), mark: mark as Mark };
+    // A built-in (by name or by its emoji) is stored by name; any other single emoji as itself.
+    const mark = markOf(String(row.mark ?? ""));
+    if (!mark) throw new Error("Unknown reaction");
+    return { thread: parseThread(row.thread), id: parseMessageId(row.id), mark };
   })
   .handler(async ({ context, data }) => {
     const sql = await openThread(context.userId, data.thread);
@@ -1137,7 +1218,7 @@ const preview = (kind: string, body: string) =>
 
 function reactionBody(mark: string, quote: string) {
   const line =
-    mark === "been" ? "Been here" : mark === "wave" ? "Waved" : mark === "car" ? "On the road" : mark === "heart" ? "Loved this" : mark === "pin" ? "Pinned this" : "Liked this";
+    mark === "been" ? "Been here" : mark === "wave" ? "Waved" : mark === "car" ? "On the road" : mark === "heart" ? "Loved this" : mark === "cry" ? "Cried at this" : mark === "pin" ? "Pinned this" : mark === "up" ? "Liked this" : `Reacted ${mark}`;
   return quote && quote !== "Voice note" ? `${line} · ${quote}` : line;
 }
 
@@ -1347,7 +1428,7 @@ export const listMessages = createServerFn({ method: "POST" })
   .validator((input: unknown) => parseThread({ kind: "friend", id: (input as { id?: unknown } | null)?.id }))
   .handler(async ({ context, data: thread }) => {
     const sql = await openThread(context.userId, thread);
-    const rows = (await listRows(sql, context.userId, thread)).reverse().filter((row) => row.kind !== "place");
+    const rows = (await listRows(sql, context.userId, thread, null)).reverse().filter((row) => row.kind !== "place");
     return rows.map((row) => ({
       id: row.id,
       fromId: row.from_id,
@@ -1358,7 +1439,6 @@ export const listMessages = createServerFn({ method: "POST" })
     }));
   });
 
-export const sendMessage = sendToThread;
 
 export const loadMessagePhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

@@ -17,7 +17,7 @@ export type RecordingTrip = { id: string; places: string[] } | null;
 
 export const tripFor = (trip: RecordingTrip, poiId: string) => (trip && trip.places.includes(poiId) ? trip.id : "");
 
-export type PhotoGps = { lat: number; lon: number; takenAt: number | null };
+type PhotoGps = { lat: number; lon: number; takenAt: number | null };
 
 const LIMITS: Record<string, number> = {
   county: 20,

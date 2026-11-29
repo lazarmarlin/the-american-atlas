@@ -1,7 +1,7 @@
 /** Capitals and nicknames, for state trivia in Drive mode. */
 import { STATE_NAMES } from "@/lib/state-names";
 
-export const STATE_FACTS: Record<string, { capital: string; nickname: string }> = {
+const STATE_FACTS: Record<string, { capital: string; nickname: string }> = {
   AL: { capital: "Montgomery", nickname: "the Yellowhammer State" },
   AK: { capital: "Juneau", nickname: "the Last Frontier" },
   AZ: { capital: "Phoenix", nickname: "the Grand Canyon State" },
@@ -54,7 +54,7 @@ export const STATE_FACTS: Record<string, { capital: string; nickname: string }> 
   WY: { capital: "Cheyenne", nickname: "the Equality State" },
 };
 
-export type TriviaQuestion = { q: string; answer: string; choices: string[]; state: string };
+type TriviaQuestion = { q: string; answer: string; choices: string[]; state: string };
 
 function shuffle<T>(list: T[]) {
   const out = list.slice();

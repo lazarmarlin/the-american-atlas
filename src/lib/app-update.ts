@@ -38,7 +38,7 @@ type UpdaterPlugin = {
 
 const Updater = registerPlugin<UpdaterPlugin>("ApkUpdater");
 
-export type UpdateInfo = { build: number; url: string; notes: string; size: number };
+type UpdateInfo = { build: number; url: string; notes: string; size: number };
 
 type State = {
   current: number | null;
