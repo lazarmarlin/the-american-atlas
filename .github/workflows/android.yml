@@ -12,7 +12,7 @@
 # Without it the app builds the same, with no push (it checks for messages
 # on its own instead).
 #
-# The phone talks to https://traveltrack.grok.me unless a repository variable
+# The phone talks to https://americanatlas.app unless a repository variable
 # API_ORIGIN is set (Settings → Secrets and variables → Actions → Variables).
 #
 # Test builds: a push to a test/… branch builds "Atlas Test", a separate app
@@ -62,7 +62,7 @@ jobs:
 
       - name: Build app assets
         env:
-          VITE_API_ORIGIN: ${{ vars.API_ORIGIN || 'https://traveltrack.grok.me' }}
+          VITE_API_ORIGIN: ${{ vars.API_ORIGIN || 'https://americanatlas.app' }}
           VITE_UPDATE_CHANNEL: ${{ startsWith(github.ref, 'refs/heads/test/') && 'test' || '' }}
         run: npm run build:app
 
