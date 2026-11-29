@@ -37,9 +37,10 @@ import {
   PICKUP_SECONDS,
   baitCallers,
   baitPick,
-  foodAt,
+  specialAt,
   gearFor,
   gearWords,
+  isIngredient,
   isLegendSpot,
   pickupDay,
   type BaitOut,
@@ -47,6 +48,7 @@ import {
   type Supply,
   type SupplyKind,
 } from "@/lib/hunt-supplies";
+import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
 const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
@@ -55,8 +57,8 @@ const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", 
 const KEEP_MS = 30 * 86_400_000;
 const HOLD_MS = 55_000;
 
-/** Where an area's spots are kept on R2. tiles2: with gear and bait places (an area kept before them is looked up again). */
-const TILE_DIR = "hunt/tiles2/";
+/** Where an area's spots are kept on R2. tiles3: with gear and ingredient places (an area kept before them is looked up again). */
+const TILE_DIR = "hunt/tiles3/";
 const tileKey = (tile: string) => `${TILE_DIR}${HUNT_TILE_ZOOM}/${tile}.json`;
 
 function readSpots(value: unknown): HuntSpot[] {
@@ -67,7 +69,7 @@ function readSpots(value: unknown): HuntSpot[] {
   );
 }
 
-const SUPPLY_KINDS: SupplyKind[] = [...GEAR_KINDS, "food"];
+const SUPPLY_KINDS: SupplyKind[] = [...GEAR_KINDS, ...INGREDIENTS];
 function readSupplies(value: unknown): Supply[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
@@ -337,6 +339,8 @@ async function catchChecks(sql: Sql, userId: string, creature: Creature, lat: nu
 const BAIT_ID_RE = /^cb-[0-9a-f-]{36}$/;
 const gearItem = (kind: GearKind) => `gear:${kind}`;
 const baitItem = (food: string) => `bait:${food}`;
+const ingItem = (kind: Ingredient) => `ing:${kind}`;
+const specItem = (special: string) => `spec:${special}`;
 
 /** Use up the gear a creature takes: all of it, or none (and say what's missing). */
 async function spendGear(sql: Sql, userId: string, creature: Creature): Promise<GearKind[]> {
@@ -408,7 +412,12 @@ async function activeBait(sql: Sql, userId: string): Promise<BaitRow | null> {
 
 export type HuntBag = {
   gear: Partial<Record<GearKind, number>>;
+  /** Ingredients for bait, local specialties (by name), and bait ready to set out (by food). */
+  ingredients: Partial<Record<Ingredient, number>>;
+  specials: Record<string, number>;
   bait: Record<string, number>;
+  /** Bait on the stove, and when it's ready. */
+  cooking: { food: string; readyAt: number } | null;
   out: BaitOut | null;
   /** Places you've picked up at today, and today (UTC days). */
   picked: string[];
@@ -418,18 +427,38 @@ export type HuntBag = {
 async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
   const now = Date.now();
   const day = pickupDay(now);
-  const [items, picks, out] = await Promise.all([
+  // Bait that's done cooking goes into the bag.
+  const done = await sql<{ food: string }>`
+    update cryptid_cooking set collected_at = now()
+    where user_id = ${userId} and collected_at is null and started_at <= now() - make_interval(secs => ${COOK_MS / 1000})
+    returning food
+  `;
+  for (const { food } of done) {
+    await sql`
+      insert into cryptid_bag (user_id, item, n) values (${userId}, ${baitItem(food)}, 1)
+      on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${BAIT_CAP})
+    `;
+  }
+  const [items, picks, out, stove] = await Promise.all([
     sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and n > 0`,
     sql<{ supply_id: string }>`select supply_id from cryptid_pickups where user_id = ${userId} and day = ${day} and done_at is not null`,
     activeBait(sql, userId),
+    sql<{ food: string; at: number }>`
+      select food, (extract(epoch from started_at) * 1000)::float8 as at from cryptid_cooking
+      where user_id = ${userId} and collected_at is null order by started_at desc limit 1
+    `,
   ]);
-  const gear: HuntBag["gear"] = {};
-  const bait: HuntBag["bait"] = {};
+  const bag: HuntBag = { gear: {}, ingredients: {}, specials: {}, bait: {}, cooking: null, out: out ? baitOut(out, now) : null, picked: picks.map((p) => p.supply_id), day };
   for (const { item, n } of items) {
-    if (item.startsWith("gear:")) gear[item.slice(5) as GearKind] = Number(n);
-    else if (item.startsWith("bait:")) bait[item.slice(5)] = Number(n);
+    const [kind, ...rest] = item.split(":");
+    const name = rest.join(":");
+    if (kind === "gear") bag.gear[name as GearKind] = Number(n);
+    else if (kind === "ing") bag.ingredients[name as Ingredient] = Number(n);
+    else if (kind === "spec") bag.specials[name] = Number(n);
+    else if (kind === "bait") bag.bait[name] = Number(n);
   }
-  return { gear, bait, out: out ? baitOut(out, now) : null, picked: picks.map((p) => p.supply_id), day };
+  if (stove[0]) bag.cooking = { food: stove[0].food, readyAt: Number(stove[0].at) + COOK_MS };
+  return bag;
 }
 
 /** What's in your bag, the bait you've got out, and where you've picked up today. */
@@ -448,8 +477,9 @@ function readWhere(row: Record<string, unknown>): Where {
 }
 
 /**
- * Pick up gear or bait: "start" when you get there, "finish" 20 seconds later (still there).
- * Each place gives you one thing a day: its gear, or (a food place) one of its region's foods.
+ * Pick up gear or ingredients: "start" when you get there, "finish" 20 seconds later (still there).
+ * Each place hands out once a day: its gear, or (a place to eat) its ingredient plus a local
+ * specialty for one of its region's foods.
  */
 export const pickUp = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -459,7 +489,7 @@ export const pickUp = createServerFn({ method: "POST" })
     if (!SPOT_RE.test(supply)) throw new Error("Unknown place");
     return { ...readWhere(row), supply, phase: row.phase === "finish" ? ("finish" as const) : ("start" as const) };
   })
-  .handler(async ({ context, data }): Promise<{ startedAt?: number; item?: string; bag?: HuntBag }> => {
+  .handler(async ({ context, data }): Promise<{ startedAt?: number; items?: string[]; bag?: HuntBag }> => {
     if (data.mocked) throw new Error("This phone is reporting a made-up location.");
     const sql = await openSql();
     const tile = await serverTile(sql, data.tile);
@@ -481,33 +511,65 @@ export const pickUp = createServerFn({ method: "POST" })
       return { startedAt: now };
     }
     if (!had[0] || now - Number(had[0].started) < (PICKUP_SECONDS - 2) * 1000) throw new Error(`Hang on: it takes ${PICKUP_SECONDS} seconds.`);
-    let item: string;
-    let cap: number;
-    let label: string;
-    if (sup[1] === "food") {
+    // What it hands out: [item, cap, name].
+    const gets: [string, number, string][] = [];
+    if (isIngredient(sup[1])) {
+      gets.push([ingItem(sup[1]), INGREDIENT_CAP, INGREDIENT_NAMES[sup[1]]]);
       const { huntStateOf } = await import("@/lib/hunt-states");
-      const food = foodAt(sup[0], huntStateOf(sup[3], sup[4]), day);
-      if (!food) throw new Error("Nothing here draws a creature.");
-      item = baitItem(food);
-      cap = BAIT_CAP;
-      label = food;
+      const local = specialAt(sup[0], huntStateOf(sup[3], sup[4]), day);
+      if (local) gets.push([specItem(local.special), INGREDIENT_CAP, local.special]);
     } else {
-      item = gearItem(sup[1]);
-      cap = GEAR_CAP;
-      label = GEAR_NAMES[sup[1]];
+      gets.push([gearItem(sup[1]), GEAR_CAP, GEAR_NAMES[sup[1]]]);
     }
-    const held = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = ${item}`;
-    if (Number(held[0]?.n ?? 0) >= cap) throw new Error(`Your bag can't hold more ${label.toLowerCase()} (${cap}). Use some first.`);
+    const held = await sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${context.userId} and item = any(${gets.map((g) => g[0])})`;
+    const heldOf = (item: string) => Number(held.find((h) => h.item === item)?.n ?? 0);
+    const fits = gets.filter(([item, cap]) => heldOf(item) < cap);
+    if (!fits.length) throw new Error(`Your bag can't hold more ${gets.map((g) => g[2].toLowerCase()).join(" or ")} (${gets[0]![1]}). Use some first.`);
     const claimed = await sql`
-      update cryptid_pickups set done_at = now(), item = ${item}
+      update cryptid_pickups set done_at = now(), item = ${fits.map((f) => f[0]).join(",")}
       where user_id = ${context.userId} and supply_id = ${sup[0]} and day = ${day} and done_at is null returning day
     `;
     if (!claimed[0]) throw new Error("You've picked up here today. Come back tomorrow.");
-    await sql`
-      insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, 1)
-      on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${cap})
-    `;
-    return { item, bag: await bagFor(sql, context.userId) };
+    for (const [item, cap] of fits) {
+      await sql`
+        insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, 1)
+        on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${cap})
+      `;
+    }
+    return { items: fits.map((f) => f[0]), bag: await bagFor(sql, context.userId) };
+  });
+
+/**
+ * Cook bait from what's in your bag: its common ingredients and (a regional food) its local
+ * specialty. It takes 20 minutes, one dish at a time, then it's in your bag ready to set out.
+ */
+export const cookBait = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const food = String((input as { food?: unknown })?.food ?? "");
+    if (!RECIPES[food]) throw new Error("Unknown recipe");
+    return { food };
+  })
+  .handler(async ({ context, data }): Promise<HuntBag> => {
+    const sql = await openSql();
+    const bag = await bagFor(sql, context.userId);
+    if (bag.cooking) throw new Error(`${bag.cooking.food} is still cooking.`);
+    if ((bag.bait[data.food] ?? 0) >= BAIT_CAP) throw new Error(`You've got all the ${data.food.toLowerCase()} you can carry (${BAIT_CAP}).`);
+    const recipe = RECIPES[data.food]!;
+    const needs: [string, number, string][] = Object.entries(recipe.needs).map(([k, n]) => [ingItem(k as Ingredient), n!, INGREDIENT_NAMES[k as Ingredient]]);
+    if (recipe.special) needs.push([specItem(recipe.special), 1, recipe.special]);
+    // Take it all, or none.
+    const taken: [string, number][] = [];
+    for (const [item, n, name] of needs) {
+      const rows = await sql`update cryptid_bag set n = n - ${n} where user_id = ${context.userId} and item = ${item} and n >= ${n} returning n`;
+      if (!rows[0]) {
+        for (const [back, m] of taken) await sql`update cryptid_bag set n = n + ${m} where user_id = ${context.userId} and item = ${back}`;
+        throw new Error(`You need ${n > 1 ? `${n} ` : ""}${name.toLowerCase()} for ${data.food.toLowerCase()}.`);
+      }
+      taken.push([item, n]);
+    }
+    await sql`insert into cryptid_cooking (id, user_id, food) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food})`;
+    return bagFor(sql, context.userId);
   });
 
 /**
@@ -700,7 +762,7 @@ export const devHuntSpots = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Development only (browser tests): make your bait out older, as if its creature had already arrived. */
+/** Development only (browser tests): make your bait out (and your cooking) older, as if its time had passed. */
 export const devAgeBait = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => ({ minutes: Math.min(600, Math.max(0, Number((input as { minutes?: unknown })?.minutes ?? 0))) }))
@@ -708,5 +770,6 @@ export const devAgeBait = createServerFn({ method: "POST" })
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const sql = await openSql();
     await sql`update cryptid_baits set set_at = set_at - make_interval(mins => ${data.minutes}) where user_id = ${context.userId} and caught_at is null`;
+    await sql`update cryptid_cooking set started_at = started_at - make_interval(mins => ${data.minutes}) where user_id = ${context.userId} and collected_at is null`;
     return { ok: true };
   });

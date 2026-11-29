@@ -6,12 +6,16 @@
  * thermal camera…), one piece per place per day, and a catch uses it up. Places you shouldn't walk
  * into (airports, power plants, fire stations, substations) hand theirs out at a public spot nearby.
  *
- * Bait: a regional food, picked up at a place that serves food in its region. Set out at a hunt spot,
- * it calls a creature that eats it to that spot for you: it arrives a little later and waits a while.
+ * Bait: a regional food you cook (hunt-recipes.ts) from ingredients picked up at places to eat: flour
+ * at bakeries, meat at restaurants, fish at seafood places and piers, produce at markets, sugar at
+ * cafes; each place also hands out a local specialty that only its region has. Cooking takes 20
+ * minutes. Set out at a hunt spot, bait calls a creature that eats it to that spot for you: it
+ * arrives a little later and waits a while.
  *
  * Used the same way on the phone and on the server.
  */
-import { CREATURES, creatureById, feetBetween, LEGEND_MILES, monthOk, sunHour, whenOk, type Creature, type HuntSpot } from "@/lib/cryptids";
+import { RECIPES, type Ingredient } from "@/lib/hunt-recipes";
+import { CREATURES, creatureById, feetBetween, LEGEND_MILES, monthOk, statesNow, sunHour, whenOk, type Creature, type HuntSpot } from "@/lib/cryptids";
 
 export type GearKind = "binoculars" | "night-vision" | "thermal" | "trail-cam" | "plaster-kit" | "newspaper";
 export const GEAR_KINDS: GearKind[] = ["binoculars", "night-vision", "thermal", "trail-cam", "plaster-kit", "newspaper"];
@@ -66,7 +70,8 @@ export function gearWords(kinds: GearKind[]) {
 
 // --- Supply spots (from OpenStreetMap, looked up with the hunt spots)
 
-export type SupplyKind = GearKind | "food";
+export type SupplyKind = GearKind | Ingredient;
+export const isIngredient = (kind: SupplyKind): kind is Ingredient => kind === "flour" || kind === "meat" || kind === "fish" || kind === "produce" || kind === "sugar";
 /** [id, kind, name, lat, lon, from]: `from` names the place it's handed out for, when it's moved to a public spot nearby. */
 export type Supply = [string, SupplyKind, string, number, number, string?];
 
@@ -117,12 +122,20 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-/** What a food place hands out today: one of its state's foods, the same for everyone. */
-export function foodAt(supplyId: string, state: string | null, day: number): string | null {
-  const foods = foodsIn(state);
+/** The local specialty a place to eat hands out today (with its ingredient): one for a food of its state, the same for everyone. */
+export function specialAt(supplyId: string, state: string | null, day: number): { food: string; special: string } | null {
+  const foods = foodsIn(state).filter((food) => RECIPES[food]?.special);
   if (!foods.length) return null;
-  return foods[hash(`${supplyId}|${day}|food`) % foods.length]!;
+  const food = foods[hash(`${supplyId}|${day}|food`) % foods.length]!;
+  return { food, special: RECIPES[food]!.special! };
 }
+
+/** The bait a specialty goes into. */
+export const SPECIAL_FOR: ReadonlyMap<string, string> = new Map(
+  Object.entries(RECIPES)
+    .filter(([, r]) => r.special)
+    .map(([food, r]) => [r.special!, food]),
+);
 
 /** A set-out bait: the creature it's calling arrives after a little while and waits a while. */
 export const BAIT_ARRIVES_MS = 15 * 60_000;
@@ -154,7 +167,8 @@ export function baitCallers(food: string, spot: HuntSpot, state: string | null, 
     if (!whenOk(c.when, hour) || !monthOk(c.months, arriveAt)) return false;
     if (c.tier === "legendary") return legendSpot(c);
     if (!c.habitats.includes(spot[1])) return false;
-    return !c.states || Boolean(state && c.states.includes(state));
+    const where = statesNow(c, arriveAt);
+    return !where || Boolean(state && where.includes(state));
   });
 }
 
