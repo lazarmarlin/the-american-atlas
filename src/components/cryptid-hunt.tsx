@@ -784,7 +784,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           {strangeNow ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: PAPER, color: INK }}>
               <span className="grid size-11 shrink-0 place-items-center" aria-hidden>
-                <Glyph name={strangeGlyph(strangeNow.id)} emoji={strangeNow.glyph} size={40} />
+                <Glyph name={strangeGlyph(strangeNow.id)} emoji={strangeNow.glyph} size={40} paper />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-serif text-[15px] font-semibold leading-tight">Something strange…</p>
@@ -1607,7 +1607,7 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
                     style={have ? { background: PAPER, color: INK } : { border: "1px dashed var(--color-line, #8a857a)" }}
                   >
                     <span className="text-lg leading-none" aria-hidden>
-                      {have ? <Glyph name={strangeGlyph(e.id)} emoji={e.glyph} size={30} /> : <Glyph name="newspaper" emoji="📰" size={26} className="opacity-40" />}
+                      {have ? <Glyph name={strangeGlyph(e.id)} emoji={e.glyph} size={30} paper /> : <Glyph name="newspaper" emoji="📰" size={26} className="opacity-40" />}
                     </span>
                     <span className={"font-serif text-sm leading-tight " + (have ? "font-semibold" : "text-faint")}>{have ? e.title : "???"}</span>
                     <span className={"text-[11px] " + (have ? "opacity-70" : "text-faint")}>{have ? `${e.place}${have.count > 1 ? ` · ×${have.count}` : ""}` : e.month ? "Has a day of its own" : "Any day"}</span>
@@ -1949,7 +1949,7 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
           The Field Gazette
         </p>
         <div className="mt-3 flex justify-center" aria-hidden>
-          <Glyph name={strangeGlyph(event.id)} emoji={event.glyph} size={72} />
+          <Glyph name={strangeGlyph(event.id)} emoji={event.glyph} size={72} paper />
         </div>
         <h2 className="mt-2 text-center font-serif text-2xl leading-tight font-bold">{event.title}</h2>
         <p className="mt-1 text-center text-xs tracking-wide uppercase opacity-70">
