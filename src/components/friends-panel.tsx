@@ -30,6 +30,10 @@ import { reactionsOn, react, recentLikes, type Like } from "@/lib/reactions";
 import { pushBack } from "@/lib/sheet-back";
 import { seenAgo, type LiveFriend } from "@/lib/live-share";
 import { friendsLeaderboard, periodRange, type LeaderRow } from "@/lib/recap";
+import { distanceSettings, friendDistances, setDistanceSettings, type DistanceSettings, type FriendDistance } from "@/lib/friend-distance";
+import { keepDistanceSpot, rememberDistanceSharing } from "@/lib/friend-distance-spot";
+import { DISTANCE_UNITS, MILES, sayDistance, unitById } from "@/lib/silly-units";
+import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 
 function friendUrl(code: string) {
   const origin = nativeApp && apiOrigin ? apiOrigin : window.location.origin;
@@ -108,6 +112,39 @@ export function FriendsPanel({
   onShowShared?: (groupId: string, name: string, travelers: SharedTraveler[]) => number;
 }) {
   const [friends, setFriends] = useState<FriendRow[] | null>(null);
+  // How far away friends are (both sides switch it on), in the unit each friend picked.
+  const [distSet, setDistSet] = useState<DistanceSettings | null>(null);
+  const [dists, setDists] = useState<Map<string, FriendDistance>>(new Map());
+  const [distNote, setDistNote] = useState<string | null>(null);
+  const [realMiles, setRealMiles] = useState(false);
+  async function loadDistances(settings: DistanceSettings, askGps = false) {
+    if (settings.share) {
+      let fix = you ?? lastKnownFix();
+      if (!fix && askGps) fix = await readDeviceLocation().catch(() => null);
+      await keepDistanceSpot(fix, true);
+    }
+    const res = await friendDistances().catch(() => null);
+    if (res) setDists(new Map(res.friends.map((row) => [row.id, row])));
+  }
+  async function saveDistance(next: DistanceSettings) {
+    const prev = distSet;
+    setDistSet(next);
+    setDistNote(null);
+    try {
+      await setDistanceSettings({ data: next });
+      rememberDistanceSharing(next.share);
+      if (next.share && !prev?.share) await loadDistances(next, true);
+      if (!next.share) setDists(new Map());
+    } catch {
+      setDistSet(prev);
+      setDistNote("Couldn't save that. Try again with a connection.");
+    }
+  }
+  function distanceLine(friendId: string, real = false) {
+    const row = dists.get(friendId);
+    if (!row) return null;
+    return sayDistance(row.miles, real ? MILES : unitById(row.unit));
+  }
   const [code, setCode] = useState<string | null>(null);
   const [resetAsk, setResetAsk] = useState(false);
 
@@ -294,6 +331,23 @@ export function FriendsPanel({
   }, [meId]);
 
   useEffect(() => {
+    let dead = false;
+    distanceSettings()
+      .then((settings) => {
+        if (dead) return;
+        setDistSet(settings);
+        rememberDistanceSharing(settings.share);
+        if (settings.share) void loadDistances(settings);
+      })
+      .catch(() => {});
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meId]);
+
+  useEffect(() => {
+    setRealMiles(false);
     if (!openId) {
       setPage(null);
       setDrop(false);
@@ -435,6 +489,12 @@ export function FriendsPanel({
                   {page.badges.length} {page.badges.length === 1 ? "badge" : "badges"} · {page.trails.length}{" "}
                   {page.trails.length === 1 ? "shared trail" : "shared trails"}
                 </p>
+                {distanceLine(page.id) ? (
+                  <button type="button" onClick={() => setRealMiles((on) => !on)} className="mt-0.5 min-h-8 text-left text-sm text-ink" aria-label="Switch between their unit and miles">
+                    {distanceLine(page.id, realMiles)}
+                    {dists.get(page.id)?.unit !== "miles" ? <span className="ml-1 text-xs text-faint">{realMiles ? "· their way" : "· in miles"}</span> : null}
+                  </button>
+                ) : null}
               </div>
             </div>
             {error ? <p className="mt-2 px-2 text-sm text-accent">{error}</p> : null}
@@ -712,6 +772,7 @@ export function FriendsPanel({
                     {liveNow.some((row) => row.id === friend.id) ? "Live trail · " : ""}
                     {friend.trails} {friend.trails === 1 ? "shared trail" : "shared trails"}
                   </span>
+                  {distanceLine(friend.id) ? <span className="block text-xs text-muted">{distanceLine(friend.id)}</span> : null}
                 </span>
                 {unread.friends[friend.id] ? <Count n={unread.friends[friend.id] ?? 0} label="new messages" /> : null}
               </button>
@@ -719,6 +780,34 @@ export function FriendsPanel({
           ))}
         </ul>
       )}
+
+      {friends && friends.length > 0 && distSet ? (
+        <div className="mt-6 px-2">
+          <h3 className="font-serif text-xl">How far away</h3>
+          <label className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+            <span>Show friends how far away I am</span>
+            <input type="checkbox" checked={distSet.share} onChange={(e) => void saveDistance({ ...distSet, share: e.target.checked })} className="size-5" />
+          </label>
+          {distSet.share ? (
+            <label className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+              <span>Show it to them in</span>
+              <select value={distSet.unit} onChange={(e) => void saveDistance({ ...distSet, unit: e.target.value })} className="h-9 max-w-[55%] rounded-md border border-line bg-elevated px-2 text-sm">
+                {DISTANCE_UNITS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.id === "miles" ? "Miles (boring)" : u.many[0].toUpperCase() + u.many.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <p className="mt-1 text-xs text-muted">
+            {distSet.share
+              ? "Friends who switch this on too see a rough distance, never where you are. Tap a friend's distance to see it in miles."
+              : "Off. Friends never see where you are, only a rough distance, and only if you both switch it on."}
+          </p>
+          {distNote ? <p className="mt-1 text-xs text-accent">{distNote}</p> : null}
+        </div>
+      ) : null}
 
       {friends && friends.length > 0 ? (
         <div className="mt-6 px-2">
