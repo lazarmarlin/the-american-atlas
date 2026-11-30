@@ -1,0 +1,173 @@
+/**
+ * Cryptid photos as money. You sell the photo, never the creature (your guide
+ * keeps the catch). Money is Bounty Bucks, game money only: it can't be bought.
+ *
+ * Every photo has a hidden quality, 1–100, worked out on the server when it's
+ * filed (photoQuality). Nobody sees it yet; grading (later) turns it into a
+ * grade, and then it decides the price. Until then a buyer only sees what
+ * anyone can see: clear or blurry, which creature, its size, a notable.
+ *
+ * Buyers:
+ *  - The Bureau (the made-up market): buys any photo. Its prices move every day
+ *    (the same for everyone), drop for a creature lots of people sold this
+ *    week, and are higher far from where the creature lives.
+ *  - Your local paper: one clear photo a day, for the front page, half again
+ *    what the Bureau pays.
+ *
+ * Shared by the phone (to show a price) and the server (which decides it).
+ */
+import type { Creature } from "@/lib/cryptids";
+import { statesNow } from "@/lib/cryptids";
+import { movesFor } from "@/lib/cryptid-photo";
+
+export const CASH = "Bounty Bucks";
+export const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
+/** What the camera knew when the shutter went (the server adds the rest). */
+export type ShotFacts = {
+  clear: boolean;
+  /** How good a moment it was (cryptid-photo.ts CLARITY_MIN…MAX); null for a photo from before this. */
+  clarity: number | null;
+  /** How well framed: 0 (edge of the frame, far off) to 1 (centered, close). */
+  framing: number | null;
+  lens: boolean;
+};
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** The sun's hour where it was taken (roughly: by longitude). */
+function sunHour(at: number, lon: number) {
+  const d = new Date(at);
+  return (((d.getUTCHours() + d.getUTCMinutes() / 60 + lon / 15) % 24) + 24) % 24;
+}
+
+/**
+ * The hidden quality, 1–100. Clear shots land about 55–100, blurry ones 1–58.
+ * `random` is the server's (0 ≤ n < 1), so the phone can't pick it.
+ */
+export function photoQuality(creature: Creature, shot: ShotFacts, at: number, lon: number, random: () => number): number {
+  const known = shot.clarity != null;
+  let q = shot.clear ? 58 : 10;
+  q += known ? ((clamp(shot.clarity!, 0.55, 1.7) - 0.55) / 1.15) * 18 : 9;
+  q += (shot.framing == null ? 0.5 : clamp(shot.framing, 0, 1)) * 10;
+  q += { still: 6, peek: 4, drift: 3, dash: 0 }[movesFor(creature)];
+  if (shot.lens) q += 4;
+  const h = sunHour(at, lon);
+  if (h < 5.5 || h > 20.5) q -= 6;
+  else if (h < 7 || h > 19) q -= 2;
+  q += (random() - 0.5) * (known ? 12 : 24);
+  return Math.round(shot.clear ? clamp(q, 55, 100) : clamp(q, 1, 58));
+}
+
+/** The day number prices go by (Eastern time days, the same for everyone). */
+export function marketDay(at = Date.now()) {
+  return Math.floor((at - 5 * 3_600_000) / 86_400_000);
+}
+
+function hash01(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/** Today's swing for a creature, 0.7–1.4, drifting from yesterday's. */
+export function dailySwing(kind: string, day: number) {
+  const today = hash01(`${kind}|${day}`);
+  const before = hash01(`${kind}|${day - 1}`);
+  return 0.7 + (0.6 * today + 0.4 * before) * 0.7;
+}
+
+const BASE: Record<Creature["tier"], number> = { common: 3, regional: 12, legendary: 50 };
+const SIZE_X: Record<string, number> = { Runt: 0.9, Small: 0.95, Average: 1, Large: 1.1, Huge: 1.25, Giant: 1.25 };
+
+export type PhotoForSale = {
+  creature: Creature;
+  clear: boolean;
+  size: string;
+  notable: boolean;
+};
+
+export type Price = {
+  amount: number;
+  /** Why it's what it is, for the offer ("Far from home ×1.5"…). */
+  parts: string[];
+};
+
+/**
+ * What the Bureau pays today. `state` is where you're selling from; `soldThisWeek`
+ * is how many photos of this creature everyone sold it in the last week.
+ */
+export function bureauPrice(photo: PhotoForSale, state: string, soldThisWeek: number, at = Date.now()): Price {
+  const c = photo.creature;
+  const parts: string[] = [];
+  let p = BASE[c.tier];
+  if (photo.clear) {
+    p *= 4;
+    parts.push("Clear ×4");
+  }
+  if (photo.notable) {
+    p *= 3;
+    parts.push("Notable ×3");
+  }
+  const sx = SIZE_X[photo.size] ?? 1;
+  if (sx !== 1) {
+    p *= sx;
+    parts.push(`${photo.size} ×${sx}`);
+  }
+  const home = statesNow(c, at);
+  if (home && state && !home.includes(state)) {
+    p *= 1.5;
+    parts.push("Far from home ×1.5");
+  }
+  const swing = dailySwing(c.id, marketDay(at));
+  p *= swing;
+  parts.push(`Today ${swing >= 1 ? "up" : "down"} ${Math.abs(Math.round((swing - 1) * 100))}%`);
+  const glut = Math.max(0.6, 1 - 0.04 * soldThisWeek);
+  if (glut < 1) {
+    p *= glut;
+    parts.push(`${soldThisWeek} sold this week ×${glut.toFixed(2)}`);
+  }
+  return { amount: Math.max(1, Math.round(p)), parts };
+}
+
+/** The paper pays half again, clear photos only, and at least $5. */
+export function paperPrice(bureau: Price): Price {
+  return { amount: Math.max(5, Math.round(bureau.amount * 1.5)), parts: [...bureau.parts, "Front page ×1.5"] };
+}
+
+/** One photo a day for the paper (a rolling 20 hours, so a daily habit works). */
+export const PAPER_EVERY_MS = 20 * 3_600_000;
+
+// --- Film. A roll is 12 shots; you start with three. Its price moves every day
+// (the same for everyone); selling a roll back gets 85% of the day's price, so
+// it only pays when you bought on a cheap day.
+
+export const ROLL = 12;
+export const START_ROLLS = 3;
+/** Out of film and can't afford a roll: the drugstore gives you one, every this often. */
+export const COUPON_EVERY_MS = 3 * 86_400_000;
+
+/** A roll's price on a day: about $5–$16, drifting. */
+export function filmPrice(day: number) {
+  const swing = 0.5 + (0.5 * hash01(`film|${day}`) + 0.3 * hash01(`film|${day - 1}`) + 0.2 * hash01(`film|${day - 2}`)) * 1.1;
+  return Math.max(5, Math.round(10 * swing));
+}
+
+/** What the market pays for a roll back today. */
+export function filmBuyback(day: number) {
+  return Math.floor(filmPrice(day) * 0.85);
+}
+
+/** The last `days` prices, oldest first (for the little chart). */
+export function filmHistory(day: number, days = 14) {
+  return Array.from({ length: days }, (_, i) => filmPrice(day - days + 1 + i));
+}
+
+export const filmText = (shots: number) => {
+  const rolls = Math.floor(shots / ROLL);
+  const rest = shots % ROLL;
+  if (!shots) return "No film";
+  return [rolls ? `${rolls} ${rolls === 1 ? "roll" : "rolls"}` : "", rest ? `${rest} ${rest === 1 ? "shot" : "shots"}` : ""].filter(Boolean).join(" + ");
+};

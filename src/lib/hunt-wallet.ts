@@ -1,0 +1,53 @@
+/**
+ * Your Bounty Bucks and film on the phone: loaded from the server, and a shot
+ * comes off the film right away (the server is told, and has the last word).
+ */
+import { create } from "zustand";
+import type { Wallet } from "@/lib/bounty";
+
+type WalletState = {
+  wallet: Wallet | null;
+  set: (wallet: Wallet) => void;
+  /** Where you'd sell from: your state now, and your local paper's name. */
+  where: { state: string; paper: string };
+  setWhere: (where: { state: string; paper: string }) => void;
+};
+
+export const useWallet = create<WalletState>((set) => ({
+  wallet: null,
+  set: (wallet) => set({ wallet }),
+  where: { state: "", paper: "" },
+  setWhere: (where) => set({ where }),
+}));
+
+let loading: Promise<Wallet | null> | null = null;
+
+export function loadWallet(): Promise<Wallet | null> {
+  loading ??= import("@/lib/bounty")
+    .then(({ myWallet }) => myWallet())
+    .then((w) => {
+      useWallet.getState().set(w);
+      return w;
+    })
+    .catch(() => useWallet.getState().wallet)
+    .finally(() => {
+      loading = null;
+    });
+  return loading;
+}
+
+/** Film for one shot: false when there's none (or it isn't known yet and the server says none). */
+export async function takeShot(): Promise<boolean> {
+  const w = useWallet.getState().wallet ?? (await loadWallet());
+  if (!w) return true; // No connection: the shot happens; the catch needs the server anyway.
+  if (w.film <= 0) return false;
+  useWallet.getState().set({ ...w, film: w.film - 1 });
+  void import("@/lib/bounty")
+    .then(({ spendFilm }) => spendFilm())
+    .then((r) => {
+      const now = useWallet.getState().wallet;
+      if (now) useWallet.getState().set({ ...now, film: r.film });
+    })
+    .catch(() => {});
+  return true;
+}
