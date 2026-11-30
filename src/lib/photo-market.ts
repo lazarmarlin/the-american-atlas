@@ -191,13 +191,14 @@ export const filmText = (shots: number) => {
 // bag gear (also found free around town; buying it saves the walk). Prices swing
 // a little every day like everything else.
 
-export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing" | "costume";
-export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing", "costume"];
+export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing" | "costume" | "mic";
+export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing", "mic", "costume"];
 export const KIT: Record<KitKind, { name: string; emoji: string; price: number; what: string }> = {
   tripod: { name: "Tripod", emoji: "🎥", price: 40, what: "Steadier shots: the moment never gets as bad for a clear photo, and your photos come out better." },
   telephoto: { name: "Telephoto lens", emoji: "📸", price: 65, what: "A better chance at a clear photo, every shot." },
   "rain-cover": { name: "Rain cover", emoji: "☂️", price: 25, what: "Rain, snow and ice can't wreck your gear. A storm can still blow it away." },
   "cam-housing": { name: "Trail cam housings", emoji: "🧰", price: 30, what: "Your trail cams out in the field shrug off rain, snow and flooding. Nothing stops lightning." },
+  mic: { name: "Parabolic mic", emoji: "📡", price: 45, what: "Record the night at a hunt spot after dark: whatever's about may be on the tape. Sell the recordings." },
   costume: { name: "Cheap costume", emoji: "🦍", price: 15, what: "Stage a hoax photo of any cryptid (used up). It sells like the real thing… unless someone notices." },
 };
 
@@ -401,4 +402,18 @@ export function credName(cred: number) {
   if (cred >= 40) return "Hobbyist";
   if (cred >= 20) return "Questionable";
   return "Known crank";
+}
+
+// --- Night recordings: a parabolic mic at a hunt spot after dark. What's there
+// this window is on the tape (sometimes something farther off, sometimes only
+// crickets), with a hidden quality like a photo's. The Bureau buys them; the
+// Midnight Caller (a late-night radio show) pays more for one a night with
+// something on it.
+
+export const isNight = (hour: number) => hour >= 19.5 || hour < 5.5;
+export const RADIO_EVERY_MS = 20 * 3_600_000;
+
+export function recordingPrice(c: Creature | null, quality: number, at = Date.now()): number {
+  if (!c) return 1;
+  return Math.max(1, Math.round(BASE[c.tier] * 2 * (0.5 + quality / 100) * dailySwing(`${c.id}|audio`, marketDay(at))));
 }

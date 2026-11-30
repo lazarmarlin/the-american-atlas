@@ -24,6 +24,7 @@ import {
   WINDOW_MS,
   GROUP_MINUTES,
   groupCreature,
+  sunHour,
   type HuntKind,
   type HuntSpot,
   type Notable,
@@ -1168,4 +1169,105 @@ export const catchGroup = createServerFn({ method: "POST" })
     await sql`insert into group_catches (specimen_id, spot_id, win, members) values (${id}, ${spot[0]}, ${win}, ${members.join(", ")}) on conflict do nothing`;
     const specimen = await afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
     return { ...specimen, members };
+  });
+
+// --- Night recordings
+
+export type Recording = { id: string; kind: string | null; spotName: string; at: number; sold: { to: string; amount: number } | null; price: number; radio: number | null };
+
+/** Record the night at the hunt spot you're at (a parabolic mic, after dark, once per spot a window). */
+export const recordNight = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(gatherInput)
+  .handler(async ({ context, data }): Promise<{ id: string; kind: string | null }> => {
+    const sql = await openSql();
+    const spot = await atSpot(sql, data);
+    const { isNight } = await import("@/lib/photo-market");
+    if (!isNight(sunHour(Date.now(), spot[4]))) throw new Error("Come back after dark: the night's what you're recording.");
+    const mic = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = 'kit:mic' and n > 0`;
+    if (!mic[0]) throw new Error("You need a parabolic mic from the outfitters.");
+    const win = windowOf(Date.now());
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const { weatherOver } = await import("@/lib/hunt-weather");
+    const spots = (await serverSpots(sql, data.tile)) ?? [];
+    const sky = await weatherOver(sql, data.tile, win).catch(() => null);
+    const hunter = await userLevel(sql, context.userId);
+    const here = spawnsFor(spots, win, huntStateOf, undefined, data.preview, hunter.level, () => sky).find((s) => s.spot[0] === spot[0]);
+    // What's here, or (now and then) something at another spot nearby; else crickets.
+    let kind: string | null = here && !here.creature.sacred ? here.creature.id : null;
+    if (!kind && Math.random() < 0.3) {
+      const near = spawnsFor(spots.filter((s) => feetBetween(s[3], s[4], spot[3], spot[4]) < 2640), win, huntStateOf, undefined, data.preview, hunter.level, () => sky).filter((s) => !s.creature.sacred);
+      kind = near.length ? near[Math.floor(Math.random() * near.length)]!.creature.id : null;
+    }
+    const id = `nr-${crypto.randomUUID()}`;
+    const rows = await sql<{ id: string }>`
+      insert into hunt_recordings (id, user_id, kind, quality, spot_id, spot_name, win)
+      values (${id}, ${context.userId}, ${kind}, ${1 + Math.floor(Math.random() * 100)}, ${spot[0]}, ${spot[2]}, ${win})
+      on conflict (user_id, spot_id, win) do nothing returning id
+    `;
+    if (!rows[0]) throw new Error("You've recorded here already. Try another spot, or later.");
+    return { id, kind };
+  });
+
+/** Your recordings, newest first, with what they'd fetch today. */
+export const myRecordings = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Recording[]> => recordingsFor(await openSql(), context.userId));
+
+async function recordingsFor(sql: Sql, userId: string): Promise<Recording[]> {
+    const context = { userId };
+    const { recordingPrice, RADIO_EVERY_MS } = await import("@/lib/photo-market");
+    const rows = await sql<{ id: string; kind: string | null; quality: number; spot_name: string; at: unknown; sold_at: unknown; sold_to: string | null; sold_for: number | null }>`
+      select id, kind, quality, spot_name, at, sold_at, sold_to, sold_for from hunt_recordings where user_id = ${context.userId} order by at desc limit 50
+    `;
+    const radio = await sql<{ at: unknown }>`select max(sold_at) as at from hunt_recordings where user_id = ${context.userId} and sold_to = 'The Midnight Caller'`;
+    const last = radio[0]?.at ? new Date(String(radio[0].at)).getTime() : 0;
+    const radioOpen = !last || Date.now() - last >= RADIO_EVERY_MS;
+    return rows.map((r) => {
+      const c = r.kind ? (creatureById.get(r.kind) ?? null) : null;
+      const price = recordingPrice(c, Number(r.quality));
+      return {
+        id: r.id,
+        kind: r.kind,
+        spotName: r.spot_name,
+        at: new Date(String(r.at)).getTime(),
+        sold: r.sold_at ? { to: r.sold_to ?? "", amount: Number(r.sold_for ?? 0) } : null,
+        price,
+        radio: c && radioOpen ? Math.round(price * 1.5) : null,
+      };
+    });
+}
+
+/** Sell a recording to the Bureau, or to the Midnight Caller (one a night, with something on it). */
+export const sellRecording = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!/^nr-[0-9a-f-]{36}$/.test(id)) throw new Error("Unknown recording");
+    return { id, to: row.to === "radio" ? ("radio" as const) : ("bureau" as const) };
+  })
+  .handler(async ({ context, data }): Promise<{ amount: number; to: string }> => {
+    const sql = await openSql();
+    const mine = (await recordingsFor(sql, context.userId)).find((r) => r.id === data.id);
+    // The wallet's there before the money goes in (it starts with the free film).
+    await sql`insert into hunt_wallet (user_id, cash, film) values (${context.userId}, 0, 36) on conflict (user_id) do nothing`;
+    if (!mine) throw new Error("Unknown recording");
+    if (mine.sold) throw new Error("You sold that one.");
+    const amount = data.to === "radio" ? mine.radio : mine.price;
+    if (amount == null) throw new Error("The Midnight Caller only plays one a night, and only with something on it.");
+    const to = data.to === "radio" ? "The Midnight Caller" : "The Bureau";
+    const rows = await sql<{ cash: number }>`
+      with sold as (
+        update hunt_recordings set sold_at = now(), sold_to = ${to}, sold_for = ${amount}
+        where id = ${data.id} and user_id = ${context.userId} and sold_at is null returning id
+      ), paid as (
+        update hunt_wallet set cash = cash + ${amount} where user_id = ${context.userId} and exists (select 1 from sold) returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${context.userId}, ${amount}, 'recording', ${data.id} from sold
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error("That didn't go through.");
+    return { amount, to };
   });

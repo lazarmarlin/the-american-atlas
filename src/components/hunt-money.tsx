@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { CryptidCamera } from "@/components/cryptid-camera";
 import { SHOWN_CREATURES, TEST_APP } from "@/lib/cryptids";
 import { Glyph } from "@/components/glyph";
+import { NightRecordings } from "@/components/hunt-night";
 import * as caseFilesSync from "@/lib/case-files";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
@@ -125,6 +126,7 @@ export function MoneyPanel() {
         </div>
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      <NightRecordings />
       <FriendsMarket />
       <Outfitters />
       <BadLuck />
@@ -942,6 +944,9 @@ const REASONS: Record<string, string> = {
   counter: "Photo counter",
   "market-buy": "Bought from a friend",
   "market-sell": "Sold to a friend",
+  recording: "Night recording",
+  bounty: "Wanted poster",
+  "hoax-caught": "Hoax caught",
 };
 
 function lineText(l: LedgerLine) {

@@ -551,7 +551,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
 
 // --- The outfitters, and things breaking
 
-const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing|costume)$/;
+const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing|costume|mic)$/;
 const LOOK_RE = /^look:(black|gold|holo)$/;
 const GEAR_RE = /^gear:([a-z-]{3,20})$/;
 

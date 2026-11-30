@@ -49,6 +49,7 @@ import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
 import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
+import { NightRecorder } from "@/components/hunt-night";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -863,6 +864,7 @@ export function CryptidHunt({
               </button>
             </div>
           ) : null}
+          {spotHere && fix && !tooFast ? <NightRecorder spot={spotHere.spot} tile={spotHere.tile} fix={fix} preview={TEST_APP} /> : null}
           {spotHere && fix && !tooFast ? (
             <GroupHunt
               spot={spotHere.spot}
