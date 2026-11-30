@@ -9,6 +9,7 @@ import { getHuntPhoto, keepSlab, markPhotoSold, saveHuntPhoto, useHuntPhoto } fr
 import type { Listing, OwnedPhoto } from "@/lib/bounty";
 import { creatureById } from "@/lib/cryptids";
 import { createPortal } from "react-dom";
+import { Glyph } from "@/components/glyph";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -66,11 +67,17 @@ export function MoneyPanel() {
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-card border border-line bg-surface p-3">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{CASH}</p>
-          <p className="mt-1 font-serif text-3xl">{money(wallet.cash)}</p>
+          <p className="mt-1 flex items-center gap-1.5 font-serif text-3xl">
+            <Glyph name="bounty-bucks" size={28} />
+            {money(wallet.cash)}
+          </p>
         </div>
         <div className="rounded-card border border-line bg-surface p-3">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">Film</p>
-          <p className="mt-1 font-serif text-xl leading-tight">{filmText(wallet.film)}</p>
+          <p className="mt-1 flex items-center gap-1.5 font-serif text-xl leading-tight">
+            <Glyph name="film-roll" size={24} />
+            {filmText(wallet.film)}
+          </p>
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
@@ -209,11 +216,10 @@ function Outfitters() {
       setBusy(null);
     }
   }
+  // Art drops in as public/hunt-glyphs/<name>.webp (scripts/make-glyphs.py); the emoji until then.
   const row = (item: string, emoji: string, name: string, what: string, have: string | null, can: boolean) => (
     <li key={item} className="flex items-center gap-3 px-3 py-2.5">
-      <span className="text-2xl" aria-hidden>
-        {emoji}
-      </span>
+      <Glyph name={item.startsWith("look:") ? "slab-label" : item.split(":")[1]} emoji={emoji} size={32} />
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-medium">{name}</span>
         <span className="block text-xs text-muted">{what}</span>
