@@ -12,6 +12,7 @@
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
+import { skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
 import { STATE_NEIGHBORS } from "@/lib/state-neighbors";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
@@ -194,7 +195,14 @@ export function spawnsFor(
   preview = false,
   /** The hunter's level: legendaries and creatures passing through or straying over wait for higher levels. */
   level = 99,
+  /**
+   * The weather at a spot (hunt-sky.ts): by default the phone's copy for the spot's tile; the server
+   * passes its own. `false`: the rules from before weather and sky events (the server, for older apps).
+   */
+  weather?: ((spot: HuntSpot) => SkyNow | null) | false,
 ): Spawn[] {
+  const legacy = weather === false;
+  const weatherAt = weather === false ? () => null : (weather ?? ((spot: HuntSpot) => tileWeatherFor(huntTile(spot[3], spot[4]), window)));
   const pool = preview ? CREATURES : CREATURES.filter((c) => !c.preview);
   const out: Spawn[] = [];
   const legendAt = new Map<string, Creature>();
@@ -224,8 +232,8 @@ export function spawnsFor(
       continue;
     }
     const h = hash(`${spot[0]}|${window}`);
-    if (h % 1000 >= SPAWN_PER_MILLE) continue;
     const hour = sunHour(now, spot[4]);
+    if (h % 1000 >= (legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour))) continue;
     let state: string | null | undefined;
     // Passing through on its way somewhere: it can turn up, but rarely.
     const passing = new Set<string>();
@@ -246,7 +254,12 @@ export function spawnsFor(
       return false;
     });
     if (!fits.length) continue;
-    const weights = fits.map((c) => (passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT));
+    const sky = legacy ? null : weatherAt(spot);
+    // Weights in tenths, so the weather's and sky's multipliers stay whole numbers.
+    const weights = fits.map((c) => {
+      const w = passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT;
+      return legacy ? w : Math.max(1, Math.round(w * 10 * skyWeight(c, sky, now, hour)));
+    });
     let pick = hash(`${spot[0]}|${window}|pick`) % weights.reduce((a, b) => a + b, 0);
     let chosen = fits[0]!;
     for (let i = 0; i < fits.length; i++) {
@@ -382,7 +395,7 @@ export function specimenRank(s: Specimen) {
 
 type CryptidBadge = { id: string; group: "Cryptids"; name: string; detail: string; have: number; total: number; earned: boolean };
 
-export function cryptidBadges(specimens: { kind: string; state: string; notable: unknown }[]): CryptidBadge[] {
+export function cryptidBadges(specimens: { kind: string; state: string; notable: unknown; form?: string }[]): CryptidBadge[] {
   const kinds = new Set(specimens.map((s) => s.kind));
   const legends = new Set(specimens.filter((s) => creatureById.get(s.kind)?.tier === "legendary").map((s) => s.kind));
   const regionals = CREATURES.filter((c) => c.tier === "regional");
@@ -397,7 +410,22 @@ export function cryptidBadges(specimens: { kind: string; state: string; notable:
     ["cryptid:states:5", "Monster road trip", "Catch cryptids in 5 states.", states.size, 5],
     ["cryptid:legend:1", "Legend hunter", "Catch a legendary.", legends.size, 1],
     ["cryptid:legend:all", "Every legendary", "Catch every legendary.", legends.size, CREATURES.filter((c) => c.tier === "legendary" && c.point).length],
+    ["cryptid:group", "Expedition", "Catch something with friends on a group hunt.", specimens.filter((s) => s.form === "group").length, 1],
     ["cryptid:notable", "Somebody special", "Catch a notable individual (a giant, an albino or an odd-marked one).", notables, 1],
   ];
   return defs.map(([id, name, detail, have, total]) => ({ id, group: "Cryptids", name, detail, have: Math.min(have, total), total, earned: have >= total }));
+}
+
+// --- Group hunts: two or more friends at the same hunt spot (checked in within GROUP_MINUTES)
+// draw a legendary there for the group; three of you, one of the rarest.
+
+export const GROUP_MINUTES = 20;
+
+/** What turns up for a group at a spot this window: a legendary, the rarer ones for three or more. */
+export function groupCreature(spotId: string, win: number, size: number, preview = false): Creature | null {
+  const legends = (preview ? CREATURES : CREATURES.filter((c) => !c.preview)).filter((c) => c.tier === "legendary" && !c.sacred);
+  if (size < 2 || !legends.length) return null;
+  // The rarer half (by catalog order, which runs famous to obscure) needs three.
+  const pool = size >= 3 ? legends : legends.slice(0, Math.ceil(legends.length / 2));
+  return pool[hash(`${spotId}|${win}|group|${size >= 3 ? 3 : 2}`) % pool.length]!;
 }

@@ -15,6 +15,7 @@ import {
   WHEN_NAMES,
   creatureById,
   feetBetween,
+  huntTile,
   huntTilesNear,
   specimenRank,
   spawnsFor,
@@ -45,7 +46,10 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
+import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { GroupHunt } from "@/components/hunt-group";
+import { NightRecorder } from "@/components/hunt-night";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -410,6 +414,18 @@ export function CryptidHunt({
   useEffect(() => {
     void loadWallet();
   }, []);
+  // The daily heads-up (hunt-daily.ts): the next evenings, rescheduled at most every 6 hours.
+  useEffect(() => {
+    if (!fix || !huntStateOf) return;
+    try {
+      if (Date.now() - Number(localStorage.getItem("hunt-daily-at") ?? 0) < 6 * 3_600_000) return;
+      localStorage.setItem("hunt-daily-at", String(Date.now()));
+    } catch {
+      /* no storage: schedule anyway */
+    }
+    void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(fix), huntStateOf]);
   useEffect(() => {
     if (!fix || !huntStateOf) return;
     const latest = [...(issues ?? [])].filter((i) => i.at <= Date.now()).sort((a, b) => b.at - a.at)[0];
@@ -485,6 +501,30 @@ export function CryptidHunt({
     return null;
   }
   const win = windowOf(Date.now());
+  // The weather over the tiles around you this window (from the server, so spawns match it): fog
+  // brings fog-lovers, and so on (hunt-sky.ts).
+  const [skyTick, setSkyTick] = useState(0);
+  const [skyHere, setSkyHere] = useState<SkyNow | null>(null);
+  const tileKeys = Object.keys(tiles).sort().join(",");
+  useEffect(() => {
+    if (!tileKeys) return;
+    let live = true;
+    void import("@/lib/hunt-weather")
+      .then(({ huntWeather }) => huntWeather({ data: { tiles: tileKeys.split(",") } }))
+      .then((r) => {
+        if (!live) return;
+        for (const [t, w] of Object.entries(r.weather)) if (w) setTileWeather(t, r.win, w);
+        setSkyTick((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [tileKeys, win]);
+  useEffect(() => {
+    setSkyHere(fix ? tileWeatherFor(huntTile(fix.lat, fix.lon), win) : null);
+  }, [fix, win, skyTick]);
+  const sky = skyEvents();
   const spawns = useMemo(() => {
     if (!huntStateOf) return [] as (Spawn & { tile: string })[];
     const out: (Spawn & { tile: string })[] = [];
@@ -495,7 +535,7 @@ export function CryptidHunt({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick]);
 
   // The lab's practice spots, placed around you (and moved along once you're far from them).
   useEffect(() => {
@@ -772,7 +812,7 @@ export function CryptidHunt({
         spawn?.tile === "lab"
           ? await catchCryptid({ data: { lab: true, kind: spawn.creature.id, lat: spawn.spot[3], lon: spawn.spot[4], county, seed: catchSeed(spawn.spot[0], windowOf(Date.now()), spawn.creature.id) } })
           : await catchCryptid({
-              data: spawn ? { ...where, spot: spawn.spot[0], tile: spawn.tile } : { ...where, bait: (target as { bait: string }).bait },
+              data: spawn ? { ...where, spot: spawn.spot[0], tile: spawn.tile, saw: spawn.creature.id } : { ...where, bait: (target as { bait: string }).bait },
             });
       // The lab's next creature, in turn.
       if (spawn?.tile === "lab" && !labPick) setLabTurn((t) => t + 1);
@@ -894,6 +934,21 @@ export function CryptidHunt({
                 Search
               </button>
             </div>
+          ) : null}
+          {spotHere && fix && !tooFast ? <NightRecorder spot={spotHere.spot} tile={spotHere.tile} fix={fix} preview={TEST_APP} /> : null}
+          {spotHere && fix && !tooFast ? (
+            <GroupHunt
+              spot={spotHere.spot}
+              tile={spotHere.tile}
+              fix={fix}
+              preview={TEST_APP}
+              county={() => countyName(spotHere.spot[3], spotHere.spot[4])}
+              onCaught={(sp, line) => {
+                setMine((cur) => [sp, ...(cur ?? [])]);
+                setCaught(sp);
+                setNote(line);
+              }}
+            />
           ) : null}
           {out && !tooFast ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
@@ -1062,6 +1117,15 @@ export function CryptidHunt({
                 ))}
               </select>
             </label>
+          ) : null}
+          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy ? (
+            <p className="mt-2 text-xs text-muted">
+              {[
+                ...sky.map((e) => e.line),
+                ...(skyHere && !["clear", "cloud"].includes(skyHere.kind) ? [`${WEATHER_WORDS[skyHere.kind]} here: the ones that like it are about.`] : []),
+                ...(skyHere?.windy ? ["Windy: the wind-lovers are out."] : []),
+              ].join(" ")}
+            </p>
           ) : null}
           {mishaps.length ? (
             <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-line bg-elevated px-3 py-2 text-sm">
@@ -2157,6 +2221,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
         {creature.bait && !creature.sacred ? <BaitTip food={creature.bait} /> : null}
         {creature.tier === "regional" && !creature.sacred ? <MigrationMap creature={creature} /> : null}
         {creature.sacred ? <p className="mt-3 text-xs text-muted">From {creature.tradition} tradition. Told here with respect; it can't be traded or released.</p> : null}
+        {seen && !creature.sacred ? <CaseFile creature={creature} specimens={specimens} /> : null}
         {seen ? (
           <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p>
         ) : (

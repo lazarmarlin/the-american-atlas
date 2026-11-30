@@ -9,11 +9,16 @@ import { getHuntPhoto, keepSlab, markPhotoSold, saveHuntPhoto, useHuntPhoto } fr
 import type { Listing, OwnedPhoto } from "@/lib/bounty";
 import { creatureById } from "@/lib/cryptids";
 import { createPortal } from "react-dom";
+import { CryptidCamera } from "@/components/cryptid-camera";
+import { SHOWN_CREATURES, TEST_APP } from "@/lib/cryptids";
 import { Glyph } from "@/components/glyph";
+import { NightRecordings } from "@/components/hunt-night";
+import * as caseFilesSync from "@/lib/case-files";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
-import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
-import type { CaseSlab, EconomyReport, LedgerLine } from "@/lib/bounty";
+import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
+import type { CaseSlab, EconomyReport, LedgerLine, Station } from "@/lib/bounty";
+import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
@@ -81,7 +86,11 @@ export function MoneyPanel() {
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
+      <StationButton />
+      <Credibility />
       <CryptidIndex />
+      <WantedBoard />
+      <HoaxWorkshop />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -118,10 +127,12 @@ export function MoneyPanel() {
         </div>
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      <NightRecordings />
       <FriendsMarket />
       <Outfitters />
       <BadLuck />
       <MoneyHistory />
+      <DailyToggle />
       <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </section>
@@ -152,16 +163,16 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
       live = false;
     };
   }, [specimenId, clear, state]);
-  async function sell(to: "bureau" | "paper") {
+  async function sell(to: "bureau" | "paper" | "bounty", bounty = "") {
     if (busy) return;
     setBusy(true);
     setErr(null);
     try {
       const { sellPhoto } = await import("@/lib/bounty");
-      const r = await sellPhoto({ data: { id: specimenId, clear, state, to, paper } });
-      await markPhotoSold(specimenId, { to: r.to, amount: r.amount, at: Date.now() });
+      const r = await sellPhoto({ data: { id: specimenId, clear, state, to, paper, bounty } });
+      await markPhotoSold(specimenId, { to: r.caught ? `${r.to} (caught it: a hoax)` : r.to, amount: r.amount, at: Date.now() });
       void loadWallet();
-      setDone(`Sold to ${r.to} for ${money(r.amount)}. You have ${money(r.cash)}.`);
+      setDone(r.caught ? `Caught! ${r.to} saw right through it and kept the photo. Your credibility took a hit.` : `Sold to ${r.to} for ${money(r.amount)}. You have ${money(r.cash)}.`);
       onSold?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "That sale didn't go through.");
@@ -176,6 +187,15 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
   return (
     <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
       <p className="text-center text-xs text-white/60">You sell the photo. The creature stays in your guide.</p>
+      {offers.bounties.map((b) => (
+        <button key={b.id} type="button" disabled={busy} onClick={() => void sell("bounty", b.id)} className="rounded-xl border-2 border-dashed border-[#e7c96a] bg-[#e7c96a]/10 px-4 py-2.5 disabled:opacity-60">
+          <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+            <span className="truncate">WANTED · {b.title}</span>
+            <span>{money(b.reward)}</span>
+          </span>
+          <span className="block text-[11px] text-white/55">{b.from === "paper" ? `${paper || "Your local paper"}'s poster` : "The Bureau's poster"} · pays once</span>
+        </button>
+      ))}
       {offers.paper ? (
         <button type="button" disabled={busy} onClick={() => void sell("paper")} className="rounded-xl bg-white px-4 py-2.5 text-black disabled:opacity-60">
           <span className="flex items-center justify-between gap-2 text-sm font-semibold">
@@ -224,7 +244,7 @@ function Outfitters() {
   // Art drops in as public/hunt-glyphs/<name>.webp (scripts/make-glyphs.py); the emoji until then.
   const row = (item: string, emoji: string, name: string, what: string, have: string | null, can: boolean) => (
     <li key={item} className="flex items-center gap-3 px-3 py-2.5">
-      <Glyph name={item.startsWith("look:") ? "slab-label" : item.split(":")[1]} emoji={emoji} size={32} />
+      <Glyph name={item.startsWith("look:") ? "slab-label" : item.startsWith("station:") ? `station-${item.split(":")[1]}` : item.split(":")[1]} emoji={emoji} size={32} />
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-medium">{name}</span>
         <span className="block text-xs text-muted">{what}</span>
@@ -243,6 +263,10 @@ function Outfitters() {
         {KIT_KINDS.map((k) => {
           const owned = wallet.kit.includes(k);
           return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
+        })}
+        {STATION_KINDS.filter((st) => STATIONS[st].price).map((st) => {
+          const owned = wallet.stations.includes(st);
+          return row(`station:${st}`, STATIONS[st].emoji, `${STATIONS[st].name} field station`, "A home base for your display case and trophies. Friends can visit.", owned ? "You have one" : null, !owned);
         })}
         {SLAB_KINDS.filter((l) => SLAB_LOOKS[l].price).map((l) => {
           const owned = wallet.looks.includes(l);
@@ -749,6 +773,7 @@ function CollectionThumb({ owned, onOpen }: { owned: OwnedPhoto; onOpen: () => v
       {photo?.url ? <img src={photo.url} alt="" className="aspect-square w-full rounded-lg object-cover" /> : <span className="grid aspect-square w-full place-items-center rounded-lg bg-elevated text-xl">📷</span>}
       {owned.grade != null ? <span className="absolute -right-1 -bottom-1 rounded-full bg-[#b3261e] px-1 text-[9px] font-bold text-white">{owned.grade}</span> : null}
       {owned.listed ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">LISTED</span> : null}
+      {owned.exposed ? <span className="absolute top-1 left-1 rounded bg-[#b3261e] px-1 text-[9px] font-bold text-white">HOAX</span> : owned.staged ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">STAGED</span> : null}
     </button>
   );
 }
@@ -862,34 +887,50 @@ function CaseToggle({ specimenId, clear, shown, onChange }: { specimenId: string
   );
 }
 
-/** Someone's display case: graded slabs in their label look. */
+/** Someone's display case: graded slabs in their label look, and plaques for closed cases. */
 export function DisplayCase({ friendId, name }: { friendId: string; name: string }) {
   const [box, setBox] = useState<{ look: string; slabs: CaseSlab[] } | null>(null);
+  const [plaques, setPlaques] = useState<{ kind: string; at: number }[]>([]);
   useEffect(() => {
     let live = true;
-    void import("@/lib/bounty")
-      .then(({ displayCase }) => displayCase({ data: { friendId } }))
-      .then((b) => live && setBox(b))
-      .catch(() => {});
+    void import("@/lib/bounty").then(async ({ displayCase, closedCases }) => {
+      const [b, p] = await Promise.all([displayCase({ data: { friendId } }).catch(() => null), closedCases({ data: { friendId } }).catch(() => [])]);
+      if (!live) return;
+      setBox(b);
+      setPlaques(p);
+    });
     return () => {
       live = false;
     };
   }, [friendId]);
-  if (!box?.slabs.length) return null;
+  if (!box?.slabs.length && !plaques.length) return null;
   return (
     <section className="mt-5">
-      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{name}'s display case · {box.slabs.length}</h3>
-      <ul className="mt-2 grid grid-cols-3 gap-2">
-        {box.slabs.map((s) => (
-          <li key={s.specimenId} className="overflow-hidden rounded-lg border-2 border-line bg-elevated p-1">
-            <p className="truncate rounded-sm px-1 py-0.5 text-center font-mono text-[10px] font-bold" style={slabStyle(box.look)}>
-              {s.label.replace(/^CAB /, "")}
-            </p>
-            {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
-            <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
-          </li>
-        ))}
-      </ul>
+      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
+        {name}'s display case · {(box?.slabs.length ?? 0) + plaques.length}
+      </h3>
+      {box?.slabs.length ? (
+        <ul className="mt-2 grid grid-cols-3 gap-2">
+          {box.slabs.map((s) => (
+            <li key={s.specimenId} className="overflow-hidden rounded-lg border-2 border-line bg-elevated p-1">
+              <p className="truncate rounded-sm px-1 py-0.5 text-center font-mono text-[10px] font-bold" style={slabStyle(box.look)}>
+                {s.label.replace(/^CAB /, "")}
+              </p>
+              {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
+              <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {plaques.length ? (
+        <ul className="mt-2 flex flex-wrap gap-1.5">
+          {plaques.map((p) => (
+            <li key={p.kind} className="rounded-md border border-[#c9a54a] bg-[#c9a54a]/10 px-2 py-1 font-serif text-xs">
+              Case closed: {nameOfKind(p.kind)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }
@@ -908,6 +949,9 @@ const REASONS: Record<string, string> = {
   counter: "Photo counter",
   "market-buy": "Bought from a friend",
   "market-sell": "Sold to a friend",
+  recording: "Night recording",
+  bounty: "Wanted poster",
+  "hoax-caught": "Hoax caught",
 };
 
 function lineText(l: LedgerLine) {
@@ -1032,5 +1076,368 @@ function EconomyAdmin() {
         </>
       ) : null}
     </div>
+  );
+}
+
+/** This week's wanted posters. */
+function WantedBoard() {
+  const where = useWallet((s) => s.where);
+  const [posters, setPosters] = useState<(Bounty & { paid: boolean })[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ wantedPosters }) => wantedPosters({ data: { state: where.state } }))
+      .then((r) => live && setPosters(r.posters))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [where.state]);
+  if (!posters?.length) return null;
+  const days = 7 - ((marketDay() + 3) % 7);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Wanted this week</p>
+        <p className="text-xs text-faint">new posters in {days} {days === 1 ? "day" : "days"}</p>
+      </div>
+      <ul className="mt-2 grid gap-2">
+        {posters.map((b) => (
+          <li key={b.id} className={"flex items-center gap-3 rounded-lg border-2 border-dashed px-3 py-2 " + (b.paid ? "border-line opacity-60" : "border-[#c9a54a]")}>
+            {b.from === "bureau" ? <Glyph name="bureau-seal" emoji="🔏" size={32} /> : <Glyph name="newspaper" emoji="📰" size={32} />}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-medium">{b.title}</span>
+              <span className="block text-xs text-muted">{b.from === "bureau" ? "The Bureau" : where.paper || "Your local paper"}{b.paid ? " · paid you" : " · turn one in from a photo's Sell"}</span>
+            </span>
+            <span className="font-serif text-lg">{b.paid ? "✓" : money(b.reward)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Your credibility: what buyers pay you. */
+function Credibility() {
+  const wallet = useWallet((s) => s.wallet);
+  if (!wallet) return null;
+  const x = credX(wallet.cred);
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Credibility</p>
+        <p className="mt-0.5 text-[15px]">
+          <b>{credName(wallet.cred)}</b> · {wallet.cred}/100
+        </p>
+        <p className="text-xs text-muted">Buyers pay you ×{x}. Honest sales build it; a hoax that's caught costs you.</p>
+      </div>
+      <div className="h-2 w-20 overflow-hidden rounded-full bg-elevated" aria-hidden>
+        <div className="h-full bg-accent" style={{ width: `${wallet.cred}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Stage a hoax photo (a costume from the outfitters): it sells like the real thing, until someone notices. */
+function HoaxWorkshop() {
+  const wallet = useWallet((s) => s.wallet);
+  const [kind, setKind] = useState("");
+  const [staging, setStaging] = useState<{ id: string; kind: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!wallet?.kit.includes("costume")) return null;
+  const options = SHOWN_CREATURES.filter((c) => !c.sacred);
+  const creature = staging ? creatureById.get(staging.kind) : undefined;
+  async function stage() {
+    if (busy || !kind) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { createHoax } = await import("@/lib/bounty");
+      const r = await createHoax({ data: { kind } });
+      useWallet.getState().set(r.wallet);
+      setStaging({ id: r.id, kind });
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-card border border-dashed border-line bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Hoax workshop</p>
+      <p className="mt-1 text-sm">You've got a cheap costume. Pick what to fake, then go take the picture.</p>
+      <div className="mt-2 flex gap-2">
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="What to fake" className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 text-sm">
+          <option value="">Fake a…</option>
+          {options.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+          Stage it
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-muted">Buyers catch some (graders catch most). Caught, your credibility drops and the photo's worthless.</p>
+      {note ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      {staging && creature ? (
+        <CryptidCamera
+          creature={creature}
+          seed={`${staging.id}|hoax`}
+          onClose={() => {
+            setStaging(null);
+            setNote("You walked off with the costume still on. It's used up.");
+          }}
+          onFled={() => {
+            setStaging(null);
+            setNote("Your buddy in the suit tripped. The costume's ruined.");
+          }}
+          onSnap={async (photo) => {
+            try {
+              await saveHuntPhoto(staging.id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
+              const { filePhoto } = await import("@/lib/bounty");
+              await filePhoto({ data: { id: staging.id, clear: photo.clear, ...(photo.shot ?? {}) } });
+              setNote("Staged. It's in your collection, looking very convincing.");
+              setStaging(null);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// --- Case files
+
+/** A creature's case file: the five pieces of evidence, and closing it. */
+export function CaseFile({ creature, specimens }: { creature: { id: string; name: string; origin?: string; first?: string; home?: string; legend: string }; specimens: import("@/lib/cryptids").Specimen[] }) {
+  const shelf = useShelfLite();
+  const [have, setHave] = useState<Set<string> | null>(null);
+  const [closed, setClosed] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const jars = new Set((shelf ?? []).filter((r) => r.found > 0).map((r) => r.kind.replace(/^lab:/, "")));
+    void import("@/lib/case-files")
+      .then(({ evidenceFor }) => evidenceFor(creature.id, specimens, jars))
+      .then((h) => live && setHave(h));
+    void import("@/lib/bounty")
+      .then(({ closedCases }) => closedCases({ data: {} }))
+      .then((list) => live && setClosed(list.some((c) => c.kind === creature.id)))
+      .catch(() => live && setClosed(false));
+    return () => {
+      live = false;
+    };
+  }, [creature.id, specimens, shelf]);
+  async function close() {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { closeCase } = await import("@/lib/bounty");
+      await closeCase({ data: { kind: creature.id, lab: TEST_APP || specimens.some((sp) => sp.test) } });
+      setClosed(true);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "The case won't close yet.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!have) return null;
+  const { EVIDENCE } = caseFilesSync;
+  const all = EVIDENCE.every((e) => have.has(e.id));
+  return (
+    <section className="mt-6 rounded-xl border-2 border-dashed border-line p-3">
+      <h3 className="flex items-center justify-between text-xs font-semibold tracking-wide text-muted uppercase">
+        <span>Case file · {EVIDENCE.filter((e) => have.has(e.id)).length} of 5</span>
+        {closed ? <span className="rounded bg-accent px-1.5 py-0.5 text-accent-ink">CASE CLOSED</span> : null}
+      </h3>
+      <ul className="mt-2 grid gap-1 text-sm">
+        {EVIDENCE.map((e) => (
+          <li key={e.id} className="flex items-center gap-2">
+            <span aria-hidden className={have.has(e.id) ? "text-accent" : "text-faint"}>
+              {have.has(e.id) ? "✔" : "○"}
+            </span>
+            <span className={have.has(e.id) ? "" : "text-muted"}>{e.name}</span>
+            {!have.has(e.id) ? <span className="text-xs text-faint">· {e.how}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {closed ? (
+        <div className="mt-3 rounded-lg bg-elevated p-3 text-sm">
+          <p className="font-serif text-lg">The full file: {creature.name}</p>
+          {creature.origin ? <p className="mt-1"><span className="text-muted">Origin:</span> {creature.origin}</p> : null}
+          {creature.first ? <p><span className="text-muted">First reported:</span> {creature.first}</p> : null}
+          {creature.home ? <p><span className="text-muted">Where it's told:</span> {creature.home}</p> : null}
+          <p className="mt-1 text-xs text-muted">A plaque for it hangs in your display case.</p>
+        </div>
+      ) : all ? (
+        <button type="button" disabled={busy} onClick={() => void close()} className="mt-3 h-11 w-full rounded-full bg-accent text-sm font-semibold text-accent-ink disabled:opacity-60">
+          Close the case
+        </button>
+      ) : null}
+      {note ? <p className="mt-2 text-xs text-accent">{note}</p> : null}
+    </section>
+  );
+}
+
+
+/** The Shelf's jars (found ever), lightly: loaded once. */
+function useShelfLite() {
+  const [relics, setRelics] = useState<{ kind: string; found: number }[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/hunt")
+      // Lab jars only exist in the test app.
+      .then(({ huntShelf }) => huntShelf({ data: { lab: true } }))
+      .then((s) => live && setRelics(s.relics))
+      .catch(() => live && setRelics([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return relics;
+}
+
+/** The daily heads-up, on or off. */
+function DailyToggle() {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    void import("@/lib/hunt-daily").then(({ dailyOn }) => setOn(dailyOn()));
+  }, []);
+  return (
+    <label className="flex items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">Daily heads-up</span>
+        <span className="block text-xs text-muted">One notification in the early evening when the sky, the weather or the market has something for you.</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setOn(next);
+          void import("@/lib/hunt-daily").then(({ setDaily }) => setDaily(next));
+          try {
+            localStorage.removeItem("hunt-daily-at");
+          } catch {
+            /* fine */
+          }
+        }}
+        className="size-5 accent-[var(--color-accent)]"
+      />
+    </label>
+  );
+}
+
+// --- Field station
+
+function StationButton() {
+  const wallet = useWallet((s) => s.wallet);
+  const [open, setOpen] = useState(false);
+  if (!wallet) return null;
+  const look = STATIONS[wallet.station];
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-3 rounded-card border border-line p-3 text-left text-white" style={{ background: look.bg }}>
+        <Glyph name={`station-${wallet.station}`} emoji={look.emoji} size={40} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-serif text-lg">Your field station</span>
+          <span className="block text-xs text-white/70">{look.name} · display case, plaques and trophies. Friends can visit.</span>
+        </span>
+        <span aria-hidden>›</span>
+      </button>
+      {open ? <FieldStation friendId="" onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/** A field station: yours (pick its look) or a friend's (visiting). */
+export function FieldStation({ friendId, onClose }: { friendId: string; onClose: () => void }) {
+  const [st, setSt] = useState<Station | null>(null);
+  const wallet = useWallet((s) => s.wallet);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ fieldStation }) => fieldStation({ data: { friendId } }))
+      .then((r) => live && setSt(r))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [friendId, wallet?.station]);
+  const look = STATIONS[st?.look ?? "tent"];
+  const t = st?.trophies;
+  return createPortal(
+    <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-y-auto text-white" style={{ background: look.bg }}>
+      <div className="safe-top flex items-center gap-3 px-4 py-3">
+        <p className="min-w-0 flex-1 truncate text-sm text-white/70">{friendId ? "Visiting" : "Your field station"}</p>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
+          <X className="size-5" />
+        </button>
+      </div>
+      {!st ? (
+        <p className="px-5 text-sm text-white/70">Unlocking the door…</p>
+      ) : (
+        <div className="px-5 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+          <div className="grid justify-items-center text-center">
+            <Glyph name={`station-${st.look}`} emoji={look.emoji} size={120} />
+            <h2 className="mt-2 font-serif text-3xl">{st.name}'s {look.name.toLowerCase()}</h2>
+            <p className="text-sm text-white/70">
+              {credName(st.cred)} cryptozoologist · credibility {st.cred}
+            </p>
+          </div>
+          {t ? (
+            <ul className="mt-5 grid grid-cols-3 gap-2 text-center">
+              {(
+                [
+                  ["Catches", t.catches],
+                  ["Kinds", t.kinds],
+                  ["Legendaries", t.legends],
+                  ["Group hunts", t.groups],
+                  ["Cases closed", t.cases],
+                  ["Best grade", t.bestGrade ?? "–"],
+                ] as [string, number | string][]
+              ).map(([label, n]) => (
+                <li key={label} className="rounded-lg bg-white/10 px-2 py-2">
+                  <p className="font-serif text-2xl">{n}</p>
+                  <p className="text-[11px] text-white/70">{label}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="mt-2">
+            <DisplayCase friendId={friendId} name={friendId ? st.name.split(" ")[0] || st.name : "Your"} />
+            {t && t.recordings ? <p className="mt-3 text-xs text-white/70">📼 {t.recordings} night {t.recordings === 1 ? "recording" : "recordings"} with something on the tape.</p> : null}
+          </div>
+          {!friendId && wallet ? (
+            <div className="mt-4">
+              <p className="text-xs font-semibold tracking-wide text-white/70 uppercase">The look</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {wallet.stations.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={wallet.station === k}
+                    onClick={() => void import("@/lib/bounty").then(({ setStation }) => setStation({ data: { station: k } })).then((w) => useWallet.getState().set(w)).catch(() => {})}
+                    className={"rounded-full border px-3 py-1.5 text-sm " + (wallet.station === k ? "border-white bg-white/20" : "border-white/30")}
+                  >
+                    {STATIONS[k].emoji} {STATIONS[k].name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (Money tab).</p>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>,
+    document.body,
   );
 }

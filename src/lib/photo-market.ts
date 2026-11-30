@@ -191,13 +191,15 @@ export const filmText = (shots: number) => {
 // bag gear (also found free around town; buying it saves the walk). Prices swing
 // a little every day like everything else.
 
-export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing";
-export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing"];
+export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing" | "costume" | "mic";
+export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing", "mic", "costume"];
 export const KIT: Record<KitKind, { name: string; emoji: string; price: number; what: string }> = {
   tripod: { name: "Tripod", emoji: "🎥", price: 40, what: "Steadier shots: the moment never gets as bad for a clear photo, and your photos come out better." },
   telephoto: { name: "Telephoto lens", emoji: "📸", price: 65, what: "A better chance at a clear photo, every shot." },
   "rain-cover": { name: "Rain cover", emoji: "☂️", price: 25, what: "Rain, snow and ice can't wreck your gear. A storm can still blow it away." },
   "cam-housing": { name: "Trail cam housings", emoji: "🧰", price: 30, what: "Your trail cams out in the field shrug off rain, snow and flooding. Nothing stops lightning." },
+  mic: { name: "Parabolic mic", emoji: "📡", price: 45, what: "Record the night at a hunt spot after dark: whatever's about may be on the tape. Sell the recordings." },
+  costume: { name: "Cheap costume", emoji: "🦍", price: 15, what: "Stage a hoax photo of any cryptid (used up). It sells like the real thing… unless someone notices." },
 };
 
 /** Bag gear at the store: a little more than finding it free. */
@@ -320,3 +322,111 @@ export function analystLine(day: number) {
   const why = (list: string[], k: string) => list[Math.floor(r(k) * list.length)]!.replace("{state}", ["West Virginia", "Oregon", "New Jersey", "Michigan", "Texas"][Math.floor(r(k + "s") * 5)]!);
   return u && d ? `Analysts credit ${why(WHY_UP, "u")} for ${u.name} photos (▲${u.pct}%), and blame ${d.name} (▼${Math.abs(d.pct)}%) on ${why(WHY_DOWN, "d")}.` : "A quiet day at the Bureau.";
 }
+
+// --- Wanted posters: each week the Bureau posts three bounties (the same for
+// everyone) and your local paper two (for your state). Turn in a photo that fits
+// for the reward (the photo goes to them; the creature stays in your guide).
+// Each poster pays once per player.
+
+export type Bounty = {
+  id: string;
+  from: "bureau" | "paper";
+  kind: string;
+  /** What the photo has to be: any, clear, graded at least `grade`, or taken in `state`. */
+  need: "any" | "clear" | "graded" | "state";
+  grade?: number;
+  state?: string;
+  reward: number;
+  title: string;
+};
+
+/** The week posters go by (Monday to Sunday, Eastern). */
+export const bountyWeek = (at = Date.now()) => Math.floor((marketDay(at) + 3) / 7);
+
+function pickFrom<T>(list: T[], seed: string): T | null {
+  return list.length ? list[Math.floor(hash01(seed) * list.length)]! : null;
+}
+
+const forSale = () => CREATURES.filter((c) => !c.sacred && !c.preview);
+
+export function bountiesFor(week: number, state: string): Bounty[] {
+  const all = forSale();
+  const commons = all.filter((c) => c.tier === "common");
+  const regionals = all.filter((c) => c.tier === "regional");
+  const out: Bounty[] = [];
+  const add = (b: Omit<Bounty, "title">, title: string) => out.push({ ...b, title });
+  const a = pickFrom(commons, `wb1|${week}`);
+  if (a) add({ id: `w${week}-b1`, from: "bureau", kind: a.id, need: "clear", reward: Math.round(BASE.common * 4 * 3) }, `Clear photo of a ${a.name}`);
+  const b = pickFrom(regionals, `wb2|${week}`);
+  if (b) {
+    const home = (statesNow(b, Date.now()) ?? b.states ?? [])[0];
+    add({ id: `w${week}-b2`, from: "bureau", kind: b.id, need: home ? "state" : "any", state: home, reward: Math.round(BASE.regional * (home ? 6 : 2.5)) }, home ? `${b.name}, photographed in ${home}` : `Any photo of a ${b.name}`);
+  }
+  const c = pickFrom([...commons, ...regionals], `wb3|${week}`);
+  if (c) add({ id: `w${week}-b3`, from: "bureau", kind: c.id, need: "graded", grade: 7, reward: Math.round(BASE[c.tier] * gradeX(7) * 4) }, `${c.name}, graded 7 or better`);
+  if (state) {
+    const here = all.filter((x) => (x.tier === "regional" && (statesNow(x, Date.now()) ?? []).includes(state)) || x.tier === "common");
+    const p1 = pickFrom(here.filter((x) => x.tier === "regional").length ? here.filter((x) => x.tier === "regional") : here, `wp1|${week}|${state}`);
+    if (p1) add({ id: `w${week}-${state}-p1`, from: "paper", kind: p1.id, need: "any", reward: Math.round(BASE[p1.tier] * 3) }, `Any photo of the ${p1.name}`);
+    const p2 = pickFrom(here.filter((x) => x.id !== p1?.id), `wp2|${week}|${state}`);
+    if (p2) add({ id: `w${week}-${state}-p2`, from: "paper", kind: p2.id, need: "clear", reward: Math.round(BASE[p2.tier] * 4 * 2.5) }, `Clear photo of the ${p2.name}`);
+  }
+  return out;
+}
+
+/** Does a photo fit a poster? */
+export function bountyFits(b: Bounty, photo: { kind: string; clear: boolean; grade: number | null; state: string }) {
+  if (photo.kind !== b.kind) return false;
+  if (b.need === "clear") return photo.clear;
+  if (b.need === "graded") return photo.grade != null && photo.grade >= (b.grade ?? 7);
+  if (b.need === "state") return photo.state === b.state;
+  return true;
+}
+
+// --- Hoaxes and credibility. A staged photo (a costume) passes for real until
+// someone looks closely: the Bureau's buyers catch 1 in 4, the paper 1 in 7,
+// wanted posters 2 in 5, graders 3 in 5 (and a friend who buys one and has it
+// graded exposes you just the same). Caught, you lose credibility; honest sales
+// earn it back. Credibility (0-100, start 50) sets what buyers pay you.
+
+export const CRED_START = 50;
+export const HOAX_CATCH = { bureau: 0.25, paper: 1 / 7, bounty: 0.4, grading: 0.6 } as const;
+export const HOAX_PENALTY = 15;
+
+/** What buyers pay you, by your credibility: 0.6x (a known crank) to 1.4x (renowned). */
+export const credX = (cred: number) => Math.round((0.6 + Math.max(0, Math.min(100, cred)) * 0.008) * 100) / 100;
+
+export function credName(cred: number) {
+  if (cred >= 85) return "Renowned";
+  if (cred >= 65) return "Respected";
+  if (cred >= 40) return "Hobbyist";
+  if (cred >= 20) return "Questionable";
+  return "Known crank";
+}
+
+// --- Night recordings: a parabolic mic at a hunt spot after dark. What's there
+// this window is on the tape (sometimes something farther off, sometimes only
+// crickets), with a hidden quality like a photo's. The Bureau buys them; the
+// Midnight Caller (a late-night radio show) pays more for one a night with
+// something on it.
+
+export const isNight = (hour: number) => hour >= 19.5 || hour < 5.5;
+export const RADIO_EVERY_MS = 20 * 3_600_000;
+
+export function recordingPrice(c: Creature | null, quality: number, at = Date.now()): number {
+  if (!c) return 1;
+  return Math.max(1, Math.round(BASE[c.tier] * 2 * (0.5 + quality / 100) * dailySwing(`${c.id}|audio`, marketDay(at))));
+}
+
+// --- Field stations: your home base (display case, plaques, trophies), in the look you've
+// bought. Friends can visit.
+
+export type StationLook = "tent" | "cabin" | "airstream" | "lookout" | "lighthouse";
+export const STATIONS: Record<StationLook, { name: string; emoji: string; price: number; bg: string }> = {
+  tent: { name: "Pup tent", emoji: "⛺", price: 0, bg: "linear-gradient(180deg,#1d2a22,#121815)" },
+  cabin: { name: "Log cabin", emoji: "🛖", price: 80, bg: "linear-gradient(180deg,#3a2718,#1a120b)" },
+  airstream: { name: "Airstream", emoji: "🚐", price: 120, bg: "linear-gradient(180deg,#3b4048,#191c20)" },
+  lookout: { name: "Fire lookout", emoji: "🗼", price: 200, bg: "linear-gradient(180deg,#2d3b4d,#141b24)" },
+  lighthouse: { name: "Lighthouse", emoji: "🏠", price: 300, bg: "linear-gradient(180deg,#24364a,#0d1620)" },
+};
+export const STATION_KINDS = Object.keys(STATIONS) as StationLook[];

@@ -381,6 +381,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
         } else if (tr.step === "tracks" && ((since > 2.6 && Math.abs(turnTo) < viewDeg.current / 3) || since > 20)) step("stop");
         else if (tr.step === "stop" && since > 1.3) {
           step("up");
+          void import("@/lib/case-files").then(({ logTracks }) => logTracks(creature.id));
           try {
             navigator.vibrate?.([60, 80, 120]);
           } catch {
