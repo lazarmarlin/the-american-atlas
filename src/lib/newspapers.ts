@@ -26,6 +26,8 @@ export type Issue = {
   town: string;
   kind: string;
   spot: string;
+  /** The kind of spot (newer issues). */
+  spotKind?: HuntSpot[1];
   lat: number;
   lon: number;
   /** When it'll be back at the spot (the start of that window). */
@@ -151,9 +153,27 @@ function partOfDay(ms: number) {
   return "tonight";
 }
 
-function write(story: Story, town: string, rand: () => number) {
+/** A spot with no name, described: "a park on the north side of town". */
+function describeSpot(spot: HuntSpot, center: { lat: number; lon: number }) {
+  const kinds: Partial<Record<HuntSpot[1], string>> = {
+    woods: "a trailhead",
+    park: "a park",
+    water: "the water",
+    high: "an overlook",
+    graves: "a cemetery",
+    ruins: "some old ruins",
+    bridge: "a footbridge",
+    library: "the library",
+  };
+  const dy = spot[3] - center.lat;
+  const dx = (spot[4] - center.lon) * Math.cos((center.lat * Math.PI) / 180);
+  const side = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round((((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360) / 45) % 8];
+  return `${kinds[spot[1]] ?? "a quiet spot"} on the ${side} side of town`;
+}
+
+function write(story: Story, town: string, rand: () => number, center: { lat: number; lon: number }) {
   const c: Creature = story.spawn.creature;
-  const spot = story.spawn.spot[2] || "the edge of town";
+  const spot = story.spawn.spot[2] || describeSpot(story.spawn.spot, center);
   const pick = <T,>(list: T[]) => list[Math.floor(rand() * list.length)]!;
   const leg = MIGRATION[c.id]?.find((l) => l.months.includes(new Date().getMonth() + 1));
   const lines: Record<Story["why"], { headline: string; body: string }> = {
@@ -199,7 +219,7 @@ async function makeIssue(at: number, center: { lat: number; lon: number }, spots
   const { creature, spot, window } = story.spawn;
   const town = await townOf(center.lat, center.lon, fallbackTown);
   const back = window * WINDOW_MS;
-  const { headline, body } = write(story, town, rand);
+  const { headline, body } = write(story, town, rand, center);
   const gear = gearFor(creature);
   const miles = feetBetween(center.lat, center.lon, spot[3], spot[4]) / 5280;
   const tip =
@@ -209,7 +229,7 @@ async function makeIssue(at: number, center: { lat: number; lon: number }, spots
     (creature.weather?.length ? ` It's said to like ${creature.weather.join(" and ")}.` : "") +
     (creature.when !== "any" ? ` Best seen: ${WHEN_NAMES[creature.when].toLowerCase()}.` : "");
   const paperName = PAPER_NAMES[Math.floor(seeded(town)() * PAPER_NAMES.length)]!;
-  return { id: dayId(new Date(at)), at, paper: `The ${town} ${paperName}`, town, kind: creature.id, spot: spot[2], lat: spot[3], lon: spot[4], back, headline, body, tip, byline: bylineFor(hunter, at, rand) };
+  return { id: dayId(new Date(at)), at, paper: `The ${town} ${paperName}`, town, kind: creature.id, spot: spot[2] || describeSpot(spot, center), spotKind: spot[1], lat: spot[3], lon: spot[4], back, headline, body, tip, byline: bylineFor(hunter, at, rand) };
 }
 
 /** A piece about one of your catches from the two days before the paper: a rare one, or the first of its kind. */

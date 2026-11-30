@@ -389,6 +389,10 @@ function AtlasShell() {
   const huntCenter = useCallback((lat: number, lon: number) => {
     setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: [[lon - 0.004, lat - 0.004], [lon + 0.004, lat + 0.004]], maxZoom: 16 }));
   }, []);
+  /** The hunt shows a few places at once (you and the spot the paper's on about). */
+  const huntShow = useCallback((points: [number, number][]) => {
+    setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points, maxZoom: 16 }));
+  }, []);
   const gameOn = gameMap && Boolean(squaresView?.game);
   const [spotFeatures, setSpotFeatures] = useState<{ board: string; features: GeoJSON.Feature[] } | null>(null);
   useEffect(() => {
@@ -3032,7 +3036,7 @@ function AtlasShell() {
         )}
         {hunting ? (
           <Suspense fallback={null}>
-            <CryptidHunt onMarks={setHuntMarks} onFirstFix={huntCenter} onClose={() => setHunting(false)} />
+            <CryptidHunt onMarks={setHuntMarks} onFirstFix={huntCenter} onShow={huntShow} onClose={() => setHunting(false)} />
           </Suspense>
         ) : null}
         {gameOn && squaresView?.paused && squaresOnMap ? (

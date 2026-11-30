@@ -164,7 +164,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -1806,11 +1806,11 @@ export function AtlasMap({
         source: "hunt-marks",
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 7, 19, 10],
-          "circle-color": ["match", ["get", "kind"], "gear", "#0f766e", "food", "#b45309", "#be123c"],
+          "circle-color": ["match", ["get", "kind"], "gear", "#0f766e", "food", "#b45309", "paper", "#6b4f2a", "#be123c"],
           "circle-stroke-width": ["match", ["get", "kind"], "bait", 3, 2],
           "circle-stroke-color": ["match", ["get", "kind"], "bait", "#fde68a", "#ffffff"],
         },
-        filter: ["match", ["get", "kind"], ["gear", "food", "bait"], true, false],
+        filter: ["match", ["get", "kind"], ["gear", "food", "bait", "paper"], true, false],
       });
       // Up close: a round badge with the icon for what the place hands out.
       map.addLayer({
@@ -1832,7 +1832,7 @@ export function AtlasMap({
       if (!m.glyph) continue;
       const name = `hunt-sup-${m.kind}-${m.glyph}`;
       if (map.hasImage(name) || badgeLoading.current.has(name)) continue;
-      const ring = m.kind === "food" ? "#b45309" : m.kind === "bait" ? "#be123c" : "#0f766e";
+      const ring = m.kind === "food" ? "#b45309" : m.kind === "bait" ? "#be123c" : m.kind === "paper" ? "#6b4f2a" : "#0f766e";
       badgeLoading.current.add(name);
       void huntGlyphPic(m.glyph).then((pic) => {
         const img = supplyBadge(pic, m.emoji ?? "", ring);
