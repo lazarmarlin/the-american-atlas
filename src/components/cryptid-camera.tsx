@@ -21,112 +21,10 @@ import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
-import { clearMultiplier, FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
-
-// --- The dice.
-
-/** The chance of a clear photo, by how rare it is. */
-const CLEAR_CHANCE: Record<Creature["tier"], number> = { common: 1 / 12, regional: 1 / 25, legendary: 1 / 60 };
-
-/** A clear lens fitted: a much better chance. */
-const LENS_BOOST = 2.5;
-/** Clarity: every time it moves, a little better or worse for a clear shot (never said, only hinted by how sharp it looks). */
-const CLARITY_MIN = 0.55;
-const CLARITY_MAX = 1.7;
-const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(CLARITY_MIN, c * (0.8 + Math.random() * 0.45)));
-/** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
-function rollOdds(creature: Creature, lens = false, clarity = 1) {
-  // Higher levels: a little likelier.
-  // Keen eyes (a charm): likelier still.
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * clearMultiplier() * (1 + wornEffects().keen));
-  const odds = Math.max(2, Math.round(1 / chance));
-  return { odds, clear: Math.random() < 1 / odds };
-}
-
-// --- Looks and frames (unlocked by level).
-
-/** The camera's color for each look (blur added on top live). */
-const LOOK_FILTER: Record<FilterId, string> = {
-  trail: "grayscale(0.6) sepia(0.4) contrast(1.3) brightness(0.88)",
-  vhs: "saturate(1.6) contrast(1.15) brightness(0.95) hue-rotate(-10deg)",
-  sepia: "sepia(1) contrast(1.15) brightness(0.92)",
-  infrared: "grayscale(1) contrast(1.6) brightness(1.1)",
-};
-
-/** A look's finishing touches, over the whole picture. */
-function lookPass(ctx: CanvasRenderingContext2D, look: FilterId, w: number, h: number, frame: number) {
-  if (look === "vhs") {
-    ctx.fillStyle = "rgba(0,0,0,0.18)";
-    for (let y = 0; y < h; y += 2) ctx.fillRect(0, y, w, 1);
-    if (frame % 40 < 6) {
-      ctx.fillStyle = "rgba(255,255,255,0.12)";
-      ctx.fillRect(0, (h * 0.7 + ((frame * 5) % (h * 0.3))) | 0, w, Math.max(2, h * 0.02));
-    }
-  } else if (look === "infrared") {
-    // Heat colors, by how bright it is.
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "#3a0ca3");
-    g.addColorStop(0.5, "#d00070");
-    g.addColorStop(1, "#ff9500");
-    ctx.save();
-    ctx.globalCompositeOperation = "color";
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-  } else if (look === "sepia") {
-    const v = ctx.createRadialGradient(w / 2, h / 2, w * 0.2, w / 2, h / 2, w * 0.8);
-    v.addColorStop(0, "rgba(60,30,0,0)");
-    v.addColorStop(1, "rgba(60,30,0,0.45)");
-    ctx.fillStyle = v;
-    ctx.fillRect(0, 0, w, h);
-  }
-}
-
-/** A frame around the photo. */
-function framed(photo: HTMLCanvasElement, frame: FrameId, caption: string): HTMLCanvasElement {
-  if (frame === "none") return photo;
-  const W = photo.width;
-  const H = photo.height;
-  const pad = frame === "evidence" ? Math.round(W * 0.03) : Math.round(W * 0.05);
-  const bottom = frame === "polaroid" ? Math.round(W * 0.18) : frame === "guide" ? Math.round(W * 0.12) : Math.round(W * 0.09);
-  const out = document.createElement("canvas");
-  out.width = W + pad * 2;
-  out.height = H + pad + bottom;
-  const ctx = out.getContext("2d")!;
-  ctx.fillStyle = frame === "polaroid" ? "#f7f5ef" : frame === "guide" ? "#f3e9d2" : "#111";
-  ctx.fillRect(0, 0, out.width, out.height);
-  ctx.drawImage(photo, pad, pad);
-  if (frame === "polaroid") {
-    ctx.fillStyle = "#2a2a2a";
-    ctx.font = `${Math.round(W * 0.06)}px "Bradley Hand", "Segoe Print", cursive`;
-    ctx.fillText(caption, pad, H + pad + bottom * 0.6);
-  } else if (frame === "guide") {
-    ctx.strokeStyle = "#2a241c";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pad - 6, pad - 6, W + 12, H + 12);
-    ctx.fillStyle = "#2a241c";
-    ctx.font = `italic ${Math.round(W * 0.042)}px Georgia, serif`;
-    ctx.fillText(`Fig. ${1 + Math.floor(Math.random() * 99)}. ${caption}`, pad, H + pad + bottom * 0.62);
-  } else {
-    const tagW = W * 0.62;
-    ctx.fillStyle = "#f5d000";
-    ctx.fillRect(pad, H + pad + bottom * 0.18, tagW, bottom * 0.64);
-    ctx.fillStyle = "#111";
-    ctx.font = `bold ${Math.round(W * 0.036)}px ui-monospace, monospace`;
-    ctx.fillText(`EVIDENCE · CASE #${1000 + Math.floor(Math.random() * 9000)}`, pad + W * 0.02, H + pad + bottom * 0.62);
-  }
-  return out;
-}
-
-const pickSaved = <T extends string>(key: string, list: readonly { id: T; level: number }[], level: number): T => {
-  let saved = "";
-  try {
-    saved = localStorage.getItem(key) ?? "";
-  } catch {
-    saved = "";
-  }
-  return (list.find((x) => x.id === saved && x.level <= level)?.id ?? list[0]!.id) as T;
-};
+import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
+import { BODY_M, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
+import { prefersRealAr, realArAvailable, setPrefersRealAr } from "@/lib/real-ar";
+import { RealArCamera } from "@/components/real-ar-camera";
 
 // --- How it moves.
 
@@ -142,21 +40,8 @@ function movesFor(creature: Creature): Moves {
 const LONG_FOV = 66;
 /** Until the camera says otherwise: how wide the view is, in degrees (a tall phone, cropped). */
 const VIEW_DEG = 30;
-/** The low-res picture the filter draws (its width, in pixels): smaller is fuzzier. */
-const LO_W = 110;
 /** How high the phone is held, in meters. */
 const EYE_M = 1.4;
-/** How tall each kind is, and how far off the ground it hovers (meters). */
-const BODY_M: Record<Creature["body"], { tall: number; up: number }> = {
-  biped: { tall: 2.2, up: 0 },
-  beast: { tall: 1.4, up: 0 },
-  hound: { tall: 0.9, up: 0 },
-  small: { tall: 0.55, up: 0 },
-  hopper: { tall: 0.5, up: 0 },
-  serpent: { tall: 1.1, up: 0 },
-  winged: { tall: 1.6, up: 2.5 },
-  glow: { tall: 0.6, up: 1.2 },
-};
 
 type Where = { heading: number; dist: number; shown: number };
 
@@ -174,7 +59,6 @@ function placeOf(it: Where, creature: Creature, aimAt: { heading: number; pitch:
   const ih = Math.max(1, feetY - headY);
   return { x: w / 2 + norm(it.heading - aimAt.heading) * px, feetY, ih, iw: ih * aspect, grounded: up === 0 };
 }
-const SHOTS = 3;
 
 const norm = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -228,19 +112,57 @@ function drawBlind(ctx: CanvasRenderingContext2D, w: number, h: number, heading:
   }
 }
 
-export function CryptidCamera({
-  creature,
-  onSnap,
-  onFled,
-  onClose,
-}: {
+export type CameraProps = {
   creature: Creature;
   /** A shot with it in the frame: catch it (true when it's caught; the camera then closes). */
   onSnap: (photo: HuntPhoto) => Promise<boolean>;
   /** Out of shots. */
   onFled: () => void;
   onClose: () => void;
-}) {
+};
+
+/** The camera: real AR where the phone can (Android app with ARCore), else the tilt camera. */
+export function CryptidCamera(props: CameraProps) {
+  const [canAr, setCanAr] = useState<boolean | null>(null);
+  const [mode, setMode] = useState<"ar" | "tilt" | null>(null);
+  useEffect(() => {
+    let live = true;
+    void realArAvailable().then((ok) => {
+      if (!live) return;
+      setCanAr(ok);
+      setMode(ok && prefersRealAr() ? "ar" : "tilt");
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (mode === null) return createPortal(<div role="dialog" aria-label="Cryptid camera" className="fixed inset-0 z-[72] bg-black" />, document.body);
+  if (mode === "ar")
+    return (
+      <RealArCamera
+        {...props}
+        onTilt={(failed) => {
+          if (!failed) setPrefersRealAr(false);
+          setMode("tilt");
+        }}
+      />
+    );
+  return (
+    <TiltCamera
+      {...props}
+      onRealAr={
+        canAr
+          ? () => {
+              setPrefersRealAr(true);
+              setMode("ar");
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+function TiltCamera({ creature, onSnap, onFled, onClose, onRealAr }: CameraProps & { onRealAr?: () => void }) {
   useBackClose(onClose);
   const gadgets = useGadgets();
   const video = useRef<HTMLVideoElement>(null);
@@ -626,6 +548,11 @@ export function CryptidCamera({
           {camera === "blind" ? <p className="mt-1 text-white/70">No camera: shooting blind</p> : null}
           {(gadgets?.lens.ready ?? 0) > 0 ? <p className="mt-1 text-[#9fe3ff]">Clear lens fitted ({gadgets?.lens.ready})</p> : null}
           {sensors === false ? <p className="mt-1 text-white/70">Drag to look around</p> : null}
+          {onRealAr ? (
+            <button type="button" onClick={onRealAr} className="mt-2 rounded-full bg-black/55 px-3 py-1.5 text-xs text-white">
+              Switch to real AR
+            </button>
+          ) : null}
         </div>
         <button type="button" aria-label="Put the camera away" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-black/40">
           <X className="size-5" />
