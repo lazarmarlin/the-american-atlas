@@ -47,7 +47,7 @@ import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
-import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
@@ -2031,6 +2031,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
         {creature.bait && !creature.sacred ? <BaitTip food={creature.bait} /> : null}
         {creature.tier === "regional" && !creature.sacred ? <MigrationMap creature={creature} /> : null}
         {creature.sacred ? <p className="mt-3 text-xs text-muted">From {creature.tradition} tradition. Told here with respect; it can't be traded or released.</p> : null}
+        {seen && !creature.sacred ? <CaseFile creature={creature} specimens={specimens} /> : null}
         {seen ? (
           <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p>
         ) : (

@@ -10,8 +10,9 @@ import type { Listing, OwnedPhoto } from "@/lib/bounty";
 import { creatureById } from "@/lib/cryptids";
 import { createPortal } from "react-dom";
 import { CryptidCamera } from "@/components/cryptid-camera";
-import { SHOWN_CREATURES } from "@/lib/cryptids";
+import { SHOWN_CREATURES, TEST_APP } from "@/lib/cryptids";
 import { Glyph } from "@/components/glyph";
+import * as caseFilesSync from "@/lib/case-files";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -878,34 +879,50 @@ function CaseToggle({ specimenId, clear, shown, onChange }: { specimenId: string
   );
 }
 
-/** Someone's display case: graded slabs in their label look. */
+/** Someone's display case: graded slabs in their label look, and plaques for closed cases. */
 export function DisplayCase({ friendId, name }: { friendId: string; name: string }) {
   const [box, setBox] = useState<{ look: string; slabs: CaseSlab[] } | null>(null);
+  const [plaques, setPlaques] = useState<{ kind: string; at: number }[]>([]);
   useEffect(() => {
     let live = true;
-    void import("@/lib/bounty")
-      .then(({ displayCase }) => displayCase({ data: { friendId } }))
-      .then((b) => live && setBox(b))
-      .catch(() => {});
+    void import("@/lib/bounty").then(async ({ displayCase, closedCases }) => {
+      const [b, p] = await Promise.all([displayCase({ data: { friendId } }).catch(() => null), closedCases({ data: { friendId } }).catch(() => [])]);
+      if (!live) return;
+      setBox(b);
+      setPlaques(p);
+    });
     return () => {
       live = false;
     };
   }, [friendId]);
-  if (!box?.slabs.length) return null;
+  if (!box?.slabs.length && !plaques.length) return null;
   return (
     <section className="mt-5">
-      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{name}'s display case · {box.slabs.length}</h3>
-      <ul className="mt-2 grid grid-cols-3 gap-2">
-        {box.slabs.map((s) => (
-          <li key={s.specimenId} className="overflow-hidden rounded-lg border-2 border-line bg-elevated p-1">
-            <p className="truncate rounded-sm px-1 py-0.5 text-center font-mono text-[10px] font-bold" style={slabStyle(box.look)}>
-              {s.label.replace(/^CAB /, "")}
-            </p>
-            {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
-            <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
-          </li>
-        ))}
-      </ul>
+      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
+        {name}'s display case · {(box?.slabs.length ?? 0) + plaques.length}
+      </h3>
+      {box?.slabs.length ? (
+        <ul className="mt-2 grid grid-cols-3 gap-2">
+          {box.slabs.map((s) => (
+            <li key={s.specimenId} className="overflow-hidden rounded-lg border-2 border-line bg-elevated p-1">
+              <p className="truncate rounded-sm px-1 py-0.5 text-center font-mono text-[10px] font-bold" style={slabStyle(box.look)}>
+                {s.label.replace(/^CAB /, "")}
+              </p>
+              {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
+              <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {plaques.length ? (
+        <ul className="mt-2 flex flex-wrap gap-1.5">
+          {plaques.map((p) => (
+            <li key={p.kind} className="rounded-md border border-[#c9a54a] bg-[#c9a54a]/10 px-2 py-1 font-serif text-xs">
+              Case closed: {nameOfKind(p.kind)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }
@@ -1182,4 +1199,97 @@ function HoaxWorkshop() {
       ) : null}
     </div>
   );
+}
+
+// --- Case files
+
+/** A creature's case file: the five pieces of evidence, and closing it. */
+export function CaseFile({ creature, specimens }: { creature: { id: string; name: string; origin?: string; first?: string; home?: string; legend: string }; specimens: import("@/lib/cryptids").Specimen[] }) {
+  const shelf = useShelfLite();
+  const [have, setHave] = useState<Set<string> | null>(null);
+  const [closed, setClosed] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const jars = new Set((shelf ?? []).filter((r) => r.found > 0).map((r) => r.kind.replace(/^lab:/, "")));
+    void import("@/lib/case-files")
+      .then(({ evidenceFor }) => evidenceFor(creature.id, specimens, jars))
+      .then((h) => live && setHave(h));
+    void import("@/lib/bounty")
+      .then(({ closedCases }) => closedCases({ data: {} }))
+      .then((list) => live && setClosed(list.some((c) => c.kind === creature.id)))
+      .catch(() => live && setClosed(false));
+    return () => {
+      live = false;
+    };
+  }, [creature.id, specimens, shelf]);
+  async function close() {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { closeCase } = await import("@/lib/bounty");
+      await closeCase({ data: { kind: creature.id, lab: TEST_APP || specimens.some((sp) => sp.test) } });
+      setClosed(true);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "The case won't close yet.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!have) return null;
+  const { EVIDENCE } = caseFilesSync;
+  const all = EVIDENCE.every((e) => have.has(e.id));
+  return (
+    <section className="mt-6 rounded-xl border-2 border-dashed border-line p-3">
+      <h3 className="flex items-center justify-between text-xs font-semibold tracking-wide text-muted uppercase">
+        <span>Case file · {EVIDENCE.filter((e) => have.has(e.id)).length} of 5</span>
+        {closed ? <span className="rounded bg-accent px-1.5 py-0.5 text-accent-ink">CASE CLOSED</span> : null}
+      </h3>
+      <ul className="mt-2 grid gap-1 text-sm">
+        {EVIDENCE.map((e) => (
+          <li key={e.id} className="flex items-center gap-2">
+            <span aria-hidden className={have.has(e.id) ? "text-accent" : "text-faint"}>
+              {have.has(e.id) ? "✔" : "○"}
+            </span>
+            <span className={have.has(e.id) ? "" : "text-muted"}>{e.name}</span>
+            {!have.has(e.id) ? <span className="text-xs text-faint">· {e.how}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {closed ? (
+        <div className="mt-3 rounded-lg bg-elevated p-3 text-sm">
+          <p className="font-serif text-lg">The full file: {creature.name}</p>
+          {creature.origin ? <p className="mt-1"><span className="text-muted">Origin:</span> {creature.origin}</p> : null}
+          {creature.first ? <p><span className="text-muted">First reported:</span> {creature.first}</p> : null}
+          {creature.home ? <p><span className="text-muted">Where it's told:</span> {creature.home}</p> : null}
+          <p className="mt-1 text-xs text-muted">A plaque for it hangs in your display case.</p>
+        </div>
+      ) : all ? (
+        <button type="button" disabled={busy} onClick={() => void close()} className="mt-3 h-11 w-full rounded-full bg-accent text-sm font-semibold text-accent-ink disabled:opacity-60">
+          Close the case
+        </button>
+      ) : null}
+      {note ? <p className="mt-2 text-xs text-accent">{note}</p> : null}
+    </section>
+  );
+}
+
+
+/** The Shelf's jars (found ever), lightly: loaded once. */
+function useShelfLite() {
+  const [relics, setRelics] = useState<{ kind: string; found: number }[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/hunt")
+      // Lab jars only exist in the test app.
+      .then(({ huntShelf }) => huntShelf({ data: { lab: true } }))
+      .then((s) => live && setRelics(s.relics))
+      .catch(() => live && setRelics([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return relics;
 }

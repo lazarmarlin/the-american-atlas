@@ -230,6 +230,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       } else if (phase === "stop" && now - stopAt > 1300) {
         phase = "up";
         setTrail("up");
+          void import("@/lib/case-files").then(({ logTracks }) => logTracks(creature.id));
         try {
           navigator.vibrate?.([60, 80, 120]);
         } catch {

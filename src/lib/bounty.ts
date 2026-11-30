@@ -1328,3 +1328,51 @@ export const wantedPosters = createServerFn({ method: "POST" })
     const paid = await sql<{ bounty_id: string }>`select bounty_id from bounty_claims where user_id = ${context.userId} and bounty_id = any(${posters.map((b) => b.id)})`;
     return { week, posters: posters.map((b) => ({ ...b, paid: paid.some((p) => p.bounty_id === b.id) })) };
   });
+
+// --- Case files
+
+/** Close a case: the server checks the sighting, a clear photo of yours, and a specimen jar (tracks and trail cam footage are the phone's). */
+export const closeCase = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { kind?: unknown; lab?: unknown };
+    const kind = String(row.kind ?? "");
+    const c = creatureById.get(kind);
+    if (!c || c.sacred) throw new Error("No case file for that one.");
+    // The test app's lab catches count there (to try it out).
+    return { kind, lab: row.lab === true };
+  })
+  .handler(async ({ context, data: { kind, lab } }): Promise<{ closed: boolean }> => {
+    const sql = await openSql();
+    const [caught, photo, jar] = await Promise.all([
+      sql<{ ok: boolean }>`select true as ok from cryptid_specimens where user_id = ${context.userId} and kind = ${kind} and (${lab} or not test) limit 1`,
+      sql<{ ok: boolean }>`
+        select true as ok from cryptid_photos c join cryptid_specimens s on s.id = c.specimen_id
+        where s.user_id = ${context.userId} and c.kind = ${kind} and c.clear limit 1
+      `,
+      sql<{ ok: boolean }>`select true as ok from cryptid_relics where user_id = ${context.userId} and (kind = ${kind} or (${lab} and kind = ${`lab:${kind}`})) and found > 0 limit 1`,
+    ]);
+    if (!caught[0]) throw new Error("You need a sighting of your own.");
+    if (!photo[0]) throw new Error("You need a clear photo of your own (open it once so it's on file).");
+    if (!jar[0]) throw new Error("You need a specimen jar of it.");
+    await sql`insert into case_files (user_id, kind) values (${context.userId}, ${kind}) on conflict do nothing`;
+    return { closed: true };
+  });
+
+/** Closed cases (yours, or a friend's for their display case). */
+export const closedCases = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { friendId?: unknown } | null)?.friendId ?? "");
+    return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : "";
+  })
+  .handler(async ({ context, data: friendId }): Promise<{ kind: string; at: number }[]> => {
+    const sql = await openSql();
+    const who = friendId || context.userId;
+    if (friendId) {
+      const ok = await sql<{ ok: boolean }>`select true as ok from friendships where user_id = ${context.userId} and friend_id = ${friendId}`;
+      if (!ok[0]) throw new Error("Unknown friend");
+    }
+    const rows = await sql<{ kind: string; closed_at: unknown }>`select kind, closed_at from case_files where user_id = ${who} order by closed_at desc`;
+    return rows.map((r) => ({ kind: r.kind, at: ms(r.closed_at) ?? 0 }));
+  });
