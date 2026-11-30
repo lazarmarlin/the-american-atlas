@@ -26,7 +26,7 @@ export function NightRecorder({ spot, tile, fix, preview }: { spot: HuntSpot; ti
     setState("idle");
     setLine(null);
   }, [spot]);
-  if (!hasMic || !isNight(sunHour(Date.now(), spot[4]))) return null;
+  if (!hasMic || !/^\d+\/\d+$/.test(tile) || !isNight(sunHour(Date.now(), spot[4]))) return null;
   async function record() {
     setLine(null);
     try {
