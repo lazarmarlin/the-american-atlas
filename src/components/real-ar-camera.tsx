@@ -18,7 +18,7 @@ import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
-import { RealAr, trackingNote } from "@/lib/real-ar";
+import { arDebug, RealAr, trackingNote } from "@/lib/real-ar";
 import { sizeTraitFor } from "@/lib/cryptids";
 import { printUrl, trailFor } from "@/lib/hunt-prints";
 import { movesFor, shiftClarity, sizeOf, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
@@ -59,6 +59,8 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
   const tracked = useRef(false);
   const trackAt = useRef({ at: 0, ms: 0 });
   const [printPngs, setPrintPngs] = useState<string[] | null>(null);
+  const [debugOn] = useState(arDebug);
+  const [debugInfo, setDebugInfo] = useState<Record<string, string | number> | null>(null);
   const [floor, setFloor] = useState(false);
   const [seen, setSeen] = useState<{ inView: boolean; dist: number; bearing?: number; spotInView?: boolean } | null>(null);
   const seenRef = useRef(seen);
@@ -148,9 +150,10 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       handles.push(RealAr.addListener("view", (e) => setSeen(e)));
       handles.push(RealAr.addListener("tracking", (e) => setLost(trackingNote(e.reason))));
       handles.push(RealAr.addListener("failed", (e) => fail(e.message)));
+      if (debugOn) handles.push(RealAr.addListener("debug", (e) => setDebugInfo(e)));
       const body = dims;
       try {
-        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: AR_LO });
+        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: AR_LO, debug: debugOn });
       } catch (err) {
         fail(String((err as Error)?.message ?? err));
         return;
@@ -168,7 +171,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       handles.forEach((h) => void h.then((x) => x.remove()).catch(() => {}));
       void RealAr.stop().catch(() => {});
     };
-  }, [sprite, creature, dims]);
+  }, [sprite, creature, dims, debugOn]);
 
   // Once there's ground: the first time, a trail of its tracks leading off, with it (out of sight)
   // where they end; after that ("Move it"), it just stands where you point.
@@ -487,6 +490,22 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       {arrow ? (
         <div className={"pointer-events-none absolute top-1/2 -translate-y-1/2 animate-pulse text-white/85 " + (arrow === "left" ? "left-1" : "right-1")} aria-label={`Look ${arrow}`}>
           {arrow === "left" ? <ChevronLeft className="size-14 drop-shadow" /> : <ChevronRight className="size-14 drop-shadow" />}
+        </div>
+      ) : null}
+      {debugOn ? (
+        <div className="absolute inset-x-2 bottom-[150px] z-10 rounded bg-black/70 p-2 font-mono text-[10px] leading-snug text-[#9f9]">
+          <p>
+            stage={stage} trail={trail} prints={printPngs === null ? "loading" : printPngs.length} seen={seen ? `${seen.inView ? "IN" : "out"} spot=${seen.spotInView ? "IN" : "out"} ${Math.round(seen.dist * 10) / 10}m ${Math.round(seen.bearing ?? 0)}°` : "-"}
+          </p>
+          {debugInfo ? Object.entries(debugInfo).map(([k, v]) => <p key={k} className="break-all">{k}: {String(v)}</p>) : <p>(no readout from the phone yet)</p>}
+          <div className="pointer-events-auto mt-1 flex gap-2">
+            <button type="button" className="rounded bg-white/15 px-2 py-1" onClick={() => void RealAr.place().then((r) => r.placed && setStage("placed")).catch((e) => setNote(String(e?.message ?? e)))}>
+              Stand here
+            </button>
+            <button type="button" className="rounded bg-white/15 px-2 py-1" onClick={() => void RealAr.duck({ up: true, seconds: 0.3 }).catch((e) => setNote(String(e?.message ?? e)))}>
+              Rise
+            </button>
+          </div>
         </div>
       ) : null}
       {tip ? <p className="pointer-events-none absolute inset-x-6 top-[40%] text-center font-mono text-sm text-white/90 [text-shadow:0_1px_3px_#000]">{tip}</p> : null}

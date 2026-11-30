@@ -84,6 +84,11 @@ class RealArPlugin : Plugin() {
     private var stepPhase = 0f
     private var lastTick = 0L
 
+    // The test app's readout: what the phone thinks is going on.
+    private var debug = false
+    private var lastDebug = 0L
+    private var lastError: String? = null
+
     // The trail of tracks leading to it (lying on the ground), each popping in at its time.
     private var trackAnchor: AnchorNode? = null
     /** Each print: its node, when it pops in, and where it lies (relative to the trail's anchor). */
@@ -144,6 +149,7 @@ class RealArPlugin : Plugin() {
         tallM = call.getFloat("tall") ?: 2.0f
         upM = call.getFloat("up") ?: 0f
         fuzzWide = (call.getInt("fuzz") ?: 110).coerceIn(0, 400)
+        debug = call.getBoolean("debug") ?: false
         restoreColor = runCatching { Color.parseColor(call.getString("restoreColor") ?: "#000000") }.getOrDefault(Color.BLACK)
         floorFound = false
         lastReport = null
@@ -176,7 +182,15 @@ class RealArPlugin : Plugin() {
                             floorFound = found
                             notifyListeners("floor", JSObject().put("found", found))
                         }
-                        animate()
+                        try {
+                            animate()
+                        } catch (e: Throwable) {
+                            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
+                        }
+                        if (debug && System.currentTimeMillis() - lastDebug > 500) {
+                            lastDebug = System.currentTimeMillis()
+                            runCatching { notifyListeners("debug", debugInfo(this, session)) }.onFailure { lastError = "debug: ${it.message}" }
+                        }
                         // Is it in the frame, and how far: a few times a second.
                         val now = System.currentTimeMillis()
                         if (anchor != null && now - lastView > 250) {
@@ -506,6 +520,24 @@ class RealArPlugin : Plugin() {
             shownPerMs = 1f / (seconds * 1000f)
             call.resolve()
         }
+    }
+
+    /** The test app's readout. */
+    private fun debugInfo(view: ARSceneView, session: com.google.ar.core.Session): JSObject {
+        val f3 = { p: io.github.sceneview.math.Position -> "%.2f,%.2f,%.2f".format(p.x, p.y, p.z) }
+        val o = JSObject()
+        val c = cutout
+        val a = anchor
+        o.put("shown", "%.2f→%.0f".format(shown, shownTo))
+        o.put("creature", if (c == null) "none" else "vis=${c.isVisible} at=${f3(c.worldPosition)} scale=${f3(c.worldScale)}")
+        o.put("anchor", if (a == null) "none" else "${a.anchor.trackingState} vis=${a.isVisible} at=${f3(a.worldPosition)}")
+        o.put("camera", f3(view.cameraNode.worldPosition))
+        val vis = prints.count { it.node.isVisible }
+        o.put("prints", "${prints.size} (${vis} shown)" + (prints.firstOrNull()?.let { " first=${f3(it.node.worldPosition)} s=${f3(it.node.worldScale)}" } ?: ""))
+        o.put("planes", session.getAllTrackables(Plane::class.java).count { it.trackingState == TrackingState.TRACKING })
+        o.put("move", "at=%.2f,%.2f to=%.2f,%.2f".format(atX, atZ, toX, toZ))
+        o.put("error", lastError ?: "")
+        return o
     }
 
     /** The horizontal part of a direction, made unit length. */
