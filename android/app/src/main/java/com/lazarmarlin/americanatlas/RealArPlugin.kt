@@ -207,7 +207,7 @@ class RealArPlugin : Plugin() {
                         // Smooth the stretch into a soft smear (Android 12+; older phones get the
                         // smear from the tiny picture alone).
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val r = 6f * resources.displayMetrics.density
+                            val r = 2.5f * resources.displayMetrics.density
                             setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
                         }
                     }
@@ -656,7 +656,7 @@ class RealArPlugin : Plugin() {
         val px = IntArray(w * h)
         b.getPixels(px, 0, w, 0, 0, w, h)
         val tmp = IntArray(w * h)
-        repeat(1) {
+        repeat(0) {
             boxPass(px, tmp, w, h, 1, 0)
             boxPass(tmp, px, w, h, 0, 1)
         }
@@ -667,7 +667,7 @@ class RealArPlugin : Plugin() {
             var bl = c and 0xff
             val grey = (r * 30 + g * 59 + bl * 11) / 100
             // Mostly grey, a little contrast lost, darker, and grain.
-            val n = (noise.nextGaussian() * 12).toInt()
+            val n = (noise.nextGaussian() * 9).toInt()
             r = ((grey * 0.45 + r * 0.55) * 0.82 + 14 + n).toInt().coerceIn(0, 255)
             g = ((grey * 0.45 + g * 0.55) * 0.82 + 14 + n).toInt().coerceIn(0, 255)
             bl = ((grey * 0.45 + bl * 0.55) * 0.82 + 10 + n).toInt().coerceIn(0, 255)

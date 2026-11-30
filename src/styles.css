@@ -577,3 +577,17 @@ html.real-ar body > *:not(.real-ar-layer) {
     opacity: 0.95;
   }
 }
+
+/* The real AR camera's VCR bar, rolling down the screen. */
+@keyframes vcr-roll {
+  0% {
+    top: -15%;
+  }
+  60%,
+  100% {
+    top: 110%;
+  }
+}
+.vcr-roll {
+  animation: vcr-roll 7s linear infinite;
+}
