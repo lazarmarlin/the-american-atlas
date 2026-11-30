@@ -62,6 +62,54 @@ function supplyOf(t: Record<string, string>): { kind: SupplyKind; away?: number;
   return null;
 }
 
+/** Which store plate goes with a place (public/hunt-stores/<plate>.webp), from its tags. */
+export function plateOf(t: Record<string, string>): string | undefined {
+  const cuisine = (t.cuisine ?? "").toLowerCase();
+  const shop = t.shop ?? "";
+  if (t.tourism === "information") return t.information === "visitor_centre" ? "visitors" : "tourist-information";
+  if (t.man_made === "tower") return "observation-tower";
+  if (t.leisure === "bird_hide") return "bird-blind";
+  if (t.amenity === "ranger_station") return "rangers";
+  if (t.aeroway === "aerodrome") return "airport";
+  if (t.amenity === "fire_station") return "station";
+  if (t.power === "plant") return "power-plant";
+  if (t.power === "substation") return "substation";
+  const shops: Record<string, string> = {
+    outdoor: "outfitters",
+    hunting: "hunting",
+    fishing: "tackle",
+    farm: "farm-feed",
+    agrarian: "farm-feed",
+    hardware: "hardware",
+    doityourself: "home-improvement",
+    craft: "craft",
+    newsagent: "newsstand",
+    antiques: "antique",
+    bakery: "bakery",
+    seafood: "seafood",
+    greengrocer: "produce-stand",
+    supermarket: "grocery",
+    confectionery: "candy",
+    chocolate: "chocolate",
+    deli: "deli",
+    butcher: "butcher",
+  };
+  if (shops[shop]) return shops[shop];
+  if (t.amenity === "post_office") return "post-office";
+  if (t.man_made === "pier") return "pier";
+  if (t.leisure === "fishing") return "fishing-spot";
+  if (t.amenity === "marketplace") return "farmers-market";
+  if (/seafood|fish|sushi|oyster|crab|lobster/.test(cuisine)) return "seafood";
+  if (t.amenity === "ice_cream" || /ice_cream/.test(cuisine)) return "ice-cream";
+  if (/donut/.test(cuisine)) return "donut";
+  if (/dessert/.test(cuisine)) return "dessert";
+  if (/coffee/.test(cuisine)) return "coffee";
+  if (t.amenity === "cafe") return "cafe";
+  if (t.amenity === "fast_food") return "fast-food";
+  if (t.amenity === "restaurant") return "diner";
+  return undefined;
+}
+
 /** A moved supply goes to a public place this close at most. */
 const MOVE_MAX_FEET = 1.5 * 5280;
 /** At most this many places to eat in a tile (spread out when there are more). */
@@ -151,7 +199,7 @@ export function spotsFromOverpass(tile: string, elements: Element[]): HuntSpot[]
 export function suppliesFromOverpass(tile: string, elements: Element[], spots: HuntSpot[]): Supply[] {
   const [s, w, n, e] = huntTileBox(tile);
   const schools: [number, number][] = [];
-  const raw: { id: string; kind: SupplyKind; name: string; lat: number; lon: number; away?: number; what?: string }[] = [];
+  const raw: { id: string; kind: SupplyKind; name: string; lat: number; lon: number; away?: number; what?: string; plate?: string }[] = [];
   const seen = new Set<string>();
   for (const el of elements) {
     const tags = el.tags ?? {};
@@ -167,7 +215,7 @@ export function suppliesFromOverpass(tile: string, elements: Element[], spots: H
     const id = `osm:${el.type[0]}${el.id}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    raw.push({ id, kind: sup.kind, name: (tags.name ?? "").trim().slice(0, 80), lat, lon, away: sup.away, what: sup.what });
+    raw.push({ id, kind: sup.kind, name: (tags.name ?? "").trim().slice(0, 80), lat, lon, away: sup.away, what: sup.what, plate: plateOf(tags) });
   }
   const nearSchool = (lat: number, lon: number) => schools.some(([la, lo]) => Math.abs(la - lat) < 0.003 && feetBetween(la, lo, lat, lon) < 500);
   const round = (v: number) => Math.round(v * 1e5) / 1e5;
@@ -181,7 +229,7 @@ export function suppliesFromOverpass(tile: string, elements: Element[], spots: H
     const cell = `${r.kind}|${Math.floor((r.lat * 364_000) / 300)},${Math.floor((r.lon * 364_000 * cos) / 300)}`;
     if (cells.has(cell)) continue;
     cells.add(cell);
-    food.push([r.id, r.kind, r.name || (r.kind === "fish" ? "The pier" : ""), round(r.lat), round(r.lon)]);
+    food.push([r.id, r.kind, r.name || (r.kind === "fish" ? "The pier" : ""), round(r.lat), round(r.lon), null, r.plate ?? null]);
   }
   const foodOut = food.length <= TILE_MAX_FOOD ? food : Array.from({ length: TILE_MAX_FOOD }, (_, i) => food[Math.floor((i * food.length) / TILE_MAX_FOOD)]!);
 
@@ -213,7 +261,7 @@ export function suppliesFromOverpass(tile: string, elements: Element[], spots: H
     const key = `${r.kind}|${round(at[1])}|${round(at[2])}`;
     if (taken.has(key)) continue;
     taken.add(key);
-    gear.push(from ? [r.id, r.kind as GearKind, at[0], round(at[1]), round(at[2]), from] : [r.id, r.kind as GearKind, at[0], round(at[1]), round(at[2])]);
+    gear.push([r.id, r.kind as GearKind, at[0], round(at[1]), round(at[2]), from ?? null, r.plate ?? null]);
   }
   return [...gear, ...foodOut];
 }
