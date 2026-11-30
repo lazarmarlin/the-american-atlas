@@ -90,6 +90,10 @@ export type PhotoForSale = {
   clear: boolean;
   size: string;
   notable: boolean;
+  /** Graded: the slab's grade (instead of clear or blurry). */
+  grade?: number | null;
+  /** Touched up at a photo counter (it says so once graded). */
+  enhanced?: boolean;
 };
 
 export type Price = {
@@ -106,7 +110,15 @@ export function bureauPrice(photo: PhotoForSale, state: string, soldThisWeek: nu
   const c = photo.creature;
   const parts: string[] = [];
   let p = BASE[c.tier];
-  if (photo.clear) {
+  if (photo.grade != null) {
+    const gx = gradeX(photo.grade);
+    p *= gx;
+    parts.push(`${gradeText(photo.grade)} ×${gx % 1 ? gx.toFixed(1) : gx}`);
+    if (photo.enhanced) {
+      p *= ENHANCED_X;
+      parts.push(`Enhanced ×${ENHANCED_X}`);
+    }
+  } else if (photo.clear) {
     p *= 4;
     parts.push("Clear ×4");
   }
@@ -195,3 +207,53 @@ export const GEAR_PRICE: Record<string, number> = { binoculars: 6, "night-vision
 export function storePrice(list: number, item: string, day: number) {
   return Math.max(1, Math.round(list * (0.85 + hash01(`store|${item}|${day}`) * 0.35)));
 }
+
+// --- Grading: the Cryptozoological Authentication Bureau (CAB). Send a photo in
+// with a fee; it comes back a day later (an hour, express) in a slab with a grade,
+// 1-10 in halves, from the hidden quality with a little grader's mood on top.
+// Crack the slab and send it again for another opinion (it can come back worse).
+// Touched-up photos (photo counters) say so on the label, and never get a 10.
+
+export const GRADE_FEE: Record<Creature["tier"], number> = { common: 4, regional: 9, legendary: 25 };
+export const EXPRESS_X = 3;
+export const GRADE_MS = 24 * 3_600_000;
+export const EXPRESS_MS = 3_600_000;
+
+export function gradeFrom(quality: number, enhanced: number, random: () => number): number {
+  const q = Math.min(100, quality + enhanced);
+  const mood = (random() + random() + random() - 1.5) * 0.7;
+  let g = Math.round((q / 10 + mood) * 2) / 2;
+  if (g >= 10 && (quality < 97 || enhanced > 0)) g = 9.5;
+  return Math.min(10, Math.max(1, g));
+}
+
+export function gradeName(g: number): string {
+  if (g >= 10) return "GEM MINT";
+  if (g >= 9) return "MINT";
+  if (g >= 8) return "NM-MT";
+  if (g >= 7) return "NM";
+  if (g >= 6) return "EX-MT";
+  if (g >= 5) return "EX";
+  if (g >= 4) return "VG-EX";
+  if (g >= 3) return "VG";
+  if (g >= 2) return "GOOD";
+  return "POOR";
+}
+
+export const gradeText = (g: number) => `CAB ${g % 1 ? g.toFixed(1) : g.toFixed(0)} ${gradeName(g)}`;
+
+/** What a grade does to the price, instead of clear ×4 / blurry ×1. */
+export function gradeX(g: number) {
+  const table: [number, number][] = [[1, 0.5], [3, 1], [5, 2], [6, 3], [7, 4], [8, 6], [9, 10], [9.5, 16], [10, 40]];
+  for (let i = table.length - 1; i >= 0; i--) {
+    const [at, x] = table[i]!;
+    if (g >= at) {
+      const next = table[i + 1];
+      return next ? x + ((g - at) / (next[0] - at)) * (next[1] - x) : x;
+    }
+  }
+  return 0.5;
+}
+
+/** Touched up at a photo counter: buyers knock some off. */
+export const ENHANCED_X = 0.8;

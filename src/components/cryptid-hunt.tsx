@@ -45,7 +45,7 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { GradePhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { money } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -2036,7 +2036,9 @@ function SpecimenThumb({ specimen, creature, onOpen }: { specimen: Specimen; cre
   return (
     <button type="button" aria-label="See the photo" onClick={onOpen} className="relative shrink-0">
       <img src={photo.url} alt={photo.clear ? "Clear photo" : "Blurry photo"} className="size-12 rounded-lg object-cover" />
-      {photo.clear ? (
+      {photo.slab ? (
+        <span className="absolute -right-1 -bottom-1 rounded-full bg-[#b3261e] px-1 text-[9px] font-bold text-white">{photo.slab.grade}</span>
+      ) : photo.clear ? (
         <span className="absolute -right-1 -bottom-1 rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink">
           CLEAR
         </span>
@@ -2050,8 +2052,8 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
   useBackClose(onClose);
   const photo = useHuntPhoto(specimen.id);
   const [note, setNote] = useState<string | null>(null);
-  const [selling, setSelling] = useState(false);
-  useEffect(() => setSelling(false), [specimen.id]);
+  const [panel, setPanel] = useState<"sell" | "grade" | null>(null);
+  useEffect(() => setPanel(null), [specimen.id]);
   const sellFrom = useWallet((s) => s.where);
   const swipe = useRef<number | null>(null);
   const what = creature.sacred ? "Encounter" : specimen.notable ? `“${specimen.notable.nickname}” · ${specimen.notable.kind}` : [specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].filter(Boolean).join(" · ");
@@ -2084,6 +2086,14 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
             <p className="text-sm">
               Photo sold to {photo.sold.to} for {money(photo.sold.amount)} · {shortDate(photo.sold.at)}
             </p>
+          </div>
+        ) : photo?.slab ? (
+          <div className="flex max-h-full max-w-full flex-col rounded-xl border-4 border-white/80 bg-white/10 p-2 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-3 rounded-md bg-[#b3261e] px-3 py-1.5 font-mono text-white">
+              <span className="truncate text-xs">{creature.name.toUpperCase()} · {new Date(specimen.caughtAt).getFullYear()}</span>
+              <span className="shrink-0 text-sm font-bold">{photo.slab.label.replace(/^CAB /, "")}</span>
+            </div>
+            <img src={photo.url} alt={`Graded photo of ${creature.name}: ${photo.slab.label}`} className="min-h-0 max-w-full flex-1 rounded object-contain" />
           </div>
         ) : photo ? (
           <img src={photo.url} alt={photo.clear ? `Clear photo of ${creature.name}` : `Blurry photo of ${creature.name}`} className="max-h-full max-w-full rounded-lg object-contain" />
@@ -2129,13 +2139,19 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
             Share or save
           </button>
           {!creature.sacred ? (
-            <button type="button" aria-expanded={selling} onClick={() => setSelling((v) => !v)} className="rounded-full border border-white/60 px-5 py-2.5 text-sm font-semibold">
-              {selling ? "Keep it" : "Sell"}
-            </button>
+            <>
+              <button type="button" aria-expanded={panel === "grade"} onClick={() => setPanel((v) => (v === "grade" ? null : "grade"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                Grade
+              </button>
+              <button type="button" aria-expanded={panel === "sell"} onClick={() => setPanel((v) => (v === "sell" ? null : "sell"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                {panel === "sell" ? "Keep it" : "Sell"}
+              </button>
+            </>
           ) : null}
           </div>
         ) : null}
-        {selling && photo && !photo.sold ? <SellPhoto specimenId={specimen.id} clear={photo.clear} state={sellFrom.state} paper={sellFrom.paper} /> : null}
+        {panel === "sell" && photo && !photo.sold ? <SellPhoto specimenId={specimen.id} clear={photo.clear} state={sellFrom.state} paper={sellFrom.paper} /> : null}
+        {panel === "grade" && photo && !photo.sold ? <GradePhoto specimenId={specimen.id} clear={photo.clear} /> : null}
         {note ? <p className="mt-2 text-xs text-white/70">{note}</p> : null}
       </div>
     </div>,

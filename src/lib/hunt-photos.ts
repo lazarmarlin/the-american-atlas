@@ -13,6 +13,8 @@ export type HuntPhoto = {
   shot?: { clarity: number; framing: number; lens: boolean; tripod?: boolean };
   /** Sold (photo-market.ts): the picture's gone, this is the receipt. */
   sold?: { to: string; amount: number; at: number };
+  /** Back from grading (kept here so the list can show it): the grade and the slab's label. */
+  slab?: { grade: number; label: string } | null;
 };
 
 const photos = kvStore("hunt-photos");
@@ -28,6 +30,13 @@ export async function markPhotoSold(specimenId: string, sold: { to: string; amou
   const photo = await photos.get<HuntPhoto>(specimenId).catch(() => null);
   if (!photo) return;
   await saveHuntPhoto(specimenId, { ...photo, url: "", sold });
+}
+
+/** Keep (or clear) the slab's grade on the phone. */
+export async function keepSlab(specimenId: string, slab: { grade: number; label: string } | null) {
+  const photo = await photos.get<HuntPhoto>(specimenId).catch(() => null);
+  if (!photo || (photo.slab?.label ?? null) === (slab?.label ?? null)) return;
+  await saveHuntPhoto(specimenId, { ...photo, slab });
 }
 
 /** The photo taken for a specimen (null: none, e.g. caught before the camera). */

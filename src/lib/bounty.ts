@@ -22,6 +22,12 @@ import {
   KIT,
   KIT_KINDS,
   storePrice,
+  EXPRESS_MS,
+  EXPRESS_X,
+  GRADE_FEE,
+  GRADE_MS,
+  gradeFrom,
+  gradeText,
   type KitKind,
   type Price,
   type ShotFacts,
@@ -264,20 +270,23 @@ export type PhotoOffers = {
 async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, state: string): Promise<PhotoOffers & { clearKept: boolean }> {
   const { row, creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
   const w = await walletFor(sql, userId);
-  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null }>`
-    select clear, sold_at, sold_to, sold_for from cryptid_photos where specimen_id = ${id}
+  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; grade: number | null; grading_until: unknown; enhanced: number }>`
+    select clear, sold_at, sold_to, sold_for, grade, grading_until, enhanced from cryptid_photos where specimen_id = ${id}
   `;
   const photo = kept[0]!;
   const base = { cash: w.cash, clearKept: photo.clear };
   if (photo.sold_at) return { ...base, sold: { to: photo.sold_to ?? "", amount: Number(photo.sold_for ?? 0), at: ms(photo.sold_at) ?? 0 }, bureau: null, paper: null, paperNote: null, notForSale: null };
   if (creature.sacred) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Photos of sacred figures aren't for sale." };
+  const gradingUntil = ms(photo.grading_until);
+  if (gradingUntil && gradingUntil > Date.now()) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's at the Bureau being graded." };
+  const grade = gradingUntil && photo.grade != null ? Number(photo.grade) : null;
   const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
   const traits = json<{ size?: string }>(row.traits) ?? {};
   const week = new Date(Date.now() - 7 * 86_400_000);
   const glut = await sql<{ n: number }>`
     select count(*)::int as n from cryptid_photos where kind = ${row.kind} and sold_at > ${week} and sold_to = 'The Bureau'
   `;
-  const bureau = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null }, state, Number(glut[0]?.n ?? 0));
+  const bureau = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
   const paperNote = !photo.clear ? "The paper only prints clear photos." : w.paperAt ? "The paper already bought a photo today." : null;
   return { ...base, sold: null, bureau, paper: paperNote ? null : paperPrice(bureau), paperNote, notForSale: null };
 }
@@ -395,4 +404,118 @@ export const breakItem = createServerFn({ method: "POST" })
       insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, 0, 'broke', ${`${data.item}|${data.why}`} from gone
     `;
     return walletFor(sql, context.userId);
+  });
+
+// --- Grading
+
+export type PhotoCard = {
+  /** The slab's grade, once it's back. */
+  grade: number | null;
+  label: string | null;
+  /** At the Bureau until then. */
+  readyAt: number | null;
+  enhanced: number;
+  cracks: number;
+  fee: number;
+  expressFee: number;
+  sold: boolean;
+  /** Can't be graded (a sacred figure). */
+  no: string | null;
+};
+
+async function cardFor(sql: Sql, userId: string, id: string, clear: boolean): Promise<PhotoCard> {
+  const { creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
+  const rows = await sql<{ grade: number | null; grading_until: unknown; enhanced: number; cracks: number; sold_at: unknown }>`
+    select grade, grading_until, enhanced, cracks, sold_at from cryptid_photos where specimen_id = ${id}
+  `;
+  const r = rows[0]!;
+  const until = ms(r.grading_until);
+  const back = until != null && until <= Date.now() && r.grade != null;
+  const fee = GRADE_FEE[creature.tier];
+  return {
+    grade: back ? Number(r.grade) : null,
+    label: back ? gradeText(Number(r.grade)) : null,
+    readyAt: until && until > Date.now() ? until : null,
+    enhanced: Number(r.enhanced),
+    cracks: Number(r.cracks),
+    fee,
+    expressFee: fee * EXPRESS_X,
+    sold: Boolean(r.sold_at),
+    no: creature.sacred ? "Sacred figures aren't graded." : null,
+  };
+}
+
+const parseCardInput = (input: unknown) => {
+  const row = (input ?? {}) as Record<string, unknown>;
+  const id = String(row.id ?? "");
+  if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
+  return { id, clear: row.clear === true, express: row.express === true };
+};
+
+/** A photo's grading state (and the fee to send it in). */
+export const photoCard = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseCardInput)
+  .handler(async ({ context, data }) => cardFor(await openSql(), context.userId, data.id, data.clear));
+
+/** Send it to the Bureau: the fee now, the grade in a day (an hour, express). */
+export const sendForGrading = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseCardInput)
+  .handler(async ({ context, data }): Promise<PhotoCard> => {
+    const sql = await openSql();
+    const card = await cardFor(sql, context.userId, data.id, data.clear);
+    if (card.no) throw new Error(card.no);
+    if (card.sold) throw new Error("You sold that photo.");
+    if (card.readyAt) throw new Error("It's already at the Bureau.");
+    if (card.grade != null) throw new Error("It's already graded. Crack the slab first to send it again.");
+    await walletRow(sql, context.userId);
+    const fee = data.express ? card.expressFee : card.fee;
+    const q = await sql<{ quality: number; enhanced: number }>`select quality, enhanced from cryptid_photos where specimen_id = ${data.id}`;
+    const grade = gradeFrom(Number(q[0]!.quality), Number(q[0]!.enhanced), Math.random);
+    const until = new Date(Date.now() + (data.express ? EXPRESS_MS : GRADE_MS));
+    const rows = await sql<{ cash: number }>`
+      with paid as (
+        update hunt_wallet set cash = cash - ${fee} where user_id = ${context.userId} and cash >= ${fee} returning cash
+      ), sent as (
+        update cryptid_photos set grade = ${grade}, grading_until = ${until}
+        where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and grading_until is null and exists (select 1 from paid)
+        returning specimen_id
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${-fee}, 'grading', ${data.id} from paid
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error(`Grading costs ${fee} Bounty Bucks.`);
+    return cardFor(sql, context.userId, data.id, data.clear);
+  });
+
+/** Crack the slab: the grade's gone, and it can be sent in again. Handling it isn't free of risk. */
+export const crackSlab = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseCardInput)
+  .handler(async ({ context, data }): Promise<PhotoCard & { scuffed: boolean }> => {
+    const sql = await openSql();
+    const card = await cardFor(sql, context.userId, data.id, data.clear);
+    if (card.grade == null) throw new Error("There's no slab to crack.");
+    if (card.sold) throw new Error("You sold that photo.");
+    // One in eight: you scuff it getting it out.
+    const scuffed = Math.random() < 1 / 8;
+    await sql`
+      update cryptid_photos set grade = null, grading_until = null, cracks = cracks + 1,
+        quality = greatest(1, quality - ${scuffed ? 4 : 0})
+      where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null
+    `;
+    return { ...(await cardFor(sql, context.userId, data.id, data.clear)), scuffed };
+  });
+
+/** Dev only (tests): the Bureau's done now. */
+export const devFinishGrading = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseCardInput)
+  .handler(async ({ context, data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`update cryptid_photos set grading_until = now() - interval '1 second' where specimen_id = ${data.id} and user_id = ${context.userId} and grading_until is not null`;
+    return { ok: true as const };
   });

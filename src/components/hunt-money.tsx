@@ -5,7 +5,8 @@
 import { useEffect, useState } from "react";
 import type { PhotoOffers } from "@/lib/bounty";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { markPhotoSold } from "@/lib/hunt-photos";
+import { keepSlab, markPhotoSold } from "@/lib/hunt-photos";
+import type { PhotoCard } from "@/lib/bounty";
 import { CASH, filmText, KIT, KIT_KINDS, money, ROLL, type Price } from "@/lib/photo-market";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
@@ -249,6 +250,97 @@ function BadLuck() {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Grading, from the photo viewer: send it in, wait, see the slab, crack it and try again. */
+export function GradePhoto({ specimenId, clear }: { specimenId: string; clear: boolean }) {
+  const [card, setCard] = useState<PhotoCard | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  async function show(next: PhotoCard) {
+    setCard(next);
+    await keepSlab(specimenId, next.grade != null && next.label ? { grade: next.grade, label: next.label } : null);
+  }
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ photoCard }) => photoCard({ data: { id: specimenId, clear } }))
+      .then((c) => live && void show(c))
+      .catch(() => live && setErr("No connection: the Bureau needs one."));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specimenId, clear]);
+  async function send(express: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const { sendForGrading } = await import("@/lib/bounty");
+      await show(await sendForGrading({ data: { id: specimenId, clear, express } }));
+      void loadWallet();
+      setNote(express ? "Sent express. Back in an hour." : "Sent. The Bureau takes about a day.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "The Bureau didn't take it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function crack() {
+    if (busy) return;
+    if (!sure) return setSure(true);
+    setBusy(true);
+    setErr(null);
+    setSure(false);
+    try {
+      const { crackSlab } = await import("@/lib/bounty");
+      const r = await crackSlab({ data: { id: specimenId, clear } });
+      await show(r);
+      setNote(r.scuffed ? "Cracked it open… and scuffed the photo getting it out. Oops." : "Cracked it open. It's a raw photo again.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (err && !card) return <p className="mt-3 text-xs text-white/70">{err}</p>;
+  if (!card) return <p className="mt-3 text-xs text-white/60">Calling the Bureau…</p>;
+  if (card.no) return <p className="mt-3 text-xs text-white/70">{card.no}</p>;
+  const hours = card.readyAt ? Math.max(1, Math.round((card.readyAt - Date.now()) / 3_600_000)) : 0;
+  return (
+    <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
+      {card.readyAt ? (
+        <p className="text-center text-sm text-white/85">At the Cryptozoological Authentication Bureau. Back in about {hours} {hours === 1 ? "hour" : "hours"}.</p>
+      ) : card.grade != null ? (
+        <>
+          <p className="text-center text-sm text-white/85">
+            Graded <b>{card.label}</b>
+            {card.enhanced ? " · enhanced" : ""}. It sells by its grade now.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void crack()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
+            {sure ? "Tap again: crack the slab (the grade's gone)" : "Crack the slab and send it again"}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-center text-xs text-white/60">The Bureau grades it 1 to 10. Graded photos sell by grade: a 9 is worth far more than raw, a 4 less.{card.cracks ? ` Sent ${card.cracks + 1 > 2 ? "again" : "back"} after ${card.cracks} ${card.cracks === 1 ? "crack" : "cracks"}.` : ""}</p>
+          <button type="button" disabled={busy} onClick={() => void send(false)} className="flex items-center justify-between rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-60">
+            <span>Standard · about a day</span>
+            <span>{money(card.fee)}</span>
+          </button>
+          <button type="button" disabled={busy} onClick={() => void send(true)} className="flex items-center justify-between rounded-xl border border-white/40 px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
+            <span>Express · an hour</span>
+            <span>{money(card.expressFee)}</span>
+          </button>
+        </>
+      )}
+      {note ? <p className="text-center text-xs text-white/75">{note}</p> : null}
+      {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
     </div>
   );
 }
