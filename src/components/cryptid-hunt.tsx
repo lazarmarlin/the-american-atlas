@@ -717,7 +717,7 @@ export function CryptidHunt({
       const spawn = "spawn" in target ? target.spawn : null;
       const specimen =
         spawn?.tile === "lab"
-          ? await catchCryptid({ data: { lab: true, kind: spawn.creature.id, lat: spawn.spot[3], lon: spawn.spot[4], county } })
+          ? await catchCryptid({ data: { lab: true, kind: spawn.creature.id, lat: spawn.spot[3], lon: spawn.spot[4], county, seed: catchSeed(spawn.spot[0], windowOf(Date.now()), spawn.creature.id) } })
           : await catchCryptid({
               data: spawn ? { ...where, spot: spawn.spot[0], tile: spawn.tile } : { ...where, bait: (target as { bait: string }).bait },
             });
