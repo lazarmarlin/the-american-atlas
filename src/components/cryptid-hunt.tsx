@@ -924,7 +924,7 @@ export function CryptidHunt({
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
           {mishaps.length ? (
             <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-line bg-elevated px-3 py-2 text-sm">
-              <span aria-hidden>⚠️</span>
+              <MishapArt text={mishaps[0]!} />
               <span className="min-w-0 flex-1">
                 {mishaps.map((m) => (
                   <span key={m} className="block">
@@ -2083,7 +2083,10 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
         {photo?.sold ? (
           <div className="grid place-items-center gap-3 text-center text-white/70">
             <CreatureArt creature={creature} size={120} albino={specimen.notable?.kind === "Albino"} />
-            <p className="rounded-md border-2 border-white/70 px-3 py-1 font-mono text-lg font-bold tracking-widest text-white/90 -rotate-6">SOLD</p>
+            <div className="relative">
+              <Glyph name="sold-stamp" size={88} />
+              <p className="absolute -right-10 bottom-0 rounded-md border-2 border-white/70 px-3 py-1 font-mono text-lg font-bold tracking-widest text-white/90 -rotate-6">SOLD</p>
+            </div>
             <p className="text-sm">
               Photo sold to {photo.sold.to} for {money(photo.sold.amount)} · {shortDate(photo.sold.at)}
             </p>
@@ -2392,3 +2395,10 @@ const BODIES: Record<Body, (eye: string) => ReactElement> = {
     </>
   ),
 };
+
+/** A picture for a piece of bad luck: lightning, snow, or a critter (else a warning sign). */
+function MishapArt({ text }: { text: string }) {
+  const name = /lightning/i.test(text) ? "mishap-lightning-cam" : /snow|drift|iced/i.test(text) ? "mishap-snow-cam" : /raccoon|bear|deer|squirrel|took it home/i.test(text) ? "mishap-raccoon" : null;
+  if (!name) return <span aria-hidden>⚠️</span>;
+  return <Glyph name={name} size={56} paper className="rounded-md" />;
+}
