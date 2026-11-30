@@ -32,7 +32,9 @@ import io.github.sceneview.ar.ARSceneView
 import io.github.sceneview.ar.node.AnchorNode
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import dev.romainguy.kotlin.math.Quaternion
 import io.github.sceneview.math.Scale
+import io.github.sceneview.math.Transform
 import io.github.sceneview.math.Size
 import io.github.sceneview.node.ImageNode
 import java.io.ByteArrayOutputStream
@@ -84,7 +86,9 @@ class RealArPlugin : Plugin() {
 
     // The trail of tracks leading to it (lying on the ground), each popping in at its time.
     private var trackAnchor: AnchorNode? = null
-    private val prints = mutableListOf<Pair<ImageNode, Long>>()
+    /** Each print: its node, when it pops in, and where it lies (relative to the trail's anchor). */
+    private data class Print(val node: ImageNode, val at: Long, val pos: Position, val turn: Quaternion)
+    private val prints = mutableListOf<Print>()
 
     // The trail-cam blur: the camera view copied small a few times a second and stretched back
     // over it (the page can't see the camera picture to blur it itself).
@@ -173,14 +177,6 @@ class RealArPlugin : Plugin() {
                             notifyListeners("floor", JSObject().put("found", found))
                         }
                         animate()
-                        // Turn the cutout to face you (about the up axis only, so it stays standing).
-                        val node = cutout
-                        if (node != null) {
-                            val cam = cameraNode.worldPosition
-                            val at = node.worldPosition
-                            val yaw = Math.toDegrees(atan2((cam.x - at.x).toDouble(), (cam.z - at.z).toDouble())).toFloat()
-                            node.worldRotation = Rotation(0f, yaw, 0f)
-                        }
                         // Is it in the frame, and how far: a few times a second.
                         val now = System.currentTimeMillis()
                         if (anchor != null && now - lastView > 250) {
@@ -401,8 +397,8 @@ class RealArPlugin : Plugin() {
                     holder.addChildNode(node)
                     node.worldPosition = Position(px + lx * off, ground + 0.004f + i * 0.0005f, pz + lz * off)
                     node.worldRotation = Rotation(0f, yawDeg, 0f)
-                    node.scale = Scale(0.001f, 1f, 0.001f)
-                    prints += Pair(node, now + i * 260L)
+                    node.isVisible = false
+                    prints += Print(node, now + i * 260L, node.position, node.quaternion)
                 }
                 // It's standing where they end (a stride on), out of sight for now.
                 val (ex, ez, edir) = path.last()
@@ -424,7 +420,7 @@ class RealArPlugin : Plugin() {
                 lastReport = null
                 atX = 0f; atZ = 0f; toX = 0f; toZ = 0f; moveMs = 0L
                 shown = 0f; shownTo = 0f
-                image.scale = Scale(1f, 0.001f, 1f)
+                image.isVisible = false
                 view.planeRenderer.isVisible = false
                 call.resolve(JSObject().put("placed", true).put("count", path.size).put("ms", path.size * 260))
             } catch (e: Throwable) {
@@ -521,10 +517,13 @@ class RealArPlugin : Plugin() {
     /** Each frame: walk it toward where it's going (with a little step bob), and duck or rise. */
     private fun animate() {
         val now = System.currentTimeMillis()
-        for ((print, at) in prints) {
-            val k = ((now - at) / 220f).coerceIn(0f, 1f)
-            val sc = if (k <= 0f) 0.001f else 0.6f + 0.4f * k
-            print.scale = Scale(sc, 1f, sc)
+        // (Whole transforms set at once, never squashed to nothing: reading a rotation back out of
+        // a flattened one breaks it, and the picture vanishes for good.)
+        for (p in prints) {
+            val k = ((now - p.at) / 220f).coerceIn(0f, 1f)
+            p.node.isVisible = k > 0f
+            val sc = 0.6f + 0.4f * k
+            p.node.transform = Transform(p.pos, p.turn, Scale(sc, 1f, sc))
         }
         val node = cutout ?: return
         val dt = if (lastTick == 0L) 16L else (now - lastTick).coerceIn(0, 100)
@@ -547,11 +546,25 @@ class RealArPlugin : Plugin() {
             val step = shownPerMs * dt
             shown = if (shown < shownTo) (shown + step).coerceAtMost(shownTo) else (shown - step).coerceAtLeast(shownTo)
         }
-        // Floating ones fade in and out to a point; ones on the ground sink down out of sight.
-        val sh = shown.coerceAtLeast(0.001f)
-        node.scale = if (upM > 0f) Scale(sh, sh, sh) else Scale(1f, sh, 1f)
+        // Ducking: ones on the ground sink down (squashing), floating ones shrink away; gone once
+        // it's all the way down. Never squashed to nothing (see above).
+        node.isVisible = shown > 0.03f
+        val sh = 0.08f + 0.92f * shown
+        val scale = if (upM > 0f) Scale(sh, sh, sh) else Scale(1f, sh, 1f)
         val drift = if (upM > 0f) sin(now / 700.0).toFloat() * 0.06f else 0f
-        node.position = Position(atX, bob + drift, atZ)
+        val pos = Position(atX, bob + drift, atZ)
+        // Turned to face you (about the up axis only, so it stays standing).
+        val view = sceneView
+        val holder = anchor
+        var turn = Quaternion()
+        if (view != null && holder != null) {
+            val cam = view.cameraNode.worldPosition
+            val ap = holder.anchor.pose
+            val at = ap.transformPoint(floatArrayOf(atX, 0f, atZ))
+            val yaw = Math.toDegrees(atan2((cam.x - at[0]).toDouble(), (cam.z - at[2]).toDouble())).toFloat()
+            turn = holder.getLocalQuaternion(Quaternion.fromEuler(Rotation(0f, yaw, 0f)))
+        }
+        node.transform = Transform(pos, turn, scale)
     }
 
     /** Take the photo: the camera picture with the creature in it, as a JPEG, and whether it was in the frame. */
