@@ -11,13 +11,14 @@ import { creatureById } from "@/lib/cryptids";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
-import { CASH, COUNTER_FEE, COUNTER_MAX, filmText, KIT, KIT_KINDS, money, ROLL, type Price } from "@/lib/photo-market";
+import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
+import type { CaseSlab } from "@/lib/bounty";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
 
 /** Fourteen days of film prices, as a little line. */
-function FilmChart({ prices }: { prices: number[] }) {
+function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?: string }) {
   const w = 140;
   const h = 36;
   const lo = Math.min(...prices);
@@ -25,7 +26,7 @@ function FilmChart({ prices }: { prices: number[] }) {
   const pts = prices.map((p, i) => `${((i / (prices.length - 1)) * w).toFixed(1)},${(h - 3 - ((p - lo) / Math.max(1, hi - lo)) * (h - 6)).toFixed(1)}`).join(" ");
   const last = pts.split(" ").at(-1)!.split(",");
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Film price, last ${prices.length} days: ${money(lo)} to ${money(hi)}`}>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}, last ${prices.length} days: ${lo} to ${hi}`}>
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted" />
       <circle cx={last[0]} cy={last[1]} r="3" className="fill-accent" />
     </svg>
@@ -73,6 +74,7 @@ export function MoneyPanel() {
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
+      <CryptidIndex />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -231,11 +233,34 @@ function Outfitters() {
           const owned = wallet.kit.includes(k);
           return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
         })}
+        {SLAB_KINDS.filter((l) => SLAB_LOOKS[l].price).map((l) => {
+          const owned = wallet.looks.includes(l);
+          return row(`look:${l}`, "🏷️", `${SLAB_LOOKS[l].name} slab label`, "A look for your graded slabs. Friends see it in your display case.", owned ? "You have one" : null, !owned);
+        })}
         {GEAR_KINDS.map((g) => {
           const have = wallet.gear[g] ?? 0;
           return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
         })}
       </ul>
+      {wallet.looks.length > 1 ? (
+        <div className="border-t border-line px-3 py-3">
+          <p className="text-sm">Your slab label</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {wallet.looks.map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={wallet.slabLook === l}
+                onClick={() => void import("@/lib/bounty").then(({ setSlabLook }) => setSlabLook({ data: { look: l } })).then((w) => useWallet.getState().set(w)).catch(() => {})}
+                className={"rounded-md px-3 py-1.5 font-mono text-xs font-bold " + (wallet.slabLook === l ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : "")}
+                style={slabStyle(l)}
+              >
+                {SLAB_LOOKS[l].name}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {note ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
     </div>
   );
@@ -328,6 +353,7 @@ export function GradePhoto({ specimenId, clear }: { specimenId: string; clear: b
             Graded <b>{card.label}</b>
             {card.enhanced ? " · enhanced" : ""}. It sells by its grade now.
           </p>
+          <CaseToggle specimenId={specimenId} clear={clear} shown={card.shown} onChange={(shown) => setCard((c) => (c ? { ...c, shown } : c))} />
           <button type="button" disabled={busy} onClick={() => void crack()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
             {sure ? "Tap again: crack the slab (the grade's gone)" : "Crack the slab and send it again"}
           </button>
@@ -751,5 +777,99 @@ function CollectionViewer({ owned, onClose }: { owned: OwnedPhoto; onClose: () =
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** The Cryptid Index: today's number, a month of it, the movers, and the analyst. */
+function CryptidIndex() {
+  const day = marketDay();
+  const hist = indexHistory(day);
+  const now = cryptidIndex(day);
+  const prev = hist.at(-2) ?? now;
+  const pct = ((now - prev) / prev) * 100;
+  const m = movers(day);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">Cryptid Index · CRYX</p>
+          <p className="mt-1 font-serif text-2xl">
+            {now.toFixed(1)}{" "}
+            <span className={"font-sans text-sm " + (pct >= 0 ? "text-accent" : "text-muted")}>
+              {pct >= 0 ? "▲" : "▼"} {Math.abs(pct).toFixed(1)}%
+            </span>
+          </p>
+        </div>
+        <FilmChart prices={hist} label="Cryptid Index" />
+      </div>
+      <p className="mt-2 text-xs">
+        <span className="text-accent">▲</span> {m.up.map((x) => `${x.name} ${x.pct}%`).join(" · ")}
+      </p>
+      <p className="text-xs">
+        <span className="text-muted">▼</span> {m.down.map((x) => `${x.name} ${Math.abs(x.pct)}%`).join(" · ")}
+      </p>
+      <p className="mt-2 text-xs text-muted italic">{analystLine(day)}</p>
+    </div>
+  );
+}
+
+/** Put a graded photo in your display case (friends see it on your page). */
+function CaseToggle({ specimenId, clear, shown, onChange }: { specimenId: string; clear: boolean; shown: boolean; onChange: (shown: boolean) => void }) {
+  const photo = useHuntPhoto(specimenId);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    if (busy || !photo?.url) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const { showInCase } = await import("@/lib/bounty");
+      const r = await showInCase({ data: { id: specimenId, clear, show: !shown, image: shown ? "" : photo.url, thumb: shown ? "" : await thumbOf(photo.url) } });
+      onChange(r.shown);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" disabled={busy || !photo?.url} onClick={() => void go()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
+        {shown ? "In your display case · take it out" : "Put it in your display case"}
+      </button>
+      {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
+    </>
+  );
+}
+
+/** Someone's display case: graded slabs in their label look. */
+export function DisplayCase({ friendId, name }: { friendId: string; name: string }) {
+  const [box, setBox] = useState<{ look: string; slabs: CaseSlab[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ displayCase }) => displayCase({ data: { friendId } }))
+      .then((b) => live && setBox(b))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [friendId]);
+  if (!box?.slabs.length) return null;
+  return (
+    <section className="mt-5">
+      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{name}'s display case · {box.slabs.length}</h3>
+      <ul className="mt-2 grid grid-cols-3 gap-2">
+        {box.slabs.map((s) => (
+          <li key={s.specimenId} className="overflow-hidden rounded-lg border-2 border-line bg-elevated p-1">
+            <p className="truncate rounded-sm px-1 py-0.5 text-center font-mono text-[10px] font-bold" style={slabStyle(box.look)}>
+              {s.label.replace(/^CAB /, "")}
+            </p>
+            {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
+            <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

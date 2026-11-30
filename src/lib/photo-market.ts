@@ -17,7 +17,7 @@
  * Shared by the phone (to show a price) and the server (which decides it).
  */
 import type { Creature } from "@/lib/cryptids";
-import { statesNow } from "@/lib/cryptids";
+import { CREATURES, statesNow } from "@/lib/cryptids";
 import { movesFor } from "@/lib/cryptid-photo";
 
 export const CASH = "Bounty Bucks";
@@ -268,3 +268,55 @@ export const COUNTER_MAX = 10;
 /** How close counts as at the counter: big stores have big parking lots. */
 export const COUNTER_FEET = 800;
 export const COUNTER_BRANDS = /walmart|target|costco|sam's club|meijer|kroger|kmart|rite aid|cvs|walgreens|duane reade|fred meyer|h-e-b|publix/i;
+
+// --- Slab labels: red comes free; the rest you buy (cosmetic), and friends see
+// yours in your display case.
+
+export type SlabLook = "red" | "black" | "gold" | "holo";
+export const SLAB_LOOKS: Record<SlabLook, { name: string; price: number; css: string }> = {
+  red: { name: "Bureau red", price: 0, css: "background:#b3261e;color:#fff" },
+  black: { name: "Midnight", price: 35, css: "background:#111;color:#e8e1c9" },
+  gold: { name: "Gold foil", price: 60, css: "background:linear-gradient(135deg,#8a6a1f,#e7c96a 45%,#8a6a1f);color:#1c1405" },
+  holo: { name: "Holographic", price: 150, css: "background:linear-gradient(115deg,#ff6ad5,#c774e8 25%,#ad8cff 45%,#8795e8 65%,#94d0ff 85%);color:#13072e" },
+};
+export const SLAB_KINDS = Object.keys(SLAB_LOOKS) as SlabLook[];
+export const slabStyle = (look: string | null | undefined): Record<string, string> =>
+  Object.fromEntries((SLAB_LOOKS[(look as SlabLook) ?? "red"] ?? SLAB_LOOKS.red).css.split(";").map((kv) => kv.split(":") as [string, string]).map(([k, v]) => [k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()), v]));
+
+// --- The Cryptid Index (CRYX): every creature's Bureau price swing, averaged, as
+// a number that goes up and down every day, with movers and an analyst who
+// always has an explanation.
+
+
+const INDEXED = () => CREATURES.filter((c) => !c.sacred && !c.preview);
+
+export function cryptidIndex(day: number) {
+  const list = INDEXED();
+  const avg = list.reduce((a, c) => a + dailySwing(c.id, day), 0) / Math.max(1, list.length);
+  return Math.round(avg * 1000) / 10;
+}
+
+export function indexHistory(day: number, days = 30) {
+  return Array.from({ length: days }, (_, i) => cryptidIndex(day - days + 1 + i));
+}
+
+/** Today's biggest moves (percent vs yesterday), up and down. */
+export function movers(day: number, n = 3) {
+  const all = INDEXED().map((c) => ({ id: c.id, name: c.name, pct: Math.round((dailySwing(c.id, day) / dailySwing(c.id, day - 1) - 1) * 100) }));
+  const up = [...all].sort((a, b) => b.pct - a.pct).slice(0, n);
+  const down = [...all].sort((a, b) => a.pct - b.pct).slice(0, n);
+  return { up, down };
+}
+
+const WHY_UP = ["a blurry video out of {state} going around", "short supply after a quiet weekend", "a rumor that the Bureau is buying", "a collector in Ohio who won't stop", "fog in the forecast", "a podcast episode"];
+const WHY_DOWN = ["too many people at the same lake", "a hoax confession (later retracted)", "profit-taking by a guy named Doug", "a sunny week: nobody believes anything", "the Bureau losing a whole box of them", "everyone checking their own photos again"];
+
+/** One line from the market's analyst, the same for everyone all day. */
+export function analystLine(day: number) {
+  const { up, down } = movers(day, 1);
+  const r = (s: string) => hash01(`${s}|${day}`);
+  const u = up[0];
+  const d = down[0];
+  const why = (list: string[], k: string) => list[Math.floor(r(k) * list.length)]!.replace("{state}", ["West Virginia", "Oregon", "New Jersey", "Michigan", "Texas"][Math.floor(r(k + "s") * 5)]!);
+  return u && d ? `Analysts credit ${why(WHY_UP, "u")} for ${u.name} photos (▲${u.pct}%), and blame ${d.name} (▼${Math.abs(d.pct)}%) on ${why(WHY_DOWN, "d")}.` : "A quiet day at the Bureau.";
+}

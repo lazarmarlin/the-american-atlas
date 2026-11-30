@@ -32,6 +32,9 @@ import {
   COUNTER_MAX,
   gradeFrom,
   gradeText,
+  SLAB_LOOKS,
+  SLAB_KINDS,
+  type SlabLook,
   type KitKind,
   type Price,
   type ShotFacts,
@@ -67,8 +70,11 @@ export type Wallet = {
   /** Bag gear you carry, and how much of each fits. */
   gear: Record<string, number>;
   gearCap: number;
-  /** Today's store prices: kit and bag gear. */
+  /** Today's store prices: kit and bag gear (and slab label looks, which don't change). */
   prices: Record<string, number>;
+  /** Slab label looks you own, and the one you use. */
+  looks: SlabLook[];
+  slabLook: SlabLook;
 };
 
 /** Your wallet, made with the starting film the first time. */
@@ -77,10 +83,11 @@ async function walletRow(sql: Sql, userId: string) {
     insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, ${START_ROLLS * ROLL})
     on conflict (user_id) do nothing
   `;
-  const rows = await sql<{ cash: number; film: number; coupon_at: unknown }>`
-    select cash, film, coupon_at from hunt_wallet where user_id = ${userId}
+  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null }>`
+    select cash, film, coupon_at, slab_look from hunt_wallet where user_id = ${userId}
   `;
-  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at) };
+  const look = rows[0]?.slab_look;
+  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook };
 }
 
 async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
@@ -91,7 +98,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   `;
   const last = ms(paper[0]?.at);
   const bag = await sql<{ item: string; n: number }>`
-    select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%') and n > 0
+    select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%' or item like 'look:%') and n > 0
   `;
   const { userLevel } = await import("@/lib/hunt");
   const { gearCap } = await import("@/lib/hunt-level");
@@ -99,7 +106,10 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   const prices: Record<string, number> = {};
   for (const k of KIT_KINDS) prices[`kit:${k}`] = storePrice(KIT[k].price, k, day);
   for (const g of GEAR_KINDS) prices[`gear:${g}`] = storePrice(GEAR_PRICE[g] ?? 5, g, day);
+  for (const l of SLAB_KINDS) if (SLAB_LOOKS[l].price) prices[`look:${l}`] = SLAB_LOOKS[l].price;
   return {
+    looks: ["red", ...bag.filter((b) => b.item.startsWith("look:")).map((b) => b.item.slice(5) as SlabLook)],
+    slabLook: w.slabLook,
     kit: bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4) as KitKind),
     gear: Object.fromEntries(bag.filter((b) => b.item.startsWith("gear:")).map((b) => [b.item.slice(5), Number(b.n)])),
     gearCap: gearCap(level.level),
@@ -333,7 +343,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
     const paperGuard = data.to === "paper";
     const rows = await sql<{ cash: number }>`
       with sold as (
-        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${price.amount}
+        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${price.amount}, shown = false
         where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed
           and (${!paperGuard} or not exists (
             select 1 from hunt_ledger where user_id = ${context.userId} and reason = 'paper' and at > ${paperSince}
@@ -356,6 +366,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
 // --- The outfitters, and things breaking
 
 const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing)$/;
+const LOOK_RE = /^look:(black|gold|holo)$/;
 const GEAR_RE = /^gear:([a-z-]{3,20})$/;
 
 /** Buy a piece of kit (one of each) or a piece of bag gear (up to what fits), at today's price. */
@@ -364,7 +375,7 @@ export const buyItem = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const item = String((input as { item?: unknown } | null)?.item ?? "");
     const gear = GEAR_RE.exec(item)?.[1];
-    if (!KIT_RE.test(item) && !(gear && GEAR_KINDS.includes(gear as GearKind))) throw new Error("They don't sell that.");
+    if (!KIT_RE.test(item) && !LOOK_RE.test(item) && !(gear && GEAR_KINDS.includes(gear as GearKind))) throw new Error("They don't sell that.");
     return item;
   })
   .handler(async ({ context, data: item }): Promise<Wallet> => {
@@ -372,8 +383,8 @@ export const buyItem = createServerFn({ method: "POST" })
     const before = await walletFor(sql, context.userId);
     const price = before.prices[item];
     if (!price) throw new Error("They don't sell that.");
-    const cap = item.startsWith("kit:") ? 1 : before.gearCap;
-    const name = item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : GEAR_NAMES[item.slice(5) as GearKind];
+    const cap = item.startsWith("gear:") ? before.gearCap : 1;
+    const name = item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : item.startsWith("look:") ? `${SLAB_LOOKS[item.slice(5) as SlabLook].name} slab label` : GEAR_NAMES[item.slice(5) as GearKind];
     const rows = await sql<{ cash: number }>`
       with paid as (
         update hunt_wallet set cash = cash - ${price}
@@ -430,14 +441,16 @@ export type PhotoCard = {
   sold: boolean;
   /** Up on the friends market. */
   listed: boolean;
+  /** In your display case. */
+  shown: boolean;
   /** Can't be graded (a sacred figure). */
   no: string | null;
 };
 
 async function cardFor(sql: Sql, userId: string, id: string, clear: boolean): Promise<PhotoCard> {
   const { creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
-  const rows = await sql<{ grade: number | null; grading_until: unknown; enhanced: number; cracks: number; sold_at: unknown; listed: boolean }>`
-    select grade, grading_until, enhanced, cracks, sold_at, listed from cryptid_photos where specimen_id = ${id}
+  const rows = await sql<{ grade: number | null; grading_until: unknown; enhanced: number; cracks: number; sold_at: unknown; listed: boolean; shown: boolean }>`
+    select grade, grading_until, enhanced, cracks, sold_at, listed, shown from cryptid_photos where specimen_id = ${id}
   `;
   const r = rows[0]!;
   const until = ms(r.grading_until);
@@ -453,6 +466,7 @@ async function cardFor(sql: Sql, userId: string, id: string, clear: boolean): Pr
     expressFee: fee * EXPRESS_X,
     sold: Boolean(r.sold_at),
     listed: Boolean(r.listed),
+    shown: Boolean(r.shown),
     no: creature.sacred ? "Sacred figures aren't graded." : null,
   };
 }
@@ -516,7 +530,7 @@ export const crackSlab = createServerFn({ method: "POST" })
     // One in eight: you scuff it getting it out.
     const scuffed = Math.random() < 1 / 8;
     await sql`
-      update cryptid_photos set grade = null, grading_until = null, cracks = cracks + 1,
+      update cryptid_photos set grade = null, grading_until = null, cracks = cracks + 1, shown = false,
         quality = greatest(1, quality - ${scuffed ? 4 : 0})
       where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null
     `;
@@ -865,7 +879,7 @@ export const buyListing = createServerFn({ method: "POST" })
         update hunt_wallet set cash = cash + (l.price - (l.price * 5 + 99) / 100)
         from l where hunt_wallet.user_id = l.seller_id
       ), ph as (
-        update cryptid_photos set user_id = ${me}, listed = false
+        update cryptid_photos set user_id = ${me}, listed = false, shown = false
         from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
       ), led as (
         insert into hunt_ledger (id, user_id, amount, film, reason, ref)
@@ -930,4 +944,79 @@ export const collectionImage = createServerFn({ method: "POST" })
     if (!rows[0]?.image) throw new Error("That picture isn't here.");
     const { serveFile } = await import("@/lib/files.server");
     return { image: await serveFile(rows[0].image, false) };
+  });
+
+// --- Slab looks and the display case
+
+export const setSlabLook = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const look = String((input as { look?: unknown } | null)?.look ?? "");
+    if (!(look in SLAB_LOOKS)) throw new Error("Unknown look");
+    return look as SlabLook;
+  })
+  .handler(async ({ context, data: look }): Promise<Wallet> => {
+    const sql = await openSql();
+    const w = await walletFor(sql, context.userId);
+    if (!w.looks.includes(look)) throw new Error("Buy that label first.");
+    await sql`update hunt_wallet set slab_look = ${look} where user_id = ${context.userId}`;
+    return walletFor(sql, context.userId);
+  });
+
+/** Put a graded photo in your display case (friends see it), or take it out. */
+export const showInCase = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!SPEC_RE.test(id)) throw new Error("Unknown photo");
+    const image = String(row.image ?? "");
+    const thumb = String(row.thumb ?? "");
+    const show = row.show !== false;
+    if (show && (!image.startsWith("data:image/jpeg;base64,") || image.length > 2_500_000 || !thumb.startsWith("data:image/jpeg;base64,") || thumb.length > 60_000)) throw new Error("That picture won't go.");
+    return { id, clear: row.clear === true, image, thumb, show };
+  })
+  .handler(async ({ context, data }): Promise<{ shown: boolean }> => {
+    const sql = await openSql();
+    if (!data.show) {
+      await sql`update cryptid_photos set shown = false where specimen_id = ${data.id} and user_id = ${context.userId}`;
+      return { shown: false };
+    }
+    const card = await cardFor(sql, context.userId, data.id, data.clear);
+    if (card.grade == null) throw new Error("Only graded photos go in the case.");
+    if (card.sold) throw new Error("You sold that photo.");
+    const kept = await sql<{ image: string | null }>`select image from cryptid_photos where specimen_id = ${data.id}`;
+    const { keepFile } = await import("@/lib/files.server");
+    const image = kept[0]?.image ?? (await keepFile("photo", data.image));
+    await sql`update cryptid_photos set shown = true, image = ${image}, thumb = ${data.thumb} where specimen_id = ${data.id} and user_id = ${context.userId}`;
+    return { shown: true };
+  });
+
+export type CaseSlab = { specimenId: string; kind: string; grade: number; label: string; thumb: string };
+
+/** A friend's display case (or yours, with no friendId): their graded photos, in their slab look. */
+export const displayCase = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { friendId?: unknown } | null)?.friendId ?? "");
+    return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : "";
+  })
+  .handler(async ({ context, data: friendId }): Promise<{ look: SlabLook; slabs: CaseSlab[] }> => {
+    const sql = await openSql();
+    const who = friendId || context.userId;
+    if (friendId) {
+      const ok = await sql<{ ok: boolean }>`select true as ok from friendships where user_id = ${context.userId} and friend_id = ${friendId}`;
+      if (!ok[0]) throw new Error("Unknown friend");
+    }
+    const w = await sql<{ slab_look: string | null }>`select slab_look from hunt_wallet where user_id = ${who}`;
+    const rows = await sql<{ specimen_id: string; kind: string; grade: number; thumb: string }>`
+      select specimen_id, kind, grade, thumb from cryptid_photos
+      where user_id = ${who} and shown and grade is not null and grading_until <= now() and sold_at is null
+      order by grade desc, filed_at desc limit 24
+    `;
+    const look = w[0]?.slab_look;
+    return {
+      look: (look && look in SLAB_LOOKS ? look : "red") as SlabLook,
+      slabs: rows.map((r) => ({ specimenId: r.specimen_id, kind: r.kind, grade: Number(r.grade), label: gradeText(Number(r.grade)), thumb: r.thumb ?? "" })),
+    };
   });

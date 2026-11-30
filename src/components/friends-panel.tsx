@@ -32,6 +32,7 @@ import { seenAgo, type LiveFriend } from "@/lib/live-share";
 import { friendsLeaderboard, periodRange, type LeaderRow } from "@/lib/recap";
 import { distanceSettings, friendDistances, setDistanceSettings, type DistanceSettings, type FriendDistance } from "@/lib/friend-distance";
 import { keepDistanceSpot, rememberDistanceSharing } from "@/lib/friend-distance-spot";
+import { DisplayCase } from "@/components/hunt-money";
 import { DISTANCE_UNITS, MILES, sayDistance, unitById } from "@/lib/silly-units";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 
@@ -543,6 +544,9 @@ export function FriendsPanel({
               />
             ) : null}
 
+            <div className="px-2">
+              <DisplayCase friendId={page.id} name={page.name.split(" ")[0] || page.name} />
+            </div>
             <div className="mt-4 flex gap-1 px-2">
               {(
                 [

@@ -46,7 +46,7 @@ import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
-import { money } from "@/lib/photo-market";
+import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
 import {
@@ -2055,6 +2055,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
   const [panel, setPanel] = useState<"sell" | "grade" | "list" | null>(null);
   useEffect(() => setPanel(null), [specimen.id]);
   const sellFrom = useWallet((s) => s.where);
+  const slabLook = useWallet((s) => s.wallet?.slabLook ?? "red");
   const swipe = useRef<number | null>(null);
   const what = creature.sacred ? "Encounter" : specimen.notable ? `“${specimen.notable.nickname}” · ${specimen.notable.kind}` : [specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].filter(Boolean).join(" · ");
   const where = (specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]) + (specimen.county ? ` · ${specimen.county}` : "") + (specimen.state ? `, ${specimen.state}` : "");
@@ -2089,7 +2090,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
           </div>
         ) : photo?.slab ? (
           <div className="flex max-h-full max-w-full flex-col rounded-xl border-4 border-white/80 bg-white/10 p-2 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between gap-3 rounded-md bg-[#b3261e] px-3 py-1.5 font-mono text-white">
+            <div className="mb-2 flex items-center justify-between gap-3 rounded-md px-3 py-1.5 font-mono" style={slabStyle(slabLook)}>
               <span className="truncate text-xs">{creature.name.toUpperCase()} · {new Date(specimen.caughtAt).getFullYear()}</span>
               <span className="shrink-0 text-sm font-bold">{photo.slab.label.replace(/^CAB /, "")}</span>
             </div>
