@@ -15,7 +15,14 @@ export type HuntPhoto = {
   sold?: { to: string; amount: number; at: number };
   /** Back from grading (kept here so the list can show it): the grade and the slab's label. */
   slab?: { grade: number; label: string } | null;
+  /** Bought from a friend (not your catch). */
+  bought?: { from: string; price: number; at: number; kind: string };
 };
+
+/** A photo's record, read once (no hook). */
+export async function getHuntPhoto(specimenId: string): Promise<HuntPhoto | null> {
+  return (await photos.get<HuntPhoto>(specimenId).catch(() => null)) ?? null;
+}
 
 const photos = kvStore("hunt-photos");
 const photoListeners = new Set<() => void>();

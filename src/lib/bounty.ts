@@ -212,23 +212,27 @@ function parseShot(row: Record<string, unknown>): ShotFacts {
   return { clear: row.clear === true, clarity: num(row.clarity, 0.55, 1.7), framing: num(row.framing, 0, 1), lens: row.lens === true, tripod: row.tripod === true };
 }
 
-type SpecRow = { kind: string; lat: number; caught_at: unknown; lon: number; traits: unknown; notable: unknown; test: boolean | null };
+type SpecRow = { user_id: string; kind: string; lat: number; caught_at: unknown; lon: number; traits: unknown; notable: unknown; test: boolean | null };
 
-async function ownSpecimen(sql: Sql, userId: string, id: string) {
+/**
+ * A photo you own: your own catch's (filed the first time it's asked about), or one you bought
+ * (cryptid_photos.user_id is the owner, whoever caught it).
+ */
+async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   const rows = await sql<SpecRow>`
-    select kind, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
-    from cryptid_specimens where id = ${id} and user_id = ${userId}
+    select user_id, kind, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
+    from cryptid_specimens where id = ${id}
   `;
   const row = rows[0];
-  if (!row) throw new Error("That catch isn't yours.");
+  if (!row) throw new Error("Unknown catch");
   const creature = creatureById.get(row.kind);
   if (!creature) throw new Error("Unknown creature");
-  return { row, creature };
-}
-
-/** Keep a photo's hidden quality (once; the first filing stands). Shot facts only count right after the catch. */
-async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
-  const { row, creature } = await ownSpecimen(sql, userId, id);
+  const kept = await sql<{ user_id: string }>`select user_id from cryptid_photos where specimen_id = ${id}`;
+  if (kept[0]) {
+    if (kept[0].user_id !== userId) throw new Error("That photo isn't yours.");
+    return { row, creature };
+  }
+  if (row.user_id !== userId) throw new Error("That catch isn't yours.");
   const caught = ms(row.caught_at) ?? 0;
   const fresh = Date.now() - caught < 10 * 60_000;
   let facts: ShotFacts = fresh ? shot : { clear: shot.clear, clarity: null, framing: null, lens: false };
@@ -274,13 +278,14 @@ export type PhotoOffers = {
 async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, state: string): Promise<PhotoOffers & { clearKept: boolean }> {
   const { row, creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
   const w = await walletFor(sql, userId);
-  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; grade: number | null; grading_until: unknown; enhanced: number }>`
-    select clear, sold_at, sold_to, sold_for, grade, grading_until, enhanced from cryptid_photos where specimen_id = ${id}
+  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; grade: number | null; grading_until: unknown; enhanced: number; listed: boolean }>`
+    select clear, sold_at, sold_to, sold_for, grade, grading_until, enhanced, listed from cryptid_photos where specimen_id = ${id}
   `;
   const photo = kept[0]!;
   const base = { cash: w.cash, clearKept: photo.clear };
   if (photo.sold_at) return { ...base, sold: { to: photo.sold_to ?? "", amount: Number(photo.sold_for ?? 0), at: ms(photo.sold_at) ?? 0 }, bureau: null, paper: null, paperNote: null, notForSale: null };
   if (creature.sacred) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Photos of sacred figures aren't for sale." };
+  if (photo.listed) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's listed on the friends market. Take it down first." };
   const gradingUntil = ms(photo.grading_until);
   if (gradingUntil && gradingUntil > Date.now()) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's at the Bureau being graded." };
   const grade = gradingUntil && photo.grade != null ? Number(photo.grade) : null;
@@ -329,7 +334,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
     const rows = await sql<{ cash: number }>`
       with sold as (
         update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${price.amount}
-        where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null
+        where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed
           and (${!paperGuard} or not exists (
             select 1 from hunt_ledger where user_id = ${context.userId} and reason = 'paper' and at > ${paperSince}
           ))
@@ -423,14 +428,16 @@ export type PhotoCard = {
   fee: number;
   expressFee: number;
   sold: boolean;
+  /** Up on the friends market. */
+  listed: boolean;
   /** Can't be graded (a sacred figure). */
   no: string | null;
 };
 
 async function cardFor(sql: Sql, userId: string, id: string, clear: boolean): Promise<PhotoCard> {
   const { creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
-  const rows = await sql<{ grade: number | null; grading_until: unknown; enhanced: number; cracks: number; sold_at: unknown }>`
-    select grade, grading_until, enhanced, cracks, sold_at from cryptid_photos where specimen_id = ${id}
+  const rows = await sql<{ grade: number | null; grading_until: unknown; enhanced: number; cracks: number; sold_at: unknown; listed: boolean }>`
+    select grade, grading_until, enhanced, cracks, sold_at, listed from cryptid_photos where specimen_id = ${id}
   `;
   const r = rows[0]!;
   const until = ms(r.grading_until);
@@ -445,6 +452,7 @@ async function cardFor(sql: Sql, userId: string, id: string, clear: boolean): Pr
     fee,
     expressFee: fee * EXPRESS_X,
     sold: Boolean(r.sold_at),
+    listed: Boolean(r.listed),
     no: creature.sacred ? "Sacred figures aren't graded." : null,
   };
 }
@@ -472,6 +480,7 @@ export const sendForGrading = createServerFn({ method: "POST" })
     if (card.no) throw new Error(card.no);
     if (card.sold) throw new Error("You sold that photo.");
     if (card.readyAt) throw new Error("It's already at the Bureau.");
+    if (card.listed) throw new Error("It's listed on the friends market. Take it down first.");
     if (card.grade != null) throw new Error("It's already graded. Crack the slab first to send it again.");
     await walletRow(sql, context.userId);
     const fee = data.express ? card.expressFee : card.fee;
@@ -502,6 +511,7 @@ export const crackSlab = createServerFn({ method: "POST" })
     const sql = await openSql();
     const card = await cardFor(sql, context.userId, data.id, data.clear);
     if (card.grade == null) throw new Error("There's no slab to crack.");
+    if (card.listed) throw new Error("It's listed on the friends market. Take it down first.");
     if (card.sold) throw new Error("You sold that photo.");
     // One in eight: you scuff it getting it out.
     const scuffed = Math.random() < 1 / 8;
@@ -608,6 +618,7 @@ export const touchUp = createServerFn({ method: "POST" })
     const card = await cardFor(sql, context.userId, data.id, data.clear);
     if (card.sold) throw new Error("You sold that photo.");
     if (card.readyAt) throw new Error("It's at the Bureau.");
+    if (card.listed) throw new Error("It's listed on the friends market. Take it down first.");
     if (card.grade != null) throw new Error("It's in a slab. Crack it open first.");
     if (card.no) throw new Error("They won't touch that one.");
     if (card.enhanced >= COUNTER_MAX) throw new Error("There's nothing more they can do for it.");
@@ -634,4 +645,289 @@ export const touchUp = createServerFn({ method: "POST" })
       throw new Error(w.cash < COUNTER_FEE ? `It's ${COUNTER_FEE} Bounty Bucks.` : `${counter.name} already did one for you today. Try another counter, or tomorrow.`);
     }
     return { counter: counter.name, cash: Number(rows[0].cash), maxed: card.enhanced + points >= COUNTER_MAX };
+  });
+
+// --- The friends market: photos and film for sale to your friends. The Bureau takes 5%.
+
+export const MARKET_FEE = 0.05;
+const LISTING_RE = /^ml-[0-9a-f-]{36}$/;
+
+export type Listing = {
+  id: string;
+  sellerId: string;
+  seller: string;
+  what: "photo" | "film";
+  price: number;
+  at: number;
+  /** A photo: which creature, and what a buyer can see about it. */
+  photo: { specimenId: string; kind: string; clear: boolean; size: string; notable: string | null; grade: number | null; label: string | null; enhanced: boolean; thumb: string } | null;
+  rolls: number | null;
+  /** Yours that sold: who bought it. */
+  soldTo?: string;
+  soldAt?: number;
+};
+
+async function nameOf(sql: Sql, userId: string) {
+  const rows = await sql<{ name: string }>`
+    select coalesce(nullif(p.name, ''), nullif(u.name, ''), 'A friend') as name
+    from "user" u left join profiles p on p.user_id = u.id where u.id = ${userId}
+  `;
+  return rows[0]?.name ?? "A friend";
+}
+
+const parsePrice = (v: unknown) => {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 1 || n > 1_000_000) throw new Error("Pick a price from $1.");
+  return n;
+};
+
+/** Put one of your photos up for your friends (its picture goes up with it). */
+export const listPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
+    const image = String(row.image ?? "");
+    const thumb = String(row.thumb ?? "");
+    if (!image.startsWith("data:image/jpeg;base64,") || image.length > 2_500_000) throw new Error("That picture won't go.");
+    if (!thumb.startsWith("data:image/jpeg;base64,") || thumb.length > 60_000) throw new Error("That picture won't go.");
+    return { id, clear: row.clear === true, price: parsePrice(row.price), image, thumb };
+  })
+  .handler(async ({ context, data }): Promise<{ id: string }> => {
+    const sql = await openSql();
+    const card = await cardFor(sql, context.userId, data.id, data.clear);
+    if (card.no) throw new Error("Photos of sacred figures aren't for sale.");
+    if (card.sold) throw new Error("You sold that photo.");
+    if (card.listed) throw new Error("It's already listed.");
+    if (card.readyAt) throw new Error("It's at the Bureau.");
+    await walletRow(sql, context.userId);
+    const { row } = await file(sql, context.userId, data.id, { clear: data.clear, clarity: null, framing: null, lens: false });
+    const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+    const kept = await sql<{ clear: boolean; image: string | null }>`select clear, image from cryptid_photos where specimen_id = ${data.id}`;
+    const traits = json<{ size?: string }>(row.traits) ?? {};
+    const notable = row.notable ? json<{ kind: string; nickname: string }>(row.notable) : null;
+    const info = {
+      kind: row.kind,
+      clear: Boolean(kept[0]?.clear),
+      size: traits.size ?? "",
+      notable: notable ? `“${notable.nickname}” · ${notable.kind}` : null,
+      grade: card.grade,
+      label: card.label,
+      enhanced: card.enhanced > 0,
+    };
+    const { keepFile } = await import("@/lib/files.server");
+    // A bought photo already has its picture up; your own catch's goes up now.
+    const image = kept[0]?.image ?? (await keepFile("photo", data.image));
+    const id = `ml-${crypto.randomUUID()}`;
+    const rows = await sql<{ id: string }>`
+      with lock as (
+        update cryptid_photos set listed = true, image = ${image}
+        where specimen_id = ${data.id} and user_id = ${context.userId} and not listed and sold_at is null
+        returning specimen_id
+      )
+      insert into market_listings (id, seller_id, what, specimen_id, price, image, thumb, info)
+      select ${id}, ${context.userId}, 'photo', ${data.id}, ${data.price}, ${image}, ${data.thumb}, ${JSON.stringify(info)}::jsonb from lock
+      returning id
+    `;
+    if (!rows[0]) throw new Error("That photo can't be listed right now.");
+    return { id };
+  });
+
+/** Put rolls of film up for your friends (they come out of your bag until it sells or you take it down). */
+export const listFilm = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    return { rolls: parseRolls(row), price: parsePrice(row.price) };
+  })
+  .handler(async ({ context, data }): Promise<Wallet> => {
+    const sql = await openSql();
+    await walletRow(sql, context.userId);
+    const rows = await sql<{ id: string }>`
+      with held as (
+        update hunt_wallet set film = film - ${data.rolls * ROLL} where user_id = ${context.userId} and film >= ${data.rolls * ROLL} returning film
+      )
+      insert into market_listings (id, seller_id, what, rolls, price)
+      select ${`ml-${crypto.randomUUID()}`}, ${context.userId}, 'film', ${data.rolls}, ${data.price} from held
+      returning id
+    `;
+    if (!rows[0]) throw new Error("You don't have that much film.");
+    return walletFor(sql, context.userId);
+  });
+
+/** Take a listing down: the photo's yours to do things with again, the film goes back in your bag. */
+export const cancelListing = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!LISTING_RE.test(id)) throw new Error("Unknown listing");
+    return id;
+  })
+  .handler(async ({ context, data: id }): Promise<Wallet> => {
+    const sql = await openSql();
+    await sql`
+      with l as (
+        update market_listings set closed_at = now()
+        where id = ${id} and seller_id = ${context.userId} and sold_at is null and closed_at is null
+        returning what, specimen_id, rolls
+      ), ph as (
+        update cryptid_photos set listed = false from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
+      )
+      update hunt_wallet set film = film + coalesce((select rolls from l where what = 'film'), 0) * ${ROLL}
+      where user_id = ${context.userId} and exists (select 1 from l)
+    `;
+    return walletFor(sql, context.userId);
+  });
+
+function toListing(row: Record<string, unknown>, seller: string): Listing {
+  const info = (typeof row.info === "string" ? JSON.parse(row.info) : row.info) as Record<string, unknown> | null;
+  return {
+    id: String(row.id),
+    sellerId: String(row.seller_id),
+    seller,
+    what: row.what === "film" ? "film" : "photo",
+    price: Number(row.price),
+    at: ms(row.created_at) ?? 0,
+    rolls: row.rolls == null ? null : Number(row.rolls),
+    photo:
+      row.what === "photo" && info
+        ? {
+            specimenId: String(row.specimen_id),
+            kind: String(info.kind ?? ""),
+            clear: info.clear === true,
+            size: String(info.size ?? ""),
+            notable: info.notable ? String(info.notable) : null,
+            grade: info.grade == null ? null : Number(info.grade),
+            label: info.label ? String(info.label) : null,
+            enhanced: info.enhanced === true,
+            thumb: String(row.thumb ?? ""),
+          }
+        : null,
+    ...(row.sold_at ? { soldAt: ms(row.sold_at) ?? 0 } : {}),
+  };
+}
+
+/** What your friends have up for sale, and your own listings (and what of yours sold lately). */
+export const marketBoard = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ friends: Listing[]; mine: Listing[]; sold: Listing[] }> => {
+    const sql = await openSql();
+    const theirs = await sql<Record<string, unknown> & { seller: string }>`
+      select l.*, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'A friend') as seller
+      from market_listings l
+      join friendships f on f.user_id = ${context.userId} and f.friend_id = l.seller_id
+      left join profiles p on p.user_id = l.seller_id
+      left join "user" u on u.id = l.seller_id
+      where l.sold_at is null and l.closed_at is null
+      order by l.created_at desc limit 60
+    `;
+    const mine = await sql<Record<string, unknown>>`
+      select * from market_listings where seller_id = ${context.userId} and closed_at is null
+        and (sold_at is null or sold_at > now() - interval '30 days')
+      order by created_at desc limit 60
+    `;
+    const buyers = new Map<string, string>();
+    for (const row of mine.filter((r) => r.buyer_id)) {
+      const b = String(row.buyer_id);
+      if (!buyers.has(b)) buyers.set(b, await nameOf(sql, b));
+    }
+    return {
+      friends: theirs.map((r) => toListing(r, r.seller)),
+      mine: mine.filter((r) => !r.sold_at).map((r) => toListing(r, "You")),
+      sold: mine.filter((r) => r.sold_at).map((r) => ({ ...toListing(r, "You"), soldTo: buyers.get(String(r.buyer_id)) ?? "A friend" })),
+    };
+  });
+
+/** Buy a friend's listing. Photos come with their picture; film goes in your bag. */
+export const buyListing = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!LISTING_RE.test(id)) throw new Error("Unknown listing");
+    return id;
+  })
+  .handler(async ({ context, data: id }): Promise<{ wallet: Wallet; photo: { specimenId: string; image: string; clear: boolean; kind: string; from: string; price: number } | null }> => {
+    const sql = await openSql();
+    await walletRow(sql, context.userId);
+    const me = context.userId;
+    const rows = await sql<{ what: string; specimen_id: string | null; price: number; seller_id: string; image: string | null; info: unknown }>`
+      with l as (
+        update market_listings set sold_at = now(), buyer_id = ${me}
+        where id = ${id} and sold_at is null and closed_at is null and seller_id <> ${me}
+          and exists (select 1 from friendships where user_id = ${me} and friend_id = market_listings.seller_id)
+          and exists (select 1 from hunt_wallet where user_id = ${me} and cash >= market_listings.price)
+        returning what, specimen_id, rolls, price, seller_id, image, info
+      ), buyer as (
+        update hunt_wallet set cash = cash - l.price, film = film + coalesce(l.rolls, 0) * ${ROLL}
+        from l where hunt_wallet.user_id = ${me}
+      ), seller as (
+        update hunt_wallet set cash = cash + (l.price - (l.price * 5 + 99) / 100)
+        from l where hunt_wallet.user_id = l.seller_id
+      ), ph as (
+        update cryptid_photos set user_id = ${me}, listed = false
+        from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, film, reason, ref)
+        select ${ledgerId()}, ${me}, -l.price, coalesce(l.rolls, 0) * ${ROLL}, 'market-buy', ${id} from l
+        union all
+        select ${ledgerId()}, l.seller_id, (l.price - (l.price * 5 + 99) / 100), 0, 'market-sell', ${id} from l
+      )
+      select what, specimen_id, price, seller_id, image, info from l
+    `;
+    const got = rows[0];
+    if (!got) throw new Error("That's gone, or you're short on Bounty Bucks.");
+    let photo = null;
+    if (got.what === "photo" && got.specimen_id && got.image) {
+      const { serveFile } = await import("@/lib/files.server");
+      const info = (typeof got.info === "string" ? JSON.parse(got.info) : got.info) as { clear?: boolean; kind?: string };
+      photo = { specimenId: got.specimen_id, image: await serveFile(got.image, false), clear: info.clear === true, kind: String(info.kind ?? ""), from: await nameOf(sql, got.seller_id), price: Number(got.price) };
+    }
+    return { wallet: await walletFor(sql, me), photo };
+  });
+
+export type OwnedPhoto = { specimenId: string; kind: string; clear: boolean; grade: number | null; label: string | null; listed: boolean; size: string; notable: string | null };
+
+/** Photos you bought (not your catches): your collection. */
+export const myCollection = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<OwnedPhoto[]> => {
+    const sql = await openSql();
+    const rows = await sql<{ specimen_id: string; kind: string; clear: boolean; grade: number | null; grading_until: unknown; listed: boolean; traits: unknown; notable: unknown }>`
+      select c.specimen_id, c.kind, c.clear, c.grade, c.grading_until, c.listed, s.traits, s.notable
+      from cryptid_photos c join cryptid_specimens s on s.id = c.specimen_id
+      where c.user_id = ${context.userId} and s.user_id <> ${context.userId} and c.sold_at is null
+      order by c.filed_at desc limit 200
+    `;
+    const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+    return rows.map((r) => {
+      const back = ms(r.grading_until) != null && (ms(r.grading_until) ?? 0) <= Date.now() && r.grade != null;
+      const n = r.notable ? json<{ kind: string; nickname: string }>(r.notable) : null;
+      return {
+        specimenId: r.specimen_id,
+        kind: r.kind,
+        clear: Boolean(r.clear),
+        grade: back ? Number(r.grade) : null,
+        label: back ? gradeText(Number(r.grade)) : null,
+        listed: Boolean(r.listed),
+        size: json<{ size?: string }>(r.traits)?.size ?? "",
+        notable: n ? `“${n.nickname}” · ${n.kind}` : null,
+      };
+    });
+  });
+
+/** A bought photo's picture (for a phone that doesn't have it yet). */
+export const collectionImage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!SPEC_RE.test(id)) throw new Error("Unknown photo");
+    return id;
+  })
+  .handler(async ({ context, data: id }) => {
+    const sql = await openSql();
+    const rows = await sql<{ image: string | null }>`select image from cryptid_photos where specimen_id = ${id} and user_id = ${context.userId}`;
+    if (!rows[0]?.image) throw new Error("That picture isn't here.");
+    const { serveFile } = await import("@/lib/files.server");
+    return { image: await serveFile(rows[0].image, false) };
   });

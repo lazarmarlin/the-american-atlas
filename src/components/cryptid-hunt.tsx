@@ -45,7 +45,7 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { GradePhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { money } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -2052,7 +2052,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
   useBackClose(onClose);
   const photo = useHuntPhoto(specimen.id);
   const [note, setNote] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"sell" | "grade" | null>(null);
+  const [panel, setPanel] = useState<"sell" | "grade" | "list" | null>(null);
   useEffect(() => setPanel(null), [specimen.id]);
   const sellFrom = useWallet((s) => s.where);
   const swipe = useRef<number | null>(null);
@@ -2124,7 +2124,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
           {where} · {shortDate(specimen.caughtAt)}
         </p>
         {photo && !photo.sold ? (
-          <div className="mt-4 flex justify-center gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -2134,9 +2134,9 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
                 .then((how) => how === "saved" && setNote("Saved."))
                 .catch(() => setNote("Couldn't share it."));
             }}
-            className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black"
+            className="rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-black"
           >
-            Share or save
+            Share
           </button>
           {!creature.sacred ? (
             <>
@@ -2146,12 +2146,16 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
               <button type="button" aria-expanded={panel === "sell"} onClick={() => setPanel((v) => (v === "sell" ? null : "sell"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
                 {panel === "sell" ? "Keep it" : "Sell"}
               </button>
+              <button type="button" aria-expanded={panel === "list"} onClick={() => setPanel((v) => (v === "list" ? null : "list"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                List
+              </button>
             </>
           ) : null}
           </div>
         ) : null}
         {panel === "sell" && photo && !photo.sold ? <SellPhoto specimenId={specimen.id} clear={photo.clear} state={sellFrom.state} paper={sellFrom.paper} /> : null}
         {panel === "grade" && photo && !photo.sold ? <GradePhoto specimenId={specimen.id} clear={photo.clear} /> : null}
+        {panel === "list" && photo && !photo.sold ? <ListPhoto specimenId={specimen.id} clear={photo.clear} /> : null}
         {note ? <p className="mt-2 text-xs text-white/70">{note}</p> : null}
       </div>
     </div>,
