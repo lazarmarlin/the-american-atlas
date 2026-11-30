@@ -567,3 +567,13 @@ html.real-ar body {
 html.real-ar body > *:not(.real-ar-layer) {
   visibility: hidden !important;
 }
+
+/* The cryptid camera's tracks popping in. */
+@keyframes track-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.95;
+  }
+}

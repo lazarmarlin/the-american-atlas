@@ -11,12 +11,13 @@ import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { nativeApp } from "@/lib/native";
 
 /** Where it is from you: in the frame, how far (m), which way (degrees from where you face, right +). */
-type Seen = { inView: boolean; dist: number; bearing?: number; shown?: boolean };
+type Seen = { inView: boolean; dist: number; bearing?: number; shown?: boolean; spotInView?: boolean };
 
 type RealArApi = {
   available(): Promise<{ supported: boolean; installed: boolean }>;
   start(options: { image: string; tall: number; up: number; restoreColor: string; fuzz?: number }): Promise<void>;
   place(): Promise<{ placed: boolean; dist?: number }>;
+  tracks(options: { images: string[]; pattern: string; size: number; stride: number; side: number; length: number; bend: number }): Promise<{ placed: boolean; count?: number; ms?: number }>;
   moveTo(options: { bearing: number; dist: number; seconds: number }): Promise<{ moved: boolean; dist?: number }>;
   duck(options: { up: boolean; seconds?: number }): Promise<void>;
   snap(): Promise<Seen & { image: string }>;
