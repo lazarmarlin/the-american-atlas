@@ -12,9 +12,15 @@ export function keepShelf(next: Shelf) {
   listeners.forEach((fn) => fn(next));
   return next;
 }
+/** The test app's lab shows its own jars too. */
+let lab = false;
+export function setShelfLab(on: boolean) {
+  lab = on;
+}
+export const shelfLab = () => lab;
 export async function refreshShelf() {
   const { huntShelf } = await import("@/lib/hunt");
-  return keepShelf(await huntShelf());
+  return keepShelf(await huntShelf({ data: { lab } }));
 }
 export function useShelf(): Shelf | null {
   const [shelf, setShelf] = useState<Shelf | null>(cache);

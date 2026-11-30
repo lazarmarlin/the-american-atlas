@@ -85,7 +85,8 @@ export const NO_EFFECTS: Effects = { xp: 0, shots: 0, steady: 0, keen: 0, deep: 
 export function effectsOf(kinds: string[]): Effects {
   const e = { ...NO_EFFECTS };
   for (const kind of kinds) {
-    const c = creatureById.get(kind);
+    // Lab charms (test app) work like the real thing on the phone.
+    const c = creatureById.get(kind.replace(/^lab:/, ""));
     if (!c) continue;
     const m = STRENGTH[c.tier];
     e.xp += XP_BOOST * m;
