@@ -395,7 +395,7 @@ export function specimenRank(s: Specimen) {
 
 type CryptidBadge = { id: string; group: "Cryptids"; name: string; detail: string; have: number; total: number; earned: boolean };
 
-export function cryptidBadges(specimens: { kind: string; state: string; notable: unknown }[]): CryptidBadge[] {
+export function cryptidBadges(specimens: { kind: string; state: string; notable: unknown; form?: string }[]): CryptidBadge[] {
   const kinds = new Set(specimens.map((s) => s.kind));
   const legends = new Set(specimens.filter((s) => creatureById.get(s.kind)?.tier === "legendary").map((s) => s.kind));
   const regionals = CREATURES.filter((c) => c.tier === "regional");
@@ -410,7 +410,22 @@ export function cryptidBadges(specimens: { kind: string; state: string; notable:
     ["cryptid:states:5", "Monster road trip", "Catch cryptids in 5 states.", states.size, 5],
     ["cryptid:legend:1", "Legend hunter", "Catch a legendary.", legends.size, 1],
     ["cryptid:legend:all", "Every legendary", "Catch every legendary.", legends.size, CREATURES.filter((c) => c.tier === "legendary" && c.point).length],
+    ["cryptid:group", "Expedition", "Catch something with friends on a group hunt.", specimens.filter((s) => s.form === "group").length, 1],
     ["cryptid:notable", "Somebody special", "Catch a notable individual (a giant, an albino or an odd-marked one).", notables, 1],
   ];
   return defs.map(([id, name, detail, have, total]) => ({ id, group: "Cryptids", name, detail, have: Math.min(have, total), total, earned: have >= total }));
+}
+
+// --- Group hunts: two or more friends at the same hunt spot (checked in within GROUP_MINUTES)
+// draw a legendary there for the group; three of you, one of the rarest.
+
+export const GROUP_MINUTES = 20;
+
+/** What turns up for a group at a spot this window: a legendary, the rarer ones for three or more. */
+export function groupCreature(spotId: string, win: number, size: number, preview = false): Creature | null {
+  const legends = (preview ? CREATURES : CREATURES.filter((c) => !c.preview)).filter((c) => c.tier === "legendary" && !c.sacred);
+  if (size < 2 || !legends.length) return null;
+  // The rarer half (by catalog order, which runs famous to obscure) needs three.
+  const pool = size >= 3 ? legends : legends.slice(0, Math.ceil(legends.length / 2));
+  return pool[hash(`${spotId}|${win}|group|${size >= 3 ? 3 : 2}`) % pool.length]!;
 }

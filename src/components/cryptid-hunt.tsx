@@ -48,6 +48,7 @@ import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
 import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { GroupHunt } from "@/components/hunt-group";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -849,6 +850,20 @@ export function CryptidHunt({
                 Search
               </button>
             </div>
+          ) : null}
+          {spotHere && fix && !tooFast ? (
+            <GroupHunt
+              spot={spotHere.spot}
+              tile={spotHere.tile}
+              fix={fix}
+              preview={TEST_APP}
+              county={() => countyName(spotHere.spot[3], spotHere.spot[4])}
+              onCaught={(sp, line) => {
+                setMine((cur) => [sp, ...(cur ?? [])]);
+                setCaught(sp);
+                setNote(line);
+              }}
+            />
           ) : null}
           {out && !tooFast ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">

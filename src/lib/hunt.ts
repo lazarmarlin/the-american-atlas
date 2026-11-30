@@ -22,6 +22,8 @@ import {
   spawnsFor,
   windowOf,
   WINDOW_MS,
+  GROUP_MINUTES,
+  groupCreature,
   type HuntKind,
   type HuntSpot,
   type Notable,
@@ -1060,4 +1062,110 @@ export const devShelf = createServerFn({ method: "POST" })
     for (let i = 0; i < data.n; i++) await addRelic(sql, context.userId, data.kind);
     if (data.charm) await sql`insert into cryptid_charms (id, user_id, kind, ready_at) values (${`ch-${crypto.randomUUID()}`}, ${context.userId}, ${data.kind}, now() - interval '1 minute')`;
     return shelfFor(sql, context.userId);
+  });
+
+// --- Group hunts
+
+export type Gathering = {
+  /** Friends (and you) at this spot in the last GROUP_MINUTES, by name. */
+  here: { id: string; name: string; me: boolean }[];
+  /** What's turned up for the group (two or more of you), if anything. */
+  creature: string | null;
+  /** You've caught it already this window. */
+  caught: boolean;
+};
+
+const gatherInput = (input: unknown) => {
+  const row = (input ?? {}) as Record<string, unknown>;
+  const spot = String(row.spot ?? "");
+  const tile = String(row.tile ?? "");
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  if (!SPOT_RE.test(spot) || !TILE_RE.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
+  const accuracy = row.accuracy == null ? null : Number(row.accuracy);
+  return { spot, tile, lat, lon, accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null, preview: row.preview === true, county: String(row.county ?? "").slice(0, 60), mocked: row.mocked === true };
+};
+
+async function gatheringAt(sql: Sql, userId: string, spotId: string, win: number, preview: boolean): Promise<Gathering> {
+  const since = new Date(Date.now() - GROUP_MINUTES * 60_000);
+  const rows = await sql<{ user_id: string; name: string }>`
+    select g.user_id, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'A friend') as name
+    from hunt_gatherings g
+    left join profiles p on p.user_id = g.user_id
+    left join "user" u on u.id = g.user_id
+    where g.spot_id = ${spotId} and g.at > ${since}
+      and (g.user_id = ${userId} or exists (select 1 from friendships f where f.user_id = ${userId} and f.friend_id = g.user_id))
+  `;
+  const here = rows.map((r) => ({ id: r.user_id, name: r.name, me: r.user_id === userId }));
+  const mine = here.some((h) => h.me);
+  const creature = mine ? groupCreature(spotId, win, here.length, preview) : null;
+  const caught = creature
+    ? Boolean((await sql<{ ok: boolean }>`select true as ok from cryptid_specimens where user_id = ${userId} and spot_id = ${`${spotId}#group`} and win = ${win} and form = 'group'`)[0])
+    : false;
+  return { here, creature: creature?.id ?? null, caught };
+}
+
+async function atSpot(sql: Sql, data: ReturnType<typeof gatherInput>) {
+  if (data.mocked) throw new Error("This phone is reporting a made-up location.");
+  const spots = await serverSpots(sql, data.tile);
+  const spot = spots?.find((p) => p[0] === data.spot);
+  if (!spot) throw new Error("That spot isn't on the map anymore.");
+  if (feetBetween(data.lat, data.lon, spot[3], spot[4]) > SIGHT_FEET + slackFeet(data.accuracy)) throw new Error("Get closer: gather within 100 feet of the spot.");
+  return spot;
+}
+
+/** Check in at a hunt spot for a group hunt; who else is here, and what's turned up. */
+export const gatherHere = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(gatherInput)
+  .handler(async ({ context, data }): Promise<Gathering> => {
+    const sql = await openSql();
+    await atSpot(sql, data);
+    const win = windowOf(Date.now());
+    await sql`
+      insert into hunt_gatherings (user_id, spot_id, win) values (${context.userId}, ${data.spot}, ${win})
+      on conflict (user_id, spot_id, win) do update set at = now()
+    `;
+    return gatheringAt(sql, context.userId, data.spot, win, data.preview);
+  });
+
+/** Who's gathered at a spot (no check-in). */
+export const gatheringNow = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const spot = String(row.spot ?? "");
+    if (!SPOT_RE.test(spot)) throw new Error("Unknown spot");
+    return { spot, preview: row.preview === true };
+  })
+  .handler(async ({ context, data }) => gatheringAt(await openSql(), context.userId, data.spot, windowOf(Date.now()), data.preview));
+
+/** Catch what turned up for the group (each of you catches your own). */
+export const catchGroup = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(gatherInput)
+  .handler(async ({ context, data }): Promise<Specimen & { members: string[] }> => {
+    const sql = await openSql();
+    const spot = await atSpot(sql, data);
+    const win = windowOf(Date.now());
+    const g = await gatheringAt(sql, context.userId, data.spot, win, data.preview);
+    if (!g.creature) throw new Error("It takes at least two of you here to draw it out.");
+    if (g.caught) throw new Error("You already caught the group's one here.");
+    const creature = creatureById.get(g.creature)!;
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const { traits, notable } = traitsFor(creature, `${spot[0]}|${win}|group|${context.userId}`);
+    const id = `cs-${crypto.randomUUID()}`;
+    // A group catch uses its own "spot" key so it doesn't take the spot's ordinary catch this window.
+    const rows = await sql`
+      insert into cryptid_specimens (id, user_id, kind, form, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable)
+      values (${id}, ${context.userId}, ${creature.id}, 'group', ${`${spot[0]}#group`}, ${spot[2]}, ${spot[1]}, ${huntStateOf(spot[3], spot[4]) ?? ""}, ${data.county},
+              ${spot[3]}, ${spot[4]}, ${win}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb)
+      on conflict (user_id, spot_id, win) do nothing
+      returning *, (extract(epoch from caught_at) * 1000)::float8 as at
+    `;
+    if (!rows[0]) throw new Error("You already caught the group's one here.");
+    const members = g.here.map((h) => h.name);
+    await sql`insert into group_catches (specimen_id, spot_id, win, members) values (${id}, ${spot[0]}, ${win}, ${members.join(", ")}) on conflict do nothing`;
+    const specimen = await afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
+    return { ...specimen, members };
   });
