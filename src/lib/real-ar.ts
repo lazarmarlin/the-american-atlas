@@ -14,7 +14,7 @@ type Seen = { inView: boolean; dist: number };
 
 type RealArApi = {
   available(): Promise<{ supported: boolean; installed: boolean }>;
-  start(options: { image: string; tall: number; up: number; restoreColor: string }): Promise<void>;
+  start(options: { image: string; tall: number; up: number; restoreColor: string; fuzz?: number }): Promise<void>;
   place(): Promise<{ placed: boolean; dist?: number }>;
   snap(): Promise<Seen & { image: string }>;
   stop(): Promise<void>;
