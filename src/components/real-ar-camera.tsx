@@ -25,7 +25,7 @@ import { movesFor, shiftClarity, sizeOf, framed, LO_W, LOOK_FILTER, lookPass, pi
 import type { CameraProps } from "@/components/cryptid-camera";
 
 /** How wide the live picture is drawn (pixels) before it's stretched back: much rougher than the tilt camera. */
-const AR_LO = 80;
+const AR_LO = 150;
 
 /** The page's own background, put back on the web view after. */
 const PAGE_BG = "#121410";
@@ -365,7 +365,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       }
       l.putImageData(px, 0, 0);
       ctx.imageSmoothingEnabled = true;
-      ctx.filter = "blur(6px)";
+      ctx.filter = "blur(3px)";
       ctx.drawImage(lo, 0, 0, W, H);
       ctx.filter = "none";
       lookPass(ctx, look, W, H, 0);
@@ -375,6 +375,9 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       ctx.filter = "none";
       lookPass(ctx, look, W, H, 0);
     }
+    // The scan lines, as on the screen.
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
     ctx.font = `bold ${Math.round(W * 0.04)}px ui-monospace, monospace`;
     ctx.fillStyle = "#ffb43a";
     ctx.shadowColor = "rgba(0,0,0,0.6)";
@@ -452,7 +455,9 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       <canvas ref={grain} className="pointer-events-none absolute inset-0 size-full opacity-45" style={{ imageRendering: "pixelated", mixBlendMode: "normal" }} />
       <div className="pointer-events-none absolute inset-0" style={{ background: LOOK_TINT[look] }} />
       <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,0.7) 100%)" }} />
-      {look === "vhs" ? <div className="pointer-events-none absolute inset-0" style={{ background: "repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0 1px, transparent 1px 3px)" }} /> : null}
+      {/* VCR scan lines, and a soft bar rolling down now and then. */}
+      <div className="pointer-events-none absolute inset-0" style={{ background: `repeating-linear-gradient(0deg, rgba(0,0,0,${look === "vhs" ? 0.32 : 0.24}) 0 1px, transparent 1px 3px)` }} />
+      <div className="vcr-roll pointer-events-none absolute inset-x-0 h-24" style={{ background: "linear-gradient(180deg, transparent, rgba(255,255,255,0.07) 45%, rgba(0,0,0,0.12) 55%, transparent)" }} />
       {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
 
       <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between p-4 font-mono text-[13px]">
