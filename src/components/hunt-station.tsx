@@ -26,6 +26,7 @@ import {
   TREAT_PRICE,
   coatFilter,
   petStrength,
+  styleItem,
   type DecorSlot,
   type Pet,
   type Room,
@@ -123,16 +124,24 @@ function RoomView({ room, owned, comfort, editable, setNote }: { room: Room; own
   );
 }
 
-/** Customizing a pet: name, coat, accessory. */
+/** Customizing a pet: name, coat, accessory. Coats and accessories are bought once (Bounty Bucks). */
 function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
+  const den = useDen((s) => s.den);
+  const cash = useWallet((s) => s.wallet?.cash ?? 0);
   const [name, setName] = useState(pet.name);
   const [coat, setCoat] = useState(pet.coat);
   const [acc, setAcc] = useState(pet.accessory);
   const [note, setNote] = useState<string | null>(null);
+  const owns = (kind: "coat" | "acc", id: string, price: number) => price === 0 || (den?.styles ?? []).includes(styleItem(kind, id));
+  const coatStyle = COATS.find((c) => c.id === coat)!;
+  const accStyle = ACCESSORIES.find((a) => a.id === acc)!;
+  const needCoat = !owns("coat", coat, coatStyle.price);
+  const needAcc = !owns("acc", acc, accStyle.price);
   return createPortal(
     <div role="dialog" aria-label={`Customize ${pet.name}`} className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl">Customize</h2>
+        <p className="text-sm text-muted">{money(cash)}</p>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
         </button>
@@ -148,6 +157,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
             <button key={c.id} type="button" aria-pressed={coat === c.id} onClick={() => setCoat(c.id)} className={"grid justify-items-center rounded-lg border p-2 " + (coat === c.id ? "border-accent" : "border-line")}>
               <PetPortrait pet={{ species: pet.species, coat: c.id, accessory: "none" }} size={56} />
               <span className="mt-1 text-xs">{c.name}</span>
+              <span className="text-[11px] text-muted">{owns("coat", c.id, c.price) ? (c.price ? "Owned" : "Free") : money(c.price)}</span>
             </button>
           ))}
         </div>
@@ -156,17 +166,31 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
           {ACCESSORIES.map((a) => (
             <button key={a.id} type="button" aria-pressed={acc === a.id} onClick={() => setAcc(a.id)} className={"rounded-full border px-3 py-1.5 text-sm " + (acc === a.id ? "border-accent" : "border-line")}>
               {a.emoji} {a.name}
+              <span className="ml-1 text-xs text-muted">{owns("acc", a.id, a.price) ? "" : money(a.price)}</span>
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => void act((b) => b.customizePet({ data: { id: pet.id, name, coat, accessory: acc } }), setNote).then(onClose)}
-          className="mt-6 mb-[calc(env(safe-area-inset-bottom)+20px)] h-12 w-full rounded-full bg-accent text-sm font-semibold text-accent-ink"
-        >
-          Save
-        </button>
-        {note ? <p className="text-sm text-accent">{note}</p> : null}
+        <div className="mt-6 mb-[calc(env(safe-area-inset-bottom)+20px)] grid gap-2">
+          {needCoat ? (
+            <button type="button" disabled={cash < coatStyle.price} onClick={() => void act((b) => b.buyPetStyle({ data: { kind: "coat", id: coat } }), setNote, `Bought the ${coatStyle.name.toLowerCase()} coat.`)} className="h-12 rounded-full border border-ink text-sm font-semibold disabled:border-line disabled:text-faint">
+              Buy the {coatStyle.name.toLowerCase()} coat · {money(coatStyle.price)}
+            </button>
+          ) : null}
+          {needAcc ? (
+            <button type="button" disabled={cash < accStyle.price} onClick={() => void act((b) => b.buyPetStyle({ data: { kind: "acc", id: acc } }), setNote, `Bought the ${accStyle.name.toLowerCase()}.`)} className="h-12 rounded-full border border-ink text-sm font-semibold disabled:border-line disabled:text-faint">
+              Buy the {accStyle.name.toLowerCase()} · {money(accStyle.price)}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={needCoat || needAcc}
+            onClick={() => void act((b) => b.customizePet({ data: { id: pet.id, name, coat, accessory: acc } }), setNote).then(onClose)}
+            className="h-12 rounded-full bg-accent text-sm font-semibold text-accent-ink disabled:opacity-50"
+          >
+            {needCoat || needAcc ? "Buy it first to save" : "Save"}
+          </button>
+          {note ? <p className="text-center text-sm text-muted">{note}</p> : null}
+        </div>
       </div>
     </div>,
     document.body,

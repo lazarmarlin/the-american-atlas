@@ -952,6 +952,10 @@ const REASONS: Record<string, string> = {
   recording: "Night recording",
   bounty: "Wanted poster",
   "hoax-caught": "Hoax caught",
+  pet: "Adopted a pet",
+  treats: "Pet treats",
+  decor: "Furniture",
+  "pet-style": "Pet coat or accessory",
 };
 
 function lineText(l: LedgerLine) {

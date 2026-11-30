@@ -69,24 +69,28 @@ export const PETS: Record<Species, PetKind> = {
 export const SPECIES = Object.keys(PETS) as Species[];
 
 /** Coats: a tint on the pet's picture (CSS filter). */
-export const COATS: { id: string; name: string; filter: string }[] = [
-  { id: "natural", name: "Natural", filter: "none" },
-  { id: "pale", name: "Pale", filter: "brightness(1.35) saturate(0.6)" },
-  { id: "dark", name: "Dark", filter: "brightness(0.6) contrast(1.1)" },
-  { id: "red", name: "Russet", filter: "sepia(0.6) saturate(2.2) hue-rotate(-20deg)" },
-  { id: "gold", name: "Golden", filter: "sepia(0.8) saturate(1.8) brightness(1.1)" },
-  { id: "ghost", name: "Ghostly", filter: "grayscale(1) brightness(1.4) opacity(0.85)" },
+/** Coats and accessories are bought with Bounty Bucks (once; then any of your pets can wear them). */
+export const COATS: { id: string; name: string; filter: string; price: number }[] = [
+  { id: "natural", name: "Natural", filter: "none", price: 0 },
+  { id: "pale", name: "Pale", filter: "brightness(1.35) saturate(0.6)", price: 15 },
+  { id: "dark", name: "Dark", filter: "brightness(0.6) contrast(1.1)", price: 15 },
+  { id: "red", name: "Russet", filter: "sepia(0.6) saturate(2.2) hue-rotate(-20deg)", price: 20 },
+  { id: "gold", name: "Golden", filter: "sepia(0.8) saturate(1.8) brightness(1.1)", price: 30 },
+  { id: "ghost", name: "Ghostly", filter: "grayscale(1) brightness(1.4) opacity(0.85)", price: 50 },
 ];
 export const coatFilter = (id: string | null | undefined) => COATS.find((c) => c.id === id)?.filter ?? "none";
 
-export const ACCESSORIES: { id: string; name: string; emoji: string }[] = [
-  { id: "none", name: "None", emoji: "" },
-  { id: "bandana", name: "Red bandana", emoji: "🧣" },
-  { id: "collar", name: "Collar and tag", emoji: "🏷️" },
-  { id: "tophat", name: "Tiny top hat", emoji: "🎩" },
-  { id: "goggles", name: "Aviator goggles", emoji: "🥽" },
-  { id: "badge", name: "Bureau badge", emoji: "🎖️" },
+export const ACCESSORIES: { id: string; name: string; emoji: string; price: number }[] = [
+  { id: "none", name: "None", emoji: "", price: 0 },
+  { id: "bandana", name: "Red bandana", emoji: "🧣", price: 10 },
+  { id: "collar", name: "Collar and tag", emoji: "🏷️", price: 12 },
+  { id: "badge", name: "Bureau badge", emoji: "🎖️", price: 20 },
+  { id: "goggles", name: "Aviator goggles", emoji: "🥽", price: 25 },
+  { id: "tophat", name: "Tiny top hat", emoji: "🎩", price: 35 },
 ];
+
+/** A coat or accessory's bag item ("petcoat:gold", "petacc:tophat"). The free ones need none. */
+export const styleItem = (kind: "coat" | "acc", id: string) => `${kind === "coat" ? "petcoat" : "petacc"}:${id}`;
 
 /** Treats: a day of boost. */
 export const TREAT_PRICE = 2;
