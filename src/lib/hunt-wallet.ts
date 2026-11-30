@@ -16,8 +16,21 @@ type WalletState = {
 
 export const useWallet = create<WalletState>((set) => ({
   wallet: null,
-  set: (wallet) => {
-    setOwnedKit(wallet.kit ?? []);
+  set: (raw) => {
+    // A server older than the app leaves new fields out: fill them in, so nothing reads undefined.
+    const wallet: Wallet = {
+      ...raw,
+      kit: raw.kit ?? [],
+      gear: raw.gear ?? {},
+      prices: raw.prices ?? {},
+      filmChart: raw.filmChart?.length ? raw.filmChart : [raw.filmBuy ?? 0, raw.filmBuy ?? 0],
+      looks: raw.looks ?? ["red"],
+      slabLook: raw.slabLook ?? "red",
+      cred: raw.cred ?? 50,
+      stations: raw.stations ?? ["tent"],
+      station: raw.station ?? "tent",
+    };
+    setOwnedKit(wallet.kit);
     set({ wallet });
   },
   where: { state: "", paper: "" },

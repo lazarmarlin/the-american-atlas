@@ -15,6 +15,8 @@ import { GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
 import { KIT, type KitKind } from "@/lib/photo-market";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { seededRandom } from "@/lib/cryptids";
+import { petAlong } from "@/lib/hunt-kit";
+import { ravenX } from "@/lib/station";
 
 export type Mishap = { at: number; text: string };
 
@@ -151,7 +153,9 @@ export async function fieldMishap(input: { lat: number; lon: number; spotKind: H
   const items = carried();
   if (!items.length) return null;
   const weather = await weatherNow(input.lat, input.lon);
-  if (random() >= BASE_CHANCE * WEATHER_X[weather]) return null;
+  // A raven along (fed) knows the weather: fewer accidents.
+  const raven = petAlong("raven");
+  if (random() >= BASE_CHANCE * WEATHER_X[weather] * (raven ? ravenX(raven) : 1)) return null;
   try {
     localStorage.setItem(LAST_KEY, String(Date.now()));
   } catch {

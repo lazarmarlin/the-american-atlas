@@ -13,6 +13,7 @@ import { CryptidCamera } from "@/components/cryptid-camera";
 import { SHOWN_CREATURES, TEST_APP } from "@/lib/cryptids";
 import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
+import { FriendDen } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
@@ -86,7 +87,6 @@ export function MoneyPanel() {
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
-      <StationButton />
       <Credibility />
       <CryptidIndex />
       <WantedBoard />
@@ -1338,28 +1338,8 @@ function DailyToggle() {
 
 // --- Field station
 
-function StationButton() {
-  const wallet = useWallet((s) => s.wallet);
-  const [open, setOpen] = useState(false);
-  if (!wallet) return null;
-  const look = STATIONS[wallet.station];
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-3 rounded-card border border-line p-3 text-left text-white" style={{ background: look.bg }}>
-        <Glyph name={`station-${wallet.station}`} emoji={look.emoji} size={40} />
-        <span className="min-w-0 flex-1">
-          <span className="block font-serif text-lg">Your field station</span>
-          <span className="block text-xs text-white/70">{look.name} · display case, plaques and trophies. Friends can visit.</span>
-        </span>
-        <span aria-hidden>›</span>
-      </button>
-      {open ? <FieldStation friendId="" onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
-/** A field station: yours (pick its look) or a friend's (visiting). */
-export function FieldStation({ friendId, onClose }: { friendId: string; onClose: () => void }) {
+/** A field station, inline: yours (no friendId; pick its look) or a friend's. */
+export function StationView({ friendId }: { friendId: string }) {
   const [st, setSt] = useState<Station | null>(null);
   const wallet = useWallet((s) => s.wallet);
   useEffect(() => {
@@ -1372,29 +1352,23 @@ export function FieldStation({ friendId, onClose }: { friendId: string; onClose:
       live = false;
     };
   }, [friendId, wallet?.station]);
-  const look = STATIONS[st?.look ?? "tent"];
+  const look = STATIONS[st?.look ?? wallet?.station ?? "tent"] ?? STATIONS.tent;
   const t = st?.trophies;
-  return createPortal(
-    <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-y-auto text-white" style={{ background: look.bg }}>
-      <div className="safe-top flex items-center gap-3 px-4 py-3">
-        <p className="min-w-0 flex-1 truncate text-sm text-white/70">{friendId ? "Visiting" : "Your field station"}</p>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
-          <X className="size-5" />
-        </button>
-      </div>
+  return (
+    <div className="rounded-card p-4 text-white" style={{ background: look.bg }}>
       {!st ? (
-        <p className="px-5 text-sm text-white/70">Unlocking the door…</p>
+        <p className="text-sm text-white/70">Unlocking the door…</p>
       ) : (
-        <div className="px-5 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+        <>
           <div className="grid justify-items-center text-center">
-            <Glyph name={`station-${st.look}`} emoji={look.emoji} size={120} />
-            <h2 className="mt-2 font-serif text-3xl">{st.name}'s {look.name.toLowerCase()}</h2>
+            <Glyph name={`station-${st.look}`} emoji={look.emoji} size={110} />
+            <h2 className="mt-2 font-serif text-2xl">{friendId ? `${st.name}'s ${look.name.toLowerCase()}` : `Your ${look.name.toLowerCase()}`}</h2>
             <p className="text-sm text-white/70">
               {credName(st.cred)} cryptozoologist · credibility {st.cred}
             </p>
           </div>
           {t ? (
-            <ul className="mt-5 grid grid-cols-3 gap-2 text-center">
+            <ul className="mt-4 grid grid-cols-3 gap-2 text-center">
               {(
                 [
                   ["Catches", t.catches],
@@ -1428,15 +1402,33 @@ export function FieldStation({ friendId, onClose }: { friendId: string; onClose:
                     onClick={() => void import("@/lib/bounty").then(({ setStation }) => setStation({ data: { station: k } })).then((w) => useWallet.getState().set(w)).catch(() => {})}
                     className={"rounded-full border px-3 py-1.5 text-sm " + (wallet.station === k ? "border-white bg-white/20" : "border-white/30")}
                   >
-                    {STATIONS[k].emoji} {STATIONS[k].name}
+                    {STATIONS[k]?.emoji} {STATIONS[k]?.name ?? k}
                   </button>
                 ))}
               </div>
               <p className="mt-2 text-xs text-white/60">More looks at the outfitters (Money tab).</p>
             </div>
           ) : null}
-        </div>
+        </>
       )}
+    </div>
+  );
+}
+
+/** Visiting a friend's field station: their station, pet and room. */
+export function FieldStation({ friendId, name, onClose }: { friendId: string; name: string; onClose: () => void }) {
+  return createPortal(
+    <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-y-auto bg-[#141814] text-white">
+      <div className="safe-top flex items-center gap-3 px-4 py-3">
+        <p className="min-w-0 flex-1 truncate text-sm text-white/70">Visiting</p>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+        <StationView friendId={friendId} />
+        <FriendDen friendId={friendId} name={name} />
+      </div>
     </div>,
     document.body,
   );

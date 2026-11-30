@@ -1,0 +1,200 @@
+/**
+ * Pets and the station room, on the server (what they are and do: station.ts).
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { ACCESSORIES, COATS, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
+
+type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
+
+async function openSql() {
+  const { getSql } = await import("@/lib/db");
+  return getSql();
+}
+
+const PET_RE = /^pt-[0-9a-f-]{36}$/;
+const ms = (v: unknown) => (v == null ? 0 : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
+const ledgerId = () => `hl-${crypto.randomUUID()}`;
+const cleanName = (v: unknown) =>
+  String(v ?? "")
+    .replace(/[^\p{L}\p{N} .'-]/gu, "")
+    .trim()
+    .slice(0, 24);
+
+async function ensureWallet(sql: Sql, userId: string) {
+  await sql`insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, 36) on conflict (user_id) do nothing`;
+}
+
+type PetRow = { id: string; species: string; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean };
+const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active) });
+
+export type Den = { pets: Pet[]; room: Room; comfort: number; owned: string[]; cash: number };
+
+async function denFor(sql: Sql, userId: string): Promise<Den> {
+  await ensureWallet(sql, userId);
+  const [pets, w, bag] = await Promise.all([
+    sql<PetRow>`select id, species, name, coat, accessory, fed_at, active from hunt_pets where user_id = ${userId} order by adopted_at`,
+    sql<{ room: unknown; cash: number }>`select room, cash from hunt_wallet where user_id = ${userId}`,
+    sql<{ item: string }>`select item from cryptid_bag where user_id = ${userId} and item like 'decor:%' and n > 0`,
+  ]);
+  const room = readRoom(w[0]?.room ?? null);
+  return { pets: pets.map(toPet), room, comfort: comfortOf(room), owned: bag.map((b) => b.item.slice(6)), cash: Number(w[0]?.cash ?? 0) };
+}
+
+/** The pet that came along, and how strong its boost is (0: hungry, or none). For the server's own checks. */
+export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; strength: number }> {
+  const den = await denFor(sql, userId).catch(() => null);
+  const pet = den?.pets.find((p) => p.active) ?? null;
+  return { species: pet?.species ?? null, strength: pet ? petStrength(pet, den!.comfort) : 0 };
+}
+
+export const myDen = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => denFor(await openSql(), context.userId));
+
+/** A friend's station room and pet (for visiting). */
+export const friendDen = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { friendId?: unknown } | null)?.friendId ?? "");
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error("Unknown friend");
+    return id;
+  })
+  .handler(async ({ context, data: friendId }): Promise<{ room: Room; comfort: number; pet: Pet | null }> => {
+    const sql = await openSql();
+    const ok = await sql<{ ok: boolean }>`select true as ok from friendships where user_id = ${context.userId} and friend_id = ${friendId}`;
+    if (!ok[0]) throw new Error("Unknown friend");
+    const den = await denFor(sql, friendId);
+    return { room: den.room, comfort: den.comfort, pet: den.pets.find((p) => p.active) ?? null };
+  });
+
+async function pay(sql: Sql, userId: string, amount: number, reason: string, ref: string) {
+  const rows = await sql<{ cash: number }>`
+    with paid as (update hunt_wallet set cash = cash - ${amount} where user_id = ${userId} and cash >= ${amount} returning cash),
+    led as (insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${userId}, ${-amount}, ${reason}, ${ref} from paid)
+    select cash from paid
+  `;
+  if (!rows[0]) throw new Error("Not enough Bounty Bucks for that.");
+}
+
+/** Adopt a pet (it comes along on hunts if it's your first). */
+export const adoptPet = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const species = String(row.species ?? "") as Species;
+    if (!PETS[species]) throw new Error("Unknown pet");
+    return { species, name: cleanName(row.name) || PETS[species].name };
+  })
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    await ensureWallet(sql, context.userId);
+    const have = await sql<{ n: number }>`select count(*)::int as n from hunt_pets where user_id = ${context.userId}`;
+    if (Number(have[0]?.n ?? 0) >= 6) throw new Error("Your station's full of pets already.");
+    await pay(sql, context.userId, PETS[data.species].price, "pet", data.species);
+    const first = Number(have[0]?.n ?? 0) === 0;
+    // A new pet comes fed.
+    await sql`insert into hunt_pets (id, user_id, species, name, fed_at, active) values (${`pt-${crypto.randomUUID()}`}, ${context.userId}, ${data.species}, ${data.name}, now(), ${first})`;
+    return denFor(sql, context.userId);
+  });
+
+/** Name, coat and accessory. */
+export const customizePet = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!PET_RE.test(id)) throw new Error("Unknown pet");
+    const coat = String(row.coat ?? "natural");
+    const accessory = String(row.accessory ?? "none");
+    return { id, name: cleanName(row.name), coat: COATS.some((c) => c.id === coat) ? coat : "natural", accessory: ACCESSORIES.some((a) => a.id === accessory) ? accessory : "none" };
+  })
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    await sql`
+      update hunt_pets set name = coalesce(nullif(${data.name}, ''), name), coat = ${data.coat}, accessory = ${data.accessory}
+      where id = ${data.id} and user_id = ${context.userId}
+    `;
+    return denFor(sql, context.userId);
+  });
+
+/** Treats: a day of boost. */
+export const feedPet = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!PET_RE.test(id)) throw new Error("Unknown pet");
+    return id;
+  })
+  .handler(async ({ context, data: id }): Promise<Den> => {
+    const sql = await openSql();
+    const pet = await sql<{ fed_at: unknown }>`select fed_at from hunt_pets where id = ${id} and user_id = ${context.userId}`;
+    if (!pet[0]) throw new Error("Unknown pet");
+    if (Date.now() - ms(pet[0].fed_at) < FED_MS / 2) throw new Error("It's not hungry yet.");
+    await pay(sql, context.userId, TREAT_PRICE, "treats", id);
+    await sql`update hunt_pets set fed_at = now() where id = ${id} and user_id = ${context.userId}`;
+    return denFor(sql, context.userId);
+  });
+
+/** Which pet comes along on hunts. */
+export const bringPet = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!PET_RE.test(id)) throw new Error("Unknown pet");
+    return id;
+  })
+  .handler(async ({ context, data: id }): Promise<Den> => {
+    const sql = await openSql();
+    await sql`update hunt_pets set active = (id = ${id}) where user_id = ${context.userId}`;
+    return denFor(sql, context.userId);
+  });
+
+/** Buy a piece of furniture or decoration. */
+export const buyDecor = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!decorById.has(id)) throw new Error("They don't sell that.");
+    return id;
+  })
+  .handler(async ({ context, data: id }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    if (den.owned.includes(id)) throw new Error("You have one already.");
+    await pay(sql, context.userId, decorById.get(id)!.price, "decor", id);
+    await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
+    // Into the first empty slot that fits.
+    const room = den.room;
+    const d = decorById.get(id)!;
+    const free = room[d.slot].indexOf(null);
+    if (free >= 0) {
+      room[d.slot][free] = id;
+      await sql`update hunt_wallet set room = ${JSON.stringify(room)}::jsonb where user_id = ${context.userId}`;
+    }
+    return denFor(sql, context.userId);
+  });
+
+/** Put something you own in a slot (or clear it with null). */
+export const placeDecor = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const slot = String(row.slot ?? "") as DecorSlot;
+    const index = Math.floor(Number(row.index));
+    if (!(slot in SLOTS) || !(index >= 0 && index < SLOTS[slot])) throw new Error("Unknown spot");
+    const id = row.id == null ? null : String(row.id);
+    if (id && decorById.get(id)?.slot !== slot) throw new Error("That doesn't go there.");
+    return { slot, index, id };
+  })
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    if (data.id && !den.owned.includes(data.id)) throw new Error("Buy it first.");
+    const room = den.room;
+    // One of each: moving it here takes it from where it was.
+    if (data.id) for (const s of Object.keys(room) as DecorSlot[]) room[s] = room[s].map((x) => (x === data.id ? null : x));
+    room[data.slot][data.index] = data.id;
+    await sql`update hunt_wallet set room = ${JSON.stringify(room)}::jsonb where user_id = ${context.userId}`;
+    return denFor(sql, context.userId);
+  });
