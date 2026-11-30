@@ -269,6 +269,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
       accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null,
       mocked,
       county: String(row.county ?? "").slice(0, 60),
+      // What the phone saw there (the weather it knew can differ from the server's): checked, never trusted.
+      saw: typeof row.saw === "string" && creatureById.has(row.saw) ? row.saw : null,
     };
   })
   .handler(async ({ context, data }): Promise<Specimen> => {
@@ -292,12 +294,19 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // What turns up for you goes by your level.
     const hunter = await userLevel(sql, context.userId);
     let found: { kind: string; win: number } | null = null;
+    // The weather over the tile (as the phone was told), and, for a phone that didn't have it
+    // or runs an older app, clear skies and the old rules.
+    const { weatherOver } = await import("@/lib/hunt-weather");
     for (const w of candidates) {
-      const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level).find((s) => s.spot[0] === spot[0]);
-      if (spawn) {
-        found = { kind: spawn.creature.id, win: w };
-        break;
+      const sky = await weatherOver(sql, data.tile, w).catch(() => null);
+      for (const rule of [() => sky, () => null, false] as const) {
+        const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level, rule).find((s) => s.spot[0] === spot[0]);
+        if (spawn && (!data.saw || spawn.creature.id === data.saw)) {
+          found = { kind: spawn.creature.id, win: w };
+          break;
+        }
       }
+      if (found) break;
     }
     if (!found) throw new Error("Nothing's here right now. It may have moved on.");
     const creature = creatureById.get(found.kind)!;

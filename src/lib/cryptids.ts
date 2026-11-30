@@ -12,6 +12,7 @@
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
+import { skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
 import { STATE_NEIGHBORS } from "@/lib/state-neighbors";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
@@ -194,7 +195,14 @@ export function spawnsFor(
   preview = false,
   /** The hunter's level: legendaries and creatures passing through or straying over wait for higher levels. */
   level = 99,
+  /**
+   * The weather at a spot (hunt-sky.ts): by default the phone's copy for the spot's tile; the server
+   * passes its own. `false`: the rules from before weather and sky events (the server, for older apps).
+   */
+  weather?: ((spot: HuntSpot) => SkyNow | null) | false,
 ): Spawn[] {
+  const legacy = weather === false;
+  const weatherAt = weather === false ? () => null : (weather ?? ((spot: HuntSpot) => tileWeatherFor(huntTile(spot[3], spot[4]), window)));
   const pool = preview ? CREATURES : CREATURES.filter((c) => !c.preview);
   const out: Spawn[] = [];
   const legendAt = new Map<string, Creature>();
@@ -224,8 +232,8 @@ export function spawnsFor(
       continue;
     }
     const h = hash(`${spot[0]}|${window}`);
-    if (h % 1000 >= SPAWN_PER_MILLE) continue;
     const hour = sunHour(now, spot[4]);
+    if (h % 1000 >= (legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour))) continue;
     let state: string | null | undefined;
     // Passing through on its way somewhere: it can turn up, but rarely.
     const passing = new Set<string>();
@@ -246,7 +254,12 @@ export function spawnsFor(
       return false;
     });
     if (!fits.length) continue;
-    const weights = fits.map((c) => (passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT));
+    const sky = legacy ? null : weatherAt(spot);
+    // Weights in tenths, so the weather's and sky's multipliers stay whole numbers.
+    const weights = fits.map((c) => {
+      const w = passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT;
+      return legacy ? w : Math.max(1, Math.round(w * 10 * skyWeight(c, sky, now, hour)));
+    });
     let pick = hash(`${spot[0]}|${window}|pick`) % weights.reduce((a, b) => a + b, 0);
     let chosen = fits[0]!;
     for (let i = 0; i < fits.length; i++) {

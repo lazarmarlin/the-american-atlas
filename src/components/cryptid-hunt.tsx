@@ -15,6 +15,7 @@ import {
   WHEN_NAMES,
   creatureById,
   feetBetween,
+  huntTile,
   huntTilesNear,
   specimenRank,
   spawnsFor,
@@ -45,6 +46,7 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
+import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
 import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
@@ -438,6 +440,30 @@ export function CryptidHunt({
     return null;
   }
   const win = windowOf(Date.now());
+  // The weather over the tiles around you this window (from the server, so spawns match it): fog
+  // brings fog-lovers, and so on (hunt-sky.ts).
+  const [skyTick, setSkyTick] = useState(0);
+  const [skyHere, setSkyHere] = useState<SkyNow | null>(null);
+  const tileKeys = Object.keys(tiles).sort().join(",");
+  useEffect(() => {
+    if (!tileKeys) return;
+    let live = true;
+    void import("@/lib/hunt-weather")
+      .then(({ huntWeather }) => huntWeather({ data: { tiles: tileKeys.split(",") } }))
+      .then((r) => {
+        if (!live) return;
+        for (const [t, w] of Object.entries(r.weather)) if (w) setTileWeather(t, r.win, w);
+        setSkyTick((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [tileKeys, win]);
+  useEffect(() => {
+    setSkyHere(fix ? tileWeatherFor(huntTile(fix.lat, fix.lon), win) : null);
+  }, [fix, win, skyTick]);
+  const sky = skyEvents();
   const spawns = useMemo(() => {
     if (!huntStateOf) return [] as (Spawn & { tile: string })[];
     const out: (Spawn & { tile: string })[] = [];
@@ -448,7 +474,7 @@ export function CryptidHunt({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -703,7 +729,7 @@ export function CryptidHunt({
       const { catchCryptid } = await import("@/lib/hunt");
       const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county, preview: TEST_APP };
       const specimen = await catchCryptid({
-        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile } : { ...where, bait: target.bait },
+        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile, saw: target.spawn.creature.id } : { ...where, bait: target.bait },
       });
       if (photo) {
         await saveHuntPhoto(specimen.id, photo);
@@ -922,6 +948,15 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy ? (
+            <p className="mt-2 text-xs text-muted">
+              {[
+                ...sky.map((e) => e.line),
+                ...(skyHere && !["clear", "cloud"].includes(skyHere.kind) ? [`${WEATHER_WORDS[skyHere.kind]} here: the ones that like it are about.`] : []),
+                ...(skyHere?.windy ? ["Windy: the wind-lovers are out."] : []),
+              ].join(" ")}
+            </p>
+          ) : null}
           {mishaps.length ? (
             <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-line bg-elevated px-3 py-2 text-sm">
               <MishapArt text={mishaps[0]!} />
