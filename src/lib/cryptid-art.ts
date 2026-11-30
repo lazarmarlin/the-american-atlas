@@ -23,6 +23,9 @@ const LIST_FRESH_MS = 24 * 3600_000;
 type Listing = { at: number; art: ArtLinks };
 let listing: Listing | null = null;
 let listingJob: Promise<Listing | null> | null = null;
+/** Asking again for a creature the list hasn't got: not more often than this. */
+const RECHECK_MS = 5 * 60_000;
+let lastRecheck = 0;
 
 async function loadListing(force = false): Promise<Listing | null> {
   if (!force && listing && Date.now() - listing.at < LIST_FRESH_MS) return listing;
@@ -64,7 +67,13 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 
 /** A drawing as an image URL: from the phone if it's kept, otherwise downloaded once and kept. Null: none yet. */
 export async function creatureArt(id: string, size: ArtSize): Promise<string | null> {
-  const list = await loadListing();
+  let list = await loadListing();
+  // A creature the list hasn't got may have had its drawing put up since the phone last asked
+  // (the list is kept for a day): ask again, at most every few minutes.
+  if (list && !list.art[id] && Date.now() - list.at > RECHECK_MS && Date.now() - lastRecheck > RECHECK_MS) {
+    lastRecheck = Date.now();
+    list = await loadListing(true);
+  }
   const entry = list?.art[id];
   // Offline with no listing: whatever version this phone kept last. With a listing, a drawing
   // that's been taken off it is gone (back to the placeholder) until a new one goes up.
