@@ -447,9 +447,11 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
     select count(*)::int as n from cryptid_photos where kind = ${row.kind} and sold_at > ${week} and sold_to = 'The Bureau'
   `;
   const raw = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
-  // Your credibility: what buyers think of your photos.
-  const cx = credX(w.cred);
-  const bureau = cx === 1 ? raw : { amount: Math.max(1, Math.round(raw.amount * cx)), parts: [...raw.parts, `Your credibility ×${cx}`] };
+  // Your credibility: what buyers think of your photos (and a ferret along, fed, charms them a little).
+  const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
+  const charm = pet.species === "ferret" ? (await import("@/lib/station")).ferretX(pet.strength) : 1;
+  const cx = Math.round(credX(w.cred) * charm * 100) / 100;
+  const bureau = cx === 1 ? raw : { amount: Math.max(1, Math.round(raw.amount * cx)), parts: [...raw.parts, charm > 1 ? `Your credibility and ferret ×${cx}` : `Your credibility ×${cx}`] };
   const paperNote = !photo.clear ? "The paper only prints clear photos." : w.paperAt ? "The paper already bought a photo today." : null;
   const posters = bountiesFor(bountyWeek(), state).filter((b) => bountyFits(b, { kind: row.kind, clear: photo.clear, grade, state: row.state }));
   const paid = posters.length

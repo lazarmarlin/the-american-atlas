@@ -551,7 +551,7 @@ export function FriendsPanel({
               <button type="button" onClick={() => setVisiting(true)} className="mt-3 h-11 w-full rounded-lg border border-line text-sm">
                 Visit {page.name.split(" ")[0] || page.name}'s field station
               </button>
-              {visiting ? <FieldStation friendId={page.id} onClose={() => setVisiting(false)} /> : null}
+              {visiting ? <FieldStation friendId={page.id} name={page.name.split(" ")[0] || page.name} onClose={() => setVisiting(false)} /> : null}
             </div>
             <div className="mt-4 flex gap-1 px-2">
               {(

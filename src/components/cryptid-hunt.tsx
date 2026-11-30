@@ -50,6 +50,7 @@ import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow }
 import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
+import { StationTab } from "@/components/hunt-station";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -413,6 +414,7 @@ export function CryptidHunt({
   // Money: your wallet, and where you'd sell a photo from (your state, your local paper).
   useEffect(() => {
     void loadWallet();
+    void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
   }, []);
   // The daily heads-up (hunt-daily.ts): the next evenings, rescheduled at most every 6 hours.
   useEffect(() => {
@@ -1518,7 +1520,7 @@ function BagSheet({
   onClose: () => void;
 }) {
   useBackClose(onClose);
-  const [tab, setTab] = useState<"bag" | "craft" | "money">("bag");
+  const [tab, setTab] = useState<"bag" | "craft" | "money" | "station">("bag");
   const cams = useTrailCams();
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
@@ -1555,15 +1557,17 @@ function BagSheet({
         </button>
       </div>
       <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
-        {(["bag", "craft", "money"] as const).map((t) => (
+        {(["bag", "craft", "money", "station"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"h-9 flex-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
-            {t === "bag" ? "Bag" : t === "craft" ? "Crafting" : "Money"}
+            {t === "bag" ? "Bag" : t === "craft" ? "Crafting" : t === "money" ? "Money" : "Station"}
           </button>
         ))}
       </div>
       <div className="flex-1 overflow-y-auto px-4 pb-10">
-        {!bag && tab !== "money" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
-        {tab === "money" ? (
+        {!bag && tab !== "money" && tab !== "station" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
+        {tab === "station" ? (
+          <StationTab />
+        ) : tab === "money" ? (
           <MoneyPanel />
         ) : tab === "craft" ? (
           <section className="mt-4">

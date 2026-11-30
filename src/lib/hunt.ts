@@ -917,7 +917,10 @@ async function afterCatch(sql: Sql, userId: string, creature: Creature, specimen
     const bonus = Math.max(1, Math.round(XP_FOR_TIER[creature.tier] * fx.xp));
     await sql`insert into cryptid_xp (user_id, source, ref, xp) values (${userId}, 'charm', ${specimen.id}, ${bonus}) on conflict do nothing`.catch(() => undefined);
   }
-  if (!creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky)) {
+  // A bloodhound along (fed): jars turn up more often.
+  const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
+  const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
+  if (!creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky) * nose) {
     await addRelic(sql, userId, creature.id);
     return { ...specimen, found: creature.id };
   }
@@ -1042,7 +1045,9 @@ export const searchTraces = createServerFn({ method: "POST" })
     const fresh = await sql`insert into cryptid_searches (user_id, spot_id, win, reason) values (${context.userId}, ${spot[0]}, ${win}, ${data.reason}) on conflict do nothing returning win`;
     if (!fresh[0]) throw new Error("You've already searched here. Try again later.");
     const fx = effectsOf(await wornKinds(sql, context.userId));
-    const chance = (data.reason === "bolt" ? FIND_ON_BOLT : FIND_ON_SEARCH) * (1 + fx.lucky);
+    const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
+    const chance = (data.reason === "bolt" ? FIND_ON_BOLT : FIND_ON_SEARCH) * (1 + fx.lucky) * nose;
     if (Math.random() < chance) {
       await addRelic(sql, context.userId, creature.id);
       return { found: creature.id, kind: creature.id };
@@ -1195,7 +1200,10 @@ export const recordNight = createServerFn({ method: "POST" })
     const here = spawnsFor(spots, win, huntStateOf, undefined, data.preview, hunter.level, () => sky).find((s) => s.spot[0] === spot[0]);
     // What's here, or (now and then) something at another spot nearby; else crickets.
     let kind: string | null = here && !here.creature.sacred ? here.creature.id : null;
-    if (!kind && Math.random() < 0.3) {
+    // A barn owl along (fed) hears farther.
+    const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const farther = pet.species === "owl" ? (await import("@/lib/station")).owlChance(pet.strength) : 0.3;
+    if (!kind && Math.random() < farther) {
       const near = spawnsFor(spots.filter((s) => feetBetween(s[3], s[4], spot[3], spot[4]) < 2640), win, huntStateOf, undefined, data.preview, hunter.level, () => sky).filter((s) => !s.creature.sacred);
       kind = near.length ? near[Math.floor(Math.random() * near.length)]!.creature.id : null;
     }
