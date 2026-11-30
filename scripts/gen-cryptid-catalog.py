@@ -198,8 +198,18 @@ BODY_FIX = {
     "Route 66 Road Coyote": "hound", "Desert Glass Lizard": "beast", "Grave Hound": "hound", "Skinwalker": "glow",
     "Beast of Busco (Oscar)": "beast", "Momo (Missouri Monster)": "biped", "Bunny Man": "biped",
     "Kelly–Hopkinsville Goblins": "small", "Squonk": "beast",
+    # Added Nov 30 2026 (campus and big-box, goofy everyday ones, small-town folklore, road cousins).
+    "The Pledge": "biped", "The Associate": "biped", "The RA": "glow", "The Night Manager": "biped", "The Registrar": "biped",
+    "The Tailgater": "biped", "Shopping Cart Stray": "beast", "Lawn Flamingo Lurker": "winged", "Sock Goblin": "small",
+    "Traffic Cone Gnome": "small", "Porch Light Mothling": "winged", "Lost Balloon Drifter": "glow", "Garden Gnome Night Shift": "small",
+    "Curb Couch Crawler": "small", "Ice Cream Truck Phantom": "glow", "Squirrel Mob Boss": "small", "Pigeon Prophet": "winged",
+    "Dewey Lake Monster": "biped", "Wolf Woman of Mobile": "biped", "Crawfordsville Monster": "winged", "Gray Man of Pawleys Island": "glow", "Lawton Wolfman": "biped",
+    "Elbedritsch": "small", "Teakettler": "small", "Cactus Cat": "hound", "Belled Buzzard": "winged", "Whirling Whimpus": "beast",
+    "I-90 Road Coyote": "hound", "I-80 Road Coyote": "hound", "I-95 Road Coyote": "hound", "I-10 Road Coyote": "hound",
 }
-HAB_FIX = {"Fouke Monster": ["water", "woods"], "Tizheruk": ["water"], "Honey Island Swamp Monster": ["water", "woods"]}
+HAB_FIX = {"Fouke Monster": ["water", "woods"], "Tizheruk": ["water"], "Honey Island Swamp Monster": ["water", "woods"],
+           "Char-Man": ["bridge", "woods"], "I-90 Road Coyote": ["park"], "The Pledge": ["library", "park"], "The Professor": ["library", "park"],
+           "The RA": ["library", "park"], "The Registrar": ["library", "park"], "Gray Man of Pawleys Island": ["water"]}
 
 TIERS = {"legendary": "legendary", "regional": "regional", "common": "common"}
 creatures, ids = [], set()
