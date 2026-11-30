@@ -77,6 +77,61 @@ export type Wallet = {
   slabLook: SlabLook;
 };
 
+// --- Speed limits and the hunter level, cached
+
+/** How many of each action a player may do in a window (seconds). Generous for real play; stops scripts. */
+const LIMITS: Record<string, [number, number]> = {
+  shot: [40, 60],
+  file: [60, 600],
+  offers: [150, 600],
+  sell: [30, 600],
+  film: [30, 600],
+  coupon: [5, 3600],
+  buy: [30, 600],
+  break: [30, 600],
+  grade: [20, 600],
+  crack: [10, 600],
+  counter: [10, 600],
+  list: [20, 600],
+  "market-buy": [30, 600],
+  look: [20, 600],
+  show: [30, 600],
+};
+
+/** Count one try at an action; past its limit, it's refused (and the refusal noted for the admin view). */
+async function guard(sql: Sql, userId: string, action: keyof typeof LIMITS) {
+  const [max, secs] = LIMITS[action]!;
+  // The window's start, in seconds (so old ones sweep the same way for every action).
+  const win = Math.floor(Date.now() / 1000 / secs) * secs;
+  const rows = await sql<{ n: number }>`
+    insert into hunt_rate (user_id, action, win, n) values (${userId}, ${action}, ${win}, 1)
+    on conflict (user_id, action, win) do update set n = hunt_rate.n + 1
+    returning n
+  `;
+  // Now and then, sweep windows older than a day (ones with refusals stay a week, for the admin view).
+  if (Math.random() < 0.01) {
+    const now = Math.floor(Date.now() / 1000);
+    await sql`delete from hunt_rate where (blocked = 0 and win < ${now - 86_400}) or win < ${now - 7 * 86_400}`.catch(() => {});
+  }
+  if (Number(rows[0]?.n ?? 0) > max) {
+    await sql`update hunt_rate set blocked = blocked + 1 where user_id = ${userId} and action = ${action} and win = ${win}`;
+    throw new Error("Slow down a little: try that again in a minute.");
+  }
+}
+
+/** The hunter level only decides how much bag gear fits: worked out at most every 10 minutes per player. */
+const capCache = new Map<string, { at: number; cap: number }>();
+async function gearCapFor(sql: Sql, userId: string, fresh = false) {
+  const kept = capCache.get(userId);
+  if (!fresh && kept && Date.now() - kept.at < 10 * 60_000) return kept.cap;
+  const { userLevel } = await import("@/lib/hunt");
+  const { gearCap } = await import("@/lib/hunt-level");
+  const cap = gearCap((await userLevel(sql, userId)).level);
+  if (capCache.size > 5000) capCache.clear();
+  capCache.set(userId, { at: Date.now(), cap });
+  return cap;
+}
+
 /** Your wallet, made with the starting film the first time. */
 async function walletRow(sql: Sql, userId: string) {
   await sql`
@@ -100,9 +155,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   const bag = await sql<{ item: string; n: number }>`
     select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%' or item like 'look:%') and n > 0
   `;
-  const { userLevel } = await import("@/lib/hunt");
-  const { gearCap } = await import("@/lib/hunt-level");
-  const level = await userLevel(sql, userId);
+  const cap = await gearCapFor(sql, userId);
   const prices: Record<string, number> = {};
   for (const k of KIT_KINDS) prices[`kit:${k}`] = storePrice(KIT[k].price, k, day);
   for (const g of GEAR_KINDS) prices[`gear:${g}`] = storePrice(GEAR_PRICE[g] ?? 5, g, day);
@@ -112,7 +165,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     slabLook: w.slabLook,
     kit: bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4) as KitKind),
     gear: Object.fromEntries(bag.filter((b) => b.item.startsWith("gear:")).map((b) => [b.item.slice(5), Number(b.n)])),
-    gearCap: gearCap(level.level),
+    gearCap: cap,
     prices,
     cash: w.cash,
     film: w.film,
@@ -140,6 +193,7 @@ export const buyFilm = createServerFn({ method: "POST" })
   .validator(parseRolls)
   .handler(async ({ context, data: rolls }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "film");
     await walletRow(sql, context.userId);
     const cost = filmPrice(marketDay()) * rolls;
     const rows = await sql<{ cash: number }>`
@@ -163,6 +217,7 @@ export const sellFilm = createServerFn({ method: "POST" })
   .validator(parseRolls)
   .handler(async ({ context, data: rolls }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "film");
     await walletRow(sql, context.userId);
     const pay = filmBuyback(marketDay()) * rolls;
     const rows = await sql<{ cash: number }>`
@@ -185,6 +240,7 @@ export const claimCoupon = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "coupon");
     await walletRow(sql, context.userId);
     const price = filmPrice(marketDay());
     const since = new Date(Date.now() - COUPON_EVERY_MS);
@@ -207,6 +263,7 @@ export const spendFilm = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<{ film: number; ok: boolean }> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "shot");
     await walletRow(sql, context.userId);
     const rows = await sql<{ film: number }>`
       update hunt_wallet set film = film - 1 where user_id = ${context.userId} and film > 0 returning film
@@ -269,7 +326,9 @@ export const filePhoto = createServerFn({ method: "POST" })
     return { id, shot: parseShot(row) };
   })
   .handler(async ({ context, data }) => {
-    await file(await openSql(), context.userId, data.id, data.shot);
+    const sql = await openSql();
+    await guard(sql, context.userId, "file");
+    await file(sql, context.userId, data.id, data.shot);
     return { ok: true as const };
   });
 
@@ -323,7 +382,9 @@ export const photoOffers = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(parseOfferInput)
   .handler(async ({ context, data }): Promise<PhotoOffers> => {
-    const { clearKept: _c, ...offers } = await offersFor(await openSql(), context.userId, data.id, data.clear, data.state);
+    const sql = await openSql();
+    await guard(sql, context.userId, "offers");
+    const { clearKept: _c, ...offers } = await offersFor(sql, context.userId, data.id, data.clear, data.state);
     return offers;
   });
 
@@ -333,6 +394,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
   .validator(parseOfferInput)
   .handler(async ({ context, data }): Promise<{ amount: number; to: string; cash: number }> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "sell");
     const offers = await offersFor(sql, context.userId, data.id, data.clear, data.state);
     if (offers.sold) throw new Error("You already sold that photo.");
     if (offers.notForSale) throw new Error(offers.notForSale);
@@ -380,10 +442,11 @@ export const buyItem = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: item }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "buy");
     const before = await walletFor(sql, context.userId);
     const price = before.prices[item];
     if (!price) throw new Error("They don't sell that.");
-    const cap = item.startsWith("gear:") ? before.gearCap : 1;
+    const cap = item.startsWith("gear:") ? await gearCapFor(sql, context.userId, true) : 1;
     const name = item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : item.startsWith("look:") ? `${SLAB_LOOKS[item.slice(5) as SlabLook].name} slab label` : GEAR_NAMES[item.slice(5) as GearKind];
     const rows = await sql<{ cash: number }>`
       with paid as (
@@ -417,6 +480,7 @@ export const breakItem = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "break");
     await sql`
       with gone as (
         update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${data.item} and n > 0 returning n
@@ -490,6 +554,7 @@ export const sendForGrading = createServerFn({ method: "POST" })
   .validator(parseCardInput)
   .handler(async ({ context, data }): Promise<PhotoCard> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "grade");
     const card = await cardFor(sql, context.userId, data.id, data.clear);
     if (card.no) throw new Error(card.no);
     if (card.sold) throw new Error("You sold that photo.");
@@ -523,6 +588,7 @@ export const crackSlab = createServerFn({ method: "POST" })
   .validator(parseCardInput)
   .handler(async ({ context, data }): Promise<PhotoCard & { scuffed: boolean }> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "crack");
     const card = await cardFor(sql, context.userId, data.id, data.clear);
     if (card.grade == null) throw new Error("There's no slab to crack.");
     if (card.listed) throw new Error("It's listed on the friends market. Take it down first.");
@@ -627,6 +693,7 @@ export const touchUp = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<{ counter: string; cash: number; maxed: boolean }> => {
     if (!data.id) throw new Error("Unknown catch");
     const sql = await openSql();
+    await guard(sql, context.userId, "counter");
     const counter = await counterAt(data.lat, data.lon);
     if (!counter) throw new Error("You're not at a photo counter.");
     const card = await cardFor(sql, context.userId, data.id, data.clear);
@@ -710,6 +777,7 @@ export const listPhoto = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }): Promise<{ id: string }> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "list");
     const card = await cardFor(sql, context.userId, data.id, data.clear);
     if (card.no) throw new Error("Photos of sacred figures aren't for sale.");
     if (card.sold) throw new Error("You sold that photo.");
@@ -757,6 +825,7 @@ export const listFilm = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "list");
     await walletRow(sql, context.userId);
     const rows = await sql<{ id: string }>`
       with held as (
@@ -863,6 +932,7 @@ export const buyListing = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: id }): Promise<{ wallet: Wallet; photo: { specimenId: string; image: string; clear: boolean; kind: string; from: string; price: number } | null }> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "market-buy");
     await walletRow(sql, context.userId);
     const me = context.userId;
     const rows = await sql<{ what: string; specimen_id: string | null; price: number; seller_id: string; image: string | null; info: unknown }>`
@@ -957,6 +1027,7 @@ export const setSlabLook = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: look }): Promise<Wallet> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "look");
     const w = await walletFor(sql, context.userId);
     if (!w.looks.includes(look)) throw new Error("Buy that label first.");
     await sql`update hunt_wallet set slab_look = ${look} where user_id = ${context.userId}`;
@@ -978,6 +1049,7 @@ export const showInCase = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }): Promise<{ shown: boolean }> => {
     const sql = await openSql();
+    await guard(sql, context.userId, "show");
     if (!data.show) {
       await sql`update cryptid_photos set shown = false where specimen_id = ${data.id} and user_id = ${context.userId}`;
       return { shown: false };
@@ -1019,4 +1091,93 @@ export const displayCase = createServerFn({ method: "POST" })
       look: (look && look in SLAB_LOOKS ? look : "red") as SlabLook,
       slabs: rows.map((r) => ({ specimenId: r.specimen_id, kind: r.kind, grade: Number(r.grade), label: gradeText(Number(r.grade)), thumb: r.thumb ?? "" })),
     };
+  });
+
+// --- Money history (yours), and the admin view
+
+export type LedgerLine = { at: number; amount: number; film: number; reason: string; ref: string | null };
+
+async function ledgerFor(sql: Sql, userId: string, limit: number): Promise<LedgerLine[]> {
+  const rows = await sql<{ at: unknown; amount: number; film: number; reason: string; ref: string | null }>`
+    select at, amount, film, reason, ref from hunt_ledger where user_id = ${userId} order by at desc limit ${limit}
+  `;
+  return rows.map((r) => ({ at: ms(r.at) ?? 0, amount: Number(r.amount), film: Number(r.film), reason: r.reason, ref: r.ref }));
+}
+
+/** Your last 40 money moves. */
+export const myLedger = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => ledgerFor(await openSql(), context.userId, 40));
+
+/** Admins: the emails in the server setting ADMIN_EMAILS (comma-separated). */
+async function isAdmin(sql: Sql, userId: string) {
+  const { env } = await import("@/lib/env.server");
+  const list = (env("ADMIN_EMAILS") ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (!list.length) return false;
+  const rows = await sql<{ email: string }>`select email from "user" where id = ${userId}`;
+  return list.includes(String(rows[0]?.email ?? "").toLowerCase());
+}
+
+export type EconomyReport = {
+  admin: boolean;
+  cash?: number;
+  film?: number;
+  wallets?: number;
+  /** Money made and spent, the last 7 days, by kind. */
+  week?: { reason: string; amount: number; n: number }[];
+  /** Who made the most, the last 7 days. */
+  earners?: { email: string; name: string; earned: number; cash: number }[];
+  /** Players who hit the speed limits this week. */
+  blocked?: { email: string; action: string; tries: number }[];
+};
+
+/** The economy at a glance (admins only; everyone else gets { admin: false }). */
+export const economyReport = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<EconomyReport> => {
+    const sql = await openSql();
+    if (!(await isAdmin(sql, context.userId))) return { admin: false };
+    const week = new Date(Date.now() - 7 * 86_400_000);
+    const [tot, byReason, earners, blocked] = await Promise.all([
+      sql<{ cash: number; film: number; n: number }>`select coalesce(sum(cash), 0)::int as cash, coalesce(sum(film), 0)::int as film, count(*)::int as n from hunt_wallet`,
+      sql<{ reason: string; amount: number; n: number }>`
+        select reason, coalesce(sum(amount), 0)::int as amount, count(*)::int as n from hunt_ledger where at > ${week} group by reason order by 2 desc
+      `,
+      sql<{ email: string; name: string; earned: number; cash: number }>`
+        select u.email, u.name, sum(l.amount)::int as earned, coalesce(w.cash, 0)::int as cash
+        from hunt_ledger l join "user" u on u.id = l.user_id left join hunt_wallet w on w.user_id = l.user_id
+        where l.at > ${week} and l.amount > 0
+        group by u.email, u.name, w.cash order by earned desc limit 15
+      `,
+      sql<{ email: string; action: string; tries: number }>`
+        select u.email, r.action, sum(r.blocked)::int as tries
+        from hunt_rate r join "user" u on u.id = r.user_id
+        where r.blocked > 0 group by u.email, r.action order by tries desc limit 20
+      `,
+    ]);
+    return {
+      admin: true,
+      cash: Number(tot[0]?.cash ?? 0),
+      film: Number(tot[0]?.film ?? 0),
+      wallets: Number(tot[0]?.n ?? 0),
+      week: byReason.map((r) => ({ reason: r.reason, amount: Number(r.amount), n: Number(r.n) })),
+      earners: earners.map((r) => ({ email: r.email, name: r.name, earned: Number(r.earned), cash: Number(r.cash) })),
+      blocked: blocked.map((r) => ({ email: r.email, action: r.action, tries: Number(r.tries) })),
+    };
+  });
+
+/** Admins: one player's money history, by email. */
+export const adminLedger = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => String((input as { email?: unknown } | null)?.email ?? "").trim().toLowerCase().slice(0, 200))
+  .handler(async ({ context, data: email }): Promise<{ cash: number; film: number; lines: LedgerLine[] }> => {
+    const sql = await openSql();
+    if (!(await isAdmin(sql, context.userId))) throw new Error("Admins only.");
+    const u = await sql<{ id: string }>`select id from "user" where lower(email) = ${email}`;
+    if (!u[0]) throw new Error("No player with that email.");
+    const w = await walletRow(sql, u[0].id);
+    return { cash: w.cash, film: w.film, lines: await ledgerFor(sql, u[0].id, 200) };
   });
