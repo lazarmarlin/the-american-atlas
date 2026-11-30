@@ -19,11 +19,12 @@ import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
 import { RealAr, trackingNote } from "@/lib/real-ar";
-import { BODY_M, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
+import { sizeTraitFor } from "@/lib/cryptids";
+import { sizeOf, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
 import type { CameraProps } from "@/components/cryptid-camera";
 
 /** How wide the live picture is drawn (pixels) before it's stretched back: much rougher than the tilt camera. */
-const AR_LO = 48;
+const AR_LO = 80;
 
 /** The page's own background, put back on the web view after. */
 const PAGE_BG = "#121410";
@@ -48,7 +49,7 @@ const LOOK_TINT: Record<FilterId, string> = {
   infrared: "rgba(200,0,110,0.3)",
 };
 
-export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: CameraProps & { onTilt: (failed: boolean) => void }) {
+export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }: CameraProps & { onTilt: (failed: boolean) => void }) {
   useBackClose(onClose);
   const gadgets = useGadgets();
   const [stage, setStage] = useState<"starting" | "looking" | "placed">("starting");
@@ -111,7 +112,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       handles.push(RealAr.addListener("view", (e) => setSeen(e)));
       handles.push(RealAr.addListener("tracking", (e) => setLost(trackingNote(e.reason))));
       handles.push(RealAr.addListener("failed", (e) => fail(e.message)));
-      const body = BODY_M[creature.body] ?? BODY_M.beast;
+      const body = sizeOf(creature, sizeTraitFor(creature, seed));
       try {
         await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: AR_LO });
       } catch (err) {
@@ -131,7 +132,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       handles.forEach((h) => void h.then((x) => x.remove()).catch(() => {}));
       void RealAr.stop().catch(() => {});
     };
-  }, [sprite, creature]);
+  }, [sprite, creature, seed]);
 
   // Once there's ground: stand it out there (keep trying until a spot ahead is on the ground).
   useEffect(() => {
@@ -191,7 +192,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       lo.width = AR_LO;
       lo.height = Math.max(1, Math.round((AR_LO * H) / W));
       const l = lo.getContext("2d")!;
-      l.filter = `${look === "infrared" ? "grayscale(1) brightness(2.4)" : LOOK_FILTER[look]} brightness(0.82) blur(1px)`;
+      l.filter = `${look === "infrared" ? "grayscale(1) brightness(2.4)" : LOOK_FILTER[look]} brightness(0.84) blur(0.8px)`;
       l.drawImage(img, 0, 0, lo.width, lo.height);
       l.filter = "none";
       const px = l.getImageData(0, 0, lo.width, lo.height);
@@ -203,7 +204,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       }
       l.putImageData(px, 0, 0);
       ctx.imageSmoothingEnabled = true;
-      ctx.filter = "blur(9px)";
+      ctx.filter = "blur(6px)";
       ctx.drawImage(lo, 0, 0, W, H);
       ctx.filter = "none";
       lookPass(ctx, look, W, H, 0);
