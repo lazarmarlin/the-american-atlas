@@ -72,7 +72,7 @@ import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
 
-export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string };
+export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string };
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
@@ -83,7 +83,18 @@ type KeptTile = { at: number; tile: HuntTile };
 const SUPPLY_MILES = 0.5;
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
-export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks: HuntMark[]) => void; onFirstFix?: (lat: number, lon: number) => void; onClose: () => void }) {
+export function CryptidHunt({
+  onMarks,
+  onFirstFix,
+  onShow,
+  onClose,
+}: {
+  onMarks: (marks: HuntMark[]) => void;
+  onFirstFix?: (lat: number, lon: number) => void;
+  /** Fit the map to these places ([lon, lat]). */
+  onShow?: (points: [number, number][]) => void;
+  onClose: () => void;
+}) {
   const [fix, setFix] = useState<Fix | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tiles, setTiles] = useState<Record<string, HuntTile | null>>({});
@@ -184,6 +195,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const cams = useTrailCams();
   const issues = useIssues();
   const [papersOpen, setPapersOpen] = useState<{ id: string | null } | null>(null);
+  /** The spot a newspaper story's about, pinned on the map. */
+  const [paperPin, setPaperPin] = useState<{ lat: number; lon: number; name: string } | null>(null);
   const [camsOpen, setCamsOpen] = useState<{ id: string | null } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
@@ -575,8 +588,9 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       emoji: supplyGlyph(s.sup[1]),
     }));
     if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "bait", emoji: "🍽️" });
+    if (paperPin) dots.push({ id: "paper-pin", kind: "paper", lat: paperPin.lat, lon: paperPin.lon, feet: 0, glyph: "newspaper", emoji: "📰" });
     onMarks([...tracks, ...dots]);
-  }, [near, supplies, out, onMarks]);
+  }, [near, supplies, out, onMarks, paperPin]);
   useEffect(() => () => onMarks([]), [onMarks]);
 
   const here = near.find((s) => s.feet <= SIGHT_FEET + slack);
@@ -799,6 +813,20 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <Cctv className="size-4" /> Place a trail cam here ({cams?.ready} ready)
             </button>
           ) : null}
+          {paperPin && fix ? (
+            <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: PAPER, color: INK }}>
+              <Glyph name="newspaper" emoji="📰" size={40} paper />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-serif text-[15px] font-semibold leading-tight">{paperPin.name}</p>
+                <p className="text-xs opacity-75">
+                  From the paper · {distanceText(feetBetween(fix.lat, fix.lon, paperPin.lat, paperPin.lon))} {bearing(fix, ["paper", "park", "", paperPin.lat, paperPin.lon])}
+                </p>
+              </div>
+              <button type="button" aria-label="Clear the paper's spot" onClick={() => setPaperPin(null)} className="grid size-9 shrink-0 place-items-center rounded-full" style={{ border: `1px solid ${INK}33` }}>
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : null}
           {strangeNow ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: PAPER, color: INK }}>
               <span className="grid size-11 shrink-0 place-items-center" aria-hidden>
@@ -870,7 +898,21 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           }}
         />
       ) : null}
-      {papersOpen ? <NewspapersScreen openId={papersOpen.id} onClose={() => setPapersOpen(null)} /> : null}
+      {papersOpen ? (
+        <NewspapersScreen
+          openId={papersOpen.id}
+          onShowPlace={(issue) => {
+            setPapersOpen(null);
+            setPaperPin({ lat: issue.lat, lon: issue.lon, name: issue.spot || "The spot in the paper" });
+            // You and the spot, both on the map.
+            const pts: [number, number][] = [[issue.lon, issue.lat]];
+            if (fix) pts.push([fix.lon, fix.lat]);
+            if (pts.length > 1 && onShow) onShow(pts);
+            else onFirstFix?.(issue.lat, issue.lon);
+          }}
+          onClose={() => setPapersOpen(null)}
+        />
+      ) : null}
       {camsOpen ? <TrailCamsScreen openCam={camsOpen.id} onClose={() => setCamsOpen(null)} /> : null}
       {placing ? <PlaceCam onPlace={putCam} onClose={() => setPlacing(false)} /> : null}
       {scene ? (
