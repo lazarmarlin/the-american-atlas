@@ -8,7 +8,7 @@
  * underneath, and the photo gets the same treatment as the tilt camera's: almost always a bad one,
  * and a clear one only on the hidden dice roll.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useCreatureArt } from "@/lib/cryptid-art";
@@ -18,13 +18,14 @@ import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
-import { RealAr, trackingNote } from "@/lib/real-ar";
+import { arDebug, RealAr, trackingNote } from "@/lib/real-ar";
 import { sizeTraitFor } from "@/lib/cryptids";
+import { printUrl, trailFor } from "@/lib/hunt-prints";
 import { movesFor, shiftClarity, sizeOf, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
 import type { CameraProps } from "@/components/cryptid-camera";
 
 /** How wide the live picture is drawn (pixels) before it's stretched back: much rougher than the tilt camera. */
-const AR_LO = 80;
+const AR_LO = 150;
 
 /** The page's own background, put back on the web view after. */
 const PAGE_BG = "#121410";
@@ -52,9 +53,16 @@ const LOOK_TINT: Record<FilterId, string> = {
 export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }: CameraProps & { onTilt: (failed: boolean) => void }) {
   useBackClose(onClose);
   const gadgets = useGadgets();
-  const [stage, setStage] = useState<"starting" | "looking" | "placed">("starting");
+  const [stage, setStage] = useState<"starting" | "looking" | "tracking" | "placed">("starting");
+  /** Following the tracks: along them, where they stop, then look up. */
+  const [trail, setTrail] = useState<"follow" | "stop" | "up">("follow");
+  const tracked = useRef(false);
+  const trackAt = useRef({ at: 0, ms: 0 });
+  const [printPngs, setPrintPngs] = useState<string[] | null>(null);
+  const [debugOn] = useState(arDebug);
+  const [debugInfo, setDebugInfo] = useState<Record<string, string | number> | null>(null);
   const [floor, setFloor] = useState(false);
-  const [seen, setSeen] = useState<{ inView: boolean; dist: number; bearing?: number } | null>(null);
+  const [seen, setSeen] = useState<{ inView: boolean; dist: number; bearing?: number; spotInView?: boolean } | null>(null);
   const seenRef = useRef(seen);
   seenRef.current = seen;
   /** How good a moment it is for a clear shot (shifts each time it moves, like the tilt camera). */
@@ -97,6 +105,29 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
     };
   }, [art, creature]);
 
+  // Its tracks' pictures (PNG for the phone).
+  const dims = useMemo(() => sizeOf(creature, sizeTraitFor(creature, seed)), [creature, seed]);
+  const trailPlan = useMemo(() => trailFor(creature, dims.tall), [creature, dims]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all(
+      trailPlan.prints.map((p) =>
+        loadImage(printUrl(p)).then((img) => {
+          const c = document.createElement("canvas");
+          c.width = img.width;
+          c.height = img.height;
+          c.getContext("2d")!.drawImage(img, 0, 0);
+          return c.toDataURL("image/png");
+        }),
+      ),
+    )
+      .then((list) => live && setPrintPngs(list))
+      .catch(() => live && setPrintPngs([]));
+    return () => {
+      live = false;
+    };
+  }, [trailPlan]);
+
   // Start the AR camera once the picture's ready; put everything back after.
   useEffect(() => {
     if (!sprite) return;
@@ -119,9 +150,10 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       handles.push(RealAr.addListener("view", (e) => setSeen(e)));
       handles.push(RealAr.addListener("tracking", (e) => setLost(trackingNote(e.reason))));
       handles.push(RealAr.addListener("failed", (e) => fail(e.message)));
-      const body = sizeOf(creature, sizeTraitFor(creature, seed));
+      if (debugOn) handles.push(RealAr.addListener("debug", (e) => setDebugInfo(e)));
+      const body = dims;
       try {
-        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: AR_LO });
+        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: AR_LO, debug: debugOn });
       } catch (err) {
         fail(String((err as Error)?.message ?? err));
         return;
@@ -139,26 +171,76 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       handles.forEach((h) => void h.then((x) => x.remove()).catch(() => {}));
       void RealAr.stop().catch(() => {});
     };
-  }, [sprite, creature, seed]);
+  }, [sprite, creature, dims, debugOn]);
 
-  // Once there's ground: stand it out there (keep trying until a spot ahead is on the ground).
+  // Once there's ground: the first time, a trail of its tracks leading off, with it (out of sight)
+  // where they end; after that ("Move it"), it just stands where you point.
   useEffect(() => {
-    if (stage !== "looking" || !floor) return;
+    if (stage !== "looking" || !floor || printPngs === null) return;
     const t = window.setInterval(() => {
       if (placing.current || stageRef.current !== "looking") return;
       placing.current = true;
-      void RealAr.place()
+      const first = !tracked.current && printPngs.length > 0;
+      const go = first
+        ? RealAr.tracks({
+            images: printPngs,
+            pattern: trailPlan.pattern,
+            size: trailPlan.size,
+            stride: trailPlan.stride,
+            side: trailPlan.side,
+            length: 4 + Math.random() * 4,
+            bend: (Math.random() < 0.5 ? -1 : 1) * Math.random() * 8,
+          })
+        : RealAr.place();
+      void go
         .then((r) => {
-          if (r.placed) {
-            setStage("placed");
-            setNote(null);
-          }
+          if (!r.placed) return;
+          setNote(null);
+          if (first) {
+            tracked.current = true;
+            trackAt.current = { at: Date.now(), ms: ("ms" in r && r.ms) || 1500 };
+            setTrail("follow");
+            setStage("tracking");
+          } else setStage("placed");
         })
         .catch(() => {})
         .finally(() => (placing.current = false));
     }, 700);
     return () => window.clearInterval(t);
-  }, [stage, floor]);
+  }, [stage, floor, printPngs, trailPlan]);
+
+  // Following the tracks: once you've got where they stop on screen, "…wait. Look up." and it rises.
+  // (After 20 seconds it rises anyway.)
+  useEffect(() => {
+    if (stage !== "tracking") return;
+    let phase: "follow" | "stop" | "up" = "follow";
+    let stopAt = 0;
+    const timers: number[] = [];
+    const t = window.setInterval(() => {
+      const now = Date.now();
+      const since = now - trackAt.current.at;
+      const s = seenRef.current;
+      if (phase === "follow" && ((since > trackAt.current.ms + 700 && s?.spotInView) || since > 20_000)) {
+        phase = "stop";
+        stopAt = now;
+        setTrail("stop");
+      } else if (phase === "stop" && now - stopAt > 1300) {
+        phase = "up";
+        setTrail("up");
+        try {
+          navigator.vibrate?.([60, 80, 120]);
+        } catch {
+          // No buzz.
+        }
+        timers.push(window.setTimeout(() => void RealAr.duck({ up: true, seconds: 0.9 }).catch(() => {}), 500));
+        timers.push(window.setTimeout(() => setStage("placed"), 1500));
+      }
+    }, 200);
+    return () => {
+      window.clearInterval(t);
+      timers.forEach((x) => window.clearTimeout(x));
+    };
+  }, [stage]);
 
   // How it moves once it's out there: its own way (still, drifts, dashes, peeks), each move a new
   // moment for a clear shot; and too close, it backs off.
@@ -286,7 +368,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       }
       l.putImageData(px, 0, 0);
       ctx.imageSmoothingEnabled = true;
-      ctx.filter = "blur(6px)";
+      ctx.filter = "blur(3px)";
       ctx.drawImage(lo, 0, 0, W, H);
       ctx.filter = "none";
       lookPass(ctx, look, W, H, 0);
@@ -296,6 +378,9 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       ctx.filter = "none";
       lookPass(ctx, look, W, H, 0);
     }
+    // The scan lines, as on the screen.
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
     ctx.font = `bold ${Math.round(W * 0.04)}px ui-monospace, monospace`;
     ctx.fillStyle = "#ffb43a";
     ctx.shadowColor = "rgba(0,0,0,0.6)";
@@ -321,7 +406,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       if (left <= 0) {
         setNote("It bolted. Gone for now.");
         window.setTimeout(onFled, 1400);
-      } else setNote(stage !== "placed" ? "Nothing yet. Find the ground first." : "Just trees. It's not in the frame.");
+      } else setNote(stage === "tracking" ? "Nothing yet. Follow the tracks." : stage !== "placed" ? "Nothing yet. Look down for tracks first." : "Just trees. It's not in the frame.");
       return;
     }
     const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), clarity.current);
@@ -340,10 +425,20 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
     (stage === "starting"
       ? "Starting the camera…"
       : stage === "looking"
-        ? floor
-          ? "Found the ground. Keep it pointed ahead…"
-          : "Point at the ground ahead and sweep slowly"
-        : Date.now() - backedOff < 2500
+        ? tracked.current
+          ? "Point where it should go…"
+          : floor
+            ? "Something's been through here… keep looking down."
+            : "Look down… check the ground for tracks."
+        : stage === "tracking"
+          ? trail === "follow"
+            ? "Fresh tracks! Follow them…"
+            : trail === "stop"
+              ? "They stop here…"
+              : creature.body === "winged"
+                ? "…wait. Look UP."
+                : "…wait. Look up."
+          : Date.now() - backedOff < 2500
           ? "Too close! It backed off."
           : seen && !seen.inView
             ? Date.now() - wentOff < 4000
@@ -351,14 +446,21 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
               : "It's out there. Look around."
             : null);
   // Which way to look, when it's off the screen.
-  const arrow = stage === "placed" && seen && !seen.inView && seen.bearing != null && Math.abs(seen.bearing) > 12 ? (seen.bearing < 0 ? "left" : "right") : null;
+  const arrow =
+    seen && seen.bearing != null && Math.abs(seen.bearing) > 12 && ((stage === "placed" && !seen.inView) || (stage === "tracking" && trail === "follow" && !seen.spotInView && Date.now() - trackAt.current.at > trackAt.current.ms))
+      ? seen.bearing < 0
+        ? "left"
+        : "right"
+      : null;
 
   return createPortal(
     <div role="dialog" aria-label="Cryptid camera" className="real-ar-layer fixed inset-0 z-[72] touch-none text-white select-none">
       <canvas ref={grain} className="pointer-events-none absolute inset-0 size-full opacity-45" style={{ imageRendering: "pixelated", mixBlendMode: "normal" }} />
       <div className="pointer-events-none absolute inset-0" style={{ background: LOOK_TINT[look] }} />
       <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,0.7) 100%)" }} />
-      {look === "vhs" ? <div className="pointer-events-none absolute inset-0" style={{ background: "repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0 1px, transparent 1px 3px)" }} /> : null}
+      {/* VCR scan lines, and a soft bar rolling down now and then. */}
+      <div className="pointer-events-none absolute inset-0" style={{ background: `repeating-linear-gradient(0deg, rgba(0,0,0,${look === "vhs" ? 0.32 : 0.24}) 0 1px, transparent 1px 3px)` }} />
+      <div className="vcr-roll pointer-events-none absolute inset-x-0 h-24" style={{ background: "linear-gradient(180deg, transparent, rgba(255,255,255,0.07) 45%, rgba(0,0,0,0.12) 55%, transparent)" }} />
       {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
 
       <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between p-4 font-mono text-[13px]">
@@ -388,6 +490,22 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       {arrow ? (
         <div className={"pointer-events-none absolute top-1/2 -translate-y-1/2 animate-pulse text-white/85 " + (arrow === "left" ? "left-1" : "right-1")} aria-label={`Look ${arrow}`}>
           {arrow === "left" ? <ChevronLeft className="size-14 drop-shadow" /> : <ChevronRight className="size-14 drop-shadow" />}
+        </div>
+      ) : null}
+      {debugOn ? (
+        <div className="absolute inset-x-2 bottom-[150px] z-10 rounded bg-black/70 p-2 font-mono text-[10px] leading-snug text-[#9f9]">
+          <p>
+            stage={stage} trail={trail} prints={printPngs === null ? "loading" : printPngs.length} seen={seen ? `${seen.inView ? "IN" : "out"} spot=${seen.spotInView ? "IN" : "out"} ${Math.round(seen.dist * 10) / 10}m ${Math.round(seen.bearing ?? 0)}°` : "-"}
+          </p>
+          {debugInfo ? Object.entries(debugInfo).map(([k, v]) => <p key={k} className="break-all">{k}: {String(v)}</p>) : <p>(no readout from the phone yet)</p>}
+          <div className="pointer-events-auto mt-1 flex gap-2">
+            <button type="button" className="rounded bg-white/15 px-2 py-1" onClick={() => void RealAr.place().then((r) => r.placed && setStage("placed")).catch((e) => setNote(String(e?.message ?? e)))}>
+              Stand here
+            </button>
+            <button type="button" className="rounded bg-white/15 px-2 py-1" onClick={() => void RealAr.duck({ up: true, seconds: 0.3 }).catch((e) => setNote(String(e?.message ?? e)))}>
+              Rise
+            </button>
+          </div>
         </div>
       ) : null}
       {tip ? <p className="pointer-events-none absolute inset-x-6 top-[40%] text-center font-mono text-sm text-white/90 [text-shadow:0_1px_3px_#000]">{tip}</p> : null}

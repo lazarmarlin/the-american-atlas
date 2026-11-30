@@ -11,12 +11,13 @@ import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { nativeApp } from "@/lib/native";
 
 /** Where it is from you: in the frame, how far (m), which way (degrees from where you face, right +). */
-type Seen = { inView: boolean; dist: number; bearing?: number; shown?: boolean };
+type Seen = { inView: boolean; dist: number; bearing?: number; shown?: boolean; spotInView?: boolean };
 
 type RealArApi = {
   available(): Promise<{ supported: boolean; installed: boolean }>;
-  start(options: { image: string; tall: number; up: number; restoreColor: string; fuzz?: number }): Promise<void>;
+  start(options: { image: string; tall: number; up: number; restoreColor: string; fuzz?: number; debug?: boolean }): Promise<void>;
   place(): Promise<{ placed: boolean; dist?: number }>;
+  tracks(options: { images: string[]; pattern: string; size: number; stride: number; side: number; length: number; bend: number }): Promise<{ placed: boolean; count?: number; ms?: number }>;
   moveTo(options: { bearing: number; dist: number; seconds: number }): Promise<{ moved: boolean; dist?: number }>;
   duck(options: { up: boolean; seconds?: number }): Promise<void>;
   snap(): Promise<Seen & { image: string }>;
@@ -24,6 +25,7 @@ type RealArApi = {
   addListener(event: "floor", fn: (e: { found: boolean }) => void): Promise<PluginListenerHandle>;
   addListener(event: "view", fn: (e: Seen) => void): Promise<PluginListenerHandle>;
   addListener(event: "tracking", fn: (e: { reason: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: "debug", fn: (e: Record<string, string | number>) => void): Promise<PluginListenerHandle>;
   addListener(event: "failed", fn: (e: { message: string }) => void): Promise<PluginListenerHandle>;
 };
 
@@ -76,5 +78,8 @@ export function trackingNote(reason: string): string | null {
       return "Hold on: finding your place again";
   }
 }
+
+/** The test app turns on the AR readout (what the phone thinks is going on). */
+export const arDebug = () => typeof window !== "undefined" && (window as unknown as { __arDebug?: boolean }).__arDebug === true;
 
 export { RealAr };

@@ -10,7 +10,7 @@
  * one. That chance is a dice roll by how rare the creature is (the "hold steady" hints are just for
  * show), and the photo keeps the odds (never shown: players aren't told there are any). Photos stay on the phone (IndexedDB).
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { sizeTraitFor, type Creature } from "@/lib/cryptids";
@@ -25,6 +25,7 @@ import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/
 import { movesFor, sizeOf, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
 import { prefersRealAr, realArAvailable, setPrefersRealAr } from "@/lib/real-ar";
 import { RealArCamera } from "@/components/real-ar-camera";
+import { printUrl, trailFor, type Trail } from "@/lib/hunt-prints";
 
 // --- How it moves.
 
@@ -171,6 +172,10 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   const [flash, setFlash] = useState(false);
   const [developing, setDeveloping] = useState(false);
   const [hint, setHint] = useState<"left" | "right" | "steady" | null>(null);
+  // Before it's seen: look down for tracks, follow them, look up (then it's there).
+  const [tracking, setTracking] = useState<"down" | "tracks" | "stop" | "up" | null>("down");
+  const trackRef = useRef<{ step: "down" | "tracks" | "stop" | "up" | null; at: number; side: number }>({ step: "down", at: 0, side: 1 });
+  const trailPlan = useMemo(() => trailFor(creature, dims.tall), [creature, dims]);
   const [stamp, setStamp] = useState(stampText());
   // Your camera look and photo frame (the ones your level has unlocked).
   const myLevel = savedLevel();
@@ -189,6 +194,8 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
     }
   };
   const [sensors, setSensors] = useState<boolean | null>(null);
+  const sensorsRef = useRef(sensors);
+  sensorsRef.current = sensors;
 
   // Its art: the drawing if there is one, else a silhouette of its outline, else a shape.
   const art = useCreatureArt(creature.id, "full");
@@ -335,7 +342,8 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
       // It turns up off to one side of where you started, a few steps out.
       if (!where.current) {
         const side = Math.random() < 0.5 ? -1 : 1;
-        where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 1 };
+        where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 0 };
+        trackRef.current = { step: "down", at: t, side };
       }
       const it = where.current;
       // Its moves (and each one shifts its clarity a little).
@@ -354,7 +362,31 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
         it.heading = norm(it.heading + (Math.random() - 0.5) * 3);
         clarity.current = shiftClarity(clarity.current);
       }
-      const target = moves.current === "peek" ? (Math.sin(t * 1.4) > -0.2 ? 1 : 0) : 1;
+      // The tracks first: down, follow, where they stop, look up.
+      const tr = trackRef.current;
+      if (tr.step) {
+        const since = t - tr.at;
+        const turnTo = norm(it.heading - heading);
+        const step = (next: "down" | "tracks" | "stop" | "up" | null) => {
+          tr.step = next;
+          tr.at = t;
+          setTracking(next);
+        };
+        if (tr.step === "down" && ((pitch < -22 && since > 0.6) || since > 6 || sensorsRef.current === false)) {
+          tr.side = turnTo < 0 ? -1 : 1;
+          step("tracks");
+        } else if (tr.step === "tracks" && ((since > 2.6 && Math.abs(turnTo) < viewDeg.current / 3) || since > 20)) step("stop");
+        else if (tr.step === "stop" && since > 1.3) {
+          step("up");
+          try {
+            navigator.vibrate?.([60, 80, 120]);
+          } catch {
+            // No buzz.
+          }
+        } else if (tr.step === "up" && since > 1.6) step(null);
+      }
+      const hidden = tr.step !== null && tr.step !== "up";
+      const target = hidden ? 0 : moves.current === "peek" ? (Math.sin(t * 1.4) > -0.2 ? 1 : 0) : 1;
       // Peeking back out: a new look.
       if (moves.current === "peek" && target === 1 && it.shown < 0.1) clarity.current = shiftClarity(clarity.current);
       it.shown += (target - it.shown) * 0.08;
@@ -415,7 +447,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
       // Which way to turn (once it's had a moment to be found), or "hold steady" when it's close.
       if (frame % 10 === 0) {
         const off = Math.abs(dx) > viewDeg.current * 0.4;
-        const next = t < 2.5 ? null : off ? (dx < 0 ? "left" : "right") : Math.abs(dx) < viewDeg.current / 4 && it.shown > 0.5 ? "steady" : null;
+        const next = t < 2.5 || trackRef.current.step === "down" ? null : off ? (dx < 0 ? "left" : "right") : Math.abs(dx) < viewDeg.current / 4 && it.shown > 0.5 ? "steady" : null;
         if (next !== lastHint.current) {
           lastHint.current = next;
           setHint(next);
@@ -492,7 +524,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
         window.setTimeout(onFled, 1400);
       } else {
         const it = where.current;
-        setNote(it && it.shown < 0.45 && Math.abs(norm(it.heading - aim.current.heading)) < viewDeg.current / 2 ? "It ducked out of sight." : "Just trees. It's not in the frame.");
+        setNote(trackRef.current.step && trackRef.current.step !== "up" ? "Nothing yet. Follow the tracks." : it && it.shown < 0.45 && Math.abs(norm(it.heading - aim.current.heading)) < viewDeg.current / 2 ? "It ducked out of sight." : "Just trees. It's not in the frame.");
       }
       return;
     }
@@ -555,10 +587,24 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
         </button>
       </div>
 
+      {tracking === "tracks" || tracking === "stop" ? <TrackTrail plan={trailPlan} side={trackRef.current.side} /> : null}
+      {tracking ? (
+        <p className="pointer-events-none absolute inset-x-6 top-[30%] text-center font-mono text-sm text-white/90 [text-shadow:0_1px_3px_#000]">
+          {tracking === "down"
+            ? "Look down… check the ground for tracks."
+            : tracking === "tracks"
+              ? `Fresh tracks! They head off to the ${trackRef.current.side < 0 ? "left" : "right"}…`
+              : tracking === "stop"
+                ? "They stop here…"
+                : creature.body === "winged"
+                  ? "…wait. Look UP."
+                  : "…wait. Look up."}
+        </p>
+      ) : null}
       {hint === "left" || hint === "right" ? (
         <div className={"pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1 font-mono text-sm text-white/85 " + (hint === "left" ? "left-2" : "right-2 flex-row-reverse")}>
           {hint === "left" ? <ChevronLeft className="size-8 animate-pulse" /> : <ChevronRight className="size-8 animate-pulse" />}
-          <span>Something moved</span>
+          <span>{tracking === "tracks" ? "This way" : "Something moved"}</span>
         </div>
       ) : null}
       {hint === "steady" && !developing ? <p className="pointer-events-none absolute inset-x-0 top-[38%] text-center font-mono text-sm text-white/85">Hold steady…</p> : null}
@@ -595,5 +641,42 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** The tilt camera's tracks: a trail of prints across the bottom of the screen, heading off to one side, popping in one by one. */
+function TrackTrail({ plan, side }: { plan: Trail; side: number }) {
+  const n = 7;
+  const px = plan.pattern === "line" ? 96 : plan.pattern === "steps" ? 74 : 80;
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-label="Tracks">
+      {Array.from({ length: n }, (_, i) => {
+        const k = i / (n - 1);
+        // From near you (bottom middle) off toward the side and into the distance.
+        const x = 50 + side * (k * 42) + (plan.pattern === "steps" ? (i % 2 ? 1 : -1) * 3 * (1 - k * 0.6) : plan.pattern === "line" ? 0 : Math.sin(i * 2.3) * 5);
+        const y = 92 - k * 30;
+        const scale = 1 - k * 0.55;
+        const flip = plan.pattern === "steps" && i % 2 === 0;
+        const turn = Math.atan2(side * 42, 30 * 0.6) * (180 / Math.PI) * (plan.pattern === "scatter" || plan.pattern === "spots" ? 0 : 1) + (plan.pattern === "scatter" || plan.pattern === "spots" ? i * 73 : 0);
+        const name = plan.prints[i % plan.prints.length]!;
+        return (
+          <img
+            key={i}
+            src={printUrl(name)}
+            alt=""
+            className="absolute opacity-0"
+            style={{
+              left: `${x}%`,
+              top: `${y}%`,
+              width: px * scale,
+              height: px * scale,
+              transform: `translate(-50%, -50%) perspective(500px) rotateX(38deg) rotate(${turn}deg) scaleX(${flip ? -1 : 1})`,
+              animation: `track-in 0.25s ease-out ${i * 0.26}s forwards`,
+              filter: "brightness(0.95) contrast(1.15) drop-shadow(0 1px 1px rgba(0,0,0,0.5))",
+            }}
+          />
+        );
+      })}
+    </div>
   );
 }

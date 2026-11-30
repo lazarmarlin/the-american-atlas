@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix as BitmapMatrix
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -31,7 +32,9 @@ import io.github.sceneview.ar.ARSceneView
 import io.github.sceneview.ar.node.AnchorNode
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import dev.romainguy.kotlin.math.Quaternion
 import io.github.sceneview.math.Scale
+import io.github.sceneview.math.Transform
 import io.github.sceneview.math.Size
 import io.github.sceneview.node.ImageNode
 import java.io.ByteArrayOutputStream
@@ -80,6 +83,17 @@ class RealArPlugin : Plugin() {
     private var shownPerMs = 0f
     private var stepPhase = 0f
     private var lastTick = 0L
+
+    // The test app's readout: what the phone thinks is going on.
+    private var debug = false
+    private var lastDebug = 0L
+    private var lastError: String? = null
+
+    // The trail of tracks leading to it (lying on the ground), each popping in at its time.
+    private var trackAnchor: AnchorNode? = null
+    /** Each print: its node, when it pops in, and where it lies (relative to the trail's anchor). */
+    private data class Print(val node: ImageNode, val at: Long, val pos: Position, val turn: Quaternion)
+    private val prints = mutableListOf<Print>()
 
     // The trail-cam blur: the camera view copied small a few times a second and stretched back
     // over it (the page can't see the camera picture to blur it itself).
@@ -135,6 +149,7 @@ class RealArPlugin : Plugin() {
         tallM = call.getFloat("tall") ?: 2.0f
         upM = call.getFloat("up") ?: 0f
         fuzzWide = (call.getInt("fuzz") ?: 110).coerceIn(0, 400)
+        debug = call.getBoolean("debug") ?: false
         restoreColor = runCatching { Color.parseColor(call.getString("restoreColor") ?: "#000000") }.getOrDefault(Color.BLACK)
         floorFound = false
         lastReport = null
@@ -167,14 +182,16 @@ class RealArPlugin : Plugin() {
                             floorFound = found
                             notifyListeners("floor", JSObject().put("found", found))
                         }
-                        animate()
-                        // Turn the cutout to face you (about the up axis only, so it stays standing).
-                        val node = cutout
-                        if (node != null) {
-                            val cam = cameraNode.worldPosition
-                            val at = node.worldPosition
-                            val yaw = Math.toDegrees(atan2((cam.x - at.x).toDouble(), (cam.z - at.z).toDouble())).toFloat()
-                            node.worldRotation = Rotation(0f, yaw, 0f)
+                        try {
+                            // (Named so it can't be mistaken for the view's own animate(): inside
+                            // this block a bare animate() is View.animate(), which does nothing here.)
+                            this@RealArPlugin.stepScene()
+                        } catch (e: Throwable) {
+                            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
+                        }
+                        if (debug && System.currentTimeMillis() - lastDebug > 500) {
+                            lastDebug = System.currentTimeMillis()
+                            runCatching { notifyListeners("debug", debugInfo(this, session)) }.onFailure { lastError = "debug: ${it.message}" }
                         }
                         // Is it in the frame, and how far: a few times a second.
                         val now = System.currentTimeMillis()
@@ -182,7 +199,7 @@ class RealArPlugin : Plugin() {
                             lastView = now
                             val seen = seenNow(this)
                             if (seen != null) {
-                                val report = Pair(seen.getBoolean("inView"), Math.round(seen.getDouble("dist") * 2).toInt() * 1000 + Math.round(seen.getDouble("bearing") / 30).toInt())
+                                val report = Pair(seen.getBoolean("inView"), Math.round(seen.getDouble("dist") * 2).toInt() * 1000 + Math.round(seen.getDouble("bearing") / 30).toInt() + (if (seen.optBoolean("spotInView")) 1_000_000 else 0))
                                 if (report != lastReport) {
                                     lastReport = report
                                     notifyListeners("view", seen)
@@ -202,7 +219,7 @@ class RealArPlugin : Plugin() {
                         // Smooth the stretch into a soft smear (Android 12+; older phones get the
                         // smear from the tiny picture alone).
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val r = 6f * resources.displayMetrics.density
+                            val r = 2.5f * resources.displayMetrics.density
                             setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
                         }
                     }
@@ -275,6 +292,169 @@ class RealArPlugin : Plugin() {
     }
 
     /**
+     * Lay a trail of tracks on the ground ahead, leading off from where the screen points, and stand
+     * the creature (out of sight, ducked) where they end. The prints pop in one after another.
+     *
+     * `images`: the print pictures (PNG data URLs, top-down, toes up); `pattern`: steps (left/right,
+     * left ones mirrored), line (end to end), scatter (any which way), spots; sizes in meters.
+     */
+    @PluginMethod
+    fun tracks(call: PluginCall) {
+        val view = sceneView
+        val bitmap = art
+        val arr = call.getArray("images")
+        val pics = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+            runCatching {
+                val b64 = arr!!.getString(i).substringAfter(",")
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+        if (view == null || bitmap == null || pics.isEmpty()) {
+            call.reject("Not running")
+            return
+        }
+        val pattern = call.getString("pattern") ?: "steps"
+        val size = call.getFloat("size") ?: 0.35f
+        val stride = (call.getFloat("stride") ?: 0.9f).coerceAtLeast(0.1f)
+        val side = call.getFloat("side") ?: 0.1f
+        val want = (call.getFloat("length") ?: 6f).coerceIn(2f, 12f)
+        val bend = call.getFloat("bend") ?: 0f
+        activity.runOnUiThread {
+            val frame = view.frame
+            val session = view.session
+            if (frame == null || session == null || frame.camera.trackingState != TrackingState.TRACKING) {
+                call.resolve(JSObject().put("placed", false))
+                return@runOnUiThread
+            }
+            // Where it starts: the ground the screen points at, a step or two out.
+            val start = listOf(0.62f, 0.55f, 0.5f, 0.68f).mapNotNull { fy ->
+                frame.hitTest(view.width / 2f, view.height * fy).firstOrNull {
+                    val t = it.trackable
+                    t is Plane && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING && t.isPoseInPolygon(it.hitPose) && it.distance > 0.8f
+                }
+            }.firstOrNull()
+            if (start == null) {
+                call.resolve(JSObject().put("placed", false))
+                return@runOnUiThread
+            }
+            val ground = start.hitPose.ty()
+            val planes = session.getAllTrackables(Plane::class.java).filter {
+                it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.trackingState == TrackingState.TRACKING && abs(it.centerPose.ty() - ground) < 0.35f
+            }
+            val onGround = { x: Float, z: Float -> planes.any { it.isPoseInPolygon(Pose.makeTranslation(x, ground, z)) } }
+            val cp = frame.camera.pose
+            var (dx, dz) = flat(cp.zAxis.let { floatArrayOf(-it[0], -it[1], -it[2]) })
+            // Head off a little to one side, curving gently.
+            val turn = Math.toRadians(bend.toDouble()).toFloat()
+            var x = start.hitPose.tx()
+            var z = start.hitPose.tz()
+            val path = mutableListOf(Triple(x, z, Pair(dx, dz)))
+            var walked = 0f
+            while (walked + stride <= want) {
+                val c = cos(turn * stride)
+                val s2 = sin(turn * stride)
+                val ndx = dx * c - dz * s2
+                val ndz = dx * s2 + dz * c
+                dx = ndx; dz = ndz
+                val nx = x + dx * stride
+                val nz = z + dz * stride
+                if (!onGround(nx, nz)) break
+                x = nx; z = nz
+                walked += stride
+                path += Triple(x, z, Pair(dx, dz))
+            }
+            if (path.size < 3) {
+                call.resolve(JSObject().put("placed", false))
+                return@runOnUiThread
+            }
+            try {
+                clearTracks(view)
+                anchor?.let { view.removeChildNode(it); it.destroy() }
+                anchor = null
+                cutout = null
+                val holder = AnchorNode(view.engine, start.createAnchor())
+                view.addChildNode(holder)
+                trackAnchor = holder
+                val mirrored = pics.map { b ->
+                    Bitmap.createBitmap(b, 0, 0, b.width, b.height, BitmapMatrix().apply { preScale(-1f, 1f) }, true)
+                }
+                val rnd = java.util.Random()
+                val now = System.currentTimeMillis()
+                path.forEachIndexed { i, (px, pz, dir) ->
+                    val (hx, hz) = dir
+                    // Left or right of the line (steps), or anywhere near it (scatter, spots).
+                    val lx = hz
+                    val lz = -hx
+                    val left = i % 2 == 0
+                    val off = when (pattern) {
+                        "steps" -> if (left) -side else side
+                        "line" -> 0f
+                        else -> (rnd.nextFloat() * 2 - 1) * side
+                    }
+                    var yawDeg = Math.toDegrees(atan2(-hx.toDouble(), -hz.toDouble())).toFloat()
+                    when (pattern) {
+                        "steps" -> yawDeg += if (left) -6f else 6f
+                        "scatter" -> yawDeg += rnd.nextFloat() * 360f
+                        "spots" -> yawDeg += rnd.nextFloat() * 360f
+                    }
+                    val pic = when (pattern) {
+                        "steps" -> if (left) mirrored[0] else pics[0]
+                        else -> pics[rnd.nextInt(pics.size)]
+                    }
+                    val wide = size * pic.width / pic.height.toFloat()
+                    // A flat picture lying on the ground: its top (the toes) toward where it's going.
+                    val node = ImageNode(
+                        materialLoader = view.materialLoader,
+                        bitmap = pic,
+                        size = Size(wide, 0f, size),
+                        center = Position(0f, 0f, 0f),
+                    )
+                    holder.addChildNode(node)
+                    node.worldPosition = Position(px + lx * off, ground + 0.004f + i * 0.0005f, pz + lz * off)
+                    node.worldRotation = Rotation(0f, yawDeg, 0f)
+                    node.isVisible = false
+                    prints += Print(node, now + i * 260L, node.position, node.quaternion)
+                }
+                // It's standing where they end (a stride on), out of sight for now.
+                val (ex, ez, edir) = path.last()
+                val endX = ex + edir.first * stride
+                val endZ = ez + edir.second * stride
+                val endPose = Pose.makeTranslation(if (onGround(endX, endZ)) endX else ex, ground, if (onGround(endX, endZ)) endZ else ez)
+                val node = AnchorNode(view.engine, session.createAnchor(endPose))
+                val wide = tallM * bitmap.width / bitmap.height.toFloat()
+                val image = ImageNode(
+                    materialLoader = view.materialLoader,
+                    bitmap = bitmap,
+                    size = Size(wide, tallM),
+                    center = Position(0f, upM + tallM / 2f, 0f),
+                )
+                node.addChildNode(image)
+                view.addChildNode(node)
+                anchor = node
+                cutout = image
+                lastReport = null
+                atX = 0f; atZ = 0f; toX = 0f; toZ = 0f; moveMs = 0L
+                shown = 0f; shownTo = 0f
+                image.isVisible = false
+                view.planeRenderer.isVisible = false
+                call.resolve(JSObject().put("placed", true).put("count", path.size).put("ms", path.size * 260))
+            } catch (e: Throwable) {
+                call.reject("Couldn't lay the tracks: ${e.message}")
+            }
+        }
+    }
+
+    private fun clearTracks(view: ARSceneView?) {
+        prints.clear()
+        trackAnchor?.let { a ->
+            runCatching { view?.removeChildNode(a) }
+            runCatching { a.destroy() }
+        }
+        trackAnchor = null
+    }
+
+    /**
      * Send it somewhere on the ground: `bearing` degrees from where you're facing (right is +),
      * `dist` meters from you, over `seconds` (0: there at once). Only onto ground ARCore has found
      * (it comes in closer if the spot isn't; doesn't move if nowhere fits).
@@ -344,16 +524,42 @@ class RealArPlugin : Plugin() {
         }
     }
 
+    /** The test app's readout. */
+    private fun debugInfo(view: ARSceneView, session: com.google.ar.core.Session): JSObject {
+        val f3 = { p: io.github.sceneview.math.Position -> "%.2f,%.2f,%.2f".format(p.x, p.y, p.z) }
+        val o = JSObject()
+        val c = cutout
+        val a = anchor
+        o.put("shown", "%.2f→%.0f".format(shown, shownTo))
+        o.put("creature", if (c == null) "none" else "vis=${c.isVisible} at=${f3(c.worldPosition)} scale=${f3(c.worldScale)}")
+        o.put("anchor", if (a == null) "none" else "${a.anchor.trackingState} vis=${a.isVisible} at=${f3(a.worldPosition)}")
+        o.put("camera", f3(view.cameraNode.worldPosition))
+        val vis = prints.count { it.node.isVisible }
+        o.put("prints", "${prints.size} (${vis} shown)" + (prints.firstOrNull()?.let { " first=${f3(it.node.worldPosition)} s=${f3(it.node.worldScale)}" } ?: ""))
+        o.put("planes", session.getAllTrackables(Plane::class.java).count { it.trackingState == TrackingState.TRACKING })
+        o.put("move", "at=%.2f,%.2f to=%.2f,%.2f".format(atX, atZ, toX, toZ))
+        o.put("error", lastError ?: "")
+        return o
+    }
+
     /** The horizontal part of a direction, made unit length. */
     private fun flat(v: FloatArray): Pair<Float, Float> {
         val l = sqrt(v[0] * v[0] + v[2] * v[2]).coerceAtLeast(1e-4f)
         return Pair(v[0] / l, v[2] / l)
     }
 
-    /** Each frame: walk it toward where it's going (with a little step bob), and duck or rise. */
-    private fun animate() {
-        val node = cutout ?: return
+    /** Each frame: pop the prints in, walk it toward where it's going (with a little step bob), duck or rise, and turn it to face you. */
+    private fun stepScene() {
         val now = System.currentTimeMillis()
+        // (Whole transforms set at once, never squashed to nothing: reading a rotation back out of
+        // a flattened one breaks it, and the picture vanishes for good.)
+        for (p in prints) {
+            val k = ((now - p.at) / 220f).coerceIn(0f, 1f)
+            p.node.isVisible = k > 0f
+            val sc = 0.6f + 0.4f * k
+            p.node.transform = Transform(p.pos, p.turn, Scale(sc, 1f, sc))
+        }
+        val node = cutout ?: return
         val dt = if (lastTick == 0L) 16L else (now - lastTick).coerceIn(0, 100)
         lastTick = now
         var bob = 0f
@@ -374,11 +580,25 @@ class RealArPlugin : Plugin() {
             val step = shownPerMs * dt
             shown = if (shown < shownTo) (shown + step).coerceAtMost(shownTo) else (shown - step).coerceAtLeast(shownTo)
         }
-        // Floating ones fade in and out to a point; ones on the ground sink down out of sight.
-        val sh = shown.coerceAtLeast(0.001f)
-        node.scale = if (upM > 0f) Scale(sh, sh, sh) else Scale(1f, sh, 1f)
+        // Ducking: ones on the ground sink down (squashing), floating ones shrink away; gone once
+        // it's all the way down. Never squashed to nothing (see above).
+        node.isVisible = shown > 0.03f
+        val sh = 0.08f + 0.92f * shown
+        val scale = if (upM > 0f) Scale(sh, sh, sh) else Scale(1f, sh, 1f)
         val drift = if (upM > 0f) sin(now / 700.0).toFloat() * 0.06f else 0f
-        node.position = Position(atX, bob + drift, atZ)
+        val pos = Position(atX, bob + drift, atZ)
+        // Turned to face you (about the up axis only, so it stays standing).
+        val view = sceneView
+        val holder = anchor
+        var turn = Quaternion()
+        if (view != null && holder != null) {
+            val cam = view.cameraNode.worldPosition
+            val ap = holder.anchor.pose
+            val at = ap.transformPoint(floatArrayOf(atX, 0f, atZ))
+            val yaw = Math.toDegrees(atan2((cam.x - at[0]).toDouble(), (cam.z - at[2]).toDouble())).toFloat()
+            turn = holder.getLocalQuaternion(Quaternion.fromEuler(Rotation(0f, yaw, 0f)))
+        }
+        node.transform = Transform(pos, turn, scale)
     }
 
     /** Take the photo: the camera picture with the creature in it, as a JPEG, and whether it was in the frame. */
@@ -483,7 +703,7 @@ class RealArPlugin : Plugin() {
         val px = IntArray(w * h)
         b.getPixels(px, 0, w, 0, 0, w, h)
         val tmp = IntArray(w * h)
-        repeat(1) {
+        repeat(0) {
             boxPass(px, tmp, w, h, 1, 0)
             boxPass(tmp, px, w, h, 0, 1)
         }
@@ -494,7 +714,7 @@ class RealArPlugin : Plugin() {
             var bl = c and 0xff
             val grey = (r * 30 + g * 59 + bl * 11) / 100
             // Mostly grey, a little contrast lost, darker, and grain.
-            val n = (noise.nextGaussian() * 12).toInt()
+            val n = (noise.nextGaussian() * 9).toInt()
             r = ((grey * 0.45 + r * 0.55) * 0.82 + 14 + n).toInt().coerceIn(0, 255)
             g = ((grey * 0.45 + g * 0.55) * 0.82 + 14 + n).toInt().coerceIn(0, 255)
             bl = ((grey * 0.45 + bl * 0.55) * 0.82 + 10 + n).toInt().coerceIn(0, 255)
@@ -532,6 +752,7 @@ class RealArPlugin : Plugin() {
 
     private fun tearDown() {
         stopFuzz()
+        clearTracks(sceneView)
         anchor?.let { runCatching { it.destroy() } }
         anchor = null
         cutout = null
@@ -563,7 +784,8 @@ class RealArPlugin : Plugin() {
         val p = floatArrayOf(px, py + (upM + tallM / 2f) * shown, pz, 1f)
         val clip = FloatArray(4)
         Matrix.multiplyMV(clip, 0, both, 0, p, 0)
-        val inView = shown > 0.35f && clip[3] > 0f && Math.abs(clip[0] / clip[3]) < 0.88f && Math.abs(clip[1] / clip[3]) < 0.95f
+        val inFrame = clip[3] > 0f && Math.abs(clip[0] / clip[3]) < 0.8f && Math.abs(clip[1] / clip[3]) < 0.95f
+        val inView = shown > 0.35f && inFrame
         val cp = cam.pose
         val vx = px - cp.tx()
         val vz = pz - cp.tz()
@@ -571,6 +793,6 @@ class RealArPlugin : Plugin() {
         val (fx, fz) = flat(cp.zAxis.let { floatArrayOf(-it[0], -it[1], -it[2]) })
         val (rx, rz) = flat(cp.xAxis)
         val bearing = Math.toDegrees(atan2((vx * rx + vz * rz).toDouble(), (vx * fx + vz * fz).toDouble()))
-        return JSObject().put("inView", inView).put("dist", dist).put("bearing", bearing).put("shown", shown > 0.35f)
+        return JSObject().put("inView", inView).put("dist", dist).put("bearing", bearing).put("shown", shown > 0.35f).put("spotInView", inFrame)
     }
 }
