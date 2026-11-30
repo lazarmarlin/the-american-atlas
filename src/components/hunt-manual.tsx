@@ -1,0 +1,430 @@
+/**
+ * The Cryptid Hunt field manual: how the game works, in detail, without spoilers (no creature
+ * names or where they live) and without any of the chances behind it.
+ */
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft } from "lucide-react";
+import { Glyph } from "@/components/glyph";
+import { HUNT_MAX_MPH, SIGHT_FEET, WINDOW_MS } from "@/lib/cryptids";
+import { BAIT_ARRIVES_MS, BAIT_CAP, GEAR_CAP, PICKUP_SECONDS } from "@/lib/hunt-supplies";
+import { COOK_MS } from "@/lib/hunt-recipes";
+import { CHARM_MS, charmSlots } from "@/lib/hunt-charms";
+import { FIRST_KIND_XP, FRAMES, FILTERS, LEGEND_LEVEL, PASSING_LEVEL, RANKS, XP_FOR, XP_FOR_TIER, BYLINE_LEVEL, maxCamsOut, lensCap, radarHours, gearCap } from "@/lib/hunt-level";
+import { BATTERY_MS, BUILD_MS, CAM_FEET } from "@/lib/trail-cams";
+import { LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_MAX_MPH } from "@/lib/hunt-gadgets";
+import { useBackClose } from "@/lib/sheet-back";
+
+const PAPER = "#f3ead6";
+const INK = "#2a241c";
+const min = (ms: number) => Math.round(ms / 60_000);
+const hours = (ms: number) => Math.round(ms / 3_600_000);
+
+type Section = { id: string; glyph: string; emoji: string; title: string; body: React.ReactNode };
+
+const SECTIONS: Section[] = [
+  {
+    id: "start",
+    glyph: "binoculars",
+    emoji: "🔭",
+    title: "Getting started",
+    body: (
+      <>
+        <p>
+          Tap <b>Hunt</b> on the map. The hunt takes over the whole map: the atlas steps back and only the hunt is shown. The card at the bottom is your field kit. Its <b>✕</b> ends the hunt and brings the atlas back.
+        </p>
+        <p>The hunt needs your location while it's open. It's a walking game: above {HUNT_MAX_MPH} mph it pauses and asks you to slow down. Phones that report a made-up location can't hunt.</p>
+        <p>The line under the title tells you what's going on: how close you are to tracks, what's nearby, or what to try next.</p>
+      </>
+    ),
+  },
+  {
+    id: "tracks",
+    glyph: "foot",
+    emoji: "🐾",
+    title: "Hunt spots and tracks",
+    body: (
+      <>
+        <p>
+          Creatures turn up at real <b>hunt spots</b>: trailheads and picnic areas, parks, overlooks, piers and boat ramps, cemeteries, ruins, footbridges and libraries. Nothing turns up near a school.
+        </p>
+        <p>
+          When something's out, a trail of <b>footprints</b> appears on the map around the spot. The tracks mark an area to search, not the exact place. Follow the hint on the card:
+        </p>
+        <ul>
+          <li>
+            <b style={{ color: "#c2410c" }}>Hot</b>, <b style={{ color: "#b45309" }}>Warm</b> or <b style={{ color: "#1d6fa5" }}>Cold</b>, how far, and which way.
+          </li>
+          <li>
+            Get within about <b>{SIGHT_FEET} feet</b> of the spot and the card says <i>Something's here…</i>
+          </li>
+        </ul>
+        <p>
+          What's out changes every <b>{hours(WINDOW_MS)} hours</b>. You can catch one creature per spot in each of those windows, and each kind has a daily limit, so keep moving.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "when",
+    glyph: "star",
+    emoji: "🌙",
+    title: "Time, seasons and regions",
+    body: (
+      <>
+        <p>Every creature keeps its own habits. The field guide tells you what's known about each one:</p>
+        <ul>
+          <li>
+            <b>Habitat:</b> the kinds of spots it likes (the woods, the water's edge, high places…).
+          </li>
+          <li>
+            <b>When:</b> some are out any time, others only by day, at dusk and dawn, or in the evening.
+          </li>
+          <li>
+            <b>Season:</b> some only show up in certain months.
+          </li>
+          <li>
+            <b>Where:</b> commons live everywhere. Regional legends keep to their own states. Legendaries keep to one real place.
+          </li>
+        </ul>
+        <p>
+          Regional legends <b>migrate</b>. Each creature page has a map of where it goes and when, so you can be ready. Now and then one passes through the states along its route, or wanders over the line from a neighboring state.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "gear",
+    glyph: "trail-cam",
+    emoji: "📷",
+    title: "Gear",
+    body: (
+      <>
+        <p>
+          Most creatures can only be caught with the right <b>gear</b>. A creature's page says which. When you're at a creature that needs gear you don't have, the card tells you what's missing. A catch uses the gear up.
+        </p>
+        <ul>
+          <li>
+            <Glyph name="binoculars" emoji="🔭" size={18} /> <b>Binoculars:</b> visitor centers, tourist information, observation towers, bird blinds
+          </li>
+          <li>
+            <Glyph name="night-vision" emoji="🥽" size={18} /> <b>Night vision:</b> ranger stations, airports
+          </li>
+          <li>
+            <Glyph name="thermal" emoji="🌡️" size={18} /> <b>Thermal camera:</b> fire stations, power plants, substations
+          </li>
+          <li>
+            <Glyph name="trail-cam" emoji="📷" size={18} /> <b>Trail camera:</b> outdoor, hunting, tackle, farm and feed stores
+          </li>
+          <li>
+            <Glyph name="plaster-kit" emoji="🧱" size={18} /> <b>Plaster cast kit:</b> hardware, home improvement and craft stores
+          </li>
+          <li>
+            <Glyph name="newspaper" emoji="📰" size={18} /> <b>Old newspaper:</b> post offices, newsstands, antique shops
+          </li>
+        </ul>
+        <p>
+          To pick something up, stand at the place (within about 100 feet) and tap <b>Pick up</b>, then stay put for {PICKUP_SECONDS} seconds. Each place gives you something once a day. Places you shouldn't walk into, like airports, power plants, substations and fire stations, hand their gear out at a public spot nearby. The card says which place it's for.
+        </p>
+        <p>
+          You can carry {GEAR_CAP} of each piece of gear to start, and more as you level up. Supply places show on the map as round badges.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "camera",
+    glyph: "lens",
+    emoji: "📸",
+    title: "The catch: the camera",
+    body: (
+      <>
+        <p>
+          A catch is a photo. Tap <b>Catch it</b> and the camera opens with a grainy trail-cam look. The creature is out there <b>somewhere around you</b>: turn with your phone to find it. The arrow at the edge shows which way something moved. On a phone without motion sensors, drag to look around.
+        </p>
+        <ul>
+          <li>It stands on the ground a little way off, or hovers if it flies, and it doesn't hold still. Some drift, some dash off, some keep ducking out of sight.</li>
+          <li>
+            You get <b>three shots</b>, more with the right charm. A shot only counts with the creature <b>in the frame</b> and showing. A shot of empty trees is a shot gone.
+          </li>
+          <li>
+            Out of shots, it <b>bolts</b>. You keep your gear, but that one's spooked until the next window. Sometimes it leaves something behind.
+          </li>
+        </ul>
+        <p>
+          Most cryptid evidence is blurry, and so are most of your photos. Once in a while, one comes out <b>clear</b>. Every time the creature moves, the moment gets a little better or a little worse. Watch how it looks through the viewfinder. A <b>clear lens</b>, your level and certain charms all help.
+        </p>
+        <p>
+          Your photos stay on your phone. They show on the catch card and in each creature's list of catches. As you level up you unlock camera looks ({FILTERS.slice(1)
+            .map((f) => f.name)
+            .join(", ")}) and photo frames ({FRAMES.slice(1)
+            .map((f) => f.name.toLowerCase())
+            .join(", ")}). Change them with the buttons under the viewfinder.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "bait",
+    glyph: "bait",
+    emoji: "🍽️",
+    title: "Bait and cooking",
+    body: (
+      <>
+        <p>Bait calls a creature to you instead of you going to it.</p>
+        <ol>
+          <li>
+            <b>Ingredients:</b> places to eat hand out one ingredient each, once a day.{" "}
+            <Glyph name="flour" emoji="🌾" size={18} /> Bakeries give flour; <Glyph name="fish" emoji="🐟" size={18} /> seafood places, piers and fishing spots give fish;{" "}
+            <Glyph name="produce" emoji="🥕" size={18} /> grocers and markets give produce; <Glyph name="sugar" emoji="🍬" size={18} /> cafés and sweet shops give sugar; <Glyph name="meat" emoji="🥩" size={18} /> other
+            restaurants, delis and butchers give meat.
+          </li>
+          <li>
+            <b>Local specialties:</b> each place to eat also hands out something only its region has. Regional bait needs one.
+          </li>
+          <li>
+            <b>Cook it:</b> open your bag, go to <b>Crafting</b>, then the <b>Kitchen</b>. Every recipe shows what you have and what's missing. Cooking takes {min(COOK_MS)} minutes (less as you level up), one dish at a time.
+          </li>
+          <li>
+            <b>Set it out</b> at a hunt spot. Something that eats it and belongs there (right habitat, region, time and season) comes in about {min(BAIT_ARRIVES_MS)} minutes and waits a couple of hours, just for you. One bait out at a time, and you can carry {BAIT_CAP} of each.
+          </li>
+        </ol>
+        <p>Each creature's page names the bait to craft for it, what goes in it and where its specialty comes from, even before you've caught one.</p>
+      </>
+    ),
+  },
+  {
+    id: "workshop",
+    glyph: "hammer",
+    emoji: "🔨",
+    title: "The workshop",
+    body: (
+      <>
+        <p>Things you build take time. Start them, keep hunting, and they'll be ready when you get back. Builds get quicker as you level up.</p>
+        <ul>
+          <li>
+            <Glyph name="trail-cam-rig" emoji="📹" size={18} /> <b>Trail cam:</b> built at a hardware, home improvement or craft store ({min(BUILD_MS)} minutes). One start per store a day, but as many as you like at once. It's the only thing that stacks.
+          </li>
+          <li>
+            <Glyph name="lens" emoji="🔍" size={18} /> <b>Clear lens:</b> built at the same stores ({min(LENS_BUILD_MS)} minutes). Your next catch photo uses one for a much better shot at a clear picture.
+          </li>
+          <li>
+            <Glyph name="radar" emoji="📡" size={18} /> <b>Cryptid radar:</b> built anywhere, no materials ({min(RADAR_BUILD_MS)} minutes). Switch one on and it lasts {radarHours(1)} hours, longer at higher levels. While you're driving under {RADAR_MAX_MPH} mph with location tracking on, your phone tells you to slow down when something's out near the road.{" "}
+            <b>Always pull over somewhere safe before you look.</b>
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "cams",
+    glyph: "trail-cam-rig",
+    emoji: "📹",
+    title: "Trail cams",
+    body: (
+      <>
+        <p>
+          Leave trail cams around town to see what comes by. Tap <b>Place a trail cam here</b>, take a photo of the spot, and it's out. A cam watches the hunt spots within about {CAM_FEET} feet. Its battery lasts {hours(BATTERY_MS) / 24} days. You can have {maxCamsOut(1)} out at once to start, more at higher levels.
+        </p>
+        <p>
+          When something walks past, you get a notification. Open <b>Cams</b> to see your photo of the spot with the creature in it: grey by day, night vision after dark, stamped with the time. The time is a real clue: it's when that creature comes around there.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "paper",
+    glyph: "newspaper",
+    emoji: "📰",
+    title: "The local paper",
+    body: (
+      <>
+        <p>
+          Every other day your town's paper comes out (open <b>Papers</b>), with a notification in the morning. Each issue reports a creature seen near a real spot around you. What's passing through or wandering in from next door makes the front page first.
+        </p>
+        <p>
+          The paper is never wrong. The <b>Hunter's tip</b> says when it'll be back, what to bring, and suggests a trail cam if you can't make it. Catch the creature the paper tipped you about and you get bonus XP. From level {BYLINE_LEVEL}, the paper starts writing about <i>your</i> catches too.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "guide",
+    glyph: "jar",
+    emoji: "📖",
+    title: "The field guide",
+    body: (
+      <>
+        <p>
+          Every creature has a place in the field guide, shown as a silhouette until you catch one. Search by name (for the ones you've seen) or by state, filter by region or state, or show only what you haven't caught yet.
+        </p>
+        <p>A creature's page has its habitat, hours, the gear it takes, its bait, its migration map, and, once you've caught one, its legend and every one you've caught, with where and when.</p>
+      </>
+    ),
+  },
+  {
+    id: "shelf",
+    glyph: "glowing-residue",
+    emoji: "🫙",
+    title: "Specimens, the Shelf and charms",
+    body: (
+      <>
+        <p>
+          Every now and then a creature leaves something behind: a tuft of hair, a feather, a scale. It can turn up with a catch, when one bolts from your camera, or when you search a spot where something you're not ready for yet has been. The card says so and gives you a <b>Search</b> button. Each find goes in a jar on your <b>Shelf</b>.
+        </p>
+        <p>
+          Tap a jar to <b>make a charm</b> from a specimen ({min(CHARM_MS)} minutes). Every charm boosts the XP from your catches while you wear it, and each has its own power depending on the kind of creature it came from:
+        </p>
+        <ul>
+          <li>
+            <b>Patience:</b> extra camera shots
+          </li>
+          <li>
+            <b>Steady:</b> creatures dash away less
+          </li>
+          <li>
+            <b>Keen eyes:</b> better odds of a clear photo
+          </li>
+          <li>
+            <b>Deep water:</b> your trail cams catch more
+          </li>
+          <li>
+            <b>Night light:</b> your radar reaches farther
+          </li>
+          <li>
+            <b>Good nose:</b> building and cooking go quicker
+          </li>
+          <li>
+            <b>Lucky:</b> specimens turn up more often
+          </li>
+          <li>
+            <b>Quick feet:</b> pickups go quicker
+          </li>
+        </ul>
+        <p>
+          Charms from rarer creatures are stronger. You can wear {charmSlots(1)} to start, {charmSlots(8)} from level 8 and {charmSlots(16)} from level 16. Friends can see the charms you're wearing.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "levels",
+    glyph: "star",
+    emoji: "⭐",
+    title: "Levels, ranks and XP",
+    body: (
+      <>
+        <p>Tap the <b>Lv</b> button to see your level, what it gives you, and what's coming next. XP comes from:</p>
+        <ul>
+          <li>
+            Catches: {XP_FOR_TIER.common} for a common, {XP_FOR_TIER.regional} for a regional legend, {XP_FOR_TIER.legendary} for a legendary, plus {FIRST_KIND_XP} for the first of each kind
+          </li>
+          <li>Catching something every day: a bonus that grows each day in a row</li>
+          <li>
+            A clear photo (+{XP_FOR.clear}), a trail cam sighting (+{XP_FOR.sighting}), the paper's tip caught (+{XP_FOR.tip}), a Strange Days clipping (+{XP_FOR.clipping})
+          </li>
+          <li>Charms you're wearing (a boost on every catch)</li>
+        </ul>
+        <p>Every level makes clear photos a little more likely and building and cooking a little quicker. Levels also open things up:</p>
+        <ul>
+          <li>
+            Creatures passing through or wandering over turn up from level {PASSING_LEVEL}. Legendaries turn up from level {LEGEND_LEVEL}.
+          </li>
+          <li>
+            More of everything: more trail cams out (up to {maxCamsOut(20)}), more lenses ({lensCap(1)} → {lensCap(20)}), more gear ({gearCap(1)} → {gearCap(20)} of each), and a longer radar battery.
+          </li>
+          <li>Camera looks, photo frames, charm slots, and the local paper writing about you.</li>
+        </ul>
+        <p>Ranks: {RANKS.map(([lvl, name]) => `${name} (level ${lvl})`).join(" → ")}. The friends leaderboard on the level screen shows how you stack up.</p>
+      </>
+    ),
+  },
+  {
+    id: "strange",
+    glyph: "strange-meteors",
+    emoji: "☄️",
+    title: "Strange Days",
+    body: (
+      <>
+        <p>
+          Every so often, something strange happens wherever you are, and more often on its anniversary. You'll know it when you see it. Tap <b>Take a look</b> on the card to keep the newspaper clipping. Clippings are collected in the field guide and earn XP.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "fair",
+    glyph: "plaster-kit",
+    emoji: "🧭",
+    title: "Playing safe and fair",
+    body: (
+      <>
+        <ul>
+          <li>Watch where you're walking, not just the screen. The camera works best when you stop.</li>
+          <li>Never play while driving. The hunt pauses above {HUNT_MAX_MPH} mph, and the radar only tells you to slow down. Pull over somewhere safe.</li>
+          <li>Stay on public ground. Places you shouldn't walk into hand their gear out somewhere public, and nothing turns up near schools.</li>
+          <li>The game checks where you are and how fast you've been moving. Faked locations and impossibly quick trips don't count.</li>
+        </ul>
+      </>
+    ),
+  },
+];
+
+export function HuntManual({ onClose }: { onClose: () => void }) {
+  useBackClose(onClose);
+  const [open, setOpen] = useState<string | null>("start");
+  return createPortal(
+    <div role="dialog" aria-label="Field manual" className="fixed inset-0 z-[68] overflow-y-auto" style={{ background: PAPER, color: INK }}>
+      <div className="safe-top mx-auto max-w-md px-5 pb-14">
+        <div className="flex items-center gap-3 pt-3">
+          <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border" style={{ borderColor: `${INK}33` }}>
+            <ArrowLeft className="size-5" />
+          </button>
+          <span className="text-[11px] tracking-[0.25em] uppercase opacity-60">Cryptid Hunt</span>
+        </div>
+        <h1 className="mt-4 border-y-2 py-2 text-center font-serif text-3xl leading-none font-bold" style={{ borderColor: INK }}>
+          Field Manual
+        </h1>
+        <p className="mt-2 text-center text-sm italic opacity-70">How the hunt works. No spoilers. The creatures you'll have to find for yourself.</p>
+        <nav aria-label="Contents" className="mt-5 grid grid-cols-2 gap-1.5 text-sm">
+          {SECTIONS.map((s) => (
+            <a
+              key={s.id}
+              href={`#manual-${s.id}`}
+              onClick={(e) => {
+                e.preventDefault();
+                setOpen(s.id);
+                window.setTimeout(() => document.getElementById(`manual-${s.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border px-2 py-1.5"
+              style={{ borderColor: `${INK}22` }}
+            >
+              <Glyph name={s.glyph} emoji={s.emoji} size={22} paper />
+              <span className="leading-tight">{s.title}</span>
+            </a>
+          ))}
+        </nav>
+        <div className="mt-6 grid gap-2">
+          {SECTIONS.map((s, i) => (
+            <section key={s.id} id={`manual-${s.id}`} className="scroll-mt-4 rounded-xl border" style={{ borderColor: `${INK}26` }}>
+              <button type="button" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)} className="flex w-full items-center gap-3 px-3 py-3 text-left">
+                <Glyph name={s.glyph} emoji={s.emoji} size={34} paper />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] tracking-widest uppercase opacity-55">Chapter {i + 1}</span>
+                  <span className="block font-serif text-xl leading-tight font-bold">{s.title}</span>
+                </span>
+                <span aria-hidden className="text-lg opacity-50">
+                  {open === s.id ? "−" : "+"}
+                </span>
+              </button>
+              {open === s.id ? <div className="manual-body grid gap-2.5 px-4 pb-4 font-serif text-[16px] leading-relaxed">{s.body}</div> : null}
+            </section>
+          ))}
+        </div>
+        <p className="mt-8 text-center text-xs italic opacity-55">Drawn from field notes. Good hunting.</p>
+      </div>
+      <style>{`.manual-body ul { list-style: disc; padding-left: 1.2rem; display: grid; gap: .35rem } .manual-body ol { list-style: decimal; padding-left: 1.2rem; display: grid; gap: .45rem } .manual-body img { margin-right: 2px }`}</style>
+    </div>,
+    document.body,
+  );
+}
