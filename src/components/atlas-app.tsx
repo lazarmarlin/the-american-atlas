@@ -532,6 +532,7 @@ function AtlasShell() {
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const earnedRef = useRef<Set<string> | null>(null);
+  const quietBadgesUntil = useRef(0);
   const tourChecked = useRef(false);
   const useIcons = useSettings((s) => s.icons);
   const stateBorder = useSettings((s) => s.stateBorder);
@@ -880,11 +881,19 @@ function AtlasShell() {
 
   function noteBadges(next: BadgeView[]) {
     const ids = new Set(next.filter((badge) => badge.earned).map((badge) => badge.id));
-    if (earnedRef.current) {
-      const fresh = next.filter((badge) => badge.earned && !earnedRef.current?.has(badge.id));
+    // Badges already celebrated on this phone. Some lists leave groups out (the phone's own copy has
+    // no Cryptids badges; the server's does), so a badge isn't new just because the last list
+    // didn't have it: only if it's never been shown here.
+    const shown = shownBadges();
+    // The first time (or after an update brings this in): just note what's earned, while the
+    // lists load, so nothing old pops up.
+    if (!shown) quietBadgesUntil.current = Date.now() + 20_000;
+    if (earnedRef.current && shown && Date.now() > quietBadgesUntil.current) {
+      const fresh = next.filter((badge) => badge.earned && !earnedRef.current?.has(badge.id) && !shown.has(badge.id));
       if (fresh.length) setPops((queue) => [...queue, ...fresh]);
     }
-    earnedRef.current = ids;
+    earnedRef.current = new Set([...(earnedRef.current ?? []), ...ids]);
+    keepShownBadges(new Set([...(shown ?? []), ...ids]));
     setBadges(next);
   }
 
@@ -5724,4 +5733,21 @@ function Detail({
       </div>
     </div>
   );
+}
+
+/** Badge ids already celebrated on this phone (null the first time: nothing to compare with yet). */
+function shownBadges(): Set<string> | null {
+  try {
+    const raw = localStorage.getItem("badges-shown");
+    return raw ? new Set(JSON.parse(raw) as string[]) : null;
+  } catch {
+    return null;
+  }
+}
+function keepShownBadges(ids: Set<string>) {
+  try {
+    localStorage.setItem("badges-shown", JSON.stringify([...ids]));
+  } catch {
+    // Not kept.
+  }
 }
