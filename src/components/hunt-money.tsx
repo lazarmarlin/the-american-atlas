@@ -9,10 +9,12 @@ import { getHuntPhoto, keepSlab, markPhotoSold, saveHuntPhoto, useHuntPhoto } fr
 import type { Listing, OwnedPhoto } from "@/lib/bounty";
 import { creatureById } from "@/lib/cryptids";
 import { createPortal } from "react-dom";
+import { CryptidCamera } from "@/components/cryptid-camera";
+import { SHOWN_CREATURES } from "@/lib/cryptids";
 import { Glyph } from "@/components/glyph";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
-import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
+import { analystLine, credName, credX, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
 import type { CaseSlab, EconomyReport, LedgerLine } from "@/lib/bounty";
 import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
@@ -82,8 +84,10 @@ export function MoneyPanel() {
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
+      <Credibility />
       <CryptidIndex />
       <WantedBoard />
+      <HoaxWorkshop />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -161,9 +165,9 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
     try {
       const { sellPhoto } = await import("@/lib/bounty");
       const r = await sellPhoto({ data: { id: specimenId, clear, state, to, paper, bounty } });
-      await markPhotoSold(specimenId, { to: r.to, amount: r.amount, at: Date.now() });
+      await markPhotoSold(specimenId, { to: r.caught ? `${r.to} (caught it: a hoax)` : r.to, amount: r.amount, at: Date.now() });
       void loadWallet();
-      setDone(`Sold to ${r.to} for ${money(r.amount)}. You have ${money(r.cash)}.`);
+      setDone(r.caught ? `Caught! ${r.to} saw right through it and kept the photo. Your credibility took a hit.` : `Sold to ${r.to} for ${money(r.amount)}. You have ${money(r.cash)}.`);
       onSold?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "That sale didn't go through.");
@@ -760,6 +764,7 @@ function CollectionThumb({ owned, onOpen }: { owned: OwnedPhoto; onOpen: () => v
       {photo?.url ? <img src={photo.url} alt="" className="aspect-square w-full rounded-lg object-cover" /> : <span className="grid aspect-square w-full place-items-center rounded-lg bg-elevated text-xl">📷</span>}
       {owned.grade != null ? <span className="absolute -right-1 -bottom-1 rounded-full bg-[#b3261e] px-1 text-[9px] font-bold text-white">{owned.grade}</span> : null}
       {owned.listed ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">LISTED</span> : null}
+      {owned.exposed ? <span className="absolute top-1 left-1 rounded bg-[#b3261e] px-1 text-[9px] font-bold text-white">HOAX</span> : owned.staged ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">STAGED</span> : null}
     </button>
   );
 }
@@ -1080,6 +1085,101 @@ function WantedBoard() {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Your credibility: what buyers pay you. */
+function Credibility() {
+  const wallet = useWallet((s) => s.wallet);
+  if (!wallet) return null;
+  const x = credX(wallet.cred);
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-line bg-surface p-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Credibility</p>
+        <p className="mt-0.5 text-[15px]">
+          <b>{credName(wallet.cred)}</b> · {wallet.cred}/100
+        </p>
+        <p className="text-xs text-muted">Buyers pay you ×{x}. Honest sales build it; a hoax that's caught costs you.</p>
+      </div>
+      <div className="h-2 w-20 overflow-hidden rounded-full bg-elevated" aria-hidden>
+        <div className="h-full bg-accent" style={{ width: `${wallet.cred}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Stage a hoax photo (a costume from the outfitters): it sells like the real thing, until someone notices. */
+function HoaxWorkshop() {
+  const wallet = useWallet((s) => s.wallet);
+  const [kind, setKind] = useState("");
+  const [staging, setStaging] = useState<{ id: string; kind: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!wallet?.kit.includes("costume")) return null;
+  const options = SHOWN_CREATURES.filter((c) => !c.sacred);
+  const creature = staging ? creatureById.get(staging.kind) : undefined;
+  async function stage() {
+    if (busy || !kind) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { createHoax } = await import("@/lib/bounty");
+      const r = await createHoax({ data: { kind } });
+      useWallet.getState().set(r.wallet);
+      setStaging({ id: r.id, kind });
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-card border border-dashed border-line bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Hoax workshop</p>
+      <p className="mt-1 text-sm">You've got a cheap costume. Pick what to fake, then go take the picture.</p>
+      <div className="mt-2 flex gap-2">
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="What to fake" className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 text-sm">
+          <option value="">Fake a…</option>
+          {options.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+          Stage it
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-muted">Buyers catch some (graders catch most). Caught, your credibility drops and the photo's worthless.</p>
+      {note ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      {staging && creature ? (
+        <CryptidCamera
+          creature={creature}
+          seed={`${staging.id}|hoax`}
+          onClose={() => {
+            setStaging(null);
+            setNote("You walked off with the costume still on. It's used up.");
+          }}
+          onFled={() => {
+            setStaging(null);
+            setNote("Your buddy in the suit tripped. The costume's ruined.");
+          }}
+          onSnap={async (photo) => {
+            try {
+              await saveHuntPhoto(staging.id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
+              const { filePhoto } = await import("@/lib/bounty");
+              await filePhoto({ data: { id: staging.id, clear: photo.clear, ...(photo.shot ?? {}) } });
+              setNote("Staged. It's in your collection, looking very convincing.");
+              setStaging(null);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -191,13 +191,14 @@ export const filmText = (shots: number) => {
 // bag gear (also found free around town; buying it saves the walk). Prices swing
 // a little every day like everything else.
 
-export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing";
-export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing"];
+export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing" | "costume";
+export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing", "costume"];
 export const KIT: Record<KitKind, { name: string; emoji: string; price: number; what: string }> = {
   tripod: { name: "Tripod", emoji: "🎥", price: 40, what: "Steadier shots: the moment never gets as bad for a clear photo, and your photos come out better." },
   telephoto: { name: "Telephoto lens", emoji: "📸", price: 65, what: "A better chance at a clear photo, every shot." },
   "rain-cover": { name: "Rain cover", emoji: "☂️", price: 25, what: "Rain, snow and ice can't wreck your gear. A storm can still blow it away." },
   "cam-housing": { name: "Trail cam housings", emoji: "🧰", price: 30, what: "Your trail cams out in the field shrug off rain, snow and flooding. Nothing stops lightning." },
+  costume: { name: "Cheap costume", emoji: "🦍", price: 15, what: "Stage a hoax photo of any cryptid (used up). It sells like the real thing… unless someone notices." },
 };
 
 /** Bag gear at the store: a little more than finding it free. */
@@ -379,4 +380,25 @@ export function bountyFits(b: Bounty, photo: { kind: string; clear: boolean; gra
   if (b.need === "graded") return photo.grade != null && photo.grade >= (b.grade ?? 7);
   if (b.need === "state") return photo.state === b.state;
   return true;
+}
+
+// --- Hoaxes and credibility. A staged photo (a costume) passes for real until
+// someone looks closely: the Bureau's buyers catch 1 in 4, the paper 1 in 7,
+// wanted posters 2 in 5, graders 3 in 5 (and a friend who buys one and has it
+// graded exposes you just the same). Caught, you lose credibility; honest sales
+// earn it back. Credibility (0-100, start 50) sets what buyers pay you.
+
+export const CRED_START = 50;
+export const HOAX_CATCH = { bureau: 0.25, paper: 1 / 7, bounty: 0.4, grading: 0.6 } as const;
+export const HOAX_PENALTY = 15;
+
+/** What buyers pay you, by your credibility: 0.6x (a known crank) to 1.4x (renowned). */
+export const credX = (cred: number) => Math.round((0.6 + Math.max(0, Math.min(100, cred)) * 0.008) * 100) / 100;
+
+export function credName(cred: number) {
+  if (cred >= 85) return "Renowned";
+  if (cred >= 65) return "Respected";
+  if (cred >= 40) return "Hobbyist";
+  if (cred >= 20) return "Questionable";
+  return "Known crank";
 }

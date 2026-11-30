@@ -27,6 +27,9 @@ import {
   GRADE_FEE,
   GRADE_MS,
   bountiesFor,
+  credX,
+  HOAX_CATCH,
+  HOAX_PENALTY,
   bountyFits,
   bountyWeek,
   type Bounty,
@@ -52,7 +55,8 @@ async function openSql() {
   return getSql();
 }
 
-const SPEC_RE = /^cs-[0-9a-f-]{36}$/;
+/** A catch's photo (cs-) or a staged one (hx-, a hoax). */
+const SPEC_RE = /^(cs|hx)-[0-9a-f-]{36}$/;
 const STATE_RE = /^[A-Z]{2}$/;
 const ledgerId = () => `hl-${crypto.randomUUID()}`;
 const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
@@ -79,6 +83,8 @@ export type Wallet = {
   /** Slab label looks you own, and the one you use. */
   looks: SlabLook[];
   slabLook: SlabLook;
+  /** Your credibility, 0-100 (photo-market.ts credX: what buyers pay you). */
+  cred: number;
 };
 
 // --- Speed limits and the hunter level, cached
@@ -86,6 +92,7 @@ export type Wallet = {
 /** How many of each action a player may do in a window (seconds). Generous for real play; stops scripts. */
 const LIMITS: Record<string, [number, number]> = {
   shot: [40, 60],
+  hoax: [10, 3600],
   file: [60, 600],
   offers: [150, 600],
   sell: [30, 600],
@@ -142,11 +149,11 @@ async function walletRow(sql: Sql, userId: string) {
     insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, ${START_ROLLS * ROLL})
     on conflict (user_id) do nothing
   `;
-  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null }>`
-    select cash, film, coupon_at, slab_look from hunt_wallet where user_id = ${userId}
+  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number }>`
+    select cash, film, coupon_at, slab_look, cred from hunt_wallet where user_id = ${userId}
   `;
   const look = rows[0]?.slab_look;
-  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook };
+  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50) };
 }
 
 async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
@@ -165,6 +172,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   for (const g of GEAR_KINDS) prices[`gear:${g}`] = storePrice(GEAR_PRICE[g] ?? 5, g, day);
   for (const l of SLAB_KINDS) if (SLAB_LOOKS[l].price) prices[`look:${l}`] = SLAB_LOOKS[l].price;
   return {
+    cred: w.cred,
     looks: ["red", ...bag.filter((b) => b.item.startsWith("look:")).map((b) => b.item.slice(5) as SlabLook)],
     slabLook: w.slabLook,
     kit: bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4) as KitKind),
@@ -290,6 +298,7 @@ type SpecRow = { user_id: string; kind: string; state: string; lat: number; caug
  * (cryptid_photos.user_id is the owner, whoever caught it).
  */
 async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
+  if (id.startsWith("hx-")) return fileHoax(sql, userId, id, shot);
   const rows = await sql<SpecRow>`
     select user_id, kind, state, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
     from cryptid_specimens where id = ${id}
@@ -319,6 +328,62 @@ async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   `;
   return { row, creature };
 }
+
+/** A staged photo: its owner has it (whoever staged it, or bought it); filed once, looking about as good as a real one. */
+async function fileHoax(sql: Sql, userId: string, id: string, shot: ShotFacts) {
+  const rows = await sql<{ user_id: string; kind: string; created_at: unknown }>`select user_id, kind, created_at from hoax_photos where id = ${id}`;
+  const h = rows[0];
+  if (!h) throw new Error("Unknown photo");
+  const creature = creatureById.get(h.kind);
+  if (!creature) throw new Error("Unknown creature");
+  const row: SpecRow = { user_id: h.user_id, kind: h.kind, state: "", lat: 0, lon: 0, caught_at: h.created_at, traits: { size: "Average" }, notable: null, test: false };
+  const kept = await sql<{ user_id: string }>`select user_id from cryptid_photos where specimen_id = ${id}`;
+  if (kept[0]) {
+    if (kept[0].user_id !== userId) throw new Error("That photo isn't yours.");
+    return { row, creature };
+  }
+  if (h.user_id !== userId) throw new Error("That photo isn't yours.");
+  const quality = photoQuality(creature, { clear: shot.clear, clarity: shot.clarity, framing: shot.framing, lens: shot.lens }, Date.now(), -90, Math.random);
+  await sql`
+    insert into cryptid_photos (specimen_id, user_id, kind, quality, clear, hoax, hoaxer)
+    values (${id}, ${userId}, ${h.kind}, ${quality}, ${shot.clear}, true, ${userId})
+    on conflict (specimen_id) do nothing
+  `;
+  return { row, creature };
+}
+
+/** Caught: the photo's worthless now, and whoever staged it loses credibility. */
+async function exposeHoax(sql: Sql, id: string) {
+  const rows = await sql<{ hoaxer: string | null }>`update cryptid_photos set exposed = true, shown = false where specimen_id = ${id} and hoax and not exposed returning hoaxer`;
+  const who = rows[0]?.hoaxer;
+  if (who) {
+    await sql`update hunt_wallet set cred = greatest(0, cred - ${HOAX_PENALTY}) where user_id = ${who}`;
+    await sql`insert into hunt_ledger (id, user_id, amount, reason, ref) values (${ledgerId()}, ${who}, 0, 'hoax-caught', ${id})`;
+  }
+}
+
+/** Stage a hoax: uses up your costume; then photograph it with the camera (it's filed like any photo). */
+export const createHoax = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const kind = String((input as { kind?: unknown } | null)?.kind ?? "");
+    const c = creatureById.get(kind);
+    if (!c || c.sacred) throw new Error("You can't fake that one.");
+    return kind;
+  })
+  .handler(async ({ context, data: kind }): Promise<{ id: string; wallet: Wallet }> => {
+    const sql = await openSql();
+    await guard(sql, context.userId, "hoax");
+    const id = `hx-${crypto.randomUUID()}`;
+    const rows = await sql<{ id: string }>`
+      with used as (
+        update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = 'kit:costume' and n > 0 returning n
+      )
+      insert into hoax_photos (id, user_id, kind) select ${id}, ${context.userId}, ${kind} from used returning id
+    `;
+    if (!rows[0]) throw new Error("You need a costume from the outfitters.");
+    return { id, wallet: await walletFor(sql, context.userId) };
+  });
 
 /** Right after a catch: file its photo (with what the camera knew). */
 export const filePhoto = createServerFn({ method: "POST" })
@@ -350,16 +415,17 @@ export type PhotoOffers = {
   cash: number;
 };
 
-async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, state: string): Promise<PhotoOffers & { clearKept: boolean }> {
+async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, state: string): Promise<PhotoOffers & { clearKept: boolean; hoax?: boolean }> {
   const { row, creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
   const w = await walletFor(sql, userId);
-  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; grade: number | null; grading_until: unknown; enhanced: number; listed: boolean }>`
-    select clear, sold_at, sold_to, sold_for, grade, grading_until, enhanced, listed from cryptid_photos where specimen_id = ${id}
+  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; grade: number | null; grading_until: unknown; enhanced: number; listed: boolean; hoax: boolean; exposed: boolean }>`
+    select clear, sold_at, sold_to, sold_for, grade, grading_until, enhanced, listed, hoax, exposed from cryptid_photos where specimen_id = ${id}
   `;
   const photo = kept[0]!;
-  const base = { cash: w.cash, clearKept: photo.clear };
+  const base = { cash: w.cash, clearKept: photo.clear, hoax: Boolean(photo.hoax) };
   if (photo.sold_at) return { ...base, sold: { to: photo.sold_to ?? "", amount: Number(photo.sold_for ?? 0), at: ms(photo.sold_at) ?? 0 }, bureau: null, paper: null, paperNote: null, notForSale: null, bounties: [] };
   if (creature.sacred) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Photos of sacred figures aren't for sale.", bounties: [] };
+  if (photo.exposed) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Exposed as a hoax. Nobody will touch it now.", bounties: [] };
   if (photo.listed) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's listed on the friends market. Take it down first.", bounties: [] };
   const gradingUntil = ms(photo.grading_until);
   if (gradingUntil && gradingUntil > Date.now()) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's at the Bureau being graded.", bounties: [] };
@@ -370,7 +436,10 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   const glut = await sql<{ n: number }>`
     select count(*)::int as n from cryptid_photos where kind = ${row.kind} and sold_at > ${week} and sold_to = 'The Bureau'
   `;
-  const bureau = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
+  const raw = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
+  // Your credibility: what buyers think of your photos.
+  const cx = credX(w.cred);
+  const bureau = cx === 1 ? raw : { amount: Math.max(1, Math.round(raw.amount * cx)), parts: [...raw.parts, `Your credibility ×${cx}`] };
   const paperNote = !photo.clear ? "The paper only prints clear photos." : w.paperAt ? "The paper already bought a photo today." : null;
   const posters = bountiesFor(bountyWeek(), state).filter((b) => bountyFits(b, { kind: row.kind, clear: photo.clear, grade, state: row.state }));
   const paid = posters.length
@@ -395,7 +464,8 @@ export const photoOffers = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<PhotoOffers> => {
     const sql = await openSql();
     await guard(sql, context.userId, "offers");
-    const { clearKept: _c, ...offers } = await offersFor(sql, context.userId, data.id, data.clear, data.state);
+    // Whether it's staged never leaves the server.
+    const { clearKept: _c, hoax: _h, ...offers } = await offersFor(sql, context.userId, data.id, data.clear, data.state);
     return offers;
   });
 
@@ -403,16 +473,33 @@ export const photoOffers = createServerFn({ method: "POST" })
 export const sellPhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(parseOfferInput)
-  .handler(async ({ context, data }): Promise<{ amount: number; to: string; cash: number }> => {
+  .handler(async ({ context, data }): Promise<{ amount: number; to: string; cash: number; caught?: boolean }> => {
     const sql = await openSql();
     await guard(sql, context.userId, "sell");
     const offers = await offersFor(sql, context.userId, data.id, data.clear, data.state);
     if (offers.sold) throw new Error("You already sold that photo.");
     if (offers.notForSale) throw new Error(offers.notForSale);
+    // A staged photo: the buyer might notice.
+    const caughtBy = async (who: string, chance: number) => {
+      if (!offers.hoax || Math.random() >= chance) return null;
+      await sql`
+        update cryptid_photos set sold_at = now(), sold_to = ${`${who} (caught it: a hoax)`}, sold_for = 0
+        where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed
+      `;
+      await exposeHoax(sql, data.id);
+      const w = await walletRow(sql, context.userId);
+      return { amount: 0, to: who, cash: w.cash, caught: true };
+    };
+    // An honest sale: a little credibility back.
+    const honest = async () => {
+      if (!offers.hoax) await sql`update hunt_wallet set cred = least(100, cred + 1) where user_id = ${context.userId}`;
+    };
     if (data.to === "bounty") {
       const poster = offers.bounties.find((b) => b.id === data.bounty);
       if (!poster) throw new Error("That poster doesn't fit this photo, or it's already paid you.");
       const who = poster.from === "paper" ? `${data.paper || "The local paper"} (wanted poster)` : "The Bureau (wanted poster)";
+      const busted = await caughtBy(who, HOAX_CATCH.bounty);
+      if (busted) return busted;
       const rows = await sql<{ cash: number }>`
         with claim as (
           insert into bounty_claims (user_id, bounty_id, specimen_id, reward) values (${context.userId}, ${poster.id}, ${data.id}, ${poster.reward})
@@ -429,11 +516,14 @@ export const sellPhoto = createServerFn({ method: "POST" })
         select cash from paid
       `;
       if (!rows[0]) throw new Error("That didn't go through. Try again.");
+      await honest();
       return { amount: poster.reward, to: who, cash: Number(rows[0].cash) };
     }
     const price = data.to === "paper" ? offers.paper : offers.bureau;
     if (!price) throw new Error(offers.paperNote ?? "Nobody's buying that.");
     const to = data.to === "paper" ? data.paper || "The local paper" : "The Bureau";
+    const busted = await caughtBy(to, data.to === "paper" ? HOAX_CATCH.paper : HOAX_CATCH.bureau);
+    if (busted) return busted;
     const paperSince = new Date(Date.now() - PAPER_EVERY_MS);
     const paperGuard = data.to === "paper";
     const rows = await sql<{ cash: number }>`
@@ -455,12 +545,13 @@ export const sellPhoto = createServerFn({ method: "POST" })
       select cash from paid
     `;
     if (!rows[0]) throw new Error("That sale didn't go through. Try again.");
+    await honest();
     return { amount: price.amount, to, cash: Number(rows[0].cash) };
   });
 
 // --- The outfitters, and things breaking
 
-const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing)$/;
+const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing|costume)$/;
 const LOOK_RE = /^look:(black|gold|holo)$/;
 const GEAR_RE = /^gear:([a-z-]{3,20})$/;
 
@@ -552,10 +643,12 @@ async function cardFor(sql: Sql, userId: string, id: string, clear: boolean): Pr
   const r = rows[0]!;
   const until = ms(r.grading_until);
   const back = until != null && until <= Date.now() && r.grade != null;
+  // Back stamped HOAX: exposed now (whoever staged it pays in credibility).
+  if (back && Number(r.grade) === 0) await exposeHoax(sql, id);
   const fee = GRADE_FEE[creature.tier];
   return {
     grade: back ? Number(r.grade) : null,
-    label: back ? gradeText(Number(r.grade)) : null,
+    label: back ? (Number(r.grade) === 0 ? "CAB · HOAX" : gradeText(Number(r.grade))) : null,
     readyAt: until && until > Date.now() ? until : null,
     enhanced: Number(r.enhanced),
     cracks: Number(r.cracks),
@@ -596,8 +689,9 @@ export const sendForGrading = createServerFn({ method: "POST" })
     if (card.grade != null) throw new Error("It's already graded. Crack the slab first to send it again.");
     await walletRow(sql, context.userId);
     const fee = data.express ? card.expressFee : card.fee;
-    const q = await sql<{ quality: number; enhanced: number }>`select quality, enhanced from cryptid_photos where specimen_id = ${data.id}`;
-    const grade = gradeFrom(Number(q[0]!.quality), Number(q[0]!.enhanced), Math.random);
+    const q = await sql<{ quality: number; enhanced: number; hoax: boolean }>`select quality, enhanced, hoax from cryptid_photos where specimen_id = ${data.id}`;
+    // A staged photo: graders usually spot it (grade 0: it comes back stamped HOAX).
+    const grade = q[0]!.hoax && Math.random() < HOAX_CATCH.grading ? 0 : gradeFrom(Number(q[0]!.quality), Number(q[0]!.enhanced), Math.random);
     const until = new Date(Date.now() + (data.express ? EXPRESS_MS : GRADE_MS));
     const rows = await sql<{ cash: number }>`
       with paid as (
@@ -1003,17 +1097,18 @@ export const buyListing = createServerFn({ method: "POST" })
     return { wallet: await walletFor(sql, me), photo };
   });
 
-export type OwnedPhoto = { specimenId: string; kind: string; clear: boolean; grade: number | null; label: string | null; listed: boolean; size: string; notable: string | null };
+export type OwnedPhoto = { specimenId: string; kind: string; clear: boolean; grade: number | null; label: string | null; listed: boolean; size: string; notable: string | null; exposed: boolean; staged: boolean };
 
-/** Photos you bought (not your catches): your collection. */
+/** Photos you own that aren't your catches: ones you bought, and ones you staged. */
 export const myCollection = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<OwnedPhoto[]> => {
     const sql = await openSql();
-    const rows = await sql<{ specimen_id: string; kind: string; clear: boolean; grade: number | null; grading_until: unknown; listed: boolean; traits: unknown; notable: unknown }>`
-      select c.specimen_id, c.kind, c.clear, c.grade, c.grading_until, c.listed, s.traits, s.notable
-      from cryptid_photos c join cryptid_specimens s on s.id = c.specimen_id
-      where c.user_id = ${context.userId} and s.user_id <> ${context.userId} and c.sold_at is null
+    const rows = await sql<{ specimen_id: string; kind: string; clear: boolean; grade: number | null; grading_until: unknown; listed: boolean; exposed: boolean; hoaxer: string | null; traits: unknown; notable: unknown }>`
+      select c.specimen_id, c.kind, c.clear, c.grade, c.grading_until, c.listed, c.exposed, c.hoaxer, s.traits, s.notable
+      from cryptid_photos c left join cryptid_specimens s on s.id = c.specimen_id
+      where c.user_id = ${context.userId} and c.sold_at is null
+        and ((s.id is not null and s.user_id <> ${context.userId}) or c.specimen_id like 'hx-%')
       order by c.filed_at desc limit 200
     `;
     const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
@@ -1025,10 +1120,13 @@ export const myCollection = createServerFn({ method: "GET" })
         kind: r.kind,
         clear: Boolean(r.clear),
         grade: back ? Number(r.grade) : null,
-        label: back ? gradeText(Number(r.grade)) : null,
+        label: back ? (Number(r.grade) === 0 ? "CAB · HOAX" : gradeText(Number(r.grade))) : null,
         listed: Boolean(r.listed),
-        size: json<{ size?: string }>(r.traits)?.size ?? "",
+        size: r.traits ? (json<{ size?: string }>(r.traits)?.size ?? "") : "",
         notable: n ? `“${n.nickname}” · ${n.kind}` : null,
+        exposed: Boolean(r.exposed),
+        // You staged it yourself (a buyer doesn't know).
+        staged: r.hoaxer === context.userId,
       };
     });
   });
@@ -1089,6 +1187,7 @@ export const showInCase = createServerFn({ method: "POST" })
     }
     const card = await cardFor(sql, context.userId, data.id, data.clear);
     if (card.grade == null) throw new Error("Only graded photos go in the case.");
+    if (card.grade === 0) throw new Error("Not a hoax. Not in the case.");
     if (card.sold) throw new Error("You sold that photo.");
     const kept = await sql<{ image: string | null }>`select image from cryptid_photos where specimen_id = ${data.id}`;
     const { keepFile } = await import("@/lib/files.server");
