@@ -85,7 +85,11 @@ type KeptTile = { at: number; tile: HuntTile };
 const SUPPLY_MILES = 0.5;
 
 // The lab shows its own jars on the Shelf too.
-if (HUNT_LAB) setShelfLab(true);
+if (HUNT_LAB) {
+  setShelfLab(true);
+  // The real AR camera's readout (what the phone thinks is going on).
+  (window as unknown as { __arDebug?: boolean }).__arDebug = true;
+}
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
 export function CryptidHunt({
