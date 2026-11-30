@@ -183,7 +183,9 @@ class RealArPlugin : Plugin() {
                             notifyListeners("floor", JSObject().put("found", found))
                         }
                         try {
-                            animate()
+                            // (Named so it can't be mistaken for the view's own animate(): inside
+                            // this block a bare animate() is View.animate(), which does nothing here.)
+                            this@RealArPlugin.stepScene()
                         } catch (e: Throwable) {
                             lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
                         }
@@ -546,8 +548,8 @@ class RealArPlugin : Plugin() {
         return Pair(v[0] / l, v[2] / l)
     }
 
-    /** Each frame: walk it toward where it's going (with a little step bob), and duck or rise. */
-    private fun animate() {
+    /** Each frame: pop the prints in, walk it toward where it's going (with a little step bob), duck or rise, and turn it to face you. */
+    private fun stepScene() {
         val now = System.currentTimeMillis()
         // (Whole transforms set at once, never squashed to nothing: reading a rotation back out of
         // a flattened one breaks it, and the picture vanishes for good.)
