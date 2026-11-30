@@ -2040,7 +2040,8 @@ function MigrationMap({ creature }: { creature: Creature }) {
 }
 
 function CreaturePage({ creature, specimens, onClose }: { creature: Creature; specimens: Specimen[]; onClose: () => void }) {
-  useBackClose(onClose);
+  const [viewing, setViewing] = useState<number | null>(null);
+  useBackClose(onClose, viewing === null);
   const seen = HUNT_LAB || specimens.length > 0;
   const states = [...new Set(specimens.map((s) => s.state).filter(Boolean))];
   const counties = [...new Set(specimens.filter((s) => s.county).map((s) => `${s.county}, ${s.state}`))];
@@ -2103,7 +2104,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
             <ul className="mt-2 grid gap-1.5">
               {specimens.map((s, i) => (
                 <li key={s.id} className={"flex items-center gap-3 rounded-xl border p-2 " + (i === 0 ? "border-accent bg-accent/5" : "border-line")}>
-                  <SpecimenThumb specimen={s} creature={creature} />
+                  <SpecimenThumb specimen={s} creature={creature} onOpen={() => setViewing(i)} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
                       {creature.sacred ? "Encounter" : s.notable ? `“${s.notable.nickname}” · ${s.notable.kind}` : [s.traits.size, s.traits.markings, s.traits.temperament].filter(Boolean).join(" · ")}
@@ -2117,23 +2118,112 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
           </>
         ) : null}
       </div>
+      {viewing !== null && specimens[viewing] ? (
+        <CatchPhotoViewer
+          specimen={specimens[viewing]}
+          creature={creature}
+          at={viewing}
+          count={specimens.length}
+          onStep={(d) => setViewing((v) => (v === null ? v : (v + d + specimens.length) % specimens.length))}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
     </div>
   );
 }
 
-/** A specimen's photo (with a mark for a clear one), or its drawing if it was caught before the camera. */
-function SpecimenThumb({ specimen, creature }: { specimen: Specimen; creature: Creature }) {
+/** A specimen's photo (with a mark for a clear one; tap to see it big), or its drawing if it was caught before the camera. */
+function SpecimenThumb({ specimen, creature, onOpen }: { specimen: Specimen; creature: Creature; onOpen?: () => void }) {
   const photo = useHuntPhoto(specimen.id);
   if (!photo) return <CreatureArt creature={creature} size={36} albino={specimen.notable?.kind === "Albino"} />;
   return (
-    <span className="relative shrink-0">
+    <button type="button" aria-label="See the photo" onClick={onOpen} className="relative shrink-0">
       <img src={photo.url} alt={photo.clear ? "Clear photo" : "Blurry photo"} className="size-12 rounded-lg object-cover" />
       {photo.clear ? (
         <span className="absolute -right-1 -bottom-1 rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink">
           CLEAR
         </span>
       ) : null}
-    </span>
+    </button>
+  );
+}
+
+/** A catch's photo, big: what it was, where and when; step through your catches; share or save it. */
+function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { specimen: Specimen; creature: Creature; at: number; count: number; onStep: (d: number) => void; onClose: () => void }) {
+  useBackClose(onClose);
+  const photo = useHuntPhoto(specimen.id);
+  const [note, setNote] = useState<string | null>(null);
+  const swipe = useRef<number | null>(null);
+  const what = creature.sacred ? "Encounter" : specimen.notable ? `“${specimen.notable.nickname}” · ${specimen.notable.kind}` : [specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].filter(Boolean).join(" · ");
+  const where = (specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]) + (specimen.county ? ` · ${specimen.county}` : "") + (specimen.state ? `, ${specimen.state}` : "");
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label={`${creature.name} photo`}
+      className="fixed inset-0 z-[80] flex flex-col bg-black text-white"
+      onTouchStart={(e) => (swipe.current = e.touches[0]?.clientX ?? null)}
+      onTouchEnd={(e) => {
+        const x0 = swipe.current;
+        const x1 = e.changedTouches[0]?.clientX;
+        swipe.current = null;
+        if (x0 == null || x1 == null || count < 2 || Math.abs(x1 - x0) < 60) return;
+        onStep(x1 < x0 ? 1 : -1);
+      }}
+    >
+      <div className="safe-top flex items-center gap-3 px-4 py-3">
+        <p className="min-w-0 flex-1 truncate text-sm text-white/70">{count > 1 ? `${at + 1} of ${count}` : ""}</p>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-3">
+        {photo ? (
+          <img src={photo.url} alt={photo.clear ? `Clear photo of ${creature.name}` : `Blurry photo of ${creature.name}`} className="max-h-full max-w-full rounded-lg object-contain" />
+        ) : (
+          <div className="grid place-items-center gap-3 text-center text-white/70">
+            <CreatureArt creature={creature} size={120} albino={specimen.notable?.kind === "Albino"} />
+            <p className="text-sm">No photo: caught before the camera.</p>
+          </div>
+        )}
+        {count > 1 ? (
+          <>
+            <button type="button" aria-label="Previous catch" onClick={() => onStep(-1)} className="absolute top-1/2 left-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl">
+              ‹
+            </button>
+            <button type="button" aria-label="Next catch" onClick={() => onStep(1)} className="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl">
+              ›
+            </button>
+          </>
+        ) : null}
+      </div>
+      <div className="px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)] text-center">
+        <p className="font-serif text-2xl">
+          {creature.name}
+          {photo?.clear ? <span className="ml-2 rounded-full bg-accent px-2 py-0.5 align-middle text-[11px] font-bold text-accent-ink">CLEAR</span> : null}
+        </p>
+        {what ? <p className="mt-1 text-sm text-white/80">{what}</p> : null}
+        <p className="mt-1 text-xs text-white/60">
+          {where} · {shortDate(specimen.caughtAt)}
+        </p>
+        {photo ? (
+          <button
+            type="button"
+            onClick={() => {
+              setNote(null);
+              void import("@/lib/share-file")
+                .then(({ sharePhoto }) => sharePhoto(`${creature.name} ${shortDate(specimen.caughtAt)}.jpg`, photo.url, creature.name))
+                .then((how) => how === "saved" && setNote("Saved."))
+                .catch(() => setNote("Couldn't share it."));
+            }}
+            className="mt-4 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black"
+          >
+            Share or save
+          </button>
+        ) : null}
+        {note ? <p className="mt-2 text-xs text-white/70">{note}</p> : null}
+      </div>
+    </div>,
+    document.body,
   );
 }
 
