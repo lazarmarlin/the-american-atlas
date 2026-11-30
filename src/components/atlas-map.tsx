@@ -553,12 +553,20 @@ export function AtlasMap({
       map.dragRotate.disable();
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
-      // Dragging the map ends looking at a friend (following you stays locked on until the button's tapped again).
+      // Dragging the map ends looking at a friend. Following you carries on (still turning the way you're
+      // going), but stops pulling the map back to you until the button's tapped again.
       const live = map;
+      const byHand = (event: unknown) => Boolean((event as { originalEvent?: unknown }).originalEvent);
       live.on("dragstart", (event) => {
-        if (!(event as { originalEvent?: unknown }).originalEvent || locateRef.current !== "friend") return;
-        locateDrag.current();
+        if (!byHand(event)) return;
+        handBusy.current = true;
+        if (locateRef.current === "friend") locateDrag.current();
+        else if (locateRef.current === "you") followFree.current = true;
       });
+      live.on("dragend", () => (handBusy.current = false));
+      // Pinching or wheeling to zoom: don't fight it with a follow move.
+      live.on("zoomstart", (event) => byHand(event) && (handBusy.current = true));
+      live.on("zoomend", () => (handBusy.current = false));
       // For browser tests in development only.
       if (import.meta.env.DEV) (window as Window & { __atlasMap?: unknown }).__atlasMap = map;
 
@@ -2183,9 +2191,14 @@ export function AtlasMap({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
-  // The locate button. "you": locked on you, facing the way you're going, until it's tapped again (or a
-  // double-tap goes to a friend); the map can't be dragged off you meanwhile. "friend": looking at a friend.
+  // The locate button. "you": following you, the map turned the way you're going, until it's tapped again
+  // (or a double-tap goes to a friend). The map can still be dragged and zoomed freely: dragged away, it
+  // keeps turning with you but stops pulling back to you (a tap brings it back). "friend": looking at a friend.
   const locateRef = useRef<"off" | "you" | "friend">("off");
+  /** Following you, but you've moved the map off yourself. */
+  const followFree = useRef(false);
+  /** A finger (or the wheel) is moving the map right now. */
+  const handBusy = useRef(false);
   const locateEls = useRef<{ button: HTMLButtonElement; chip: HTMLButtonElement } | null>(null);
   const locateTap = useRef<() => void>(() => undefined);
   const locateChip = useRef<() => void>(() => undefined);
@@ -2200,12 +2213,9 @@ export function AtlasMap({
   const setLocate = (mode: "off" | "you" | "friend", chip: string | null = null) => {
     const was = locateRef.current;
     locateRef.current = mode;
-    // Locked on you: no dragging the map away (pinching to zoom still works).
     const map = mapRef.current;
     if (map) {
-      if (mode === "you") map.dragPan.disable();
-      else map.dragPan.enable();
-      // Unlocked: north back up.
+      // Done following: north back up.
       if (was === "you" && mode === "off" && followRef.current == null) map.easeTo({ bearing: 0, duration: duration() });
     }
     const els = locateEls.current;
@@ -2228,6 +2238,7 @@ export function AtlasMap({
       setLocate("off", "Location isn't on");
       return;
     }
+    followFree.current = false;
     setLocate("you", "Following you · tap again to stop");
     const mph = speedMph();
     map.easeTo({
@@ -2272,8 +2283,8 @@ export function AtlasMap({
     }
     tapTimer.current = window.setTimeout(() => {
       tapTimer.current = 0;
-      // Locked on you already: a tap lets go.
-      if (locateRef.current === "you") setLocate("off", "Stopped following you");
+      // Following you and moved off yourself: back to you. Following you on you: a tap lets go.
+      if (locateRef.current === "you" && !followFree.current) setLocate("off", "Stopped following you");
       else showMe();
     }, 260);
   };
@@ -2324,15 +2335,17 @@ export function AtlasMap({
           duration: far || reducedMotion() ? 0 : span,
           easing: (t) => t,
         });
-      } else if (locateRef.current === "you" && !selectedRef.current) {
-        // The locate button's follow: same glide, facing the way you're going.
-        map.easeTo({
-          center: [lon, lat],
-          bearing: bearingAhead(map.getBearing()),
-          offset: aheadOffset(map),
-          duration: far || reducedMotion() ? 0 : span,
-          easing: (t) => t,
-        });
+      } else if (locateRef.current === "you" && !selectedRef.current && !handBusy.current) {
+        // The locate button's follow: turned the way you're going; kept on you unless you've moved the map off.
+        if (followFree.current) map.rotateTo(bearingAhead(map.getBearing()), { duration: reducedMotion() ? 0 : Math.min(span, 800) });
+        else
+          map.easeTo({
+            center: [lon, lat],
+            bearing: bearingAhead(map.getBearing()),
+            offset: aheadOffset(map),
+            duration: far || reducedMotion() ? 0 : span,
+            easing: (t) => t,
+          });
       }
     },
     [placeDot],
