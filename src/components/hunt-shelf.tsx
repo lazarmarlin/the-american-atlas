@@ -9,7 +9,7 @@ import { creatureById, SHOWN_CREATURES, type Creature } from "@/lib/cryptids";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { charmWords, CHARM_MS, PART_GLYPH, partName } from "@/lib/hunt-charms";
-import { keepShelf as keep, useShelf } from "@/lib/hunt-shelf";
+import { keepShelf as keep, shelfLab, useShelf } from "@/lib/hunt-shelf";
 import { buildTime } from "@/lib/hunt-level";
 import type { Shelf } from "@/lib/hunt";
 import { useBackClose } from "@/lib/sheet-back";
@@ -92,7 +92,7 @@ function Plank() {
 export function ShelfScreen({ onClose }: { onClose: () => void }) {
   useBackClose(onClose);
   const shelf = useShelf();
-  const [open, setOpen] = useState<Creature | null>(null);
+  const [open, setOpen] = useState<{ c: Creature; kind: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -101,7 +101,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
   }, []);
   const now = Date.now();
   const total = SHOWN_CREATURES.filter((c) => !c.sacred).length;
-  const jars = (shelf?.relics ?? []).map((r) => ({ r, c: creatureById.get(r.kind) })).filter((x): x is { r: Shelf["relics"][number]; c: Creature } => Boolean(x.c));
+  const jars = (shelf?.relics ?? []).map((r) => ({ r, c: creatureById.get(r.kind.replace(/^lab:/, "")) })).filter((x): x is { r: Shelf["relics"][number]; c: Creature } => Boolean(x.c));
   // Four to a shelf, with empty jars filling out the last one (and at least one more shelf to fill).
   const PER = 4;
   const slots = Math.max(PER * 2, Math.ceil((jars.length + 1) / PER) * PER);
@@ -118,7 +118,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
       setNote(err instanceof Error ? err.message : "That didn't work.");
     }
   }
-  const wear = (id: string, on: boolean) => act(async () => (await import("@/lib/hunt")).wearCharm({ data: { id, on } }));
+  const wear = (id: string, on: boolean) => act(async () => (await import("@/lib/hunt")).wearCharm({ data: { id, on, lab: shelfLab() } }));
 
   return createPortal(
     <div role="dialog" aria-label="The Shelf" className="fixed inset-0 z-[66] flex flex-col text-[#f3e9d2]" style={{ background: WALL }}>
@@ -142,7 +142,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
           {shelf?.charms.length ? (
             <ul className="mt-2 grid gap-1.5">
               {shelf.charms.map((ch) => {
-                const c = creatureById.get(ch.kind);
+                const c = creatureById.get(ch.kind.replace(/^lab:/, ""));
                 if (!c) return null;
                 const w = charmWords(c);
                 const ready = ch.readyAt <= now;
@@ -152,7 +152,9 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
                       {PART_GLYPH[c.body]}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{c.name} charm</span>
+                      <span className="block truncate text-sm font-medium">
+                        {c.name} charm{ch.kind.startsWith("lab:") ? " (lab)" : ""}
+                      </span>
                       <span className="block text-xs opacity-75">
                         {w.power}: {w.does} · {w.xp}
                       </span>
@@ -183,7 +185,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
               <div className="grid grid-cols-4 items-end gap-1 px-1">
                 {row.map((cell, j) =>
                   cell ? (
-                    <button key={cell.c.id} type="button" onClick={() => setOpen(cell.c)} aria-label={`${partName(cell.c)}${cell.r.n ? ` ×${cell.r.n}` : " (used up)"}`} className="relative flex flex-col items-center">
+                    <button key={cell.r.kind} type="button" onClick={() => setOpen({ c: cell.c, kind: cell.r.kind })} aria-label={`${partName(cell.c)}${cell.r.n ? ` ×${cell.r.n}` : " (used up)"}`} className="relative flex flex-col items-center">
                       <Jar creature={cell.c} size={70} empty={cell.r.n === 0} />
                       {cell.r.n > 1 ? <span className="absolute top-1 right-1 rounded-full bg-[#e2b15a] px-1.5 text-[10px] font-bold text-[#1d1510]">×{cell.r.n}</span> : null}
                     </button>
@@ -198,7 +200,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
               <div className="mt-4 grid grid-cols-4 gap-1 px-1">
                 {row.map((cell, j) => (
                   <span key={j} className="line-clamp-2 text-center text-[10px] leading-3 opacity-80">
-                    {cell ? cell.c.name : ""}
+                    {cell ? `${cell.c.name}${cell.r.kind.startsWith("lab:") ? " (lab)" : ""}` : ""}
                   </span>
                 ))}
               </div>
@@ -206,15 +208,24 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
           ))}
         </section>
       </div>
-      {open ? <JarSheet creature={open} shelf={shelf} onClose={() => setOpen(null)} onMake={() => void act(async () => (await import("@/lib/hunt")).craftCharm({ data: { kind: open.id } }), `Making a ${open.name} charm: ready in ${Math.round(buildTime(CHARM_MS) / 60_000)} minutes.`).then(() => setOpen(null))} /> : null}
+      {open ? (
+        <JarSheet
+          creature={open.c}
+          relic={shelf?.relics.find((r) => r.kind === open.kind)}
+          lab={open.kind.startsWith("lab:")}
+          onClose={() => setOpen(null)}
+          onMake={() =>
+            void act(async () => (await import("@/lib/hunt")).craftCharm({ data: { kind: open.kind } }), open.kind.startsWith("lab:") ? `Making a lab ${open.c.name} charm: ready in a few seconds.` : `Making a ${open.c.name} charm: ready in ${Math.round(buildTime(CHARM_MS) / 60_000)} minutes.`).then(() => setOpen(null))
+          }
+        />
+      ) : null}
     </div>,
     document.body,
   );
 }
 
-function JarSheet({ creature, shelf, onClose, onMake }: { creature: Creature; shelf: Shelf | null; onClose: () => void; onMake: () => void }) {
+function JarSheet({ creature, relic, lab, onClose, onMake }: { creature: Creature; relic: Shelf["relics"][number] | undefined; lab: boolean; onClose: () => void; onMake: () => void }) {
   useBackClose(onClose);
-  const relic = shelf?.relics.find((r) => r.kind === creature.id);
   const w = charmWords(creature);
   return createPortal(
     <div role="dialog" aria-label={partName(creature)} className="fixed inset-0 z-[67] grid place-items-end bg-black/60" onClick={onClose}>
@@ -222,7 +233,10 @@ function JarSheet({ creature, shelf, onClose, onMake }: { creature: Creature; sh
         <div className="flex items-start gap-4">
           <Jar creature={creature} size={96} empty={!relic?.n} />
           <div className="min-w-0 flex-1">
-            <h3 className="font-serif text-2xl leading-tight">{partName(creature)}</h3>
+            <h3 className="font-serif text-2xl leading-tight">
+              {partName(creature)}
+              {lab ? " (lab)" : ""}
+            </h3>
             <p className="mt-1 text-sm opacity-75">
               {relic?.n ?? 0} in the jar · {relic?.found ?? 0} found in all
             </p>
@@ -239,7 +253,7 @@ function JarSheet({ creature, shelf, onClose, onMake }: { creature: Creature; sh
           <p className="text-sm opacity-75">And {w.xp} while you wear it.</p>
         </div>
         <button type="button" disabled={!relic?.n} onClick={onMake} className="mt-4 h-12 w-full rounded-full bg-[#e2b15a] text-[15px] font-semibold text-[#1d1510] disabled:opacity-40">
-          {relic?.n ? `Make a charm (${Math.round(buildTime(CHARM_MS) / 60_000)} min)` : "None left in the jar"}
+          {relic?.n ? `Make a charm (${lab ? "a few seconds" : `${Math.round(buildTime(CHARM_MS) / 60_000)} min`})` : "None left in the jar"}
         </button>
       </div>
     </div>,
