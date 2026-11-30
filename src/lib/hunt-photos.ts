@@ -10,7 +10,7 @@ export type HuntPhoto = {
   odds: number;
   at: number;
   /** What the camera knew at the shutter (for the photo's hidden quality, filed on the server). */
-  shot?: { clarity: number; framing: number; lens: boolean };
+  shot?: { clarity: number; framing: number; lens: boolean; tripod?: boolean };
   /** Sold (photo-market.ts): the picture's gone, this is the receipt. */
   sold?: { to: string; amount: number; at: number };
 };

@@ -31,6 +31,8 @@ export type ShotFacts = {
   /** How well framed: 0 (edge of the frame, far off) to 1 (centered, close). */
   framing: number | null;
   lens: boolean;
+  /** Owned a tripod at the time (the server checks). */
+  tripod?: boolean;
 };
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
@@ -52,6 +54,7 @@ export function photoQuality(creature: Creature, shot: ShotFacts, at: number, lo
   q += (shot.framing == null ? 0.5 : clamp(shot.framing, 0, 1)) * 10;
   q += { still: 6, peek: 4, drift: 3, dash: 0 }[movesFor(creature)];
   if (shot.lens) q += 4;
+  if (shot.tripod) q += 5;
   const h = sunHour(at, lon);
   if (h < 5.5 || h > 20.5) q -= 6;
   else if (h < 7 || h > 19) q -= 2;
@@ -171,3 +174,24 @@ export const filmText = (shots: number) => {
   if (!shots) return "No film";
   return [rolls ? `${rolls} ${rolls === 1 ? "roll" : "rolls"}` : "", rest ? `${rest} ${rest === 1 ? "shot" : "shots"}` : ""].filter(Boolean).join(" + ");
 };
+
+// --- The outfitters: kit (bought with cash, one of each, and it can break) and
+// bag gear (also found free around town; buying it saves the walk). Prices swing
+// a little every day like everything else.
+
+export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing";
+export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing"];
+export const KIT: Record<KitKind, { name: string; emoji: string; price: number; what: string }> = {
+  tripod: { name: "Tripod", emoji: "🎥", price: 40, what: "Steadier shots: the moment never gets as bad for a clear photo, and your photos come out better." },
+  telephoto: { name: "Telephoto lens", emoji: "📸", price: 65, what: "A better chance at a clear photo, every shot." },
+  "rain-cover": { name: "Rain cover", emoji: "☂️", price: 25, what: "Rain, snow and ice can't wreck your gear. A storm can still blow it away." },
+  "cam-housing": { name: "Trail cam housings", emoji: "🧰", price: 30, what: "Your trail cams out in the field shrug off rain, snow and flooding. Nothing stops lightning." },
+};
+
+/** Bag gear at the store: a little more than finding it free. */
+export const GEAR_PRICE: Record<string, number> = { binoculars: 6, "night-vision": 10, thermal: 14, "trail-cam": 8, "plaster-kit": 4, newspaper: 2 };
+
+/** A store price on a day: 85%–120% of the list price. */
+export function storePrice(list: number, item: string, day: number) {
+  return Math.max(1, Math.round(list * (0.85 + hash01(`store|${item}|${day}`) * 0.35)));
+}

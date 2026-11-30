@@ -18,9 +18,15 @@ import {
   photoQuality,
   ROLL,
   START_ROLLS,
+  GEAR_PRICE,
+  KIT,
+  KIT_KINDS,
+  storePrice,
+  type KitKind,
   type Price,
   type ShotFacts,
 } from "@/lib/photo-market";
+import { GEAR_KINDS, GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -46,6 +52,13 @@ export type Wallet = {
   paperAt: number;
   /** A free roll from the drugstore is waiting (out of film and can't afford one). */
   coupon: boolean;
+  /** The kit you own (one of each at most). */
+  kit: KitKind[];
+  /** Bag gear you carry, and how much of each fits. */
+  gear: Record<string, number>;
+  gearCap: number;
+  /** Today's store prices: kit and bag gear. */
+  prices: Record<string, number>;
 };
 
 /** Your wallet, made with the starting film the first time. */
@@ -67,7 +80,20 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     select max(at) as at from hunt_ledger where user_id = ${userId} and reason = 'paper'
   `;
   const last = ms(paper[0]?.at);
+  const bag = await sql<{ item: string; n: number }>`
+    select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%') and n > 0
+  `;
+  const { userLevel } = await import("@/lib/hunt");
+  const { gearCap } = await import("@/lib/hunt-level");
+  const level = await userLevel(sql, userId);
+  const prices: Record<string, number> = {};
+  for (const k of KIT_KINDS) prices[`kit:${k}`] = storePrice(KIT[k].price, k, day);
+  for (const g of GEAR_KINDS) prices[`gear:${g}`] = storePrice(GEAR_PRICE[g] ?? 5, g, day);
   return {
+    kit: bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4) as KitKind),
+    gear: Object.fromEntries(bag.filter((b) => b.item.startsWith("gear:")).map((b) => [b.item.slice(5), Number(b.n)])),
+    gearCap: gearCap(level.level),
+    prices,
     cash: w.cash,
     film: w.film,
     filmBuy: filmPrice(day),
@@ -173,7 +199,7 @@ export const spendFilm = createServerFn({ method: "POST" })
 
 function parseShot(row: Record<string, unknown>): ShotFacts {
   const num = (v: unknown, lo: number, hi: number) => (v == null || !Number.isFinite(Number(v)) ? null : Math.min(hi, Math.max(lo, Number(v))));
-  return { clear: row.clear === true, clarity: num(row.clarity, 0.55, 1.7), framing: num(row.framing, 0, 1), lens: row.lens === true };
+  return { clear: row.clear === true, clarity: num(row.clarity, 0.55, 1.7), framing: num(row.framing, 0, 1), lens: row.lens === true, tripod: row.tripod === true };
 }
 
 type SpecRow = { kind: string; lat: number; caught_at: unknown; lon: number; traits: unknown; notable: unknown; test: boolean | null };
@@ -195,7 +221,11 @@ async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   const { row, creature } = await ownSpecimen(sql, userId, id);
   const caught = ms(row.caught_at) ?? 0;
   const fresh = Date.now() - caught < 10 * 60_000;
-  const facts: ShotFacts = fresh ? shot : { clear: shot.clear, clarity: null, framing: null, lens: false };
+  let facts: ShotFacts = fresh ? shot : { clear: shot.clear, clarity: null, framing: null, lens: false };
+  if (fresh && shot.tripod) {
+    const has = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = 'kit:tripod' and n > 0`;
+    facts = { ...facts, tripod: Boolean(has[0]) };
+  }
   const quality = photoQuality(creature, facts, caught, Number(row.lon), Math.random);
   await sql`
     insert into cryptid_photos (specimen_id, user_id, kind, quality, clear)
@@ -303,4 +333,66 @@ export const sellPhoto = createServerFn({ method: "POST" })
     `;
     if (!rows[0]) throw new Error("That sale didn't go through. Try again.");
     return { amount: price.amount, to, cash: Number(rows[0].cash) };
+  });
+
+// --- The outfitters, and things breaking
+
+const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing)$/;
+const GEAR_RE = /^gear:([a-z-]{3,20})$/;
+
+/** Buy a piece of kit (one of each) or a piece of bag gear (up to what fits), at today's price. */
+export const buyItem = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const item = String((input as { item?: unknown } | null)?.item ?? "");
+    const gear = GEAR_RE.exec(item)?.[1];
+    if (!KIT_RE.test(item) && !(gear && GEAR_KINDS.includes(gear as GearKind))) throw new Error("They don't sell that.");
+    return item;
+  })
+  .handler(async ({ context, data: item }): Promise<Wallet> => {
+    const sql = await openSql();
+    const before = await walletFor(sql, context.userId);
+    const price = before.prices[item];
+    if (!price) throw new Error("They don't sell that.");
+    const cap = item.startsWith("kit:") ? 1 : before.gearCap;
+    const name = item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : GEAR_NAMES[item.slice(5) as GearKind];
+    const rows = await sql<{ cash: number }>`
+      with paid as (
+        update hunt_wallet set cash = cash - ${price}
+        where user_id = ${context.userId} and cash >= ${price}
+          and coalesce((select n from cryptid_bag where user_id = ${context.userId} and item = ${item}), 0) < ${cap}
+        returning cash
+      ), got as (
+        insert into cryptid_bag (user_id, item, n) select ${context.userId}, ${item}, 1 from paid
+        on conflict (user_id, item) do update set n = cryptid_bag.n + 1
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${-price}, 'buy', ${item} from paid
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error(before.cash < price ? "Not enough Bounty Bucks for that." : cap === 1 ? `You already have a ${name.toLowerCase()}.` : `Your bag can't hold more ${name.toLowerCase()}.`);
+    return walletFor(sql, context.userId);
+  });
+
+/**
+ * Something broke or got lost (bad luck or the weather, decided on the phone: it only
+ * ever costs you). Gone from your bag, and noted in the ledger with why.
+ */
+export const breakItem = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const item = String(row.item ?? "");
+    if (!KIT_RE.test(item) && !GEAR_RE.test(item)) throw new Error("Unknown item");
+    return { item, why: String(row.why ?? "").slice(0, 160) };
+  })
+  .handler(async ({ context, data }): Promise<Wallet> => {
+    const sql = await openSql();
+    await sql`
+      with gone as (
+        update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${data.item} and n > 0 returning n
+      )
+      insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, 0, 'broke', ${`${data.item}|${data.why}`} from gone
+    `;
+    return walletFor(sql, context.userId);
   });

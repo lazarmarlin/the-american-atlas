@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import type { PhotoOffers } from "@/lib/bounty";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { markPhotoSold } from "@/lib/hunt-photos";
-import { CASH, filmText, money, ROLL, type Price } from "@/lib/photo-market";
+import { CASH, filmText, KIT, KIT_KINDS, money, ROLL, type Price } from "@/lib/photo-market";
+import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
+import { mishapLog } from "@/lib/hunt-mishaps";
 
 /** Fourteen days of film prices, as a little line. */
 function FilmChart({ prices }: { prices: number[] }) {
@@ -98,6 +100,8 @@ export function MoneyPanel() {
         </div>
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      <Outfitters />
+      <BadLuck />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </section>
   );
@@ -172,6 +176,79 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
         </button>
       ) : null}
       {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
+    </div>
+  );
+}
+
+/** The outfitters: kit (one of each, it can break) and bag gear (saves the walk). Today's prices. */
+function Outfitters() {
+  const wallet = useWallet((s) => s.wallet);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!wallet) return null;
+  async function buy(item: string, name: string) {
+    if (busy) return;
+    setBusy(item);
+    setNote(null);
+    try {
+      const { buyItem } = await import("@/lib/bounty");
+      useWallet.getState().set(await buyItem({ data: { item } }));
+      setNote(`Bought: ${name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That didn't go through.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  const row = (item: string, emoji: string, name: string, what: string, have: string | null, can: boolean) => (
+    <li key={item} className="flex items-center gap-3 px-3 py-2.5">
+      <span className="text-2xl" aria-hidden>
+        {emoji}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium">{name}</span>
+        <span className="block text-xs text-muted">{what}</span>
+        {have ? <span className="block text-xs text-faint">{have}</span> : null}
+      </span>
+      <button type="button" disabled={!can || busy !== null || wallet.cash < (wallet.prices[item] ?? Infinity)} onClick={() => void buy(item, name)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
+        {have === "You have one" ? "Owned" : money(wallet.prices[item] ?? 0)}
+      </button>
+    </li>
+  );
+  return (
+    <div className="rounded-card border border-line bg-surface">
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Outfitters</p>
+      <p className="px-3 text-xs text-muted">Prices change daily. Kit breaks now and then, more in bad weather.</p>
+      <ul className="mt-1 divide-y divide-line">
+        {KIT_KINDS.map((k) => {
+          const owned = wallet.kit.includes(k);
+          return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
+        })}
+        {GEAR_KINDS.map((g) => {
+          const have = wallet.gear[g] ?? 0;
+          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
+        })}
+      </ul>
+      {note ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+    </div>
+  );
+}
+
+/** What broke and got lost lately. */
+function BadLuck() {
+  const [log] = useState(() => mishapLog());
+  if (!log.length) return null;
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Bad luck</p>
+      <ul className="mt-1 grid gap-1 text-sm">
+        {log.slice(0, 8).map((m) => (
+          <li key={m.at + m.text}>
+            <span className="text-faint">{new Date(m.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · </span>
+            {m.text}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

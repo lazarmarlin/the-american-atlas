@@ -368,6 +368,22 @@ export function CryptidHunt({
     const latest = [...(issues ?? [])].filter((i) => i.at <= Date.now()).sort((a, b) => b.at - a.at)[0];
     useWallet.getState().setWhere({ state: huntStateOf(fix.lat, fix.lon) ?? "", paper: latest?.paper ?? "" });
   }, [fix, huntStateOf, issues]);
+  // Bad luck (hunt-mishaps.ts): what broke, shown until you close it. Trail cams go through the weather.
+  const [mishaps, setMishaps] = useState<string[]>([]);
+  useEffect(() => {
+    const check = () =>
+      void import("@/lib/hunt-mishaps")
+        .then(({ checkCamsWeather }) => checkCamsWeather())
+        .then((lines) => lines.length && setMishaps((cur) => [...lines, ...cur].slice(0, 3)))
+        .catch(() => {});
+    check();
+    const t = window.setInterval(check, 30 * 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    // The weather here, looked up ahead of time (so raising the camera doesn't wait on it).
+    if (fix) void import("@/lib/hunt-mishaps").then(({ weatherNow }) => weatherNow(fix.lat, fix.lon)).catch(() => {});
+  }, [fix]);
   const papered = useRef(0);
   const [paperTick, setPaperTick] = useState(0);
   useEffect(() => {
@@ -666,6 +682,14 @@ export function CryptidHunt({
     if (fled.has(fledKey(target))) return setNote("It's spooked. Another may turn up later.");
     const w = useWallet.getState().wallet;
     if (w && w.film <= 0) return setNote(w.coupon ? "Out of film. The drugstore has a free roll for you: open your bag, Money." : "Out of film. Buy a roll in your bag (Money).");
+    // Bad luck, worse in bad weather: something breaks as you get the camera out.
+    const [lat, lon] = "spawn" in target ? [target.spawn.spot[3], target.spawn.spot[4]] : [target.lat, target.lon];
+    void import("@/lib/hunt-mishaps")
+      .then(({ fieldMishap }) => fieldMishap({ lat, lon, spotKind: "spawn" in target ? target.spawn.spot[1] : null }))
+      .then((text) => {
+        if (text) setMishaps((cur) => [text, ...cur].slice(0, 3));
+      })
+      .catch(() => {});
     setCamera({ target, creature });
   }
 
@@ -898,6 +922,22 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+          {mishaps.length ? (
+            <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-line bg-elevated px-3 py-2 text-sm">
+              <span aria-hidden>⚠️</span>
+              <span className="min-w-0 flex-1">
+                {mishaps.map((m) => (
+                  <span key={m} className="block">
+                    {m}
+                  </span>
+                ))}
+                <span className="block text-xs text-muted">Replace it at the outfitters: your bag, Money.</span>
+              </span>
+              <button type="button" aria-label="Dismiss" onClick={() => setMishaps([])} className="-mr-1 grid size-8 place-items-center rounded-full text-muted">
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
       {drift ? <StrangeDrift glyph={drift} /> : null}

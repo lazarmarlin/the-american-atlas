@@ -4,6 +4,7 @@
  */
 import { create } from "zustand";
 import type { Wallet } from "@/lib/bounty";
+import { setOwnedKit } from "@/lib/hunt-kit";
 
 type WalletState = {
   wallet: Wallet | null;
@@ -15,7 +16,10 @@ type WalletState = {
 
 export const useWallet = create<WalletState>((set) => ({
   wallet: null,
-  set: (wallet) => set({ wallet }),
+  set: (wallet) => {
+    setOwnedKit(wallet.kit ?? []);
+    set({ wallet });
+  },
   where: { state: "", paper: "" },
   setWhere: (where) => set({ where }),
 }));
