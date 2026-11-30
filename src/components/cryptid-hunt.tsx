@@ -29,6 +29,7 @@ import {
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
+import { HuntManual } from "@/components/hunt-manual";
 import { Glyph } from "@/components/glyph";
 import { PART_GLYPH_NAME, strangeGlyph, supplyGlyphName } from "@/lib/glyph-map";
 import { ShelfScreen } from "@/components/hunt-shelf";
@@ -186,6 +187,23 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [camsOpen, setCamsOpen] = useState<{ id: string | null } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
+  // The field manual, and a one-time nudge to read it.
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualHint, setManualHint] = useState(() => {
+    try {
+      return !localStorage.getItem("hunt-manual-seen");
+    } catch {
+      return false;
+    }
+  });
+  const manualSeen = () => {
+    setManualHint(false);
+    try {
+      localStorage.setItem("hunt-manual-seen", "1");
+    } catch {
+      // Not kept: it asks again next time.
+    }
+  };
   // Your worn charms (kept on the phone for the camera, trail cams, radar and builds).
   useShelf();
   // A tapped notification: open what it was about.
@@ -807,6 +825,18 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               <Glyph name="star" emoji="⭐" size={20} /> <span className="font-bold">Level {levelUp}!</span> Clear photos a little likelier, builds a little quicker.
             </button>
           ) : null}
+          {manualHint ? (
+            <div className="mt-2 flex items-center gap-2 rounded-xl bg-elevated px-3 py-2 text-sm">
+              <Glyph name="newspaper" emoji="📖" size={26} />
+              <span className="min-w-0 flex-1">New to the hunt? The field manual explains how it all works.</span>
+              <button type="button" onClick={() => (manualSeen(), setManualOpen(true))} className="h-8 shrink-0 rounded-full bg-accent px-3 text-xs font-semibold text-accent-ink">
+                Read
+              </button>
+              <button type="button" aria-label="Not now" onClick={manualSeen} className="grid size-8 shrink-0 place-items-center rounded-full text-muted">
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
         </div>
       </div>
@@ -852,8 +882,9 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           onHide={() => setScene(null)}
         />
       ) : null}
+      {manualOpen ? <HuntManual onClose={() => setManualOpen(false)} /> : null}
       {shelfOpen ? <ShelfScreen onClose={() => setShelfOpen(false)} /> : null}
-      {levelOpen ? <LevelSheet info={level} onClose={() => setLevelOpen(false)} /> : null}
+      {levelOpen ? <LevelSheet info={level} onManual={() => setManualOpen(true)} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
         <BagSheet
@@ -869,7 +900,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           onClose={() => setBagOpen(false)}
         />
       ) : null}
-      {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onClose={() => setGuide(false)} /> : null}
+      {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onManual={() => setManualOpen(true)} onClose={() => setGuide(false)} /> : null}
     </>
   );
 }
@@ -914,7 +945,7 @@ function CraftRow({ glyph, emoji, name, what, where, have, building, action, ext
 }
 
 /** Your level: rank, progress to the next, what it gives, what's coming, how to earn more, and your friends. */
-function LevelSheet({ info, onClose }: { info: LevelInfo; onClose: () => void }) {
+function LevelSheet({ info, onManual, onClose }: { info: LevelInfo; onManual: () => void; onClose: () => void }) {
   useBackClose(onClose);
   const [board, setBoard] = useState(false);
   const into = info.xp - info.floor;
@@ -945,9 +976,14 @@ function LevelSheet({ info, onClose }: { info: LevelInfo; onClose: () => void })
         <p className="mt-1.5 text-sm text-muted">
           {info.xp.toLocaleString()} XP · {(info.next - info.xp).toLocaleString()} to level {info.level + 1}
         </p>
-        <button type="button" onClick={() => setBoard(true)} className="mt-3 h-10 w-full rounded-full border border-line text-sm font-semibold">
-          🏆 Friends leaderboard
-        </button>
+        <div className="mt-3 flex gap-2">
+          <button type="button" onClick={() => setBoard(true)} className="h-10 flex-1 rounded-full border border-line text-sm font-semibold">
+            🏆 Leaderboard
+          </button>
+          <button type="button" onClick={onManual} className="h-10 flex-1 rounded-full border border-line text-sm font-semibold">
+            📖 Field manual
+          </button>
+        </div>
         <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">What your level gives</h3>
         <ul className="mt-2 grid gap-1.5 text-sm">
           <li>📸 Clear photos {info.clearBoost ? `${Math.round(info.clearBoost * 100)}% likelier` : "at their usual chance"}{next.clearBoost > info.clearBoost ? ` (${Math.round(next.clearBoost * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
@@ -1481,7 +1517,7 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
 }
 
 /** Every creature, silhouettes until seen; tap one for its stack, range and legend. */
-function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specimen[]; clippings?: Clipping[]; onClose: () => void }) {
+function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimens: Specimen[]; clippings?: Clipping[]; onManual?: () => void; onClose: () => void }) {
   const [open, setOpen] = useState<Creature | null>(null);
   const [reading, setReading] = useState<StrangeDay | null>(null);
   useBackClose(onClose, !open && !reading);
@@ -1524,6 +1560,11 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
           <h2 className="font-serif text-2xl leading-tight">Field guide</h2>
           <p className="text-sm text-muted">{seen} of {SHOWN_CREATURES.length} seen · {specimens.length} {specimens.length === 1 ? "catch" : "catches"}</p>
         </div>
+        {onManual ? (
+          <button type="button" onClick={onManual} className="flex h-10 items-center gap-1.5 rounded-full border border-line px-3 text-sm font-medium">
+            📖 Manual
+          </button>
+        ) : null}
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
         </button>
