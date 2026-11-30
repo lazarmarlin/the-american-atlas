@@ -430,7 +430,10 @@ const SECTIONS: Section[] = [
           <b>Night recordings.</b> With a parabolic mic from the outfitters, record the night at a hunt spot: whatever's about after dark may be on the tape. Sell recordings like photos (the Bureau and the paper like a good howl).
         </p>
         <p>
-          <b>Your field station.</b> Your home base, in the Money tab: your display case, plaques, trophies and the look you've chosen. Friends can visit it from your page.
+          <b>Your field station.</b> Your home base, in your bag's Station tab: your display case, plaques, trophies and the look you've chosen. Friends can visit it from your page.
+        </p>
+        <p>
+          <b>Pets.</b> Adopt a pet at your station (dogs and cats come in breeds) and one comes along on hunts. Each kind has its own boost (a dog's nose for specimen jars, a cat's eyes after dark, a raven's weather sense, and more), on while it's been fed in the last day. Furniture and decorations in your station's room add comfort, which makes the boost stronger. A pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. Coats and accessories are market goods: buy them in the Money tab (Pet supplies), sell them back or trade them. You can sell a pet to a friend on the friends market too (its clothes stay with you). See your pets in AR.
         </p>
       </>
     ),

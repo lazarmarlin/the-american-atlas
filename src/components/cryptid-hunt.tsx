@@ -51,6 +51,8 @@ import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/compon
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { StationTab } from "@/components/hunt-station";
+import { petAlong } from "@/lib/hunt-kit";
+import { batX } from "@/lib/station";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -562,7 +564,8 @@ export function CryptidHunt({
     return [...labSpawns, ...spawns]
       .filter((s) => s.tile === "lab" || !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
-      .filter((s) => s.feet <= TRACKS_MILES * 5280)
+      // A little brown bat along (fed): tracks from farther.
+      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1))
       .sort((a, b) => a.feet - b.feet);
   }, [spawns, labSpawns, fix, caughtHere]);
 
@@ -836,6 +839,10 @@ export function CryptidHunt({
       });
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
+      if (specimen.petUp) {
+        setNote(`${specimen.petUp.name} reached level ${specimen.petUp.level}! Their boost is a little stronger.`);
+        void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+      }
       return true;
     } catch (err) {
       setNote(err instanceof Error ? err.message : "It got away.");

@@ -27,6 +27,14 @@ import {
   coatFilter,
   petStrength,
   styleItem,
+  wearing,
+  petLevel,
+  petXpFor,
+  PET_MAX_LEVEL,
+  BREEDS,
+  breedOf,
+  petGlyph,
+  petLabel,
   type DecorSlot,
   type Pet,
   type Room,
@@ -35,13 +43,14 @@ import {
 const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "On the desk" };
 
 /** A pet's picture: its glyph (or emoji) in its coat, with its accessory. */
-export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory">; size: number }) {
+export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory"> & { breed?: string | null }; size: number }) {
   const kind = PETS[pet.species];
+  const breed = breedOf(pet.species, pet.breed);
   const acc = ACCESSORIES.find((a) => a.id === pet.accessory);
   return (
     <span className="relative inline-grid place-items-center" style={{ width: size, height: size }}>
       <span style={{ filter: coatFilter(pet.coat) }} className="inline-grid place-items-center">
-        <Glyph name={`pet-${pet.species}`} emoji={kind?.emoji ?? "🐾"} size={size} paper />
+        <Glyph name={petGlyph(pet.species, pet.breed)} emoji={breed?.emoji ?? kind?.emoji ?? "🐾"} size={size} paper />
       </span>
       {acc?.emoji ? (
         <span className="absolute -right-1 -bottom-1" style={{ fontSize: Math.round(size * 0.32) }} aria-label={acc.name}>
@@ -124,30 +133,29 @@ function RoomView({ room, owned, comfort, editable, setNote }: { room: Room; own
   );
 }
 
-/** Customizing a pet: name, coat, accessory. Coats and accessories are bought once (Bounty Bucks). */
+/** Customizing a pet: name, coat, accessory. Coats and accessories come from the market (Money tab). */
 function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
   const den = useDen((s) => s.den);
-  const cash = useWallet((s) => s.wallet?.cash ?? 0);
   const [name, setName] = useState(pet.name);
   const [coat, setCoat] = useState(pet.coat);
   const [acc, setAcc] = useState(pet.accessory);
   const [note, setNote] = useState<string | null>(null);
-  const owns = (kind: "coat" | "acc", id: string, price: number) => price === 0 || (den?.styles ?? []).includes(styleItem(kind, id));
-  const coatStyle = COATS.find((c) => c.id === coat)!;
-  const accStyle = ACCESSORIES.find((a) => a.id === acc)!;
-  const needCoat = !owns("coat", coat, coatStyle.price);
-  const needAcc = !owns("acc", acc, accStyle.price);
+  // Free ones, or one you own that isn't on another pet.
+  const others = (den?.pets ?? []).filter((p) => p.id !== pet.id);
+  const free = (kind: "coat" | "acc", id: string, price: number) => price === 0 || (den?.styles[styleItem(kind, id)] ?? 0) > wearing(others, styleItem(kind, id));
+  const owned = (kind: "coat" | "acc", id: string) => (den?.styles[styleItem(kind, id)] ?? 0) > 0;
+  const tag = (kind: "coat" | "acc", id: string, price: number) => (price === 0 ? "Free" : free(kind, id, price) ? "Yours" : owned(kind, id) ? "On another pet" : "On the market");
+  const ok = free("coat", coat, COATS.find((c) => c.id === coat)!.price) && free("acc", acc, ACCESSORIES.find((a) => a.id === acc)!.price);
   return createPortal(
     <div role="dialog" aria-label={`Customize ${pet.name}`} className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl">Customize</h2>
-        <p className="text-sm text-muted">{money(cash)}</p>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
         </button>
       </div>
       <div className="grid justify-items-center px-4 py-5">
-        <PetPortrait pet={{ species: pet.species, coat, accessory: acc }} size={160} />
+        <PetPortrait pet={{ species: pet.species, breed: pet.breed, coat, accessory: acc }} size={160} />
         <input value={name} onChange={(e) => setName(e.target.value.slice(0, 24))} aria-label="Name" className="mt-4 h-11 w-full max-w-xs rounded-lg border border-line bg-surface px-3 text-center font-serif text-xl" />
       </div>
       <div className="px-4">
@@ -155,9 +163,9 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
         <div className="mt-2 grid grid-cols-3 gap-2">
           {COATS.map((c) => (
             <button key={c.id} type="button" aria-pressed={coat === c.id} onClick={() => setCoat(c.id)} className={"grid justify-items-center rounded-lg border p-2 " + (coat === c.id ? "border-accent" : "border-line")}>
-              <PetPortrait pet={{ species: pet.species, coat: c.id, accessory: "none" }} size={56} />
+              <PetPortrait pet={{ species: pet.species, breed: pet.breed, coat: c.id, accessory: "none" }} size={56} />
               <span className="mt-1 text-xs">{c.name}</span>
-              <span className="text-[11px] text-muted">{owns("coat", c.id, c.price) ? (c.price ? "Owned" : "Free") : money(c.price)}</span>
+              <span className="text-[11px] text-muted">{tag("coat", c.id, c.price)}</span>
             </button>
           ))}
         </div>
@@ -166,28 +174,19 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
           {ACCESSORIES.map((a) => (
             <button key={a.id} type="button" aria-pressed={acc === a.id} onClick={() => setAcc(a.id)} className={"rounded-full border px-3 py-1.5 text-sm " + (acc === a.id ? "border-accent" : "border-line")}>
               {a.emoji} {a.name}
-              <span className="ml-1 text-xs text-muted">{owns("acc", a.id, a.price) ? "" : money(a.price)}</span>
+              {a.price ? <span className="ml-1 text-xs text-muted">· {tag("acc", a.id, a.price)}</span> : null}
             </button>
           ))}
         </div>
-        <div className="mt-6 mb-[calc(env(safe-area-inset-bottom)+20px)] grid gap-2">
-          {needCoat ? (
-            <button type="button" disabled={cash < coatStyle.price} onClick={() => void act((b) => b.buyPetStyle({ data: { kind: "coat", id: coat } }), setNote, `Bought the ${coatStyle.name.toLowerCase()} coat.`)} className="h-12 rounded-full border border-ink text-sm font-semibold disabled:border-line disabled:text-faint">
-              Buy the {coatStyle.name.toLowerCase()} coat · {money(coatStyle.price)}
-            </button>
-          ) : null}
-          {needAcc ? (
-            <button type="button" disabled={cash < accStyle.price} onClick={() => void act((b) => b.buyPetStyle({ data: { kind: "acc", id: acc } }), setNote, `Bought the ${accStyle.name.toLowerCase()}.`)} className="h-12 rounded-full border border-ink text-sm font-semibold disabled:border-line disabled:text-faint">
-              Buy the {accStyle.name.toLowerCase()} · {money(accStyle.price)}
-            </button>
-          ) : null}
+        <p className="mt-3 text-xs text-muted">Coats and accessories are bought, sold and traded on the market (Money tab).</p>
+        <div className="mt-4 mb-[calc(env(safe-area-inset-bottom)+20px)] grid gap-2">
           <button
             type="button"
-            disabled={needCoat || needAcc}
+            disabled={!ok}
             onClick={() => void act((b) => b.customizePet({ data: { id: pet.id, name, coat, accessory: acc } }), setNote).then(onClose)}
             className="h-12 rounded-full bg-accent text-sm font-semibold text-accent-ink disabled:opacity-50"
           >
-            {needCoat || needAcc ? "Buy it first to save" : "Save"}
+            {ok ? "Save" : "Get it on the market first"}
           </button>
           {note ? <p className="text-center text-sm text-muted">{note}</p> : null}
         </div>
@@ -200,6 +199,48 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
 function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: number; onEdit: () => void; onAr: () => void; setNote: (s: string | null) => void }) {
   const kind = PETS[pet.species];
   const s = petStrength(pet, comfort);
+  const lv = petLevel(pet.xp);
+  const from = petXpFor(lv);
+  const to = petXpFor(lv + 1);
+  const [selling, setSelling] = useState(false);
+  const [ask, setAsk] = useState(String(Math.round(((breedOf(pet.species, pet.breed)?.price ?? kind.price) * (1 + (lv - 1) * 0.25)))));
+  async function list() {
+    setNote(null);
+    try {
+      const { listPet } = await import("@/lib/bounty");
+      await listPet({ data: { id: pet.id, price: Number(ask) } });
+      await loadDen();
+      setSelling(false);
+      setNote(`${pet.name} is up for sale on the friends market at ${money(Number(ask))}. Their coat and accessory stay with you.`);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't list.");
+    }
+  }
+  async function takeDown() {
+    try {
+      const b = await import("@/lib/bounty");
+      const board = await b.marketBoard();
+      const l = board.mine.find((x) => x.pet?.id === pet.id);
+      if (l) await b.cancelListing({ data: { id: l.id } });
+      await loadDen();
+      setNote(`${pet.name} is staying.`);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't work.");
+    }
+  }
+  if (pet.listed)
+    return (
+      <div className="flex items-center gap-3 rounded-card border border-dashed border-line bg-surface p-3">
+        <PetPortrait pet={pet} size={56} />
+        <div className="min-w-0 flex-1">
+          <p className="font-serif text-lg">{pet.name}</p>
+          <p className="text-xs text-muted">Level {lv} · up for sale on the friends market</p>
+        </div>
+        <button type="button" onClick={() => void takeDown()} className="h-10 rounded-full border border-line px-3 text-sm">
+          Take it down
+        </button>
+      </div>
+    );
   const hungryIn = Math.max(0, Math.round((pet.fedAt + FED_MS - Date.now()) / 3_600_000));
   return (
     <div className={"rounded-card border p-3 " + (pet.active ? "border-accent bg-surface" : "border-line bg-surface")}>
@@ -207,7 +248,13 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
         <PetPortrait pet={pet} size={pet.active ? 96 : 64} />
         <div className="min-w-0 flex-1">
           <p className="font-serif text-xl">{pet.name}</p>
-          <p className="text-xs text-muted">{kind.name}{pet.active ? " · comes along on hunts" : ""}</p>
+          <p className="text-xs text-muted">
+            {petLabel(pet.species, pet.breed)} · level {lv}
+            {pet.active ? " · comes along on hunts" : ""}
+          </p>
+          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-elevated" aria-label={lv >= PET_MAX_LEVEL ? "Top level" : `${pet.xp - from} of ${to - from} XP to level ${lv + 1}`}>
+            <div className="h-full bg-accent" style={{ width: `${lv >= PET_MAX_LEVEL ? 100 : Math.round(((pet.xp - from) / (to - from)) * 100)}%` }} />
+          </div>
           <p className="mt-1 text-sm">{kind.boost}</p>
           <p className={"mt-1 text-xs " + (s ? "text-accent" : "text-muted")}>{s ? `Fed: boost on ×${s.toFixed(2)} for ${hungryIn} more ${hungryIn === 1 ? "hour" : "hours"}` : "Hungry: no boost until it's fed"}</p>
         </div>
@@ -227,7 +274,20 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
             Bring along
           </button>
         ) : null}
+        <button type="button" aria-expanded={selling} onClick={() => setSelling((v) => !v)} className="h-10 rounded-full border border-line px-3 text-sm">
+          Sell
+        </button>
       </div>
+      {selling ? (
+        <div className="mt-2 flex items-center gap-2">
+          <label className="flex h-10 flex-1 items-center gap-1 rounded-lg border border-line px-2 text-sm">
+            $<input inputMode="numeric" aria-label={`Price for ${pet.name}`} value={ask} onChange={(e) => setAsk(e.target.value.replace(/\D/g, "").slice(0, 7))} className="w-full bg-transparent outline-none" />
+          </label>
+          <button type="button" disabled={!Number(ask)} onClick={() => void list()} className="h-10 rounded-lg border border-ink px-3 text-sm font-semibold">
+            List for friends
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -240,6 +300,7 @@ export function StationTab() {
   const [edit, setEdit] = useState<Pet | null>(null);
   const [ar, setAr] = useState<Pet | null>(null);
   const [adoptName, setAdoptName] = useState("");
+  const [breedPick, setBreedPick] = useState<Record<string, string>>({});
   useEffect(() => {
     void loadDen();
     void loadWallet();
@@ -267,23 +328,45 @@ export function StationTab() {
           <input value={adoptName} onChange={(e) => setAdoptName(e.target.value.slice(0, 24))} placeholder="(you can change it)" className="min-w-0 flex-1 bg-transparent outline-none" aria-label="New pet's name" />
         </label>
         <ul className="mt-1 divide-y divide-line">
-          {SPECIES.map((sp) => (
-            <li key={sp} className="flex items-center gap-3 px-3 py-2.5">
-              <PetPortrait pet={{ species: sp, coat: "natural", accessory: "none" }} size={44} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-medium">{PETS[sp].name}</span>
-                <span className="block text-xs text-muted">{PETS[sp].boost}</span>
-              </span>
-              <button
-                type="button"
-                disabled={(wallet?.cash ?? 0) < PETS[sp].price}
-                onClick={() => void act((b) => b.adoptPet({ data: { species: sp, name: adoptName } }), setNote, `Welcome home, ${adoptName || PETS[sp].name}!`).then(() => setAdoptName(""))}
-                className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
-              >
-                {money(PETS[sp].price)}
-              </button>
-            </li>
-          ))}
+          {SPECIES.map((sp) => {
+            const breeds = BREEDS[sp];
+            const breed = breeds ? (breeds.find((b) => b.id === breedPick[sp]) ?? breeds[0]!) : null;
+            const price = breed?.price ?? PETS[sp].price;
+            return (
+              <li key={sp} className="px-3 py-2.5">
+                <div className="flex items-center gap-3">
+                  <PetPortrait pet={{ species: sp, breed: breed?.id, coat: "natural", accessory: "none" }} size={44} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium">{breed ? `${breed.name}` : PETS[sp].name}</span>
+                    <span className="block text-xs text-muted">{PETS[sp].boost}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={(wallet?.cash ?? 0) < price}
+                    onClick={() => void act((b) => b.adoptPet({ data: { species: sp, breed: breed?.id, name: adoptName } }), setNote, `Welcome home, ${adoptName || breed?.name || PETS[sp].name}!`).then(() => setAdoptName(""))}
+                    className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
+                  >
+                    {money(price)}
+                  </button>
+                </div>
+                {breeds ? (
+                  <div className="mt-2 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                    {breeds.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-pressed={breed?.id === b.id}
+                        onClick={() => setBreedPick((cur) => ({ ...cur, [sp]: b.id }))}
+                        className={"shrink-0 rounded-full border px-2.5 py-1 text-xs " + (breed?.id === b.id ? "border-accent" : "border-line")}
+                      >
+                        {b.name} · {money(b.price)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       </div>
       {den ? <RoomView room={den.room} owned={den.owned} comfort={den.comfort} editable setNote={setNote} /> : null}
@@ -342,7 +425,7 @@ export function FriendDen({ friendId, name }: { friendId: string; name: string }
           <PetPortrait pet={den.pet} size={80} />
           <div className="min-w-0 flex-1">
             <p className="font-serif text-xl">{den.pet.name}</p>
-            <p className="text-xs text-white/70">{name}'s {PETS[den.pet.species].name.toLowerCase()}</p>
+            <p className="text-xs text-white/70">{name}'s {petLabel(den.pet.species, den.pet.breed).toLowerCase()}</p>
           </div>
           <button type="button" onClick={() => setAr(true)} className="h-10 rounded-full border border-white/40 px-3 text-sm">
             See in AR

@@ -331,6 +331,8 @@ export type Specimen = {
   notable: Notable;
   /** A specimen found along with this catch (its creature's id), for the Shelf. */
   found?: string | null;
+  /** Your pet along leveled up with this catch. */
+  petUp?: { name: string; level: number } | null;
   caughtAt: number;
 };
 
