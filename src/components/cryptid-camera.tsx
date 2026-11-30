@@ -17,6 +17,7 @@ import { sizeTraitFor, type Creature } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
+import { takeShot, useWallet } from "@/lib/hunt-wallet";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
@@ -167,6 +168,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   const [camera, setCamera] = useState<"starting" | "live" | "blind">("starting");
   // Patience (a charm): an extra shot or two.
   const [allShots] = useState(() => SHOTS + wornEffects().shots);
+  const film = useWallet((st) => st.wallet?.film ?? null);
   const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
@@ -514,6 +516,10 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
 
   async function shoot() {
     if (developing || shots <= 0) return;
+    if (!(await takeShot())) {
+      setNote("Out of film. Buy a roll in your bag.");
+      return;
+    }
     setFlash(true);
     window.setTimeout(() => setFlash(false), 160);
     if (!inFrame()) {
@@ -528,8 +534,16 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
       }
       return;
     }
-    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), clarity.current);
-    const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now() };
+    // How well framed: centered and big in the frame is best.
+    const lo = view.current!;
+    const it = where.current!;
+    const img = sprite.current;
+    const at = placeOf(it, dims, aim.current, lo.width, lo.height, viewDeg.current, img ? (img.width || 1) / (img.height || 1) : 0.6);
+    const framing = Math.max(0, 1 - Math.abs(at.x - lo.width / 2) / (lo.width / 2)) * 0.6 + Math.min(1, at.ih / (lo.height * 0.6)) * 0.4;
+    const lens = await fitLens().catch(() => false);
+    const { odds, clear } = rollOdds(creature, lens, clarity.current);
+    const shotFacts = { clarity: clarity.current, framing, lens };
+    const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now(), shot: shotFacts };
     setDeveloping(true);
     setNote(null);
     const ok = await onSnap(photo).catch(() => false);
@@ -626,6 +640,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
           <p className="w-16 text-right font-mono text-xs text-white/80" aria-label={`${shots} shots left`}>
             {"●".repeat(shots)}
             <span className="text-white/25">{"●".repeat(Math.max(0, allShots - shots))}</span>
+            {film != null ? <span className="mt-1 block text-[10px] text-white/60">{film} film</span> : null}
           </p>
           <button
             type="button"

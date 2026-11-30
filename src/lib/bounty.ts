@@ -1,0 +1,306 @@
+/**
+ * Cryptid Hunt money and film, on the server (prices and rules: photo-market.ts).
+ * Every change of cash or film is one SQL statement (so it can't half happen) and
+ * goes in the ledger. The hidden photo quality never leaves the server.
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { creatureById } from "@/lib/cryptids";
+import {
+  bureauPrice,
+  COUPON_EVERY_MS,
+  filmBuyback,
+  filmHistory,
+  filmPrice,
+  marketDay,
+  PAPER_EVERY_MS,
+  paperPrice,
+  photoQuality,
+  ROLL,
+  START_ROLLS,
+  type Price,
+  type ShotFacts,
+} from "@/lib/photo-market";
+
+type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
+
+async function openSql() {
+  const { getSql } = await import("@/lib/db");
+  return getSql();
+}
+
+const SPEC_RE = /^cs-[0-9a-f-]{36}$/;
+const STATE_RE = /^[A-Z]{2}$/;
+const ledgerId = () => `hl-${crypto.randomUUID()}`;
+const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
+
+export type Wallet = {
+  cash: number;
+  /** Shots of film left. */
+  film: number;
+  filmBuy: number;
+  filmSell: number;
+  /** The last 14 days' roll prices, oldest first. */
+  filmChart: number[];
+  /** When the paper buys again (0: now). */
+  paperAt: number;
+  /** A free roll from the drugstore is waiting (out of film and can't afford one). */
+  coupon: boolean;
+};
+
+/** Your wallet, made with the starting film the first time. */
+async function walletRow(sql: Sql, userId: string) {
+  await sql`
+    insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, ${START_ROLLS * ROLL})
+    on conflict (user_id) do nothing
+  `;
+  const rows = await sql<{ cash: number; film: number; coupon_at: unknown }>`
+    select cash, film, coupon_at from hunt_wallet where user_id = ${userId}
+  `;
+  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at) };
+}
+
+async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
+  const w = await walletRow(sql, userId);
+  const day = marketDay();
+  const paper = await sql<{ at: unknown }>`
+    select max(at) as at from hunt_ledger where user_id = ${userId} and reason = 'paper'
+  `;
+  const last = ms(paper[0]?.at);
+  return {
+    cash: w.cash,
+    film: w.film,
+    filmBuy: filmPrice(day),
+    filmSell: filmBuyback(day),
+    filmChart: filmHistory(day),
+    paperAt: last && Date.now() - last < PAPER_EVERY_MS ? last + PAPER_EVERY_MS : 0,
+    coupon: w.film === 0 && w.cash < filmPrice(day) && (!w.couponAt || Date.now() - w.couponAt >= COUPON_EVERY_MS),
+  };
+}
+
+export const myWallet = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => walletFor(await openSql(), context.userId));
+
+const parseRolls = (input: unknown) => {
+  const n = Math.floor(Number((input as { rolls?: unknown } | null)?.rolls ?? 1));
+  if (!Number.isFinite(n) || n < 1 || n > 20) throw new Error("1 to 20 rolls at a time.");
+  return n;
+};
+
+/** Buy rolls at today's price. */
+export const buyFilm = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseRolls)
+  .handler(async ({ context, data: rolls }): Promise<Wallet> => {
+    const sql = await openSql();
+    await walletRow(sql, context.userId);
+    const cost = filmPrice(marketDay()) * rolls;
+    const rows = await sql<{ cash: number }>`
+      with paid as (
+        update hunt_wallet set cash = cash - ${cost}, film = film + ${rolls * ROLL}
+        where user_id = ${context.userId} and cash >= ${cost}
+        returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, film, reason, ref)
+        select ${ledgerId()}, ${context.userId}, ${-cost}, ${rolls * ROLL}, 'film-buy', ${String(rolls)} from paid
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error("Not enough Bounty Bucks for that.");
+    return walletFor(sql, context.userId);
+  });
+
+/** Sell whole rolls back at today's buyback price. */
+export const sellFilm = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseRolls)
+  .handler(async ({ context, data: rolls }): Promise<Wallet> => {
+    const sql = await openSql();
+    await walletRow(sql, context.userId);
+    const pay = filmBuyback(marketDay()) * rolls;
+    const rows = await sql<{ cash: number }>`
+      with sold as (
+        update hunt_wallet set cash = cash + ${pay}, film = film - ${rolls * ROLL}
+        where user_id = ${context.userId} and film >= ${rolls * ROLL}
+        returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, film, reason, ref)
+        select ${ledgerId()}, ${context.userId}, ${pay}, ${-rolls * ROLL}, 'film-sell', ${String(rolls)} from sold
+      )
+      select cash from sold
+    `;
+    if (!rows[0]) throw new Error("You only sell whole rolls you have.");
+    return walletFor(sql, context.userId);
+  });
+
+/** The drugstore's free roll (out of film, can't afford one, once every 3 days). */
+export const claimCoupon = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Wallet> => {
+    const sql = await openSql();
+    await walletRow(sql, context.userId);
+    const price = filmPrice(marketDay());
+    const since = new Date(Date.now() - COUPON_EVERY_MS);
+    const rows = await sql<{ film: number }>`
+      with got as (
+        update hunt_wallet set film = ${ROLL}, coupon_at = now()
+        where user_id = ${context.userId} and film = 0 and cash < ${price} and (coupon_at is null or coupon_at <= ${since})
+        returning film
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, film, reason) select ${ledgerId()}, ${context.userId}, 0, ${ROLL}, 'coupon' from got
+      )
+      select film from got
+    `;
+    if (!rows[0]) throw new Error("No coupon right now.");
+    return walletFor(sql, context.userId);
+  });
+
+/** A shot taken: one off the film. Returns what's left (0 when there was none). */
+export const spendFilm = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ film: number; ok: boolean }> => {
+    const sql = await openSql();
+    await walletRow(sql, context.userId);
+    const rows = await sql<{ film: number }>`
+      update hunt_wallet set film = film - 1 where user_id = ${context.userId} and film > 0 returning film
+    `;
+    if (rows[0]) return { film: Number(rows[0].film), ok: true };
+    return { film: 0, ok: false };
+  });
+
+// --- Photos
+
+function parseShot(row: Record<string, unknown>): ShotFacts {
+  const num = (v: unknown, lo: number, hi: number) => (v == null || !Number.isFinite(Number(v)) ? null : Math.min(hi, Math.max(lo, Number(v))));
+  return { clear: row.clear === true, clarity: num(row.clarity, 0.55, 1.7), framing: num(row.framing, 0, 1), lens: row.lens === true };
+}
+
+type SpecRow = { kind: string; lat: number; caught_at: unknown; lon: number; traits: unknown; notable: unknown; test: boolean | null };
+
+async function ownSpecimen(sql: Sql, userId: string, id: string) {
+  const rows = await sql<SpecRow>`
+    select kind, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
+    from cryptid_specimens where id = ${id} and user_id = ${userId}
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("That catch isn't yours.");
+  const creature = creatureById.get(row.kind);
+  if (!creature) throw new Error("Unknown creature");
+  return { row, creature };
+}
+
+/** Keep a photo's hidden quality (once; the first filing stands). Shot facts only count right after the catch. */
+async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
+  const { row, creature } = await ownSpecimen(sql, userId, id);
+  const caught = ms(row.caught_at) ?? 0;
+  const fresh = Date.now() - caught < 10 * 60_000;
+  const facts: ShotFacts = fresh ? shot : { clear: shot.clear, clarity: null, framing: null, lens: false };
+  const quality = photoQuality(creature, facts, caught, Number(row.lon), Math.random);
+  await sql`
+    insert into cryptid_photos (specimen_id, user_id, kind, quality, clear)
+    values (${id}, ${userId}, ${row.kind}, ${quality}, ${facts.clear})
+    on conflict (specimen_id) do nothing
+  `;
+  return { row, creature };
+}
+
+/** Right after a catch: file its photo (with what the camera knew). */
+export const filePhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
+    return { id, shot: parseShot(row) };
+  })
+  .handler(async ({ context, data }) => {
+    await file(await openSql(), context.userId, data.id, data.shot);
+    return { ok: true as const };
+  });
+
+export type PhotoOffers = {
+  /** Already sold: to whom and for how much. */
+  sold: { to: string; amount: number; at: number } | null;
+  bureau: Price | null;
+  paper: Price | null;
+  /** Why the paper won't take it (null: it will). */
+  paperNote: string | null;
+  /** Why nobody can buy it (a sacred figure). Lab catches (test app only) can be sold, to try it out. */
+  notForSale: string | null;
+  cash: number;
+};
+
+async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, state: string): Promise<PhotoOffers & { clearKept: boolean }> {
+  const { row, creature } = await file(sql, userId, id, { clear, clarity: null, framing: null, lens: false });
+  const w = await walletFor(sql, userId);
+  const kept = await sql<{ clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null }>`
+    select clear, sold_at, sold_to, sold_for from cryptid_photos where specimen_id = ${id}
+  `;
+  const photo = kept[0]!;
+  const base = { cash: w.cash, clearKept: photo.clear };
+  if (photo.sold_at) return { ...base, sold: { to: photo.sold_to ?? "", amount: Number(photo.sold_for ?? 0), at: ms(photo.sold_at) ?? 0 }, bureau: null, paper: null, paperNote: null, notForSale: null };
+  if (creature.sacred) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Photos of sacred figures aren't for sale." };
+  const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+  const traits = json<{ size?: string }>(row.traits) ?? {};
+  const week = new Date(Date.now() - 7 * 86_400_000);
+  const glut = await sql<{ n: number }>`
+    select count(*)::int as n from cryptid_photos where kind = ${row.kind} and sold_at > ${week} and sold_to = 'The Bureau'
+  `;
+  const bureau = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null }, state, Number(glut[0]?.n ?? 0));
+  const paperNote = !photo.clear ? "The paper only prints clear photos." : w.paperAt ? "The paper already bought a photo today." : null;
+  return { ...base, sold: null, bureau, paper: paperNote ? null : paperPrice(bureau), paperNote, notForSale: null };
+}
+
+const parseOfferInput = (input: unknown) => {
+  const row = (input ?? {}) as Record<string, unknown>;
+  const id = String(row.id ?? "");
+  if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
+  const state = String(row.state ?? "");
+  return { id, clear: row.clear === true, state: STATE_RE.test(state) ? state : "", to: row.to === "paper" ? ("paper" as const) : ("bureau" as const), paper: String(row.paper ?? "").replace(/[^\p{L}\p{N} .'&-]/gu, "").slice(0, 60) };
+};
+
+/** What buyers will pay for a catch's photo today. */
+export const photoOffers = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseOfferInput)
+  .handler(async ({ context, data }): Promise<PhotoOffers> => {
+    const { clearKept: _c, ...offers } = await offersFor(await openSql(), context.userId, data.id, data.clear, data.state);
+    return offers;
+  });
+
+/** Sell a catch's photo (the creature stays in your guide). The price is worked out again here. */
+export const sellPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseOfferInput)
+  .handler(async ({ context, data }): Promise<{ amount: number; to: string; cash: number }> => {
+    const sql = await openSql();
+    const offers = await offersFor(sql, context.userId, data.id, data.clear, data.state);
+    if (offers.sold) throw new Error("You already sold that photo.");
+    if (offers.notForSale) throw new Error(offers.notForSale);
+    const price = data.to === "paper" ? offers.paper : offers.bureau;
+    if (!price) throw new Error(offers.paperNote ?? "Nobody's buying that.");
+    const to = data.to === "paper" ? data.paper || "The local paper" : "The Bureau";
+    const paperSince = new Date(Date.now() - PAPER_EVERY_MS);
+    const paperGuard = data.to === "paper";
+    const rows = await sql<{ cash: number }>`
+      with sold as (
+        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${price.amount}
+        where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null
+          and (${!paperGuard} or not exists (
+            select 1 from hunt_ledger where user_id = ${context.userId} and reason = 'paper' and at > ${paperSince}
+          ))
+        returning specimen_id
+      ), paid as (
+        update hunt_wallet set cash = cash + ${price.amount}
+        where user_id = ${context.userId} and exists (select 1 from sold)
+        returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref)
+        select ${ledgerId()}, ${context.userId}, ${price.amount}, ${data.to}, ${data.id} from sold
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error("That sale didn't go through. Try again.");
+    return { amount: price.amount, to, cash: Number(rows[0].cash) };
+  });
