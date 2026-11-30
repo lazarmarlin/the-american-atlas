@@ -43,7 +43,7 @@ const shortWhen = (ms: number) => new Date(ms).toLocaleString("en-US", { month: 
 
 // --- Newspapers
 
-export function NewspapersScreen({ openId, onClose }: { openId?: string | null; onClose: () => void }) {
+export function NewspapersScreen({ openId, onShowPlace, onClose }: { openId?: string | null; onShowPlace?: (issue: Issue) => void; onClose: () => void }) {
   const issues = useIssues();
   const out = outNow(issues);
   const [open, setOpen] = useState<string | null>(openId ?? null);
@@ -72,12 +72,12 @@ export function NewspapersScreen({ openId, onClose }: { openId?: string | null; 
           ))}
         </ul>
       )}
-      {issue ? <Article issue={issue} onClose={() => setOpen(null)} /> : null}
+      {issue ? <Article issue={issue} onShowPlace={onShowPlace} onClose={() => setOpen(null)} /> : null}
     </Screen>
   );
 }
 
-function Article({ issue, onClose }: { issue: Issue; onClose: () => void }) {
+function Article({ issue, onShowPlace, onClose }: { issue: Issue; onShowPlace?: (issue: Issue) => void; onClose: () => void }) {
   useBackClose(onClose);
   const creature = creatureById.get(issue.kind);
   const [photo, setPhoto] = useState<string | null>(issue.photo ?? null);
@@ -122,6 +122,15 @@ function Article({ issue, onClose }: { issue: Issue; onClose: () => void }) {
           <p className="text-xs font-bold tracking-widest uppercase">Hunter's tip</p>
           <p className="mt-1 font-serif text-[16px] leading-relaxed">{issue.tip}</p>
         </div>
+        {onShowPlace ? (
+          <div className="mt-5 rounded-xl border-2 border-dashed p-3" style={{ borderColor: `${INK}55` }}>
+            <p className="text-xs font-bold tracking-widest uppercase">Where it was seen</p>
+            <p className="mt-1 font-serif text-[16px] leading-snug">{issue.spot || "The spot in the story"}</p>
+            <button type="button" onClick={() => onShowPlace(issue)} className="mt-2.5 h-11 w-full rounded-full text-[15px] font-semibold" style={{ background: INK, color: PAPER }}>
+              📍 Show me where
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>,
     document.body,
