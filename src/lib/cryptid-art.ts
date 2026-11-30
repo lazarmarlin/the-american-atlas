@@ -1,15 +1,29 @@
 /**
- * Creature drawings: on Cloudflare R2, kept on the phone.
+ * Creature drawings: packed into the app (art/cryptids, by scripts/prep-cryptid-art.py), so they
+ * show at once and with no signal.
  *
- * The server lists which creatures have a drawing and which version (huntArt). Each version is
- * downloaded once and saved in IndexedDB, so the field guide works with no signal and nothing is
- * downloaded twice; a changed drawing is a new version, and the old one is dropped.
+ * A drawing added after this copy of the app was built isn't packed in: for those the server lists
+ * what's on Cloudflare R2 (huntArt), and each is downloaded once and kept in IndexedDB.
  */
 import { useEffect, useState } from "react";
 import type { ArtLinks } from "@/lib/hunt";
 import { kvStore } from "@/lib/idb-kv";
 
 type ArtSize = "full" | "thumb";
+
+// --- Packed into the app.
+
+/** Every drawing in art/cryptids, as a URL the build gives it (hashed, so a changed one is new). */
+const PACKED = import.meta.glob("/art/cryptids/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const packed = new Map<string, string>();
+for (const [path, url] of Object.entries(PACKED)) {
+  const file = path.slice(path.lastIndexOf("/") + 1, -".webp".length);
+  packed.set(file, url);
+}
+/** The packed drawing for a creature, if this app has one. */
+export function packedArt(id: string, size: ArtSize): string | null {
+  return packed.get(size === "thumb" ? `${id}-t` : id) ?? null;
+}
 
 const store = kvStore("atlas-art");
 const get = <T>(key: string) => store.get<T>(key);
@@ -23,6 +37,9 @@ const LIST_FRESH_MS = 24 * 3600_000;
 type Listing = { at: number; art: ArtLinks };
 let listing: Listing | null = null;
 let listingJob: Promise<Listing | null> | null = null;
+/** Asking again for a creature the list hasn't got: not more often than this. */
+const RECHECK_MS = 5 * 60_000;
+let lastRecheck = 0;
 
 async function loadListing(force = false): Promise<Listing | null> {
   if (!force && listing && Date.now() - listing.at < LIST_FRESH_MS) return listing;
@@ -64,7 +81,15 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 
 /** A drawing as an image URL: from the phone if it's kept, otherwise downloaded once and kept. Null: none yet. */
 export async function creatureArt(id: string, size: ArtSize): Promise<string | null> {
-  const list = await loadListing();
+  const inApp = packedArt(id, size);
+  if (inApp) return inApp;
+  let list = await loadListing();
+  // A creature the list hasn't got may have had its drawing put up since the phone last asked
+  // (the list is kept for a day): ask again, at most every few minutes.
+  if (list && !list.art[id] && Date.now() - list.at > RECHECK_MS && Date.now() - lastRecheck > RECHECK_MS) {
+    lastRecheck = Date.now();
+    list = await loadListing(true);
+  }
   const entry = list?.art[id];
   // Offline with no listing: whatever version this phone kept last. With a listing, a drawing
   // that's been taken off it is gone (back to the placeholder) until a new one goes up.
@@ -110,6 +135,8 @@ export async function creatureArt(id: string, size: ArtSize): Promise<string | n
 export function useCreatureArt(id: string | null, size: ArtSize): string | null {
   const [url, setUrl] = useState<string | null>(() => {
     if (!id) return null;
+    const inApp = packedArt(id, size);
+    if (inApp) return inApp;
     for (const [key, value] of shown) if (key.startsWith(`${id}:`) && key.endsWith(`:${size}`)) return value;
     return null;
   });
