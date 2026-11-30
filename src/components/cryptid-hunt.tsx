@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Cctv, Footprints, Hammer, Loader2, Newspaper, X } from "lucide-react";
+import { Backpack, BookOpen, Cctv, FlaskRound, Footprints, Hammer, Loader2, Newspaper, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -718,7 +718,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               Lv {level.level}
             </button>
             <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
-              <Glyph name="jar" emoji="🫙" size={20} /> Shelf
+              <FlaskRound className="size-4" /> Shelf
             </BadgeButton>
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Papers
