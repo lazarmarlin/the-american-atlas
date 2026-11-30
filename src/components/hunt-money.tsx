@@ -7,7 +7,8 @@ import type { PhotoOffers } from "@/lib/bounty";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { keepSlab, markPhotoSold } from "@/lib/hunt-photos";
 import type { PhotoCard } from "@/lib/bounty";
-import { CASH, filmText, KIT, KIT_KINDS, money, ROLL, type Price } from "@/lib/photo-market";
+import { CASH, COUNTER_FEE, COUNTER_MAX, filmText, KIT, KIT_KINDS, money, ROLL, type Price } from "@/lib/photo-market";
+import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
 
@@ -337,10 +338,69 @@ export function GradePhoto({ specimenId, clear }: { specimenId: string; clear: b
             <span>Express · an hour</span>
             <span>{money(card.expressFee)}</span>
           </button>
+          <PhotoCounter specimenId={specimenId} clear={clear} enhanced={card.enhanced} onDone={(c) => void show(c)} />
         </>
       )}
       {note ? <p className="text-center text-xs text-white/75">{note}</p> : null}
       {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
     </div>
+  );
+}
+
+/** A photo counter (drugstore, big-box store, camera shop): touch the photo up before it's graded. */
+function PhotoCounter({ specimenId, clear, enhanced, onDone }: { specimenId: string; clear: boolean; enhanced: number; onDone: (card: PhotoCard) => void }) {
+  const [counter, setCounter] = useState<{ name: string; usedToday: boolean } | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [fix, setFix] = useState<{ lat: number; lon: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const here = lastKnownFix() ?? (await readDeviceLocation().catch(() => null));
+      if (!here || !live) return live && setCounter(null);
+      setFix(here);
+      const { nearCounter } = await import("@/lib/bounty");
+      const c = await nearCounter({ data: { lat: here.lat, lon: here.lon } }).catch(() => null);
+      if (live) setCounter(c);
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+  async function go() {
+    if (!fix || busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { touchUp, photoCard } = await import("@/lib/bounty");
+      const r = await touchUp({ data: { id: specimenId, clear, lat: fix.lat, lon: fix.lon } });
+      void loadWallet();
+      setCounter((c) => (c ? { ...c, usedToday: true } : c));
+      setNote(r.maxed ? `${r.counter} did what they could. That's as good as it gets.` : `The tech at ${r.counter} ran it through the machine. It looks… a little better?`);
+      onDone(await photoCard({ data: { id: specimenId, clear } }));
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "The machine's down.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const done = enhanced > 0 ? <p className="text-center text-[11px] text-white/55">Touched up at a photo counter{enhanced >= COUNTER_MAX ? " (all it can take)" : ""}. Graded, it'll say Enhanced.</p> : null;
+  if (counter === undefined) return done;
+  if (!counter)
+    return (
+      <>
+        {done}
+        <p className="text-center text-[11px] text-white/55">Photo counters at drugstores, big-box stores and camera shops (Walmart, CVS, Walgreens, Target…) can touch a photo up before it's graded.</p>
+      </>
+    );
+  return (
+    <>
+      {done}
+      <button type="button" disabled={busy || counter.usedToday || enhanced >= COUNTER_MAX} onClick={() => void go()} className="flex items-center justify-between rounded-xl border border-white/40 px-4 py-2.5 text-sm font-semibold disabled:opacity-50">
+        <span className="truncate">{counter.usedToday ? `${counter.name}: done for today` : `Touch it up at ${counter.name}`}</span>
+        <span>{money(COUNTER_FEE)}</span>
+      </button>
+      {note ? <p className="text-center text-xs text-white/75">{note}</p> : null}
+    </>
   );
 }

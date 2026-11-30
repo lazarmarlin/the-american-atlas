@@ -257,3 +257,14 @@ export function gradeX(g: number) {
 
 /** Touched up at a photo counter: buyers knock some off. */
 export const ENHANCED_X = 0.8;
+
+// --- Photo counters: a drugstore, a big-box store or a camera shop with a photo
+// counter can touch a photo up a little (+2 to +5 hidden quality, $3), once per
+// counter a day, up to +10 a photo. Graded photos come out of the slab first.
+// Buyers see "Enhanced" on the slab and pay a bit less (ENHANCED_X).
+
+export const COUNTER_FEE = 3;
+export const COUNTER_MAX = 10;
+/** How close counts as at the counter: big stores have big parking lots. */
+export const COUNTER_FEET = 800;
+export const COUNTER_BRANDS = /walmart|target|costco|sam's club|meijer|kroger|kmart|rite aid|cvs|walgreens|duane reade|fred meyer|h-e-b|publix/i;

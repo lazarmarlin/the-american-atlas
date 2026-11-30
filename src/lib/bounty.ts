@@ -26,6 +26,10 @@ import {
   EXPRESS_X,
   GRADE_FEE,
   GRADE_MS,
+  COUNTER_BRANDS,
+  COUNTER_FEE,
+  COUNTER_FEET,
+  COUNTER_MAX,
   gradeFrom,
   gradeText,
   type KitKind,
@@ -518,4 +522,116 @@ export const devFinishGrading = createServerFn({ method: "POST" })
     const sql = await openSql();
     await sql`update cryptid_photos set grading_until = now() - interval '1 second' where specimen_id = ${data.id} and user_id = ${context.userId} and grading_until is not null`;
     return { ok: true as const };
+  });
+
+// --- Photo counters
+
+export type Counter = { id: string; name: string; feet: number };
+
+const counterCache = new Map<string, { at: number; list: { id: string; name: string; lat: number; lon: number }[] }>();
+
+/** Photo counters around a spot (OpenStreetMap, via Overpass on the server; kept an hour per ~1/4 mile). */
+async function countersNear(lat: number, lon: number) {
+  const key = `${Math.round(lat * 250)}:${Math.round(lon * 250)}`;
+  const kept = counterCache.get(key);
+  if (kept && Date.now() - kept.at < 3_600_000) return kept.list;
+  const { askOverpass } = await import("@/lib/spots.server");
+  const r = 400;
+  const q =
+    `[out:json][timeout:10];(` +
+    `nwr(around:${r},${lat},${lon})[shop=photo];` +
+    `nwr(around:${r},${lat},${lon})[amenity=pharmacy];` +
+    `nwr(around:${r},${lat},${lon})[shop=chemist];` +
+    `nwr(around:${r},${lat},${lon})[shop~"^(department_store|supermarket|wholesale|variety_store|general)$"][~"^(brand|name)$"~"Walmart|Target|Costco|Sam's Club|Meijer|Kroger|Kmart|Fred Meyer|H-E-B|Publix",i];` +
+    `);out center tags 20;`;
+  const found = (await askOverpass(q, "photo-counter", 9_000)) as { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[];
+  const list = found
+    .map((el) => {
+      const t = el.tags ?? {};
+      const at = el.lat != null ? { lat: el.lat, lon: el.lon! } : el.center;
+      const name = (t.name || t.brand || "").trim();
+      // A pharmacy or chemist only counts if it's one of the chains with a photo counter.
+      if (!at || !name) return null;
+      if ((t.amenity === "pharmacy" || t.shop === "chemist") && !COUNTER_BRANDS.test(`${t.brand ?? ""} ${name}`)) return null;
+      return { id: `osm:${el.type[0]}${el.id}`, name: name.slice(0, 60), lat: at.lat, lon: at.lon };
+    })
+    .filter((x): x is { id: string; name: string; lat: number; lon: number } => x !== null);
+  if (counterCache.size > 3000) counterCache.clear();
+  counterCache.set(key, { at: Date.now(), list });
+  return list;
+}
+
+function feetApart(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 2 * 20_902_231 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+async function counterAt(lat: number, lon: number): Promise<Counter | null> {
+  const list = await countersNear(lat, lon).catch(() => []);
+  const best = list.map((c) => ({ ...c, feet: feetApart(lat, lon, c.lat, c.lon) })).sort((a, b) => a.feet - b.feet)[0];
+  return best && best.feet <= COUNTER_FEET ? { id: best.id, name: best.name, feet: Math.round(best.feet) } : null;
+}
+
+const parseWhere = (input: unknown) => {
+  const row = (input ?? {}) as Record<string, unknown>;
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("Where are you?");
+  const id = String(row.id ?? "");
+  return { lat, lon, id: SPEC_RE.test(id) ? id : "", clear: row.clear === true };
+};
+
+/** The photo counter you're standing at, if any (and whether it's touched a photo up for you today). */
+export const nearCounter = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseWhere)
+  .handler(async ({ context, data }): Promise<(Counter & { usedToday: boolean }) | null> => {
+    const counter = await counterAt(data.lat, data.lon);
+    if (!counter) return null;
+    const sql = await openSql();
+    const used = await sql<{ ok: boolean }>`
+      select true as ok from photo_counter_visits where user_id = ${context.userId} and counter_id = ${counter.id} and day = ${marketDay()}
+    `;
+    return { ...counter, usedToday: Boolean(used[0]) };
+  });
+
+/** Have the counter touch a photo up: $3, +2 to +5 hidden quality (up to +10 a photo), once per counter a day. */
+export const touchUp = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(parseWhere)
+  .handler(async ({ context, data }): Promise<{ counter: string; cash: number; maxed: boolean }> => {
+    if (!data.id) throw new Error("Unknown catch");
+    const sql = await openSql();
+    const counter = await counterAt(data.lat, data.lon);
+    if (!counter) throw new Error("You're not at a photo counter.");
+    const card = await cardFor(sql, context.userId, data.id, data.clear);
+    if (card.sold) throw new Error("You sold that photo.");
+    if (card.readyAt) throw new Error("It's at the Bureau.");
+    if (card.grade != null) throw new Error("It's in a slab. Crack it open first.");
+    if (card.no) throw new Error("They won't touch that one.");
+    if (card.enhanced >= COUNTER_MAX) throw new Error("There's nothing more they can do for it.");
+    await walletRow(sql, context.userId);
+    const points = Math.min(COUNTER_MAX - card.enhanced, 2 + Math.floor(Math.random() * 4));
+    const rows = await sql<{ cash: number }>`
+      with seen as (
+        insert into photo_counter_visits (user_id, counter_id, day, specimen_id, points)
+        select ${context.userId}, ${counter.id}, ${marketDay()}, ${data.id}, ${points}
+        where exists (select 1 from hunt_wallet where user_id = ${context.userId} and cash >= ${COUNTER_FEE})
+        on conflict do nothing
+        returning counter_id
+      ), paid as (
+        update hunt_wallet set cash = cash - ${COUNTER_FEE} where user_id = ${context.userId} and exists (select 1 from seen) returning cash
+      ), done as (
+        update cryptid_photos set enhanced = enhanced + ${points} where specimen_id = ${data.id} and user_id = ${context.userId} and exists (select 1 from seen)
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${-COUNTER_FEE}, 'counter', ${`${counter.id}|${data.id}`} from seen
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) {
+      const w = await walletRow(sql, context.userId);
+      throw new Error(w.cash < COUNTER_FEE ? `It's ${COUNTER_FEE} Bounty Bucks.` : `${counter.name} already did one for you today. Try another counter, or tomorrow.`);
+    }
+    return { counter: counter.name, cash: Number(rows[0].cash), maxed: card.enhanced + points >= COUNTER_MAX };
   });
