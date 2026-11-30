@@ -327,7 +327,33 @@ const TEMPERS = ["Shy", "Curious", "Grumpy", "Playful", "Sleepy", "Bold"];
 const NICK_A = ["Old", "Big", "Little", "Mossy", "Muddy", "Crooked", "Midnight", "Lucky", "Grim", "Sweet"];
 const NICK_B = ["Pete", "Mae", "Hank", "Lou", "Gus", "Dot", "Earl", "June", "Buck", "Pearl"];
 
-/** Rolls a catch's traits (on the server, from a random number source). */
+/** The seed a catch's traits are rolled from: the same creature at the same spot in the same window
+ *  is the same individual (so the camera can show its size before the catch). */
+export function catchSeed(spotId: string, win: number, kind: string) {
+  return `${spotId}|${win}|${kind}`;
+}
+
+/** A repeatable random number source from a seed (0 ≤ n < 1). */
+export function seededRandom(seed: string): () => number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The size trait the creature will have (what the camera shows), or "" for a sacred figure. */
+export function sizeTraitFor(creature: Creature, seed: string | undefined): string {
+  if (!seed || creature.sacred) return "";
+  return rollTraits(seededRandom(seed)).traits.size;
+}
+
+/** Rolls a catch's traits (on the server, from a random number source; seeded, see catchSeed). */
 export function rollTraits(random: () => number): { traits: Traits; notable: Notable } {
   const pickWeighted = (list: [string, number][]) => {
     let r = random() * list.reduce((a, [, w]) => a + w, 0);
