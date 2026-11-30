@@ -726,8 +726,19 @@ async function labCatch(userId: string, kind: string, lat: number, lon: number, 
             ${lat}, ${lon}, ${windowOf(Date.now())}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb, true)
     returning *, (extract(epoch from caught_at) * 1000)::float8 as at
   `;
-  return rowToSpecimen(rows[0] as Record<string, unknown>);
+  const specimen = rowToSpecimen(rows[0] as Record<string, unknown>);
+  // The lab finds specimens much more often (lab jars: never on the real shelf).
+  if (!creatureById.get(kind)?.sacred && Math.random() < LAB_FIND) {
+    await addRelic(sql, userId, `${LAB_PREFIX}${kind}`);
+    return { ...specimen, found: kind };
+  }
+  return specimen;
 }
+
+/** The test app's lab: its specimens and charms are kept apart ("lab:<creature>"), shown only there, and never give real XP or powers on the server. */
+const LAB_PREFIX = "lab:";
+const LAB_FIND = 0.25;
+const realKind = (kind: string) => kind.replace(/^lab:/, "");
 
 /** A spot can be in a neighboring tile when you're near a tile's edge. */
 function huntTilesNearOk(data: { lat: number; lon: number; tile: string }) {
@@ -870,7 +881,7 @@ export const huntBoard = createServerFn({ method: "GET" })
 
 /** The charms someone's wearing (ready ones), by creature. */
 async function wornKinds(sql: Sql, userId: string): Promise<string[]> {
-  const rows = await sql<{ kind: string }>`select kind from cryptid_charms where user_id = ${userId} and worn and ready_at <= now()`;
+  const rows = await sql<{ kind: string }>`select kind from cryptid_charms where user_id = ${userId} and worn and ready_at <= now() and kind not like 'lab:%'`;
   return rows.map((r) => r.kind);
 }
 
@@ -903,11 +914,11 @@ export type Shelf = {
   level: number;
 };
 
-async function shelfFor(sql: Sql, userId: string): Promise<Shelf> {
+async function shelfFor(sql: Sql, userId: string, lab = false): Promise<Shelf> {
   const [relics, charms, info] = await Promise.all([
-    sql<{ kind: string; n: number; found: number }>`select kind, n, found from cryptid_relics where user_id = ${userId} and found > 0 order by kind`,
+    sql<{ kind: string; n: number; found: number }>`select kind, n, found from cryptid_relics where user_id = ${userId} and found > 0 and (${lab} or kind not like 'lab:%') order by kind`,
     sql<{ id: string; kind: string; ready: number; worn: boolean }>`
-      select id, kind, worn, (extract(epoch from ready_at) * 1000)::float8 as ready from cryptid_charms where user_id = ${userId} order by made_at
+      select id, kind, worn, (extract(epoch from ready_at) * 1000)::float8 as ready from cryptid_charms where user_id = ${userId} and (${lab} or kind not like 'lab:%') order by made_at
     `,
     userLevel(sql, userId),
   ]);
@@ -922,24 +933,41 @@ async function shelfFor(sql: Sql, userId: string): Promise<Shelf> {
 /** Your Shelf: the specimens you've found and the charms you've made. */
 export const huntShelf = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<Shelf> => shelfFor(await openSql(), context.userId));
+  .validator((input: unknown) => ({ lab: ((input ?? {}) as { lab?: unknown }).lab === true }))
+  .handler(async ({ context, data }): Promise<Shelf> => shelfFor(await openSql(), context.userId, data.lab));
+
+/** The test app's lab: find a specimen of any creature (a lab jar). */
+export const labSpecimen = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const kind = String((input as { kind?: unknown })?.kind ?? "");
+    if (!creatureById.has(kind) || creatureById.get(kind)?.sacred) throw new Error("Unknown creature");
+    return { kind };
+  })
+  .handler(async ({ context, data }): Promise<Shelf> => {
+    const sql = await openSql();
+    await addRelic(sql, context.userId, `${LAB_PREFIX}${data.kind}`);
+    return shelfFor(sql, context.userId, true);
+  });
 
 /** Make a charm from one of a creature's specimens (it takes a while, quicker as you level up). */
 export const craftCharm = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const kind = String((input as { kind?: unknown })?.kind ?? "");
-    if (!creatureById.has(kind)) throw new Error("Unknown specimen");
+    if (!creatureById.has(realKind(kind))) throw new Error("Unknown specimen");
     return { kind };
   })
   .handler(async ({ context, data }): Promise<Shelf> => {
     const sql = await openSql();
+    const lab = data.kind.startsWith(LAB_PREFIX);
     const took = await sql`update cryptid_relics set n = n - 1 where user_id = ${context.userId} and kind = ${data.kind} and n >= 1 returning n`;
     if (!took[0]) throw new Error("You don't have that specimen.");
     const info = await userLevel(sql, context.userId);
     const ms = Math.round(CHARM_MS * (1 - perksFor(info.level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose));
-    await sql`insert into cryptid_charms (id, user_id, kind, ready_at) values (${`ch-${crypto.randomUUID()}`}, ${context.userId}, ${data.kind}, now() + make_interval(secs => ${ms / 1000}))`;
-    return shelfFor(sql, context.userId);
+    // Lab charms are quick (it's for trying things out).
+    await sql`insert into cryptid_charms (id, user_id, kind, ready_at) values (${`ch-${crypto.randomUUID()}`}, ${context.userId}, ${data.kind}, now() + make_interval(secs => ${lab ? 10 : ms / 1000}))`;
+    return shelfFor(sql, context.userId, lab);
   });
 
 /** Put a charm on (if there's a free slot) or take it off. */
@@ -947,20 +975,21 @@ export const wearCharm = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    return { id: String(row.id ?? "").slice(0, 60), on: row.on === true };
+    return { id: String(row.id ?? "").slice(0, 60), on: row.on === true, lab: row.lab === true };
   })
   .handler(async ({ context, data }): Promise<Shelf> => {
     const sql = await openSql();
-    const charm = await sql<{ ready: boolean; worn: boolean }>`select ready_at <= now() as ready, worn from cryptid_charms where id = ${data.id} and user_id = ${context.userId}`;
+    const charm = await sql<{ ready: boolean; worn: boolean; kind: string }>`select ready_at <= now() as ready, worn, kind from cryptid_charms where id = ${data.id} and user_id = ${context.userId}`;
     if (!charm[0]) throw new Error("Unknown charm");
+    const lab = data.lab || charm[0].kind.startsWith(LAB_PREFIX);
     if (data.on) {
       if (!charm[0].ready) throw new Error("It isn't finished yet.");
-      const shelf = await shelfFor(sql, context.userId);
+      const shelf = await shelfFor(sql, context.userId, lab);
       const worn = shelf.charms.filter((c) => c.worn && c.id !== data.id).length;
       if (worn >= shelf.slots) throw new Error(`You can wear ${shelf.slots} ${shelf.slots === 1 ? "charm" : "charms"} at your level. Take one off first.`);
     }
     await sql`update cryptid_charms set worn = ${data.on} where id = ${data.id} and user_id = ${context.userId}`;
-    return shelfFor(sql, context.userId);
+    return shelfFor(sql, context.userId, lab);
   });
 
 /**
