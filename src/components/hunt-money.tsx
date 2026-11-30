@@ -16,8 +16,8 @@ import { NightRecordings } from "@/components/hunt-night";
 import * as caseFilesSync from "@/lib/case-files";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
-import { analystLine, credName, credX, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
-import type { CaseSlab, EconomyReport, LedgerLine } from "@/lib/bounty";
+import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
+import type { CaseSlab, EconomyReport, LedgerLine, Station } from "@/lib/bounty";
 import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
@@ -86,6 +86,7 @@ export function MoneyPanel() {
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
+      <StationButton />
       <Credibility />
       <CryptidIndex />
       <WantedBoard />
@@ -243,7 +244,7 @@ function Outfitters() {
   // Art drops in as public/hunt-glyphs/<name>.webp (scripts/make-glyphs.py); the emoji until then.
   const row = (item: string, emoji: string, name: string, what: string, have: string | null, can: boolean) => (
     <li key={item} className="flex items-center gap-3 px-3 py-2.5">
-      <Glyph name={item.startsWith("look:") ? "slab-label" : item.split(":")[1]} emoji={emoji} size={32} />
+      <Glyph name={item.startsWith("look:") ? "slab-label" : item.startsWith("station:") ? `station-${item.split(":")[1]}` : item.split(":")[1]} emoji={emoji} size={32} />
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-medium">{name}</span>
         <span className="block text-xs text-muted">{what}</span>
@@ -262,6 +263,10 @@ function Outfitters() {
         {KIT_KINDS.map((k) => {
           const owned = wallet.kit.includes(k);
           return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
+        })}
+        {STATION_KINDS.filter((st) => STATIONS[st].price).map((st) => {
+          const owned = wallet.stations.includes(st);
+          return row(`station:${st}`, STATIONS[st].emoji, `${STATIONS[st].name} field station`, "A home base for your display case and trophies. Friends can visit.", owned ? "You have one" : null, !owned);
         })}
         {SLAB_KINDS.filter((l) => SLAB_LOOKS[l].price).map((l) => {
           const owned = wallet.looks.includes(l);
@@ -1328,5 +1333,111 @@ function DailyToggle() {
         className="size-5 accent-[var(--color-accent)]"
       />
     </label>
+  );
+}
+
+// --- Field station
+
+function StationButton() {
+  const wallet = useWallet((s) => s.wallet);
+  const [open, setOpen] = useState(false);
+  if (!wallet) return null;
+  const look = STATIONS[wallet.station];
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-3 rounded-card border border-line p-3 text-left text-white" style={{ background: look.bg }}>
+        <Glyph name={`station-${wallet.station}`} emoji={look.emoji} size={40} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-serif text-lg">Your field station</span>
+          <span className="block text-xs text-white/70">{look.name} · display case, plaques and trophies. Friends can visit.</span>
+        </span>
+        <span aria-hidden>›</span>
+      </button>
+      {open ? <FieldStation friendId="" onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/** A field station: yours (pick its look) or a friend's (visiting). */
+export function FieldStation({ friendId, onClose }: { friendId: string; onClose: () => void }) {
+  const [st, setSt] = useState<Station | null>(null);
+  const wallet = useWallet((s) => s.wallet);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ fieldStation }) => fieldStation({ data: { friendId } }))
+      .then((r) => live && setSt(r))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [friendId, wallet?.station]);
+  const look = STATIONS[st?.look ?? "tent"];
+  const t = st?.trophies;
+  return createPortal(
+    <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-y-auto text-white" style={{ background: look.bg }}>
+      <div className="safe-top flex items-center gap-3 px-4 py-3">
+        <p className="min-w-0 flex-1 truncate text-sm text-white/70">{friendId ? "Visiting" : "Your field station"}</p>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
+          <X className="size-5" />
+        </button>
+      </div>
+      {!st ? (
+        <p className="px-5 text-sm text-white/70">Unlocking the door…</p>
+      ) : (
+        <div className="px-5 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+          <div className="grid justify-items-center text-center">
+            <Glyph name={`station-${st.look}`} emoji={look.emoji} size={120} />
+            <h2 className="mt-2 font-serif text-3xl">{st.name}'s {look.name.toLowerCase()}</h2>
+            <p className="text-sm text-white/70">
+              {credName(st.cred)} cryptozoologist · credibility {st.cred}
+            </p>
+          </div>
+          {t ? (
+            <ul className="mt-5 grid grid-cols-3 gap-2 text-center">
+              {(
+                [
+                  ["Catches", t.catches],
+                  ["Kinds", t.kinds],
+                  ["Legendaries", t.legends],
+                  ["Group hunts", t.groups],
+                  ["Cases closed", t.cases],
+                  ["Best grade", t.bestGrade ?? "–"],
+                ] as [string, number | string][]
+              ).map(([label, n]) => (
+                <li key={label} className="rounded-lg bg-white/10 px-2 py-2">
+                  <p className="font-serif text-2xl">{n}</p>
+                  <p className="text-[11px] text-white/70">{label}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="mt-2">
+            <DisplayCase friendId={friendId} name={friendId ? st.name.split(" ")[0] || st.name : "Your"} />
+            {t && t.recordings ? <p className="mt-3 text-xs text-white/70">📼 {t.recordings} night {t.recordings === 1 ? "recording" : "recordings"} with something on the tape.</p> : null}
+          </div>
+          {!friendId && wallet ? (
+            <div className="mt-4">
+              <p className="text-xs font-semibold tracking-wide text-white/70 uppercase">The look</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {wallet.stations.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={wallet.station === k}
+                    onClick={() => void import("@/lib/bounty").then(({ setStation }) => setStation({ data: { station: k } })).then((w) => useWallet.getState().set(w)).catch(() => {})}
+                    className={"rounded-full border px-3 py-1.5 text-sm " + (wallet.station === k ? "border-white bg-white/20" : "border-white/30")}
+                  >
+                    {STATIONS[k].emoji} {STATIONS[k].name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (Money tab).</p>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>,
+    document.body,
   );
 }

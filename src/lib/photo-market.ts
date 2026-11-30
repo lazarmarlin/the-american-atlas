@@ -417,3 +417,16 @@ export function recordingPrice(c: Creature | null, quality: number, at = Date.no
   if (!c) return 1;
   return Math.max(1, Math.round(BASE[c.tier] * 2 * (0.5 + quality / 100) * dailySwing(`${c.id}|audio`, marketDay(at))));
 }
+
+// --- Field stations: your home base (display case, plaques, trophies), in the look you've
+// bought. Friends can visit.
+
+export type StationLook = "tent" | "cabin" | "airstream" | "lookout" | "lighthouse";
+export const STATIONS: Record<StationLook, { name: string; emoji: string; price: number; bg: string }> = {
+  tent: { name: "Pup tent", emoji: "⛺", price: 0, bg: "linear-gradient(180deg,#1d2a22,#121815)" },
+  cabin: { name: "Log cabin", emoji: "🛖", price: 80, bg: "linear-gradient(180deg,#3a2718,#1a120b)" },
+  airstream: { name: "Airstream", emoji: "🚐", price: 120, bg: "linear-gradient(180deg,#3b4048,#191c20)" },
+  lookout: { name: "Fire lookout", emoji: "🗼", price: 200, bg: "linear-gradient(180deg,#2d3b4d,#141b24)" },
+  lighthouse: { name: "Lighthouse", emoji: "🏠", price: 300, bg: "linear-gradient(180deg,#24364a,#0d1620)" },
+};
+export const STATION_KINDS = Object.keys(STATIONS) as StationLook[];

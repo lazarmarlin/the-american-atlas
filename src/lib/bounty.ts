@@ -41,6 +41,9 @@ import {
   gradeText,
   SLAB_LOOKS,
   SLAB_KINDS,
+  STATIONS,
+  STATION_KINDS,
+  type StationLook,
   type SlabLook,
   type KitKind,
   type Price,
@@ -85,6 +88,9 @@ export type Wallet = {
   slabLook: SlabLook;
   /** Your credibility, 0-100 (photo-market.ts credX: what buyers pay you). */
   cred: number;
+  /** Field station looks you own, and the one you use. */
+  stations: StationLook[];
+  station: StationLook;
 };
 
 // --- Speed limits and the hunter level, cached
@@ -149,11 +155,12 @@ async function walletRow(sql: Sql, userId: string) {
     insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, ${START_ROLLS * ROLL})
     on conflict (user_id) do nothing
   `;
-  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number }>`
-    select cash, film, coupon_at, slab_look, cred from hunt_wallet where user_id = ${userId}
+  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number; station: string | null }>`
+    select cash, film, coupon_at, slab_look, cred, station from hunt_wallet where user_id = ${userId}
   `;
+  const st = rows[0]?.station;
   const look = rows[0]?.slab_look;
-  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50) };
+  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50), station: (st && st in STATIONS ? st : "tent") as StationLook };
 }
 
 async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
@@ -164,15 +171,18 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   `;
   const last = ms(paper[0]?.at);
   const bag = await sql<{ item: string; n: number }>`
-    select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%' or item like 'look:%') and n > 0
+    select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%' or item like 'look:%' or item like 'station:%') and n > 0
   `;
   const cap = await gearCapFor(sql, userId);
   const prices: Record<string, number> = {};
   for (const k of KIT_KINDS) prices[`kit:${k}`] = storePrice(KIT[k].price, k, day);
   for (const g of GEAR_KINDS) prices[`gear:${g}`] = storePrice(GEAR_PRICE[g] ?? 5, g, day);
   for (const l of SLAB_KINDS) if (SLAB_LOOKS[l].price) prices[`look:${l}`] = SLAB_LOOKS[l].price;
+  for (const st of STATION_KINDS) if (STATIONS[st].price) prices[`station:${st}`] = STATIONS[st].price;
   return {
     cred: w.cred,
+    stations: ["tent", ...bag.filter((b) => b.item.startsWith("station:")).map((b) => b.item.slice(8) as StationLook)],
+    station: w.station,
     looks: ["red", ...bag.filter((b) => b.item.startsWith("look:")).map((b) => b.item.slice(5) as SlabLook)],
     slabLook: w.slabLook,
     kit: bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4) as KitKind),
@@ -553,6 +563,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
 
 const KIT_RE = /^kit:(tripod|telephoto|rain-cover|cam-housing|costume|mic)$/;
 const LOOK_RE = /^look:(black|gold|holo)$/;
+const STATION_RE = /^station:(cabin|airstream|lookout|lighthouse)$/;
 const GEAR_RE = /^gear:([a-z-]{3,20})$/;
 
 /** Buy a piece of kit (one of each) or a piece of bag gear (up to what fits), at today's price. */
@@ -561,7 +572,7 @@ export const buyItem = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const item = String((input as { item?: unknown } | null)?.item ?? "");
     const gear = GEAR_RE.exec(item)?.[1];
-    if (!KIT_RE.test(item) && !LOOK_RE.test(item) && !(gear && GEAR_KINDS.includes(gear as GearKind))) throw new Error("They don't sell that.");
+    if (!KIT_RE.test(item) && !LOOK_RE.test(item) && !STATION_RE.test(item) && !(gear && GEAR_KINDS.includes(gear as GearKind))) throw new Error("They don't sell that.");
     return item;
   })
   .handler(async ({ context, data: item }): Promise<Wallet> => {
@@ -571,7 +582,7 @@ export const buyItem = createServerFn({ method: "POST" })
     const price = before.prices[item];
     if (!price) throw new Error("They don't sell that.");
     const cap = item.startsWith("gear:") ? await gearCapFor(sql, context.userId, true) : 1;
-    const name = item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : item.startsWith("look:") ? `${SLAB_LOOKS[item.slice(5) as SlabLook].name} slab label` : GEAR_NAMES[item.slice(5) as GearKind];
+    const name = item.startsWith("station:") ? STATIONS[item.slice(8) as StationLook].name : item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : item.startsWith("look:") ? `${SLAB_LOOKS[item.slice(5) as SlabLook].name} slab label` : GEAR_NAMES[item.slice(5) as GearKind];
     const rows = await sql<{ cash: number }>`
       with paid as (
         update hunt_wallet set cash = cash - ${price}
@@ -1375,4 +1386,68 @@ export const closedCases = createServerFn({ method: "POST" })
     }
     const rows = await sql<{ kind: string; closed_at: unknown }>`select kind, closed_at from case_files where user_id = ${who} order by closed_at desc`;
     return rows.map((r) => ({ kind: r.kind, at: ms(r.closed_at) ?? 0 }));
+  });
+
+// --- Field stations
+
+export const setStation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const st = String((input as { station?: unknown } | null)?.station ?? "");
+    if (!(st in STATIONS)) throw new Error("Unknown station");
+    return st as StationLook;
+  })
+  .handler(async ({ context, data: st }): Promise<Wallet> => {
+    const sql = await openSql();
+    await guard(sql, context.userId, "look");
+    const w = await walletFor(sql, context.userId);
+    if (!w.stations.includes(st)) throw new Error("Buy that one first.");
+    await sql`update hunt_wallet set station = ${st} where user_id = ${context.userId}`;
+    return walletFor(sql, context.userId);
+  });
+
+export type Station = {
+  name: string;
+  look: StationLook;
+  cred: number;
+  trophies: { catches: number; kinds: number; legends: number; groups: number; cases: number; bestGrade: number | null; recordings: number };
+};
+
+/** A field station: yours (no friendId) or a friend's. */
+export const fieldStation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { friendId?: unknown } | null)?.friendId ?? "");
+    return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : "";
+  })
+  .handler(async ({ context, data: friendId }): Promise<Station> => {
+    const sql = await openSql();
+    const who = friendId || context.userId;
+    if (friendId) {
+      const ok = await sql<{ ok: boolean }>`select true as ok from friendships where user_id = ${context.userId} and friend_id = ${friendId}`;
+      if (!ok[0]) throw new Error("Unknown friend");
+    }
+    const [w, catches, cases, best, recs] = await Promise.all([
+      sql<{ station: string | null; cred: number }>`select station, cred from hunt_wallet where user_id = ${who}`,
+      sql<{ kind: string; form: string }>`select kind, form from cryptid_specimens where user_id = ${who} and not test`,
+      sql<{ n: number }>`select count(*)::int as n from case_files where user_id = ${who}`,
+      sql<{ g: number | null }>`select max(grade) as g from cryptid_photos where user_id = ${who} and grade > 0 and grading_until <= now()`,
+      sql<{ n: number }>`select count(*)::int as n from hunt_recordings where user_id = ${who} and kind is not null`,
+    ]);
+    const st = w[0]?.station;
+    const kinds = new Set(catches.map((c) => c.kind));
+    return {
+      name: await nameOf(sql, who),
+      look: (st && st in STATIONS ? st : "tent") as StationLook,
+      cred: Number(w[0]?.cred ?? 50),
+      trophies: {
+        catches: catches.length,
+        kinds: kinds.size,
+        legends: [...kinds].filter((k) => creatureById.get(k)?.tier === "legendary").length,
+        groups: catches.filter((c) => c.form === "group").length,
+        cases: Number(cases[0]?.n ?? 0),
+        bestGrade: best[0]?.g == null ? null : Number(best[0].g),
+        recordings: Number(recs[0]?.n ?? 0),
+      },
+    };
   });
