@@ -129,6 +129,7 @@ export function MoneyPanel() {
       <Outfitters />
       <BadLuck />
       <MoneyHistory />
+      <DailyToggle />
       <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </section>
@@ -1292,4 +1293,35 @@ function useShelfLite() {
     };
   }, []);
   return relics;
+}
+
+/** The daily heads-up, on or off. */
+function DailyToggle() {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    void import("@/lib/hunt-daily").then(({ dailyOn }) => setOn(dailyOn()));
+  }, []);
+  return (
+    <label className="flex items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">Daily heads-up</span>
+        <span className="block text-xs text-muted">One notification in the early evening when the sky, the weather or the market has something for you.</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setOn(next);
+          void import("@/lib/hunt-daily").then(({ setDaily }) => setDaily(next));
+          try {
+            localStorage.removeItem("hunt-daily-at");
+          } catch {
+            /* fine */
+          }
+        }}
+        className="size-5 accent-[var(--color-accent)]"
+      />
+    </label>
+  );
 }

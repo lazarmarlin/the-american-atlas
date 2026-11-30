@@ -366,6 +366,18 @@ export function CryptidHunt({
   useEffect(() => {
     void loadWallet();
   }, []);
+  // The daily heads-up (hunt-daily.ts): the next evenings, rescheduled at most every 6 hours.
+  useEffect(() => {
+    if (!fix || !huntStateOf) return;
+    try {
+      if (Date.now() - Number(localStorage.getItem("hunt-daily-at") ?? 0) < 6 * 3_600_000) return;
+      localStorage.setItem("hunt-daily-at", String(Date.now()));
+    } catch {
+      /* no storage: schedule anyway */
+    }
+    void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(fix), huntStateOf]);
   useEffect(() => {
     if (!fix || !huntStateOf) return;
     const latest = [...(issues ?? [])].filter((i) => i.at <= Date.now()).sort((a, b) => b.at - a.at)[0];
