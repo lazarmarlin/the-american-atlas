@@ -25,15 +25,21 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
 import com.google.ar.core.Plane
+import com.google.ar.core.Pose
 import com.google.ar.core.TrackingState
 import io.github.sceneview.ar.ARSceneView
 import io.github.sceneview.ar.node.AnchorNode
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Scale
 import io.github.sceneview.math.Size
 import io.github.sceneview.node.ImageNode
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.hypot
 
 /**
@@ -58,6 +64,22 @@ class RealArPlugin : Plugin() {
     private var lastView = 0L
     private var lastReport: Pair<Boolean, Int>? = null
     private var restoreColor = Color.BLACK
+
+    // Where it's going (in the anchor's own frame, meters) and how fast, and how far "up" it is
+    // (1 standing, 0 ducked out of sight).
+    private var atX = 0f
+    private var atZ = 0f
+    private var fromX = 0f
+    private var fromZ = 0f
+    private var toX = 0f
+    private var toZ = 0f
+    private var moveStart = 0L
+    private var moveMs = 0L
+    private var shown = 1f
+    private var shownTo = 1f
+    private var shownPerMs = 0f
+    private var stepPhase = 0f
+    private var lastTick = 0L
 
     // The trail-cam blur: the camera view copied small a few times a second and stretched back
     // over it (the page can't see the camera picture to blur it itself).
@@ -145,6 +167,7 @@ class RealArPlugin : Plugin() {
                             floorFound = found
                             notifyListeners("floor", JSObject().put("found", found))
                         }
+                        animate()
                         // Turn the cutout to face you (about the up axis only, so it stays standing).
                         val node = cutout
                         if (node != null) {
@@ -159,7 +182,7 @@ class RealArPlugin : Plugin() {
                             lastView = now
                             val seen = seenNow(this)
                             if (seen != null) {
-                                val report = Pair(seen.getBoolean("inView"), Math.round(seen.getDouble("dist") * 2).toInt())
+                                val report = Pair(seen.getBoolean("inView"), Math.round(seen.getDouble("dist") * 2).toInt() * 1000 + Math.round(seen.getDouble("bearing") / 30).toInt())
                                 if (report != lastReport) {
                                     lastReport = report
                                     notifyListeners("view", seen)
@@ -241,12 +264,121 @@ class RealArPlugin : Plugin() {
                 anchor = node
                 cutout = image
                 lastReport = null
+                atX = 0f; atZ = 0f; toX = 0f; toZ = 0f; moveMs = 0L
+                shown = 1f; shownTo = 1f
                 view.planeRenderer.isVisible = false
                 call.resolve(JSObject().put("placed", true).put("dist", hit.distance.toDouble()))
             } catch (e: Throwable) {
                 call.reject("Couldn't place it: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Send it somewhere on the ground: `bearing` degrees from where you're facing (right is +),
+     * `dist` meters from you, over `seconds` (0: there at once). Only onto ground ARCore has found
+     * (it comes in closer if the spot isn't; doesn't move if nowhere fits).
+     */
+    @PluginMethod
+    fun moveTo(call: PluginCall) {
+        val bearing = call.getFloat("bearing") ?: 0f
+        val dist = call.getFloat("dist") ?: 4f
+        val seconds = call.getFloat("seconds") ?: 1f
+        activity.runOnUiThread {
+            val view = sceneView
+            val a = anchor
+            val frame = view?.frame
+            if (view == null || a == null || frame == null || frame.camera.trackingState != TrackingState.TRACKING) {
+                call.resolve(JSObject().put("moved", false))
+                return@runOnUiThread
+            }
+            val cp = frame.camera.pose
+            val (fx, fz) = flat(cp.zAxis.let { floatArrayOf(-it[0], -it[1], -it[2]) })
+            val (rx, rz) = flat(cp.xAxis)
+            val rad = Math.toRadians(bearing.toDouble())
+            val dx = (fx * cos(rad) + rx * sin(rad)).toFloat()
+            val dz = (fz * cos(rad) + rz * sin(rad)).toFloat()
+            val ground = a.anchor.pose.ty()
+            val planes = view.session?.getAllTrackables(Plane::class.java)?.filter {
+                it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.trackingState == TrackingState.TRACKING && abs(it.centerPose.ty() - ground) < 0.35f
+            } ?: emptyList()
+            var d = dist
+            var spot: FloatArray? = null
+            while (d >= 1.5f) {
+                val world = floatArrayOf(cp.tx() + dx * d, ground, cp.tz() + dz * d)
+                val p = Pose.makeTranslation(world[0], world[1], world[2])
+                if (planes.any { it.isPoseInPolygon(p) }) {
+                    spot = world
+                    break
+                }
+                d *= 0.8f
+            }
+            if (spot == null) {
+                call.resolve(JSObject().put("moved", false))
+                return@runOnUiThread
+            }
+            val local = a.anchor.pose.inverse().transformPoint(spot)
+            fromX = atX
+            fromZ = atZ
+            toX = local[0]
+            toZ = local[2]
+            moveStart = System.currentTimeMillis()
+            moveMs = (seconds * 1000).toLong().coerceAtLeast(0)
+            if (moveMs == 0L) {
+                atX = toX
+                atZ = toZ
+            }
+            call.resolve(JSObject().put("moved", true).put("dist", d.toDouble()))
+        }
+    }
+
+    /** Duck out of sight (`up` false) or come back up, over `seconds`. */
+    @PluginMethod
+    fun duck(call: PluginCall) {
+        val up = call.getBoolean("up") ?: false
+        val seconds = (call.getFloat("seconds") ?: 0.35f).coerceAtLeast(0.05f)
+        activity.runOnUiThread {
+            shownTo = if (up) 1f else 0f
+            shownPerMs = 1f / (seconds * 1000f)
+            call.resolve()
+        }
+    }
+
+    /** The horizontal part of a direction, made unit length. */
+    private fun flat(v: FloatArray): Pair<Float, Float> {
+        val l = sqrt(v[0] * v[0] + v[2] * v[2]).coerceAtLeast(1e-4f)
+        return Pair(v[0] / l, v[2] / l)
+    }
+
+    /** Each frame: walk it toward where it's going (with a little step bob), and duck or rise. */
+    private fun animate() {
+        val node = cutout ?: return
+        val now = System.currentTimeMillis()
+        val dt = if (lastTick == 0L) 16L else (now - lastTick).coerceIn(0, 100)
+        lastTick = now
+        var bob = 0f
+        if (moveMs > 0L) {
+            val k = ((now - moveStart).toFloat() / moveMs).coerceIn(0f, 1f)
+            val e = k * k * (3 - 2 * k)
+            atX = fromX + (toX - fromX) * e
+            atZ = fromZ + (toZ - fromZ) * e
+            val legs = sqrt((toX - fromX) * (toX - fromX) + (toZ - fromZ) * (toZ - fromZ))
+            if (k < 1f && legs > 0.05f && upM == 0f) {
+                // Steps: faster legs for a dash.
+                stepPhase += dt * (legs / (moveMs / 1000f)).coerceIn(0.8f, 6f) * 0.012f
+                bob = abs(sin(stepPhase * Math.PI.toFloat())) * tallM * 0.025f
+            }
+            if (k >= 1f) moveMs = 0L
+        }
+        if (shown != shownTo) {
+            val step = shownPerMs * dt
+            shown = if (shown < shownTo) (shown + step).coerceAtMost(shownTo) else (shown - step).coerceAtLeast(shownTo)
+        }
+        // Floating ones fade in and out to a point; ones on the ground sink down out of sight.
+        val sh = shown.coerceAtLeast(0.001f)
+        node.scale = if (upM > 0f) Scale(sh, sh, sh) else Scale(1f, sh, 1f)
+        val drift = if (upM > 0f) sin(now / 700.0).toFloat() * 0.06f else 0f
+        node.position = Position(atX, bob + drift, atZ)
     }
 
     /** Take the photo: the camera picture with the creature in it, as a JPEG, and whether it was in the frame. */
@@ -417,20 +549,28 @@ class RealArPlugin : Plugin() {
         val a = anchor ?: return null
         val frame = view.frame ?: return null
         val cam = frame.camera
-        if (cam.trackingState != TrackingState.TRACKING) return JSObject().put("inView", false).put("dist", -1.0)
-        val pose = a.anchor.pose
+        if (cam.trackingState != TrackingState.TRACKING) return JSObject().put("inView", false).put("dist", -1.0).put("bearing", 0.0)
+        val at = cutout?.worldPosition
+        val px = at?.x ?: a.anchor.pose.tx()
+        val py = at?.y ?: a.anchor.pose.ty()
+        val pz = at?.z ?: a.anchor.pose.tz()
         val proj = FloatArray(16)
         val viewM = FloatArray(16)
         val both = FloatArray(16)
         cam.getProjectionMatrix(proj, 0, 0.1f, 200f)
         cam.getViewMatrix(viewM, 0)
         Matrix.multiplyMM(both, 0, proj, 0, viewM, 0)
-        val p = floatArrayOf(pose.tx(), pose.ty() + upM + tallM / 2f, pose.tz(), 1f)
+        val p = floatArrayOf(px, py + (upM + tallM / 2f) * shown, pz, 1f)
         val clip = FloatArray(4)
         Matrix.multiplyMV(clip, 0, both, 0, p, 0)
-        val inView = clip[3] > 0f && Math.abs(clip[0] / clip[3]) < 0.88f && Math.abs(clip[1] / clip[3]) < 0.95f
+        val inView = shown > 0.35f && clip[3] > 0f && Math.abs(clip[0] / clip[3]) < 0.88f && Math.abs(clip[1] / clip[3]) < 0.95f
         val cp = cam.pose
-        val dist = hypot((cp.tx() - pose.tx()).toDouble(), (cp.tz() - pose.tz()).toDouble())
-        return JSObject().put("inView", inView).put("dist", dist)
+        val vx = px - cp.tx()
+        val vz = pz - cp.tz()
+        val dist = hypot(vx.toDouble(), vz.toDouble())
+        val (fx, fz) = flat(cp.zAxis.let { floatArrayOf(-it[0], -it[1], -it[2]) })
+        val (rx, rz) = flat(cp.xAxis)
+        val bearing = Math.toDegrees(atan2((vx * rx + vz * rz).toDouble(), (vx * fx + vz * fz).toDouble()))
+        return JSObject().put("inView", inView).put("dist", dist).put("bearing", bearing).put("shown", shown > 0.35f)
     }
 }

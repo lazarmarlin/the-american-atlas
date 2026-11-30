@@ -22,19 +22,11 @@ import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
-import { sizeOf, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
+import { movesFor, sizeOf, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
 import { prefersRealAr, realArAvailable, setPrefersRealAr } from "@/lib/real-ar";
 import { RealArCamera } from "@/components/real-ar-camera";
 
 // --- How it moves.
-
-type Moves = "still" | "drift" | "dash" | "peek";
-function movesFor(creature: Creature): Moves {
-  let h = 0;
-  for (const ch of creature.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const kinds: Moves[] = creature.tier === "legendary" ? ["dash", "peek"] : ["still", "drift", "dash", "peek"];
-  return kinds[h % kinds.length]!;
-}
 
 /** What the long side of a phone camera's picture takes in, in degrees (roughly). */
 const LONG_FOV = 66;

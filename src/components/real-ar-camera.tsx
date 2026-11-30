@@ -10,7 +10,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import { allowCamera } from "@/lib/mic";
@@ -20,7 +20,7 @@ import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
 import { RealAr, trackingNote } from "@/lib/real-ar";
 import { sizeTraitFor } from "@/lib/cryptids";
-import { sizeOf, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
+import { movesFor, shiftClarity, sizeOf, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
 import type { CameraProps } from "@/components/cryptid-camera";
 
 /** How wide the live picture is drawn (pixels) before it's stretched back: much rougher than the tilt camera. */
@@ -54,7 +54,14 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
   const gadgets = useGadgets();
   const [stage, setStage] = useState<"starting" | "looking" | "placed">("starting");
   const [floor, setFloor] = useState(false);
-  const [seen, setSeen] = useState<{ inView: boolean; dist: number } | null>(null);
+  const [seen, setSeen] = useState<{ inView: boolean; dist: number; bearing?: number } | null>(null);
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  /** How good a moment it is for a clear shot (shifts each time it moves, like the tilt camera). */
+  const clarity = useRef(0.7 + Math.random() * 0.6);
+  /** It just moved off somewhere (shows which way). */
+  const [wentOff, setWentOff] = useState(0);
+  const [backedOff, setBackedOff] = useState(0);
   const [lost, setLost] = useState<string | null>(null);
   const [allShots] = useState(() => SHOTS + wornEffects().shots);
   const [shots, setShots] = useState(allShots);
@@ -153,6 +160,81 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
     return () => window.clearInterval(t);
   }, [stage, floor]);
 
+  // How it moves once it's out there: its own way (still, drifts, dashes, peeks), each move a new
+  // moment for a clear shot; and too close, it backs off.
+  useEffect(() => {
+    if (stage !== "placed") return;
+    const style = movesFor(creature);
+    const steady = wornEffects().steady;
+    let busyUntil = Date.now() + 2500;
+    let nextAt = Date.now() + 3000;
+    let peekUp = true;
+    let alive = true;
+    const at = () => seenRef.current;
+    const go = async (bearing: number, dist: number, seconds: number) => {
+      const r = await RealAr.moveTo({ bearing, dist: Math.max(1.8, Math.min(12, dist)), seconds }).catch(() => ({ moved: false }));
+      if (r.moved) {
+        busyUntil = Date.now() + seconds * 1000 + 200;
+        clarity.current = shiftClarity(clarity.current);
+      }
+      return r.moved;
+    };
+    const side = () => (Math.random() < 0.5 ? -1 : 1);
+    const t = window.setInterval(() => {
+      const s = at();
+      const now = Date.now();
+      if (!alive || !s || s.dist <= 0 || now < busyUntil) return;
+      const b = s.bearing ?? 0;
+      // Too close: it backs away, and sometimes ducks off somewhere else after.
+      if (s.dist < 1.5) {
+        setBackedOff(now);
+        void go(b, 6 + Math.random() * 2, 1.3).then(async (moved) => {
+          if (!moved || Math.random() < 0.5) return;
+          await new Promise((r) => window.setTimeout(r, 1400));
+          if (!alive) return;
+          await RealAr.duck({ up: false, seconds: 0.3 });
+          await new Promise((r) => window.setTimeout(r, 900));
+          if (!alive) return;
+          await go(b + side() * (30 + Math.random() * 60), 4 + Math.random() * 4, 0);
+          await RealAr.duck({ up: true, seconds: 0.4 });
+          setWentOff(Date.now());
+        });
+        return;
+      }
+      if (now < nextAt) return;
+      if (style === "still") {
+        // A shuffle where it stands.
+        void go(b + (Math.random() - 0.5) * 6, s.dist + (Math.random() - 0.5) * 0.6, 1.6);
+        nextAt = now + 8000 + Math.random() * 6000;
+      } else if (style === "drift") {
+        void go(b + side() * (5 + Math.random() * 12), s.dist + (Math.random() - 0.5) * 1.4, 3.5 + Math.random() * 1.5);
+        nextAt = now + 5000 + Math.random() * 3000;
+      } else if (style === "dash") {
+        nextAt = now + 1000;
+        if (Math.random() < 0.12 * (1 - steady)) {
+          void go(b + side() * (40 + Math.random() * 110), 3.5 + Math.random() * 4.5, 0.8 + Math.random() * 0.4).then((moved) => moved && setWentOff(Date.now()));
+        }
+      } else {
+        // Peeks: up a while, ducks down, comes up again a little way off.
+        if (peekUp) {
+          void RealAr.duck({ up: false, seconds: 0.35 });
+          busyUntil = now + 1200 + Math.random() * 900;
+          nextAt = busyUntil;
+          peekUp = false;
+        } else {
+          void go(b + side() * (12 + Math.random() * 40), s.dist + (Math.random() - 0.5) * 2, 0).then(() => RealAr.duck({ up: true, seconds: 0.45 }));
+          busyUntil = now + 600;
+          nextAt = now + 2500 + Math.random() * 2500;
+          peekUp = true;
+        }
+      }
+    }, 250);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [stage, creature]);
+
   // The grain over the live picture, and the clock.
   useEffect(() => {
     const c = grain.current;
@@ -242,7 +324,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       } else setNote(stage !== "placed" ? "Nothing yet. Find the ground first." : "Just trees. It's not in the frame.");
       return;
     }
-    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), 1);
+    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), clarity.current);
     setDeveloping(true);
     setNote(null);
     const photo = { url: await develop(shot.image, clear), clear, odds, at: Date.now() };
@@ -261,9 +343,15 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
         ? floor
           ? "Found the ground. Keep it pointed ahead…"
           : "Point at the ground ahead and sweep slowly"
-        : seen && !seen.inView
-          ? "It's out there. Look around."
-          : null);
+        : Date.now() - backedOff < 2500
+          ? "Too close! It backed off."
+          : seen && !seen.inView
+            ? Date.now() - wentOff < 4000
+              ? "Something moved…"
+              : "It's out there. Look around."
+            : null);
+  // Which way to look, when it's off the screen.
+  const arrow = stage === "placed" && seen && !seen.inView && seen.bearing != null && Math.abs(seen.bearing) > 12 ? (seen.bearing < 0 ? "left" : "right") : null;
 
   return createPortal(
     <div role="dialog" aria-label="Cryptid camera" className="real-ar-layer fixed inset-0 z-[72] touch-none text-white select-none">
@@ -297,6 +385,11 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
         </button>
       </div>
 
+      {arrow ? (
+        <div className={"pointer-events-none absolute top-1/2 -translate-y-1/2 animate-pulse text-white/85 " + (arrow === "left" ? "left-1" : "right-1")} aria-label={`Look ${arrow}`}>
+          {arrow === "left" ? <ChevronLeft className="size-14 drop-shadow" /> : <ChevronRight className="size-14 drop-shadow" />}
+        </div>
+      ) : null}
       {tip ? <p className="pointer-events-none absolute inset-x-6 top-[40%] text-center font-mono text-sm text-white/90 [text-shadow:0_1px_3px_#000]">{tip}</p> : null}
 
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 pb-[calc(env(safe-area-inset-bottom)+28px)]">

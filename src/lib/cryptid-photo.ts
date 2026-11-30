@@ -56,10 +56,10 @@ const CREATURE_M: Record<string, [number, number?]> = {
   "white-river-monster": [2.5], "altamaha-ha": [1.8], "gloucester-sea-serpent": [3.0], cadborosaurus: [2.6], "the-interstate-wyrm": [3.5],
   "colossal-claude": [2.8], "bear-lake-monster": [2.5], "flathead-lake-monster": [2.5], "crater-lake-monster": [2.2], memphre: [2.4],
   "lake-norman-monster": [1.8], sharlie: [2.2],
-  // Spirits that walk (on the ground, not floating like the lights).
-  skinwalker: [1.9, 0], "la-llorona": [1.75, 0], "lady-in-white": [1.7, 0], "weeping-woman-of-the-bridge": [1.7, 0], wendigo: [3.0, 0],
-  "stick-people": [2.4, 0], "dark-watchers": [3.0, 0], nightmarchers: [1.8, 0], "boo-hag": [1.6, 0], tommyknockers: [0.9, 0],
-  "pascagoula-river-visitors": [1.6, 0],
+  // Spirits: person-sized, floating a little off the ground (the lights float higher).
+  skinwalker: [1.9, 0.5], "la-llorona": [1.75, 0.5], "lady-in-white": [1.7, 0.5], "weeping-woman-of-the-bridge": [1.7, 0.5], wendigo: [3.0, 0.5],
+  "stick-people": [2.4, 0.5], "dark-watchers": [3.0, 0.5], nightmarchers: [1.8, 0.5], "boo-hag": [1.6, 0.5], tommyknockers: [0.9, 0.5],
+  "pascagoula-river-visitors": [1.6, 0.5],
 };
 
 /** How a catch's size trait scales it (rolled when it turns up, so the photo and the card agree). */
@@ -72,6 +72,18 @@ export function sizeOf(creature: Pick<Creature, "id" | "body">, size?: string): 
   const k = (size && SIZE_SCALE[size]) || 1;
   return { tall: (own?.[0] ?? body.tall) * k, up: own?.[1] ?? body.up };
 }
+
+// --- How it moves.
+
+export type Moves = "still" | "drift" | "dash" | "peek";
+/** Its way of moving (the same every time; legendary ones never stand still). */
+export function movesFor(creature: Creature): Moves {
+  let h = 0;
+  for (const ch of creature.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const kinds: Moves[] = creature.tier === "legendary" ? ["dash", "peek"] : ["still", "drift", "dash", "peek"];
+  return kinds[h % kinds.length]!;
+}
+
 
 // --- The dice.
 
