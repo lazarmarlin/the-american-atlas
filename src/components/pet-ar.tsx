@@ -9,18 +9,18 @@ import { Camera, Move, X } from "lucide-react";
 import { RealAr, realArAvailable, trackingNote } from "@/lib/real-ar";
 import { allowCamera } from "@/lib/mic";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
-import { ACCESSORIES, coatFilter, PETS, type Pet } from "@/lib/station";
+import { ACCESSORIES, breedOf, coatFilter, petGlyph, PETS, type Pet } from "@/lib/station";
 
 const PAGE_BG = "#121410";
 
 /** The pet as a transparent PNG: its picture in its coat, and its accessory. */
-async function petPng(pet: Pick<Pet, "species" | "coat" | "accessory">, size = 512): Promise<string> {
+async function petPng(pet: Pick<Pet, "species" | "breed" | "coat" | "accessory">, size = 512): Promise<string> {
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
   const g = c.getContext("2d")!;
   g.filter = coatFilter(pet.coat);
-  const name = `pet-${pet.species}`;
+  const name = petGlyph(pet.species, pet.breed);
   let drawn = false;
   if (GLYPH_NAMES.has(name)) {
     const img = new Image();
@@ -40,7 +40,7 @@ async function petPng(pet: Pick<Pet, "species" | "coat" | "accessory">, size = 5
     g.font = `${Math.round(size * 0.78)}px "Apple Color Emoji","Noto Color Emoji",sans-serif`;
     g.textAlign = "center";
     g.textBaseline = "bottom";
-    g.fillText(PETS[pet.species]?.emoji ?? "🐾", size / 2, size * 0.98);
+    g.fillText(breedOf(pet.species, pet.breed)?.emoji ?? PETS[pet.species]?.emoji ?? "🐾", size / 2, size * 0.98);
   }
   g.filter = "none";
   const acc = ACCESSORIES.find((a) => a.id === pet.accessory)?.emoji;
@@ -93,7 +93,7 @@ function RealPet({ pet, onClose, onFallback }: { pet: Pet; onClose: () => void; 
         handles.push(RealAr.addListener("floor", (e) => setFloor(e.found)));
         handles.push(RealAr.addListener("tracking", (e) => setLost(trackingNote(e.reason))));
         handles.push(RealAr.addListener("failed", () => live && onFallback()));
-        await RealAr.start({ image, tall: PETS[pet.species]?.tall ?? 0.4, up: 0, restoreColor: PAGE_BG, fuzz: 0 });
+        await RealAr.start({ image, tall: breedOf(pet.species, pet.breed)?.tall ?? PETS[pet.species]?.tall ?? 0.4, up: 0, restoreColor: PAGE_BG, fuzz: 0 });
         if (!live) {
           void RealAr.stop();
           return;
@@ -192,7 +192,7 @@ function CameraPet({ pet, onClose }: { pet: Pet; onClose: () => void }) {
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, []);
-  const size = Math.round(Math.min(window.innerWidth, 480) * (0.35 + (PETS[pet.species]?.tall ?? 0.4) * 0.6));
+  const size = Math.round(Math.min(window.innerWidth, 480) * (0.35 + (breedOf(pet.species, pet.breed)?.tall ?? PETS[pet.species]?.tall ?? 0.4) * 0.6));
   async function snap() {
     if (!img) return;
     const W = window.innerWidth;

@@ -18,7 +18,8 @@ import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
 import { takeShot, useWallet } from "@/lib/hunt-wallet";
-import { hasKit } from "@/lib/hunt-kit";
+import { hasKit, petAlong } from "@/lib/hunt-kit";
+import { possumShots } from "@/lib/station";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
@@ -168,7 +169,8 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   const view = useRef<HTMLCanvasElement>(null);
   const [camera, setCamera] = useState<"starting" | "live" | "blind">("starting");
   // Patience (a charm): an extra shot or two.
-  const [allShots] = useState(() => SHOTS + wornEffects().shots);
+  // An opossum along (fed): one more shot.
+  const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")));
   const film = useWallet((st) => st.wallet?.film ?? null);
   const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);

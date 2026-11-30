@@ -27,6 +27,10 @@ import {
   coatFilter,
   petStrength,
   styleItem,
+  BREEDS,
+  breedOf,
+  petGlyph,
+  petLabel,
   type DecorSlot,
   type Pet,
   type Room,
@@ -35,13 +39,14 @@ import {
 const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "On the desk" };
 
 /** A pet's picture: its glyph (or emoji) in its coat, with its accessory. */
-export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory">; size: number }) {
+export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory"> & { breed?: string | null }; size: number }) {
   const kind = PETS[pet.species];
+  const breed = breedOf(pet.species, pet.breed);
   const acc = ACCESSORIES.find((a) => a.id === pet.accessory);
   return (
     <span className="relative inline-grid place-items-center" style={{ width: size, height: size }}>
       <span style={{ filter: coatFilter(pet.coat) }} className="inline-grid place-items-center">
-        <Glyph name={`pet-${pet.species}`} emoji={kind?.emoji ?? "🐾"} size={size} paper />
+        <Glyph name={petGlyph(pet.species, pet.breed)} emoji={breed?.emoji ?? kind?.emoji ?? "🐾"} size={size} paper />
       </span>
       {acc?.emoji ? (
         <span className="absolute -right-1 -bottom-1" style={{ fontSize: Math.round(size * 0.32) }} aria-label={acc.name}>
@@ -147,7 +152,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
         </button>
       </div>
       <div className="grid justify-items-center px-4 py-5">
-        <PetPortrait pet={{ species: pet.species, coat, accessory: acc }} size={160} />
+        <PetPortrait pet={{ species: pet.species, breed: pet.breed, coat, accessory: acc }} size={160} />
         <input value={name} onChange={(e) => setName(e.target.value.slice(0, 24))} aria-label="Name" className="mt-4 h-11 w-full max-w-xs rounded-lg border border-line bg-surface px-3 text-center font-serif text-xl" />
       </div>
       <div className="px-4">
@@ -155,7 +160,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
         <div className="mt-2 grid grid-cols-3 gap-2">
           {COATS.map((c) => (
             <button key={c.id} type="button" aria-pressed={coat === c.id} onClick={() => setCoat(c.id)} className={"grid justify-items-center rounded-lg border p-2 " + (coat === c.id ? "border-accent" : "border-line")}>
-              <PetPortrait pet={{ species: pet.species, coat: c.id, accessory: "none" }} size={56} />
+              <PetPortrait pet={{ species: pet.species, breed: pet.breed, coat: c.id, accessory: "none" }} size={56} />
               <span className="mt-1 text-xs">{c.name}</span>
               <span className="text-[11px] text-muted">{owns("coat", c.id, c.price) ? (c.price ? "Owned" : "Free") : money(c.price)}</span>
             </button>
@@ -207,7 +212,7 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
         <PetPortrait pet={pet} size={pet.active ? 96 : 64} />
         <div className="min-w-0 flex-1">
           <p className="font-serif text-xl">{pet.name}</p>
-          <p className="text-xs text-muted">{kind.name}{pet.active ? " · comes along on hunts" : ""}</p>
+          <p className="text-xs text-muted">{petLabel(pet.species, pet.breed)}{pet.active ? " · comes along on hunts" : ""}</p>
           <p className="mt-1 text-sm">{kind.boost}</p>
           <p className={"mt-1 text-xs " + (s ? "text-accent" : "text-muted")}>{s ? `Fed: boost on ×${s.toFixed(2)} for ${hungryIn} more ${hungryIn === 1 ? "hour" : "hours"}` : "Hungry: no boost until it's fed"}</p>
         </div>
@@ -240,6 +245,7 @@ export function StationTab() {
   const [edit, setEdit] = useState<Pet | null>(null);
   const [ar, setAr] = useState<Pet | null>(null);
   const [adoptName, setAdoptName] = useState("");
+  const [breedPick, setBreedPick] = useState<Record<string, string>>({});
   useEffect(() => {
     void loadDen();
     void loadWallet();
@@ -267,23 +273,45 @@ export function StationTab() {
           <input value={adoptName} onChange={(e) => setAdoptName(e.target.value.slice(0, 24))} placeholder="(you can change it)" className="min-w-0 flex-1 bg-transparent outline-none" aria-label="New pet's name" />
         </label>
         <ul className="mt-1 divide-y divide-line">
-          {SPECIES.map((sp) => (
-            <li key={sp} className="flex items-center gap-3 px-3 py-2.5">
-              <PetPortrait pet={{ species: sp, coat: "natural", accessory: "none" }} size={44} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-medium">{PETS[sp].name}</span>
-                <span className="block text-xs text-muted">{PETS[sp].boost}</span>
-              </span>
-              <button
-                type="button"
-                disabled={(wallet?.cash ?? 0) < PETS[sp].price}
-                onClick={() => void act((b) => b.adoptPet({ data: { species: sp, name: adoptName } }), setNote, `Welcome home, ${adoptName || PETS[sp].name}!`).then(() => setAdoptName(""))}
-                className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
-              >
-                {money(PETS[sp].price)}
-              </button>
-            </li>
-          ))}
+          {SPECIES.map((sp) => {
+            const breeds = BREEDS[sp];
+            const breed = breeds ? (breeds.find((b) => b.id === breedPick[sp]) ?? breeds[0]!) : null;
+            const price = breed?.price ?? PETS[sp].price;
+            return (
+              <li key={sp} className="px-3 py-2.5">
+                <div className="flex items-center gap-3">
+                  <PetPortrait pet={{ species: sp, breed: breed?.id, coat: "natural", accessory: "none" }} size={44} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium">{breed ? `${breed.name}` : PETS[sp].name}</span>
+                    <span className="block text-xs text-muted">{PETS[sp].boost}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={(wallet?.cash ?? 0) < price}
+                    onClick={() => void act((b) => b.adoptPet({ data: { species: sp, breed: breed?.id, name: adoptName } }), setNote, `Welcome home, ${adoptName || breed?.name || PETS[sp].name}!`).then(() => setAdoptName(""))}
+                    className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
+                  >
+                    {money(price)}
+                  </button>
+                </div>
+                {breeds ? (
+                  <div className="mt-2 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                    {breeds.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-pressed={breed?.id === b.id}
+                        onClick={() => setBreedPick((cur) => ({ ...cur, [sp]: b.id }))}
+                        className={"shrink-0 rounded-full border px-2.5 py-1 text-xs " + (breed?.id === b.id ? "border-accent" : "border-line")}
+                      >
+                        {b.name} · {money(b.price)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       </div>
       {den ? <RoomView room={den.room} owned={den.owned} comfort={den.comfort} editable setNote={setNote} /> : null}
@@ -342,7 +370,7 @@ export function FriendDen({ friendId, name }: { friendId: string; name: string }
           <PetPortrait pet={den.pet} size={80} />
           <div className="min-w-0 flex-1">
             <p className="font-serif text-xl">{den.pet.name}</p>
-            <p className="text-xs text-white/70">{name}'s {PETS[den.pet.species].name.toLowerCase()}</p>
+            <p className="text-xs text-white/70">{name}'s {petLabel(den.pet.species, den.pet.breed).toLowerCase()}</p>
           </div>
           <button type="button" onClick={() => setAr(true)} className="h-10 rounded-full border border-white/40 px-3 text-sm">
             See in AR

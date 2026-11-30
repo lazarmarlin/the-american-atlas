@@ -5,7 +5,7 @@
 import type { Creature } from "@/lib/cryptids";
 import { wornEffects } from "@/lib/hunt-charms";
 import { hasKit, petAlong } from "@/lib/hunt-kit";
-import { catX } from "@/lib/station";
+import { catX, tortoiseMin } from "@/lib/station";
 import { clearMultiplier, type FilterId, type FrameId } from "@/lib/hunt-level";
 
 /** Shots before it's gone. */
@@ -114,7 +114,11 @@ export const CLARITY_MIN = 0.55;
 export const CLARITY_MAX = 1.7;
 /** A tripod (kit): the moment never gets as bad. */
 export const TRIPOD_MIN = 0.8;
-export const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(hasKit("tripod") ? TRIPOD_MIN : CLARITY_MIN, c * (0.8 + Math.random() * 0.45)));
+export const shiftClarity = (c: number) => {
+  // A box tortoise along (fed) keeps things unhurried too.
+  const turtle = petAlong("tortoise") ? tortoiseMin(petAlong("tortoise")) : CLARITY_MIN;
+  return Math.min(CLARITY_MAX, Math.max(hasKit("tripod") ? TRIPOD_MIN : CLARITY_MIN, turtle, c * (0.8 + Math.random() * 0.45)));
+};
 /** A barn cat along (fed): better odds after dark (the phone's clock). */
 function nightEyes() {
   const h = new Date().getHours();

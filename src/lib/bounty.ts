@@ -174,9 +174,13 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     select item, n from cryptid_bag where user_id = ${userId} and (item like 'kit:%' or item like 'gear:%' or item like 'look:%' or item like 'station:%') and n > 0
   `;
   const cap = await gearCapFor(sql, userId);
+  // A jackalope kit along (fed): film and the outfitters cost less.
+  const luck = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
+  const lucky = luck.species === "jackalope" ? (await import("@/lib/station")).jackalopeX(luck.strength) : 1;
+  const cheap = (n: number) => Math.max(1, Math.round(n * lucky));
   const prices: Record<string, number> = {};
-  for (const k of KIT_KINDS) prices[`kit:${k}`] = storePrice(KIT[k].price, k, day);
-  for (const g of GEAR_KINDS) prices[`gear:${g}`] = storePrice(GEAR_PRICE[g] ?? 5, g, day);
+  for (const k of KIT_KINDS) prices[`kit:${k}`] = cheap(storePrice(KIT[k].price, k, day));
+  for (const g of GEAR_KINDS) prices[`gear:${g}`] = cheap(storePrice(GEAR_PRICE[g] ?? 5, g, day));
   for (const l of SLAB_KINDS) if (SLAB_LOOKS[l].price) prices[`look:${l}`] = SLAB_LOOKS[l].price;
   for (const st of STATION_KINDS) if (STATIONS[st].price) prices[`station:${st}`] = STATIONS[st].price;
   return {
@@ -191,7 +195,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     prices,
     cash: w.cash,
     film: w.film,
-    filmBuy: filmPrice(day),
+    filmBuy: cheap(filmPrice(day)),
     filmSell: filmBuyback(day),
     filmChart: filmHistory(day),
     paperAt: last && Date.now() - last < PAPER_EVERY_MS ? last + PAPER_EVERY_MS : 0,
@@ -217,7 +221,7 @@ export const buyFilm = createServerFn({ method: "POST" })
     const sql = await openSql();
     await guard(sql, context.userId, "film");
     await walletRow(sql, context.userId);
-    const cost = filmPrice(marketDay()) * rolls;
+    const cost = (await walletFor(sql, context.userId)).filmBuy * rolls;
     const rows = await sql<{ cash: number }>`
       with paid as (
         update hunt_wallet set cash = cash - ${cost}, film = film + ${rolls * ROLL}
@@ -492,8 +496,11 @@ export const sellPhoto = createServerFn({ method: "POST" })
     if (offers.sold) throw new Error("You already sold that photo.");
     if (offers.notForSale) throw new Error(offers.notForSale);
     // A staged photo: the buyer might notice.
+    // A skunk along (fed): nobody looks too close.
+    const stink = offers.hoax ? await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 })) : null;
+    const nose = stink?.species === "skunk" ? (await import("@/lib/station")).skunkX(stink.strength) : 1;
     const caughtBy = async (who: string, chance: number) => {
-      if (!offers.hoax || Math.random() >= chance) return null;
+      if (!offers.hoax || Math.random() >= chance * nose) return null;
       await sql`
         update cryptid_photos set sold_at = now(), sold_to = ${`${who} (caught it: a hoax)`}, sold_for = 0
         where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed
@@ -704,7 +711,9 @@ export const sendForGrading = createServerFn({ method: "POST" })
     const fee = data.express ? card.expressFee : card.fee;
     const q = await sql<{ quality: number; enhanced: number; hoax: boolean }>`select quality, enhanced, hoax from cryptid_photos where specimen_id = ${data.id}`;
     // A staged photo: graders usually spot it (grade 0: it comes back stamped HOAX).
-    const grade = q[0]!.hoax && Math.random() < HOAX_CATCH.grading ? 0 : gradeFrom(Number(q[0]!.quality), Number(q[0]!.enhanced), Math.random);
+    const stink = q[0]!.hoax ? await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 })) : null;
+    const nose = stink?.species === "skunk" ? (await import("@/lib/station")).skunkX(stink.strength) : 1;
+    const grade = q[0]!.hoax && Math.random() < HOAX_CATCH.grading * nose ? 0 : gradeFrom(Number(q[0]!.quality), Number(q[0]!.enhanced), Math.random);
     const until = new Date(Date.now() + (data.express ? EXPRESS_MS : GRADE_MS));
     const rows = await sql<{ cash: number }>`
       with paid as (

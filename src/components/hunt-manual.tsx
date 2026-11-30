@@ -430,7 +430,10 @@ const SECTIONS: Section[] = [
           <b>Night recordings.</b> With a parabolic mic from the outfitters, record the night at a hunt spot: whatever's about after dark may be on the tape. Sell recordings like photos (the Bureau and the paper like a good howl).
         </p>
         <p>
-          <b>Your field station.</b> Your home base, in the Money tab: your display case, plaques, trophies and the look you've chosen. Friends can visit it from your page.
+          <b>Your field station.</b> Your home base, in your bag's Station tab: your display case, plaques, trophies and the look you've chosen. Friends can visit it from your page.
+        </p>
+        <p>
+          <b>Pets.</b> Adopt a pet at your station (dogs and cats come in breeds) and one comes along on hunts. Each kind has its own boost (a dog's nose for specimen jars, a cat's eyes after dark, a raven's weather sense, and more), on while it's been fed in the last day. Furniture and decorations in your station's room add comfort, which makes the boost stronger. Buy coats and accessories to dress them up, and see them in AR.
         </p>
       </>
     ),

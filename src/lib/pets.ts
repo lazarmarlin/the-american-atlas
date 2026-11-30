@@ -3,7 +3,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { ACCESSORIES, COATS, styleItem, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
+import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -25,15 +25,15 @@ async function ensureWallet(sql: Sql, userId: string) {
   await sql`insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, 36) on conflict (user_id) do nothing`;
 }
 
-type PetRow = { id: string; species: string; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean };
-const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active) });
+type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean };
+const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, breed: breedOf(r.species as Species, r.breed)?.id ?? null, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active) });
 
 export type Den = { pets: Pet[]; room: Room; comfort: number; owned: string[]; cash: number; /** Coats and accessories you've bought ("petcoat:gold"…). */ styles: string[] };
 
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
   const [pets, w, bag] = await Promise.all([
-    sql<PetRow>`select id, species, name, coat, accessory, fed_at, active from hunt_pets where user_id = ${userId} order by adopted_at`,
+    sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active from hunt_pets where user_id = ${userId} order by adopted_at`,
     sql<{ room: unknown; cash: number }>`select room, cash from hunt_wallet where user_id = ${userId}`,
     sql<{ item: string }>`select item from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%') and n > 0`,
   ]);
@@ -91,17 +91,19 @@ export const adoptPet = createServerFn({ method: "POST" })
     const row = (input ?? {}) as Record<string, unknown>;
     const species = String(row.species ?? "") as Species;
     if (!PETS[species]) throw new Error("Unknown pet");
-    return { species, name: cleanName(row.name) || PETS[species].name };
+    const breeds = BREEDS[species];
+    const breed = breeds ? (breeds.find((b) => b.id === row.breed) ?? breeds[0]!) : null;
+    return { species, breed: breed?.id ?? null, price: breed?.price ?? PETS[species].price, name: cleanName(row.name) || breed?.name || PETS[species].name };
   })
   .handler(async ({ context, data }): Promise<Den> => {
     const sql = await openSql();
     await ensureWallet(sql, context.userId);
     const have = await sql<{ n: number }>`select count(*)::int as n from hunt_pets where user_id = ${context.userId}`;
     if (Number(have[0]?.n ?? 0) >= 6) throw new Error("Your station's full of pets already.");
-    await pay(sql, context.userId, PETS[data.species].price, "pet", data.species);
+    await pay(sql, context.userId, data.price, "pet", data.breed ?? data.species);
     const first = Number(have[0]?.n ?? 0) === 0;
     // A new pet comes fed.
-    await sql`insert into hunt_pets (id, user_id, species, name, fed_at, active) values (${`pt-${crypto.randomUUID()}`}, ${context.userId}, ${data.species}, ${data.name}, now(), ${first})`;
+    await sql`insert into hunt_pets (id, user_id, species, breed, name, fed_at, active) values (${`pt-${crypto.randomUUID()}`}, ${context.userId}, ${data.species}, ${data.breed}, ${data.name}, now(), ${first})`;
     return denFor(sql, context.userId);
   });
 
