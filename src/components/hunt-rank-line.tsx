@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import type { HuntBoardRow } from "@/lib/hunt";
 import { creatureById } from "@/lib/cryptids";
 import { PART_GLYPH } from "@/lib/hunt-charms";
+import { Glyph } from "@/components/glyph";
+import { PART_GLYPH_NAME } from "@/lib/glyph-map";
 
 let board: { at: number; job: Promise<HuntBoardRow[]> } | null = null;
 function loadBoard() {
@@ -33,7 +35,11 @@ export function HuntRankLine({ friendId, name }: { friendId: string; name: strin
       <span className="rounded-full border border-accent px-2 py-0.5 text-xs font-bold text-accent">Lv {row.level}</span>
       <span>
         {name.split(" ")[0]} is a <span className="font-semibold">{row.rank}</span> · {row.catches} {row.catches === 1 ? "catch" : "catches"}, {row.kinds} kinds
-        {row.charms.length ? ` · wearing ${row.charms.map((k) => creatureById.get(k)?.name).filter(Boolean).join(", ")} ${row.charms.length === 1 ? "charm" : "charms"} ${row.charms.map((k) => { const c = creatureById.get(k); return c ? PART_GLYPH[c.body] : ""; }).join("")}` : ""}
+        {row.charms.length ? ` · wearing ${row.charms.map((k) => creatureById.get(k)?.name).filter(Boolean).join(", ")} ${row.charms.length === 1 ? "charm" : "charms"} ` : ""}
+        {row.charms.map((k, i) => {
+          const c = creatureById.get(k);
+          return c ? <Glyph key={i} name={PART_GLYPH_NAME[c.body]} emoji={PART_GLYPH[c.body]} size={18} /> : null;
+        })}
       </span>
     </p>
   );

@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { GEAR_GLYPHS, isIngredient, type GearKind, type Supply } from "@/lib/hunt-supplies";
 import { INGREDIENT_GLYPHS } from "@/lib/hunt-recipes";
 import { plateFor } from "@/lib/store-plate-for";
+import { Glyph } from "@/components/glyph";
 
 type Store = { kind: string; lines: string[] };
 
@@ -27,6 +28,8 @@ const STORES: Record<string, Store> = {
 };
 
 const glyphOf = (kind: Supply[1]) => (isIngredient(kind) ? INGREDIENT_GLYPHS[kind] : kind === "plaster-kit" ? "🧱" : GEAR_GLYPHS[kind as GearKind]);
+/** The naturalist basket the things you pick up fly into (art/glyphs/basket.png). */
+const BASKET = "/hunt-glyphs/basket.webp";
 
 export function PickupScene({ sup, left, total, got, onHide }: { sup: Supply; left: number; total: number; got: string | null; onHide: () => void }) {
   const store = STORES[sup[1]] ?? STORES["trail-cam"]!;
@@ -55,20 +58,17 @@ export function PickupScene({ sup, left, total, got, onHide }: { sup: Supply; le
             style={{ animation: got ? undefined : `ps-drift ${Math.max(4, total)}s ease-out forwards` }}
           />
           {!got ? (
-            <span className="absolute bottom-[22%] left-[44%] text-2xl drop-shadow" style={{ animation: "ps-fly 1.8s ease-in infinite" }} aria-hidden>
-              {glyph}
+            <span className="absolute bottom-[22%] left-[44%] drop-shadow" style={{ animation: "ps-fly 1.8s ease-in infinite" }} aria-hidden>
+              <Glyph name={sup[1]} emoji={glyph} size={40} paper />
             </span>
           ) : null}
-          <svg viewBox="0 0 44 40" className="absolute right-3 bottom-2 w-11" style={{ animation: "ps-bag 1.8s ease-in infinite", transformOrigin: "50% 100%" }} aria-hidden>
-            <path d="M4 10 h36 l-4 28 h-28 z" fill="#c8a27a" stroke="#6b4f32" strokeWidth="2" />
-            <path d="M14 10 q8 -12 16 0" stroke="#6b4f32" strokeWidth="2" fill="none" />
-          </svg>
+          <img src={BASKET} alt="" aria-hidden className="absolute right-2 bottom-1 w-16 drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]" style={{ animation: "ps-bag 1.8s ease-in infinite", transformOrigin: "50% 100%" }} />
         </div>
         <div className="px-4 pt-3 pb-4 text-center">
           {got ? (
             <>
-              <div className="relative mx-auto grid size-14 place-items-center text-5xl" style={{ animation: "ps-pop 0.5s ease-out" }}>
-                {glyph}
+              <div className="relative mx-auto grid size-16 place-items-center" style={{ animation: "ps-pop 0.5s ease-out" }}>
+                <Glyph name={sup[1]} emoji={glyph} size={64} paper />
                 {[...Array(8)].map((_, i) => (
                   <span
                     key={i}

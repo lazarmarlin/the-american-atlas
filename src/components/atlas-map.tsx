@@ -27,6 +27,7 @@ const ATLAS_LAYERS = [
 ];
 
 import { seenAgo } from "@/lib/live-share";
+import { GLYPH_NAMES } from "@/lib/glyph-names";
 import type { Feature } from "geojson";
 
 /**
@@ -163,7 +164,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string }[];
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -417,6 +418,8 @@ export function AtlasMap({
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const hiderRef = useRef<LayerHider | null>(null);
+  const badgeLoading = useRef(new Set<string>());
+  const lastHuntData = useRef<GeoJSON.FeatureCollection | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
   const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop });
@@ -1816,13 +1819,20 @@ export function AtlasMap({
         filter: ["has", "icon"],
       });
     }
-    // The badges, one image per icon.
+    // The badges, one image per icon: the naturalist glyph (drawn once it's loaded), else the emoji.
     for (const m of huntMarks) {
       if (!m.glyph) continue;
       const name = `hunt-sup-${m.kind}-${m.glyph}`;
-      if (map.hasImage(name)) continue;
-      const img = supplyBadge(m.glyph, m.kind === "food" ? "#b45309" : m.kind === "bait" ? "#be123c" : "#0f766e");
-      if (img) map.addImage(name, img, { pixelRatio: 2 });
+      if (map.hasImage(name) || badgeLoading.current.has(name)) continue;
+      const ring = m.kind === "food" ? "#b45309" : m.kind === "bait" ? "#be123c" : "#0f766e";
+      badgeLoading.current.add(name);
+      void huntGlyphPic(m.glyph).then((pic) => {
+        const img = supplyBadge(pic, m.emoji ?? "", ring);
+        if (img && !map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 });
+        // Draw the marks again now the badge is there.
+        const src = map.getSource("hunt-marks") as GeoJSONSource | undefined;
+        if (src && lastHuntData.current) src.setData(lastHuntData.current);
+      });
     }
     const features: GeoJSON.Feature[] = [];
     for (const m of huntMarks) {
@@ -1855,7 +1865,8 @@ export function AtlasMap({
         });
       }
     }
-    (map.getSource("hunt-marks") as GeoJSONSource).setData({ type: "FeatureCollection", features });
+    lastHuntData.current = { type: "FeatureCollection", features };
+    (map.getSource("hunt-marks") as GeoJSONSource).setData(lastHuntData.current);
   }, [huntMarks, ready]);
 
   // Driving: place icons and dots about twice the size, so they're easy to hit with a finger.
@@ -2597,8 +2608,19 @@ export function AtlasMap({
   );
 }
 
-/** A round badge with an emoji on it (a hunt supply place), drawn once. */
-function supplyBadge(glyph: string, ring: string): ImageData | null {
+/** A naturalist glyph (public/hunt-glyphs) as a picture to draw, or null if there isn't one. */
+function huntGlyphPic(name: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (!GLYPH_NAMES.has(name)) return resolve(null);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = `/hunt-glyphs/${name}.webp`;
+  });
+}
+
+/** A round badge with a glyph (or an emoji) on it, for a hunt supply place. */
+function supplyBadge(pic: HTMLImageElement | null, glyph: string, ring: string): ImageData | null {
   const size = 72;
   const c = document.createElement("canvas");
   c.width = c.height = size;
@@ -2611,10 +2633,15 @@ function supplyBadge(glyph: string, ring: string): ImageData | null {
   ctx.lineWidth = 6;
   ctx.strokeStyle = ring;
   ctx.stroke();
-  ctx.font = `${Math.round(size * 0.48)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(glyph, size / 2, size / 2 + 2);
+  if (pic) {
+    const inner = size * 0.7;
+    ctx.drawImage(pic, (size - inner) / 2, (size - inner) / 2, inner, inner);
+  } else {
+    ctx.font = `${Math.round(size * 0.48)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(glyph, size / 2, size / 2 + 2);
+  }
   return ctx.getImageData(0, 0, size, size);
 }
 

@@ -13,6 +13,9 @@ import { keepShelf as keep, shelfLab, useShelf } from "@/lib/hunt-shelf";
 import { buildTime } from "@/lib/hunt-level";
 import type { Shelf } from "@/lib/hunt";
 import { useBackClose } from "@/lib/sheet-back";
+import { Glyph } from "@/components/glyph";
+import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { PART_GLYPH_NAME } from "@/lib/glyph-map";
 
 // --- The art.
 
@@ -55,9 +58,13 @@ export function Jar({ creature, size = 76, empty = false }: { creature?: Creatur
           {outline ? (
             <image href={outline} x="22" y="44" width="56" height="66" preserveAspectRatio="xMidYMid meet" filter={`url(#${id}-ink)`} opacity="0.9" />
           ) : (
-            <text x="50" y="92" textAnchor="middle" fontSize="30">
-              {creature ? PART_GLYPH[creature.body] : ""}
-            </text>
+            creature && GLYPH_NAMES.has(PART_GLYPH_NAME[creature.body]) ? (
+              <image href={`/hunt-glyphs/${PART_GLYPH_NAME[creature.body]}.webp`} x="24" y="50" width="52" height="56" preserveAspectRatio="xMidYMid meet" />
+            ) : (
+              <text x="50" y="92" textAnchor="middle" fontSize="30">
+                {creature ? PART_GLYPH[creature.body] : ""}
+              </text>
+            )
           )}
           {/* bubbles */}
           <circle cx="70" cy="70" r="2" fill="rgba(255,255,255,0.35)" />
@@ -148,8 +155,8 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
                 const ready = ch.readyAt <= now;
                 return (
                   <li key={ch.id} className={"flex items-center gap-3 rounded-xl border p-2.5 " + (ch.worn ? "border-[#e2b15a] bg-[#e2b15a]/10" : "border-white/15")}>
-                    <span className="grid size-10 shrink-0 place-items-center rounded-full text-xl" style={{ background: `${c.color}55` }} aria-hidden>
-                      {PART_GLYPH[c.body]}
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: `${c.color}44` }} aria-hidden>
+                      <Glyph name={PART_GLYPH_NAME[c.body]} emoji={PART_GLYPH[c.body]} size={34} />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">
