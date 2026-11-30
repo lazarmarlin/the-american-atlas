@@ -155,11 +155,27 @@ export const wearing = (pets: Pick<Pet, "coat" | "accessory">[], item: string) =
 export const TREAT_PRICE = 2;
 export const FED_MS = 24 * 3_600_000;
 
-export type Pet = { id: string; species: Species; breed: string | null; name: string; coat: string; accessory: string; fedAt: number; active: boolean };
+export type Pet = { id: string; species: Species; breed: string | null; name: string; coat: string; accessory: string; fedAt: number; active: boolean; xp: number; listed: boolean };
 
-/** A pet's boost strength now: 0 (hungry) or 1x-1.5x (fed, by your station's comfort). */
-export const petStrength = (pet: Pick<Pet, "fedAt"> | null | undefined, comfort: number, now = Date.now()) =>
-  pet && now - pet.fedAt < FED_MS ? comfortX(comfort) : 0;
+// --- Pet levels: a pet that's along (and fed) earns XP when you hunt: catches, clear photos,
+// specimen jars, night recordings, group hunts. Each level makes its boost a little stronger.
+
+export const PET_MAX_LEVEL = 10;
+/** XP to reach a level (level 1 is 0; 2 is 40, 3 is 120, … 10 is 1800). */
+export const petXpFor = (level: number) => 20 * (level - 1) * level;
+export function petLevel(xp: number) {
+  let lv = 1;
+  while (lv < PET_MAX_LEVEL && xp >= petXpFor(lv + 1)) lv++;
+  return lv;
+}
+/** XP the pet earns for what you did with it along. */
+export const PET_XP = { catch: 8, legendary: 25, group: 20, clear: 5, jar: 12, recording: 8 } as const;
+/** Each level past the first: 6% stronger (up to +54% at level 10). */
+export const levelX = (level: number) => 1 + 0.06 * (level - 1);
+
+/** A pet's boost strength now: 0 (hungry, or up for sale) or more by your station's comfort and its level. */
+export const petStrength = (pet: Pick<Pet, "fedAt"> & Partial<Pick<Pet, "xp" | "listed">> | null | undefined, comfort: number, now = Date.now()) =>
+  pet && !pet.listed && now - pet.fedAt < FED_MS ? comfortX(comfort) * levelX(petLevel(pet.xp ?? 0)) : 0;
 
 // The boosts, by strength s (0 off, 1 to 1.5):
 /** Bloodhound: specimen jars found this much more often. */
@@ -167,7 +183,7 @@ export const houndX = (s: number) => 1 + 0.5 * s;
 /** Barn cat: clear photos at night this much more often. */
 export const catX = (s: number) => 1 + 0.3 * s;
 /** Raven: gear breaks this much as often (fewer). */
-export const ravenX = (s: number) => 1 - 0.35 * Math.min(1.5, s);
+export const ravenX = (s: number) => Math.max(0.3, 1 - 0.35 * s);
 /** Barn owl: a night recording picks up something nearby this often when nothing's at the spot. */
 export const owlChance = (s: number) => 0.3 + 0.25 * s;
 /** Ferret: buyers pay this much more. */
@@ -175,16 +191,16 @@ export const ferretX = (s: number) => 1 + 0.06 * s;
 /** Little brown bat: tracks show from this much farther. */
 export const batX = (s: number) => 1 + 0.4 * s;
 /** Box tortoise: the moment for a clear shot never drops below this (a tripod's is 0.8). */
-export const tortoiseMin = (s: number) => 0.55 + 0.17 * Math.min(1.5, s);
+export const tortoiseMin = (s: number) => Math.min(0.85, 0.55 + 0.17 * s);
 /** Opossum: extra shots before it bolts. */
 export const possumShots = (s: number) => (s > 0 ? 1 : 0);
 /** Raccoon: the chance a shot doesn't use film. */
 export const raccoonSave = (s: number) => 0.15 * s;
 /** Skunk: hoaxes get caught this much as often. */
-export const skunkX = (s: number) => 1 - 0.3 * Math.min(1.5, s);
+export const skunkX = (s: number) => Math.max(0.35, 1 - 0.3 * s);
 /** Pygmy goat: bait cooks in this much of the time. */
-export const goatX = (s: number) => 1 - 0.3 * Math.min(1.5, s);
+export const goatX = (s: number) => Math.max(0.4, 1 - 0.3 * s);
 /** Truffle pig: the chance a pickup at a place to eat gives a second helping. */
 export const pigChance = (s: number) => 0.3 * s;
 /** Jackalope kit: film and the outfitters cost this much. */
-export const jackalopeX = (s: number) => 1 - 0.1 * Math.min(1.5, s);
+export const jackalopeX = (s: number) => Math.max(0.75, 1 - 0.1 * s);

@@ -433,7 +433,7 @@ const SECTIONS: Section[] = [
           <b>Your field station.</b> Your home base, in your bag's Station tab: your display case, plaques, trophies and the look you've chosen. Friends can visit it from your page.
         </p>
         <p>
-          <b>Pets.</b> Adopt a pet at your station (dogs and cats come in breeds) and one comes along on hunts. Each kind has its own boost (a dog's nose for specimen jars, a cat's eyes after dark, a raven's weather sense, and more), on while it's been fed in the last day. Furniture and decorations in your station's room add comfort, which makes the boost stronger. Buy coats and accessories to dress them up, and see them in AR.
+          <b>Pets.</b> Adopt a pet at your station (dogs and cats come in breeds) and one comes along on hunts. Each kind has its own boost (a dog's nose for specimen jars, a cat's eyes after dark, a raven's weather sense, and more), on while it's been fed in the last day. Furniture and decorations in your station's room add comfort, which makes the boost stronger. A pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. Coats and accessories are market goods: buy them in the Money tab (Pet supplies), sell them back or trade them. You can sell a pet to a friend on the friends market too (its clothes stay with you). See your pets in AR.
         </p>
       </>
     ),

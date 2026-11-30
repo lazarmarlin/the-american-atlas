@@ -13,9 +13,9 @@ import { CryptidCamera } from "@/components/cryptid-camera";
 import { SHOWN_CREATURES, TEST_APP } from "@/lib/cryptids";
 import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
-import { FriendDen } from "@/components/hunt-station";
+import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
-import { STYLE_ITEMS, styleByItem } from "@/lib/station";
+import { petLabel, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -615,7 +615,8 @@ function FriendsMarket() {
       const r = await buyListing({ data: { id: l.id } });
       useWallet.getState().set(r.wallet);
       if (r.photo) await saveHuntPhoto(r.photo.specimenId, { url: r.photo.image, clear: r.photo.clear, odds: 0, at: Date.now(), bought: { from: r.photo.from, price: r.photo.price, at: Date.now(), kind: r.photo.kind } });
-      setNote(l.what === "item" ? `Bought ${styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
+      if (l.what === "pet") void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+      setNote(l.what === "pet" && l.pet ? `${l.pet.name} is yours now. Say hello in the Station tab.` : l.what === "item" ? `Bought ${styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
       await refresh();
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't go through.");
@@ -650,7 +651,14 @@ function FriendsMarket() {
     }
   }
   const what = (l: Listing) =>
-    l.what === "item" ? (
+    l.what === "pet" && l.pet ? (
+      <>
+        <span className="block truncate text-[15px] font-medium">
+          {l.pet.name} · level {l.pet.level}
+        </span>
+        <span className="block text-xs text-muted">{petLabel(l.pet.species as Species, l.pet.breed)}</span>
+      </>
+    ) : l.what === "item" ? (
       <>
         <span className="block truncate text-[15px] font-medium">{styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
         <span className="block text-xs text-muted">Market price today {money(wallet?.prices[l.item ?? ""] ?? 0)}</span>
@@ -674,7 +682,9 @@ function FriendsMarket() {
     l.photo?.thumb ? (
       <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
     ) : (
-      <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">{l.what === "item" ? (styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}</span>
+      <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">
+        {l.what === "pet" && l.pet ? <PetPortrait pet={{ species: l.pet.species as Species, breed: l.pet.breed, coat: "natural", accessory: "none" }} size={44} /> : l.what === "item" ? (styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}
+      </span>
     );
   return (
     <div className="rounded-card border border-line bg-surface">
@@ -722,7 +732,7 @@ function FriendsMarket() {
           ) : null}
           {board.sold.length ? (
             <p className="px-3 pt-2 text-xs text-muted">
-              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.what === "item" ? (styleByItem.get(l.item ?? "")?.name ?? "an item") : l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
+              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.what === "pet" ? (l.pet?.name ?? "a pet") : l.what === "item" ? (styleByItem.get(l.item ?? "")?.name ?? "an item") : l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
             </p>
           ) : null}
           {owned.length ? (

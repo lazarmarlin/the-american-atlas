@@ -28,6 +28,9 @@ import {
   petStrength,
   styleItem,
   wearing,
+  petLevel,
+  petXpFor,
+  PET_MAX_LEVEL,
   BREEDS,
   breedOf,
   petGlyph,
@@ -196,6 +199,48 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
 function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: number; onEdit: () => void; onAr: () => void; setNote: (s: string | null) => void }) {
   const kind = PETS[pet.species];
   const s = petStrength(pet, comfort);
+  const lv = petLevel(pet.xp);
+  const from = petXpFor(lv);
+  const to = petXpFor(lv + 1);
+  const [selling, setSelling] = useState(false);
+  const [ask, setAsk] = useState(String(Math.round(((breedOf(pet.species, pet.breed)?.price ?? kind.price) * (1 + (lv - 1) * 0.25)))));
+  async function list() {
+    setNote(null);
+    try {
+      const { listPet } = await import("@/lib/bounty");
+      await listPet({ data: { id: pet.id, price: Number(ask) } });
+      await loadDen();
+      setSelling(false);
+      setNote(`${pet.name} is up for sale on the friends market at ${money(Number(ask))}. Their coat and accessory stay with you.`);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't list.");
+    }
+  }
+  async function takeDown() {
+    try {
+      const b = await import("@/lib/bounty");
+      const board = await b.marketBoard();
+      const l = board.mine.find((x) => x.pet?.id === pet.id);
+      if (l) await b.cancelListing({ data: { id: l.id } });
+      await loadDen();
+      setNote(`${pet.name} is staying.`);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't work.");
+    }
+  }
+  if (pet.listed)
+    return (
+      <div className="flex items-center gap-3 rounded-card border border-dashed border-line bg-surface p-3">
+        <PetPortrait pet={pet} size={56} />
+        <div className="min-w-0 flex-1">
+          <p className="font-serif text-lg">{pet.name}</p>
+          <p className="text-xs text-muted">Level {lv} · up for sale on the friends market</p>
+        </div>
+        <button type="button" onClick={() => void takeDown()} className="h-10 rounded-full border border-line px-3 text-sm">
+          Take it down
+        </button>
+      </div>
+    );
   const hungryIn = Math.max(0, Math.round((pet.fedAt + FED_MS - Date.now()) / 3_600_000));
   return (
     <div className={"rounded-card border p-3 " + (pet.active ? "border-accent bg-surface" : "border-line bg-surface")}>
@@ -203,7 +248,13 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
         <PetPortrait pet={pet} size={pet.active ? 96 : 64} />
         <div className="min-w-0 flex-1">
           <p className="font-serif text-xl">{pet.name}</p>
-          <p className="text-xs text-muted">{petLabel(pet.species, pet.breed)}{pet.active ? " · comes along on hunts" : ""}</p>
+          <p className="text-xs text-muted">
+            {petLabel(pet.species, pet.breed)} · level {lv}
+            {pet.active ? " · comes along on hunts" : ""}
+          </p>
+          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-elevated" aria-label={lv >= PET_MAX_LEVEL ? "Top level" : `${pet.xp - from} of ${to - from} XP to level ${lv + 1}`}>
+            <div className="h-full bg-accent" style={{ width: `${lv >= PET_MAX_LEVEL ? 100 : Math.round(((pet.xp - from) / (to - from)) * 100)}%` }} />
+          </div>
           <p className="mt-1 text-sm">{kind.boost}</p>
           <p className={"mt-1 text-xs " + (s ? "text-accent" : "text-muted")}>{s ? `Fed: boost on ×${s.toFixed(2)} for ${hungryIn} more ${hungryIn === 1 ? "hour" : "hours"}` : "Hungry: no boost until it's fed"}</p>
         </div>
@@ -223,7 +274,20 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
             Bring along
           </button>
         ) : null}
+        <button type="button" aria-expanded={selling} onClick={() => setSelling((v) => !v)} className="h-10 rounded-full border border-line px-3 text-sm">
+          Sell
+        </button>
       </div>
+      {selling ? (
+        <div className="mt-2 flex items-center gap-2">
+          <label className="flex h-10 flex-1 items-center gap-1 rounded-lg border border-line px-2 text-sm">
+            $<input inputMode="numeric" aria-label={`Price for ${pet.name}`} value={ask} onChange={(e) => setAsk(e.target.value.replace(/\D/g, "").slice(0, 7))} className="w-full bg-transparent outline-none" />
+          </label>
+          <button type="button" disabled={!Number(ask)} onClick={() => void list()} className="h-10 rounded-lg border border-ink px-3 text-sm font-semibold">
+            List for friends
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

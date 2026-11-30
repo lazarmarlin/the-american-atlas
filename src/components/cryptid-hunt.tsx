@@ -768,6 +768,10 @@ export function CryptidHunt({
       });
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
+      if (specimen.petUp) {
+        setNote(`${specimen.petUp.name} reached level ${specimen.petUp.level}! Their boost is a little stronger.`);
+        void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+      }
       return true;
     } catch (err) {
       setNote(err instanceof Error ? err.message : "It got away.");

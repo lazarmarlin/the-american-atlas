@@ -926,11 +926,13 @@ async function afterCatch(sql: Sql, userId: string, creature: Creature, specimen
   // A bloodhound along (fed): jars turn up more often.
   const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
   const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
-  if (!creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky) * nose) {
-    await addRelic(sql, userId, creature.id);
-    return { ...specimen, found: creature.id };
-  }
-  return specimen;
+  const jar = !creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky) * nose;
+  if (jar) await addRelic(sql, userId, creature.id);
+  // Your pet along (fed) earns XP: the catch, a legendary, a group hunt, a jar.
+  const { PET_XP } = await import("@/lib/station");
+  // (Lab catches count too, so the test app can try it.)
+  const petUp = await (await import("@/lib/pets")).petXp(sql, userId, (creature.tier === "legendary" ? PET_XP.legendary : PET_XP.catch) + (specimen.form === "group" ? PET_XP.group : 0) + (jar ? PET_XP.jar : 0)).catch(() => null);
+  return { ...specimen, ...(jar ? { found: creature.id } : {}), ...(petUp ? { petUp } : {}) };
 }
 
 export type Shelf = {
@@ -1220,6 +1222,7 @@ export const recordNight = createServerFn({ method: "POST" })
       on conflict (user_id, spot_id, win) do nothing returning id
     `;
     if (!rows[0]) throw new Error("You've recorded here already. Try another spot, or later.");
+    if (kind) await (await import("@/lib/pets")).petXp(sql, context.userId, (await import("@/lib/station")).PET_XP.recording).catch(() => null);
     return { id, kind };
   });
 
