@@ -108,7 +108,10 @@ export function MoneyPanel() {
       </div>
       {wallet.coupon ? (
         <div className="rounded-card border border-accent bg-surface p-3">
-          <p className="text-sm">Out of film and short on cash? The drugstore has a coupon for one free roll (every 3 days).</p>
+          <p className="flex items-center gap-3 text-sm">
+            <Glyph name="drugstore-coupon" size={44} />
+            <span>Out of film and short on cash? The drugstore has a coupon for one free roll (every 3 days).</span>
+          </p>
           <button type="button" disabled={busy} onClick={() => void run("coupon")} className="mt-2 h-11 w-full rounded-lg bg-accent text-sm font-semibold text-accent-ink">
             Use the coupon
           </button>
@@ -352,7 +355,10 @@ export function GradePhoto({ specimenId, clear }: { specimenId: string; clear: b
   return (
     <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
       {card.readyAt ? (
-        <p className="text-center text-sm text-white/85">At the Cryptozoological Authentication Bureau. Back in about {hours} {hours === 1 ? "hour" : "hours"}.</p>
+        <div className="grid justify-items-center gap-1 text-center">
+          <Glyph name="bureau-envelope" size={72} />
+          <p className="text-sm text-white/85">At the Cryptozoological Authentication Bureau. Back in about {hours} {hours === 1 ? "hour" : "hours"}.</p>
+        </div>
       ) : card.grade != null ? (
         <>
           <p className="text-center text-sm text-white/85">
@@ -366,6 +372,9 @@ export function GradePhoto({ specimenId, clear }: { specimenId: string; clear: b
         </>
       ) : (
         <>
+          <div className="flex justify-center">
+            <Glyph name="bureau-seal" size={56} />
+          </div>
           <p className="text-center text-xs text-white/60">The Bureau grades it 1 to 10. Graded photos sell by grade: a 9 is worth far more than raw, a 4 less.{card.cracks ? ` Sent ${card.cracks + 1 > 2 ? "again" : "back"} after ${card.cracks} ${card.cracks === 1 ? "crack" : "cracks"}.` : ""}</p>
           <button type="button" disabled={busy} onClick={() => void send(false)} className="flex items-center justify-between rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-60">
             <span>Standard · about a day</span>
@@ -814,7 +823,10 @@ function CryptidIndex() {
       <p className="text-xs">
         <span className="text-muted">▼</span> {m.down.map((x) => `${x.name} ${Math.abs(x.pct)}%`).join(" · ")}
       </p>
-      <p className="mt-2 text-xs text-muted italic">{analystLine(day)}</p>
+      <p className="mt-2 flex items-start gap-2 text-xs text-muted italic">
+        <Glyph name="analyst-doug" size={36} className="rounded-full" />
+        <span>{analystLine(day)}</span>
+      </p>
     </div>
   );
 }
