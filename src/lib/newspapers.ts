@@ -30,6 +30,10 @@ export type Issue = {
   spotKind?: HuntSpot[1];
   lat: number;
   lon: number;
+  /** Where it was written from (newer issues; older ones: the spot). */
+  center?: { lat: number; lon: number };
+  /** An extra paper, picked up on arriving somewhere new (not the every-other-day one). */
+  extra?: boolean;
   /** When it'll be back at the spot (the start of that window). */
   back: number;
   headline: string;
@@ -50,6 +54,10 @@ let cache: Issue[] | null = null;
 
 /** How far around you the paper covers. */
 const AREA_MILES = 3;
+/** Farther than this from your last paper is somewhere new: its own paper (miles). */
+export const NEW_PAPER_MILES = 25;
+/** Extra papers a day at most, from arriving somewhere new. */
+const EXTRAS_A_DAY = 3;
 const PAPER_NAMES = ["Courier", "Gazette", "Herald", "Ledger", "Sentinel", "Tribune", "Examiner", "Bugle"];
 
 const dayId = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -99,6 +107,37 @@ export async function markRead(id: string) {
 }
 
 // --- The town's name.
+
+/** A paper's home: named once (from the town there) and kept, so moving across town doesn't rename
+ *  it ("The Erie Examiner" stays that, even in Harborcreek). Anywhere within NEW_PAPER_MILES of one
+ *  reads that paper. */
+type Area = { lat: number; lon: number; town: string; paper: string };
+
+async function areaFor(center: { lat: number; lon: number }, fallbackTown: () => Promise<string>): Promise<Area> {
+  let areas = (await townStore.get<Area[]>("areas").catch(() => undefined)) ?? null;
+  if (!areas) {
+    // From before areas were kept: the papers you already have name theirs.
+    areas = [];
+    for (const i of [...(await loadIssues())].sort((a, b) => a.at - b.at)) {
+      const at = i.center ?? { lat: i.lat, lon: i.lon };
+      if (!areas.some((a) => a.paper === i.paper || milesBetween(a, at) <= NEW_PAPER_MILES)) areas.push({ ...at, town: i.town, paper: i.paper });
+    }
+  }
+  const near = areas.filter((a) => milesBetween(a, center) <= NEW_PAPER_MILES).sort((a, b) => milesBetween(a, center) - milesBetween(b, center))[0];
+  if (near) {
+    void townStore.put("areas", areas).catch(() => {});
+    return near;
+  }
+  const town = await townOf(center.lat, center.lon, fallbackTown);
+  const paperName = PAPER_NAMES[Math.floor(seeded(town)() * PAPER_NAMES.length)]!;
+  const area = { lat: center.lat, lon: center.lon, town, paper: `The ${town} ${paperName}` };
+  await townStore.put("areas", [...areas, area].slice(-60)).catch(() => {});
+  return area;
+}
+
+const milesBetween = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => feetBetween(a.lat, a.lon, b.lat, b.lon) / 5280;
+/** Where an issue was written from. */
+const centerOf = (i: Issue) => i.center ?? { lat: i.lat, lon: i.lon };
 
 const townStore = kvStore("newspaper-towns");
 /** The town you're in: from OpenStreetMap (kept, by area), else the county, else the state. */
@@ -202,10 +241,10 @@ function write(story: Story, town: string, rand: () => number, center: { lat: nu
 }
 
 /** The day's paper (or null: nothing to report around here). */
-async function makeIssue(at: number, center: { lat: number; lon: number }, spots: HuntSpot[], stateOf: (lat: number, lon: number) => string | null, preview: boolean, fallbackTown: () => Promise<string>, hunter?: Hunter): Promise<Issue | null> {
+async function makeIssue(id: string, at: number, center: { lat: number; lon: number }, spots: HuntSpot[], stateOf: (lat: number, lon: number) => string | null, preview: boolean, fallbackTown: () => Promise<string>, hunter?: Hunter): Promise<Issue | null> {
   const near = spots.filter((s) => feetBetween(center.lat, center.lon, s[3], s[4]) <= AREA_MILES * 5280);
   if (!near.length) return null;
-  const rand = seeded(`${dayId(new Date(at))}|${center.lat.toFixed(2)}|${center.lon.toFixed(2)}`);
+  const rand = seeded(`${id}|${center.lat.toFixed(2)}|${center.lon.toFixed(2)}`);
   const state = stateOf(center.lat, center.lon);
   const stories: Story[] = [];
   // The day from when it comes out: what'll be where.
@@ -217,7 +256,8 @@ async function makeIssue(at: number, center: { lat: number; lon: number }, spots
   const pool = stories.filter((s) => RANK[s.why] === best);
   const story = pool[Math.floor(rand() * pool.length)]!;
   const { creature, spot, window } = story.spawn;
-  const town = await townOf(center.lat, center.lon, fallbackTown);
+  const area = await areaFor(center, fallbackTown);
+  const town = area.town;
   const back = window * WINDOW_MS;
   const { headline, body } = write(story, town, rand, center);
   const gear = gearFor(creature);
@@ -228,8 +268,7 @@ async function makeIssue(at: number, center: { lat: number; lon: number }, spots
     `Can't make it? Set a trail cam out there.` +
     (creature.weather?.length ? ` It's said to like ${creature.weather.join(" and ")}.` : "") +
     (creature.when !== "any" ? ` Best seen: ${WHEN_NAMES[creature.when].toLowerCase()}.` : "");
-  const paperName = PAPER_NAMES[Math.floor(seeded(town)() * PAPER_NAMES.length)]!;
-  return { id: dayId(new Date(at)), at, paper: `The ${town} ${paperName}`, town, kind: creature.id, spot: spot[2] || describeSpot(spot, center), spotKind: spot[1], lat: spot[3], lon: spot[4], back, headline, body, tip, byline: bylineFor(hunter, at, rand) };
+  return { id, at, paper: area.paper, town, center: { lat: center.lat, lon: center.lon }, kind: creature.id, spot: spot[2] || describeSpot(spot, center), spotKind: spot[1], lat: spot[3], lon: spot[4], back, headline, body, tip, byline: bylineFor(hunter, at, rand) };
 }
 
 /** A piece about one of your catches from the two days before the paper: a rare one, or the first of its kind. */
@@ -303,9 +342,15 @@ export async function drawPaperPhoto(issue: Issue, creature: Creature): Promise<
 }
 
 /**
- * Bring the papers up to date from where you are (called by the hunt, which has the spots): the
- * first paper right away, today's if it's a paper day, and the next one written ahead with its
- * notification.
+ * Bring the papers up to date from where you are (called by the hunt, which has the spots, once
+ * you've stopped somewhere a while: see settledAt).
+ *
+ * - The first paper ever: right away.
+ * - Today's, on a paper day (every other day, 8 AM), for where you are.
+ * - Somewhere new (over NEW_PAPER_MILES from your last paper): that area's paper, right away (a few a
+ *   day at most).
+ * - The next paper day's, written ahead with its 8 AM notification; if you're somewhere new by
+ *   then, it's written again for here (and the notification with it).
  */
 export async function refreshPapers(input: {
   center: { lat: number; lon: number };
@@ -317,30 +362,76 @@ export async function refreshPapers(input: {
 }) {
   const issues = await loadIssues();
   const now = Date.now();
-  const have = new Set(issues.map((i) => i.id));
-  const added: Issue[] = [];
-  const make = async (at: number) => {
-    const id = dayId(new Date(at));
-    if (have.has(id)) return;
-    const issue = await makeIssue(at, input.center, input.spots, input.stateOf, input.preview, input.fallbackTown, input.hunter).catch(() => null);
-    if (issue) {
-      added.push(issue);
-      have.add(id);
-    }
+  const byId = new Map(issues.map((i) => [i.id, i]));
+  const changed: Issue[] = [];
+  const put = async (id: string, at: number, extra = false) => {
+    const issue = await makeIssue(id, at, input.center, input.spots, input.stateOf, input.preview, input.fallbackTown, input.hunter).catch(() => null);
+    if (!issue) return false;
+    const next = extra ? { ...issue, extra: true } : issue;
+    byId.set(id, next);
+    changed.push(next);
+    return true;
   };
-  // The first one ever: out now. Otherwise today's, on a paper day.
-  if (!issues.length) await make(now - 1000);
-  else if (issueDay(now) && now >= morningOf(now)) await make(morningOf(now));
-  // The next paper day, ahead of time.
-  for (let plus = 1; plus <= 2; plus++) {
-    if (issueDay(morningOf(now, plus))) {
-      await make(morningOf(now, plus));
-      break;
+  const here = (i: Issue) => milesBetween(centerOf(i), input.center) <= NEW_PAPER_MILES;
+  const out = issues.filter((i) => i.at <= now).sort((a, b) => b.at - a.at);
+  const today = dayId(new Date(now));
+
+  if (!out.length && !issues.some((i) => i.at > now)) {
+    // The first one ever: out now.
+    await put(today, now - 1000);
+  } else {
+    // Today's paper, on a paper day.
+    if (issueDay(now) && now >= morningOf(now) && !byId.has(today)) await put(today, morningOf(now));
+    // Somewhere new since your last paper: the paper here.
+    const latest = [...byId.values()].filter((i) => i.at <= now).sort((a, b) => b.at - a.at)[0];
+    const extrasToday = [...byId.values()].filter((i) => i.extra && dayId(new Date(i.at)) === today).length;
+    if (latest && !here(latest) && extrasToday < EXTRAS_A_DAY) {
+      let n = 2;
+      while (byId.has(`${today}~${n}`)) n++;
+      await put(`${today}~${n}`, now - 1000, true);
     }
   }
-  if (!added.length) return;
-  await saveIssues([...issues, ...added].sort((a, b) => b.at - a.at).slice(0, 30));
-  void scheduleHuntNotes(added.map((i) => ({ key: `paper:${i.id}`, at: i.at, title: i.paper, body: i.headline, open: { open: "newspaper", issue: i.id } })));
+  // The next paper day, ahead of time; again, for here, if it was written somewhere else.
+  for (let plus = 1; plus <= 2; plus++) {
+    const at = morningOf(now, plus);
+    if (!issueDay(at)) continue;
+    const id = dayId(new Date(at));
+    const ahead = byId.get(id);
+    if (!ahead || (!here(ahead) && ahead.at > now)) await put(id, at);
+    break;
+  }
+  if (!changed.length) return;
+  await saveIssues([...byId.values()].sort((a, b) => b.at - a.at).slice(0, 30));
+  // Notifications for the ones still to come out (a rewritten one replaces its old one).
+  void scheduleHuntNotes(changed.map((i) => ({ key: `paper:${i.id}`, at: i.at, title: i.paper, body: i.headline, open: { open: "newspaper", issue: i.id } })));
+}
+
+// --- Stopped somewhere (the paper only changes once you've been in one place a while).
+
+/** How long you've to be in one place before the paper catches up with you. */
+export const SETTLE_MS = 60 * 60_000;
+/** Moving farther than this from where you stopped starts the clock again (miles). */
+const SETTLE_MILES = 1;
+const SETTLE_KEY = "paper-settled";
+
+/**
+ * Note where you are; returns since when you've been here (ms). Seen whenever the hunt has your
+ * position: moving on (a drive) starts it again, so the paper doesn't update along the way.
+ */
+export function settledAt(lat: number, lon: number, now = Date.now()): number {
+  let kept: { lat: number; lon: number; since: number } | null = null;
+  try {
+    kept = JSON.parse(localStorage.getItem(SETTLE_KEY) ?? "null");
+  } catch {
+    kept = null;
+  }
+  if (kept && milesBetween(kept, { lat, lon }) <= SETTLE_MILES) return kept.since;
+  try {
+    localStorage.setItem(SETTLE_KEY, JSON.stringify({ lat, lon, since: now }));
+  } catch {
+    // Not kept: counts from now.
+  }
+  return now;
 }
 
 /** Its photo (drawn once, then kept). */
