@@ -15,6 +15,7 @@ import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
+import { STYLE_ITEMS, styleByItem } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -128,6 +129,7 @@ export function MoneyPanel() {
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       <NightRecordings />
+      <PetSupplies />
       <FriendsMarket />
       <Outfitters />
       <BadLuck />
@@ -613,7 +615,7 @@ function FriendsMarket() {
       const r = await buyListing({ data: { id: l.id } });
       useWallet.getState().set(r.wallet);
       if (r.photo) await saveHuntPhoto(r.photo.specimenId, { url: r.photo.image, clear: r.photo.clear, odds: 0, at: Date.now(), bought: { from: r.photo.from, price: r.photo.price, at: Date.now(), kind: r.photo.kind } });
-      setNote(l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
+      setNote(l.what === "item" ? `Bought ${styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
       await refresh();
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't go through.");
@@ -648,7 +650,12 @@ function FriendsMarket() {
     }
   }
   const what = (l: Listing) =>
-    l.photo ? (
+    l.what === "item" ? (
+      <>
+        <span className="block truncate text-[15px] font-medium">{styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
+        <span className="block text-xs text-muted">Market price today {money(wallet?.prices[l.item ?? ""] ?? 0)}</span>
+      </>
+    ) : l.photo ? (
       <>
         <span className="block truncate text-[15px] font-medium">{nameOfKind(l.photo.kind)}</span>
         <span className="block truncate text-xs text-muted">
@@ -663,7 +670,12 @@ function FriendsMarket() {
         <span className="block text-xs text-muted">{money(l.price / Math.max(1, l.rolls ?? 1))} a roll · store price today {money(wallet?.filmBuy ?? 0)}</span>
       </>
     );
-  const pic = (l: Listing) => (l.photo?.thumb ? <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" /> : <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">🎞️</span>);
+  const pic = (l: Listing) =>
+    l.photo?.thumb ? (
+      <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
+    ) : (
+      <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">{l.what === "item" ? (styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}</span>
+    );
   return (
     <div className="rounded-card border border-line bg-surface">
       <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Friends market</p>
@@ -710,7 +722,7 @@ function FriendsMarket() {
           ) : null}
           {board.sold.length ? (
             <p className="px-3 pt-2 text-xs text-muted">
-              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
+              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.what === "item" ? (styleByItem.get(l.item ?? "")?.name ?? "an item") : l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
             </p>
           ) : null}
           {owned.length ? (
@@ -956,6 +968,7 @@ const REASONS: Record<string, string> = {
   treats: "Pet treats",
   decor: "Furniture",
   "pet-style": "Pet coat or accessory",
+  "item-sell": "Sold pet supplies back",
 };
 
 function lineText(l: LedgerLine) {
@@ -1435,5 +1448,87 @@ export function FieldStation({ friendId, name, onClose }: { friendId: string; na
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Pet coats and accessories: market goods. Buy at today's price, sell back for 85%, or list for friends. */
+function PetSupplies() {
+  const wallet = useWallet((s) => s.wallet);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [listing, setListing] = useState<string | null>(null);
+  const [ask, setAsk] = useState("");
+  if (!wallet || !Object.keys(wallet.prices).some((k) => k.startsWith("pet"))) return null;
+  async function run(fn: () => Promise<import("@/lib/bounty").Wallet>, done: string) {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      useWallet.getState().set(await fn());
+      setNote(done);
+      void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't go through.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-card border border-line bg-surface">
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Pet supplies</p>
+      <p className="px-3 text-xs text-muted">Coats and accessories for your pets. Prices change daily; they sell back for a bit less, or list them for friends.</p>
+      <ul className="mt-1 divide-y divide-line">
+        {STYLE_ITEMS.map((st) => {
+          const have = wallet.styles[st.item] ?? 0;
+          const price = wallet.prices[st.item] ?? st.list;
+          return (
+            <li key={st.item} className="px-3 py-2.5">
+              <div className="flex items-center gap-3">
+                <Glyph name={`style-${st.id}`} emoji={st.emoji} size={32} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium">{st.name}</span>
+                  <span className="block text-xs text-muted">{have ? `You have ${have}` : "None yet"} · sells back for {money(wallet.sellPrices[st.item] ?? 0)}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={busy || wallet.cash < price}
+                  onClick={() => void run(async () => (await import("@/lib/bounty")).buyItem({ data: { item: st.item } }), `Bought: ${st.name}. Dress your pet in the Station tab.`)}
+                  className="h-9 shrink-0 rounded-lg border border-ink px-2.5 text-sm font-semibold disabled:border-line disabled:text-faint"
+                >
+                  {money(price)}
+                </button>
+              </div>
+              {have ? (
+                <div className="mt-2 flex flex-wrap gap-2 pl-11">
+                  <button type="button" disabled={busy} onClick={() => void run(async () => (await import("@/lib/bounty")).sellItem({ data: { item: st.item } }), `Sold back: ${st.name}.`)} className="h-8 rounded-lg border border-line px-2.5 text-xs">
+                    Sell back · {money(wallet.sellPrices[st.item] ?? 0)}
+                  </button>
+                  {listing === st.item ? (
+                    <span className="flex items-center gap-1">
+                      <label className="flex h-8 w-20 items-center rounded-lg border border-line px-2 text-xs">
+                        $<input inputMode="numeric" aria-label={`Price for ${st.name}`} value={ask} onChange={(e) => setAsk(e.target.value.replace(/\D/g, "").slice(0, 6))} className="w-full bg-transparent outline-none" />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy || !Number(ask)}
+                        onClick={() => void run(async () => (await import("@/lib/bounty")).listItem({ data: { item: st.item, price: Number(ask) } }), `Listed for your friends at ${money(Number(ask))}.`).then(() => setListing(null))}
+                        className="h-8 rounded-lg border border-ink px-2.5 text-xs font-semibold"
+                      >
+                        List
+                      </button>
+                    </span>
+                  ) : (
+                    <button type="button" onClick={() => (setListing(st.item), setAsk(String(Math.round(price * 1.1))))} className="h-8 rounded-lg border border-line px-2.5 text-xs">
+                      List for friends
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {note ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+    </div>
   );
 }

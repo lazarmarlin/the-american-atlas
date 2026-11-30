@@ -30,6 +30,8 @@ export const useWallet = create<WalletState>((set) => ({
       cred: raw.cred ?? 50,
       stations: raw.stations ?? ["tent"],
       station: raw.station ?? "tent",
+      styles: raw.styles ?? {},
+      sellPrices: raw.sellPrices ?? {},
     };
     setOwnedKit(wallet.kit);
     set({ wallet });

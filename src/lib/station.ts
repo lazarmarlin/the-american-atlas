@@ -134,6 +134,23 @@ export const ACCESSORIES: { id: string; name: string; emoji: string; price: numb
 /** A coat or accessory's bag item ("petcoat:gold", "petacc:tophat"). The free ones need none. */
 export const styleItem = (kind: "coat" | "acc", id: string) => `${kind === "coat" ? "petcoat" : "petacc"}:${id}`;
 
+/**
+ * Coats and accessories are market goods like film: bought at the market (the price moves daily),
+ * sold back for a bit less, or traded on the friends market. Each one a pet wears is one you own;
+ * you can't sell the one off its back.
+ */
+export const STYLE_ITEMS: { item: string; name: string; emoji: string; list: number; kind: "coat" | "acc"; id: string }[] = [
+  ...COATS.filter((c) => c.price).map((c) => ({ item: styleItem("coat", c.id), name: `${c.name} coat`, emoji: "🎨", list: c.price, kind: "coat" as const, id: c.id })),
+  ...ACCESSORIES.filter((a) => a.price).map((a) => ({ item: styleItem("acc", a.id), name: a.name, emoji: a.emoji, list: a.price, kind: "acc" as const, id: a.id })),
+];
+export const styleByItem = new Map(STYLE_ITEMS.map((s) => [s.item, s]));
+/** How many of your pets wear it. */
+export const wearing = (pets: Pick<Pet, "coat" | "accessory">[], item: string) => {
+  const st = styleByItem.get(item);
+  if (!st) return 0;
+  return pets.filter((p) => (st.kind === "coat" ? p.coat === st.id : p.accessory === st.id)).length;
+};
+
 /** Treats: a day of boost. */
 export const TREAT_PRICE = 2;
 export const FED_MS = 24 * 3_600_000;
