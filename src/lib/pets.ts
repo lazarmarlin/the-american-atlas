@@ -3,7 +3,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { ACCESSORIES, COATS, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
+import { ACCESSORIES, COATS, styleItem, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -28,17 +28,24 @@ async function ensureWallet(sql: Sql, userId: string) {
 type PetRow = { id: string; species: string; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean };
 const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active) });
 
-export type Den = { pets: Pet[]; room: Room; comfort: number; owned: string[]; cash: number };
+export type Den = { pets: Pet[]; room: Room; comfort: number; owned: string[]; cash: number; /** Coats and accessories you've bought ("petcoat:gold"…). */ styles: string[] };
 
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
   const [pets, w, bag] = await Promise.all([
     sql<PetRow>`select id, species, name, coat, accessory, fed_at, active from hunt_pets where user_id = ${userId} order by adopted_at`,
     sql<{ room: unknown; cash: number }>`select room, cash from hunt_wallet where user_id = ${userId}`,
-    sql<{ item: string }>`select item from cryptid_bag where user_id = ${userId} and item like 'decor:%' and n > 0`,
+    sql<{ item: string }>`select item from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%') and n > 0`,
   ]);
   const room = readRoom(w[0]?.room ?? null);
-  return { pets: pets.map(toPet), room, comfort: comfortOf(room), owned: bag.map((b) => b.item.slice(6)), cash: Number(w[0]?.cash ?? 0) };
+  return {
+    pets: pets.map(toPet),
+    room,
+    comfort: comfortOf(room),
+    owned: bag.filter((b) => b.item.startsWith("decor:")).map((b) => b.item.slice(6)),
+    styles: bag.filter((b) => !b.item.startsWith("decor:")).map((b) => b.item),
+    cash: Number(w[0]?.cash ?? 0),
+  };
 }
 
 /** The pet that came along, and how strong its boost is (0: hungry, or none). For the server's own checks. */
@@ -111,6 +118,10 @@ export const customizePet = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }): Promise<Den> => {
     const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    const has = (kind: "coat" | "acc", id: string) => (kind === "coat" ? COATS : ACCESSORIES).find((x) => x.id === id)?.price === 0 || den.styles.includes(styleItem(kind, id));
+    if (!has("coat", data.coat)) throw new Error("Buy that coat first.");
+    if (!has("acc", data.accessory)) throw new Error("Buy that accessory first.");
     await sql`
       update hunt_pets set name = coalesce(nullif(${data.name}, ''), name), coat = ${data.coat}, accessory = ${data.accessory}
       where id = ${data.id} and user_id = ${context.userId}
@@ -196,5 +207,26 @@ export const placeDecor = createServerFn({ method: "POST" })
     if (data.id) for (const s of Object.keys(room) as DecorSlot[]) room[s] = room[s].map((x) => (x === data.id ? null : x));
     room[data.slot][data.index] = data.id;
     await sql`update hunt_wallet set room = ${JSON.stringify(room)}::jsonb where user_id = ${context.userId}`;
+    return denFor(sql, context.userId);
+  });
+
+/** Buy a coat or an accessory (once; any of your pets can wear it). */
+export const buyPetStyle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const kind = row.kind === "coat" ? ("coat" as const) : ("acc" as const);
+    const id = String(row.id ?? "");
+    const style = (kind === "coat" ? COATS : ACCESSORIES).find((x) => x.id === id);
+    if (!style || !style.price) throw new Error("They don't sell that.");
+    return { kind, id, price: style.price };
+  })
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const item = styleItem(data.kind, data.id);
+    const den = await denFor(sql, context.userId);
+    if (den.styles.includes(item)) throw new Error("You have that already.");
+    await pay(sql, context.userId, data.price, "pet-style", item);
+    await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, 1) on conflict (user_id, item) do update set n = 1`;
     return denFor(sql, context.userId);
   });
