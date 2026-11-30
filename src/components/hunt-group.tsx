@@ -82,6 +82,8 @@ export function GroupHunt({
       return false;
     }
   }
+  // Real map spots only (not the test app's practice trail).
+  if (!/^\d+\/\d+$/.test(tile)) return null;
   const others = (g?.here ?? []).filter((h) => !h.me);
   const creature = g?.creature ? creatureById.get(g.creature) : undefined;
   return (
