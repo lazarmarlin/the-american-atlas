@@ -18,6 +18,7 @@ import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
 import { takeShot, useWallet } from "@/lib/hunt-wallet";
+import { hasKit } from "@/lib/hunt-kit";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
@@ -542,7 +543,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
     const framing = Math.max(0, 1 - Math.abs(at.x - lo.width / 2) / (lo.width / 2)) * 0.6 + Math.min(1, at.ih / (lo.height * 0.6)) * 0.4;
     const lens = await fitLens().catch(() => false);
     const { odds, clear } = rollOdds(creature, lens, clarity.current);
-    const shotFacts = { clarity: clarity.current, framing, lens };
+    const shotFacts = { clarity: clarity.current, framing, lens, tripod: hasKit("tripod") };
     const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now(), shot: shotFacts };
     setDeveloping(true);
     setNote(null);

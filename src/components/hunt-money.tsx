@@ -5,11 +5,20 @@
 import { useEffect, useState } from "react";
 import type { PhotoOffers } from "@/lib/bounty";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { markPhotoSold } from "@/lib/hunt-photos";
-import { CASH, filmText, money, ROLL, type Price } from "@/lib/photo-market";
+import { getHuntPhoto, keepSlab, markPhotoSold, saveHuntPhoto, useHuntPhoto } from "@/lib/hunt-photos";
+import type { Listing, OwnedPhoto } from "@/lib/bounty";
+import { creatureById } from "@/lib/cryptids";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import type { PhotoCard } from "@/lib/bounty";
+import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
+import type { CaseSlab } from "@/lib/bounty";
+import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
+import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
+import { mishapLog } from "@/lib/hunt-mishaps";
 
 /** Fourteen days of film prices, as a little line. */
-function FilmChart({ prices }: { prices: number[] }) {
+function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?: string }) {
   const w = 140;
   const h = 36;
   const lo = Math.min(...prices);
@@ -17,7 +26,7 @@ function FilmChart({ prices }: { prices: number[] }) {
   const pts = prices.map((p, i) => `${((i / (prices.length - 1)) * w).toFixed(1)},${(h - 3 - ((p - lo) / Math.max(1, hi - lo)) * (h - 6)).toFixed(1)}`).join(" ");
   const last = pts.split(" ").at(-1)!.split(",");
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Film price, last ${prices.length} days: ${money(lo)} to ${money(hi)}`}>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}, last ${prices.length} days: ${lo} to ${hi}`}>
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted" />
       <circle cx={last[0]} cy={last[1]} r="3" className="fill-accent" />
     </svg>
@@ -65,6 +74,7 @@ export function MoneyPanel() {
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
       </div>
+      <CryptidIndex />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -98,6 +108,9 @@ export function MoneyPanel() {
         </div>
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      <FriendsMarket />
+      <Outfitters />
+      <BadLuck />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </section>
   );
@@ -173,5 +186,690 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
       ) : null}
       {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
     </div>
+  );
+}
+
+/** The outfitters: kit (one of each, it can break) and bag gear (saves the walk). Today's prices. */
+function Outfitters() {
+  const wallet = useWallet((s) => s.wallet);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!wallet) return null;
+  async function buy(item: string, name: string) {
+    if (busy) return;
+    setBusy(item);
+    setNote(null);
+    try {
+      const { buyItem } = await import("@/lib/bounty");
+      useWallet.getState().set(await buyItem({ data: { item } }));
+      setNote(`Bought: ${name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That didn't go through.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  const row = (item: string, emoji: string, name: string, what: string, have: string | null, can: boolean) => (
+    <li key={item} className="flex items-center gap-3 px-3 py-2.5">
+      <span className="text-2xl" aria-hidden>
+        {emoji}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium">{name}</span>
+        <span className="block text-xs text-muted">{what}</span>
+        {have ? <span className="block text-xs text-faint">{have}</span> : null}
+      </span>
+      <button type="button" disabled={!can || busy !== null || wallet.cash < (wallet.prices[item] ?? Infinity)} onClick={() => void buy(item, name)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
+        {have === "You have one" ? "Owned" : money(wallet.prices[item] ?? 0)}
+      </button>
+    </li>
+  );
+  return (
+    <div className="rounded-card border border-line bg-surface">
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Outfitters</p>
+      <p className="px-3 text-xs text-muted">Prices change daily. Kit breaks now and then, more in bad weather.</p>
+      <ul className="mt-1 divide-y divide-line">
+        {KIT_KINDS.map((k) => {
+          const owned = wallet.kit.includes(k);
+          return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
+        })}
+        {SLAB_KINDS.filter((l) => SLAB_LOOKS[l].price).map((l) => {
+          const owned = wallet.looks.includes(l);
+          return row(`look:${l}`, "🏷️", `${SLAB_LOOKS[l].name} slab label`, "A look for your graded slabs. Friends see it in your display case.", owned ? "You have one" : null, !owned);
+        })}
+        {GEAR_KINDS.map((g) => {
+          const have = wallet.gear[g] ?? 0;
+          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
+        })}
+      </ul>
+      {wallet.looks.length > 1 ? (
+        <div className="border-t border-line px-3 py-3">
+          <p className="text-sm">Your slab label</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {wallet.looks.map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={wallet.slabLook === l}
+                onClick={() => void import("@/lib/bounty").then(({ setSlabLook }) => setSlabLook({ data: { look: l } })).then((w) => useWallet.getState().set(w)).catch(() => {})}
+                className={"rounded-md px-3 py-1.5 font-mono text-xs font-bold " + (wallet.slabLook === l ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : "")}
+                style={slabStyle(l)}
+              >
+                {SLAB_LOOKS[l].name}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {note ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+    </div>
+  );
+}
+
+/** What broke and got lost lately. */
+function BadLuck() {
+  const [log] = useState(() => mishapLog());
+  if (!log.length) return null;
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Bad luck</p>
+      <ul className="mt-1 grid gap-1 text-sm">
+        {log.slice(0, 8).map((m) => (
+          <li key={m.at + m.text}>
+            <span className="text-faint">{new Date(m.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · </span>
+            {m.text}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Grading, from the photo viewer: send it in, wait, see the slab, crack it and try again. */
+export function GradePhoto({ specimenId, clear }: { specimenId: string; clear: boolean }) {
+  const [card, setCard] = useState<PhotoCard | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  async function show(next: PhotoCard) {
+    setCard(next);
+    await keepSlab(specimenId, next.grade != null && next.label ? { grade: next.grade, label: next.label } : null);
+  }
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ photoCard }) => photoCard({ data: { id: specimenId, clear } }))
+      .then((c) => live && void show(c))
+      .catch(() => live && setErr("No connection: the Bureau needs one."));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specimenId, clear]);
+  async function send(express: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const { sendForGrading } = await import("@/lib/bounty");
+      await show(await sendForGrading({ data: { id: specimenId, clear, express } }));
+      void loadWallet();
+      setNote(express ? "Sent express. Back in an hour." : "Sent. The Bureau takes about a day.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "The Bureau didn't take it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function crack() {
+    if (busy) return;
+    if (!sure) return setSure(true);
+    setBusy(true);
+    setErr(null);
+    setSure(false);
+    try {
+      const { crackSlab } = await import("@/lib/bounty");
+      const r = await crackSlab({ data: { id: specimenId, clear } });
+      await show(r);
+      setNote(r.scuffed ? "Cracked it open… and scuffed the photo getting it out. Oops." : "Cracked it open. It's a raw photo again.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (err && !card) return <p className="mt-3 text-xs text-white/70">{err}</p>;
+  if (!card) return <p className="mt-3 text-xs text-white/60">Calling the Bureau…</p>;
+  if (card.no) return <p className="mt-3 text-xs text-white/70">{card.no}</p>;
+  const hours = card.readyAt ? Math.max(1, Math.round((card.readyAt - Date.now()) / 3_600_000)) : 0;
+  return (
+    <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
+      {card.readyAt ? (
+        <p className="text-center text-sm text-white/85">At the Cryptozoological Authentication Bureau. Back in about {hours} {hours === 1 ? "hour" : "hours"}.</p>
+      ) : card.grade != null ? (
+        <>
+          <p className="text-center text-sm text-white/85">
+            Graded <b>{card.label}</b>
+            {card.enhanced ? " · enhanced" : ""}. It sells by its grade now.
+          </p>
+          <CaseToggle specimenId={specimenId} clear={clear} shown={card.shown} onChange={(shown) => setCard((c) => (c ? { ...c, shown } : c))} />
+          <button type="button" disabled={busy} onClick={() => void crack()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
+            {sure ? "Tap again: crack the slab (the grade's gone)" : "Crack the slab and send it again"}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-center text-xs text-white/60">The Bureau grades it 1 to 10. Graded photos sell by grade: a 9 is worth far more than raw, a 4 less.{card.cracks ? ` Sent ${card.cracks + 1 > 2 ? "again" : "back"} after ${card.cracks} ${card.cracks === 1 ? "crack" : "cracks"}.` : ""}</p>
+          <button type="button" disabled={busy} onClick={() => void send(false)} className="flex items-center justify-between rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-60">
+            <span>Standard · about a day</span>
+            <span>{money(card.fee)}</span>
+          </button>
+          <button type="button" disabled={busy} onClick={() => void send(true)} className="flex items-center justify-between rounded-xl border border-white/40 px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
+            <span>Express · an hour</span>
+            <span>{money(card.expressFee)}</span>
+          </button>
+          <PhotoCounter specimenId={specimenId} clear={clear} enhanced={card.enhanced} onDone={(c) => void show(c)} />
+        </>
+      )}
+      {note ? <p className="text-center text-xs text-white/75">{note}</p> : null}
+      {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
+    </div>
+  );
+}
+
+/** A photo counter (drugstore, big-box store, camera shop): touch the photo up before it's graded. */
+function PhotoCounter({ specimenId, clear, enhanced, onDone }: { specimenId: string; clear: boolean; enhanced: number; onDone: (card: PhotoCard) => void }) {
+  const [counter, setCounter] = useState<{ name: string; usedToday: boolean } | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [fix, setFix] = useState<{ lat: number; lon: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const here = lastKnownFix() ?? (await readDeviceLocation().catch(() => null));
+      if (!here || !live) return live && setCounter(null);
+      setFix(here);
+      const { nearCounter } = await import("@/lib/bounty");
+      const c = await nearCounter({ data: { lat: here.lat, lon: here.lon } }).catch(() => null);
+      if (live) setCounter(c);
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+  async function go() {
+    if (!fix || busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { touchUp, photoCard } = await import("@/lib/bounty");
+      const r = await touchUp({ data: { id: specimenId, clear, lat: fix.lat, lon: fix.lon } });
+      void loadWallet();
+      setCounter((c) => (c ? { ...c, usedToday: true } : c));
+      setNote(r.maxed ? `${r.counter} did what they could. That's as good as it gets.` : `The tech at ${r.counter} ran it through the machine. It looks… a little better?`);
+      onDone(await photoCard({ data: { id: specimenId, clear } }));
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "The machine's down.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const done = enhanced > 0 ? <p className="text-center text-[11px] text-white/55">Touched up at a photo counter{enhanced >= COUNTER_MAX ? " (all it can take)" : ""}. Graded, it'll say Enhanced.</p> : null;
+  if (counter === undefined) return done;
+  if (!counter)
+    return (
+      <>
+        {done}
+        <p className="text-center text-[11px] text-white/55">Photo counters at drugstores, big-box stores and camera shops (Walmart, CVS, Walgreens, Target…) can touch a photo up before it's graded.</p>
+      </>
+    );
+  return (
+    <>
+      {done}
+      <button type="button" disabled={busy || counter.usedToday || enhanced >= COUNTER_MAX} onClick={() => void go()} className="flex items-center justify-between rounded-xl border border-white/40 px-4 py-2.5 text-sm font-semibold disabled:opacity-50">
+        <span className="truncate">{counter.usedToday ? `${counter.name}: done for today` : `Touch it up at ${counter.name}`}</span>
+        <span>{money(COUNTER_FEE)}</span>
+      </button>
+      {note ? <p className="text-center text-xs text-white/75">{note}</p> : null}
+    </>
+  );
+}
+
+// --- The friends market
+
+/** A small JPEG of a photo, for a listing. */
+async function thumbOf(url: string): Promise<string> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const w = 240;
+  const h = Math.round((w * img.naturalHeight) / Math.max(1, img.naturalWidth));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d")!.drawImage(img, 0, 0, w, h);
+  return c.toDataURL("image/jpeg", 0.7);
+}
+
+const nameOfKind = (kind: string) => creatureById.get(kind)?.name ?? "Cryptid";
+
+/** Listing a photo for your friends (from a photo viewer). */
+export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: boolean }) {
+  const photo = useHuntPhoto(specimenId);
+  const [card, setCard] = useState<PhotoCard | null>(null);
+  const [mine, setMine] = useState<Listing | null>(null);
+  const [price, setPrice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const b = await import("@/lib/bounty");
+      const [c, board, offers] = await Promise.all([
+        b.photoCard({ data: { id: specimenId, clear } }),
+        b.marketBoard(),
+        b.photoOffers({ data: { id: specimenId, clear, state: useWallet.getState().where.state } }).catch(() => null),
+      ]);
+      if (!live) return;
+      setCard(c);
+      setMine(board.mine.find((l) => l.photo?.specimenId === specimenId) ?? null);
+      // A start: a bit over what the Bureau pays.
+      if (offers?.bureau) setPrice(String(Math.max(1, Math.round(offers.bureau.amount * 1.25))));
+    })().catch(() => live && setNote("No connection: the market needs one."));
+    return () => {
+      live = false;
+    };
+  }, [specimenId, clear]);
+  async function list() {
+    if (busy || !photo?.url) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { listPhoto } = await import("@/lib/bounty");
+      await listPhoto({ data: { id: specimenId, clear, price: Number(price), image: photo.url, thumb: await thumbOf(photo.url) } });
+      setNote(`Listed for ${money(Number(price))}. Your friends can buy it from their Money tab. The Bureau takes 5%.`);
+      setCard((c) => (c ? { ...c, listed: true } : c));
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't list.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function takeDown() {
+    if (busy || !mine) return;
+    setBusy(true);
+    try {
+      const { cancelListing } = await import("@/lib/bounty");
+      useWallet.getState().set(await cancelListing({ data: { id: mine.id } }));
+      setMine(null);
+      setCard((c) => (c ? { ...c, listed: false } : c));
+      setNote("Taken down.");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!card) return <p className="mt-3 text-xs text-white/60">{note ?? "Opening the market…"}</p>;
+  if (card.no) return <p className="mt-3 text-xs text-white/70">Photos of sacred figures aren't for sale.</p>;
+  if (card.readyAt) return <p className="mt-3 text-xs text-white/70">It's at the Bureau being graded.</p>;
+  return (
+    <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
+      {card.listed ? (
+        <>
+          <p className="text-center text-sm text-white/85">Listed for your friends{mine ? ` at ${money(mine.price)}` : ""}.</p>
+          <button type="button" disabled={busy || !mine} onClick={() => void takeDown()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
+            Take it down
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-center text-xs text-white/60">Sell it to a friend at your price. They see it in their Money tab. The Bureau takes 5%.</p>
+          <div className="flex gap-2">
+            <label className="flex h-11 flex-1 items-center gap-1 rounded-xl border border-white/40 px-3">
+              <span className="text-white/60">$</span>
+              <input inputMode="numeric" aria-label="Price" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, "").slice(0, 7))} className="w-full bg-transparent text-sm outline-none" />
+            </label>
+            <button type="button" disabled={busy || !Number(price)} onClick={() => void list()} className="h-11 rounded-xl bg-white px-4 text-sm font-semibold text-black disabled:opacity-60">
+              List it
+            </button>
+          </div>
+        </>
+      )}
+      {note ? <p className="text-center text-xs text-white/75">{note}</p> : null}
+    </div>
+  );
+}
+
+/** Friends' listings, your listings, your collection, and film for sale. In the Money tab. */
+function FriendsMarket() {
+  const wallet = useWallet((s) => s.wallet);
+  const [board, setBoard] = useState<{ friends: Listing[]; mine: Listing[]; sold: Listing[] } | null>(null);
+  const [owned, setOwned] = useState<OwnedPhoto[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [rolls, setRolls] = useState("1");
+  const [filmAsk, setFilmAsk] = useState("");
+  const [open, setOpen] = useState<OwnedPhoto | null>(null);
+  async function refresh() {
+    const b = await import("@/lib/bounty");
+    const [next, mine] = await Promise.all([b.marketBoard(), b.myCollection()]);
+    setBoard(next);
+    setOwned(mine);
+    // Yours that sold to a friend: the picture's theirs now.
+    for (const l of next.sold) if (l.photo) await markPhotoSold(l.photo.specimenId, { to: l.soldTo ?? "a friend", amount: l.price, at: l.soldAt ?? Date.now() });
+  }
+  useEffect(() => {
+    void refresh().catch(() => setNote("No connection: the market needs one."));
+  }, []);
+  async function buy(l: Listing) {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { buyListing } = await import("@/lib/bounty");
+      const r = await buyListing({ data: { id: l.id } });
+      useWallet.getState().set(r.wallet);
+      if (r.photo) await saveHuntPhoto(r.photo.specimenId, { url: r.photo.image, clear: r.photo.clear, odds: 0, at: Date.now(), bought: { from: r.photo.from, price: r.photo.price, at: Date.now(), kind: r.photo.kind } });
+      setNote(l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
+      await refresh();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't go through.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancel(l: Listing) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { cancelListing } = await import("@/lib/bounty");
+      useWallet.getState().set(await cancelListing({ data: { id: l.id } }));
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function sellFilm() {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { listFilm } = await import("@/lib/bounty");
+      useWallet.getState().set(await listFilm({ data: { rolls: Number(rolls), price: Number(filmAsk) } }));
+      setNote("Film listed for your friends.");
+      await refresh();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't list.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const what = (l: Listing) =>
+    l.photo ? (
+      <>
+        <span className="block truncate text-[15px] font-medium">{nameOfKind(l.photo.kind)}</span>
+        <span className="block truncate text-xs text-muted">
+          {[l.photo.label ?? (l.photo.clear ? "Clear" : "Blurry"), l.photo.enhanced && l.photo.label ? "Enhanced" : "", l.photo.notable ?? l.photo.size].filter(Boolean).join(" · ")}
+        </span>
+      </>
+    ) : (
+      <>
+        <span className="block text-[15px] font-medium">
+          {l.rolls} {l.rolls === 1 ? "roll" : "rolls"} of film
+        </span>
+        <span className="block text-xs text-muted">{money(l.price / Math.max(1, l.rolls ?? 1))} a roll · store price today {money(wallet?.filmBuy ?? 0)}</span>
+      </>
+    );
+  const pic = (l: Listing) => (l.photo?.thumb ? <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" /> : <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">🎞️</span>);
+  return (
+    <div className="rounded-card border border-line bg-surface">
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Friends market</p>
+      {!board ? (
+        <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening the market…"}</p>
+      ) : (
+        <>
+          {board.friends.length ? (
+            <ul className="mt-1 divide-y divide-line">
+              {board.friends.map((l) => (
+                <li key={l.id} className="flex items-center gap-3 px-3 py-2.5">
+                  {pic(l)}
+                  <span className="min-w-0 flex-1">
+                    {what(l)}
+                    <span className="block text-xs text-faint">from {l.seller}</span>
+                  </span>
+                  <button type="button" disabled={busy || (wallet?.cash ?? 0) < l.price} onClick={() => void buy(l)} className="h-10 shrink-0 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+                    {money(l.price)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-3 py-2 text-sm text-muted">Nothing for sale from your friends right now. List a photo from its viewer (List), or film below.</p>
+          )}
+          {board.mine.length ? (
+            <>
+              <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your listings</p>
+              <ul className="divide-y divide-line">
+                {board.mine.map((l) => (
+                  <li key={l.id} className="flex items-center gap-3 px-3 py-2.5">
+                    {pic(l)}
+                    <span className="min-w-0 flex-1">
+                      {what(l)}
+                      <span className="block text-xs text-faint">asking {money(l.price)}</span>
+                    </span>
+                    <button type="button" disabled={busy} onClick={() => void cancel(l)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm">
+                      Take down
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {board.sold.length ? (
+            <p className="px-3 pt-2 text-xs text-muted">
+              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
+            </p>
+          ) : null}
+          {owned.length ? (
+            <>
+              <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your collection · bought photos</p>
+              <ul className="grid grid-cols-4 gap-2 px-3 py-2">
+                {owned.map((o) => (
+                  <li key={o.specimenId}>
+                    <CollectionThumb owned={o} onOpen={() => setOpen(o)} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          <div className="border-t border-line px-3 py-3">
+            <p className="text-sm">Sell film to your friends</p>
+            <div className="mt-2 flex gap-2">
+              <label className="flex h-11 w-24 items-center gap-1 rounded-lg border border-line px-2 text-sm">
+                <input inputMode="numeric" aria-label="Rolls" value={rolls} onChange={(e) => setRolls(e.target.value.replace(/\D/g, "").slice(0, 2))} className="w-8 bg-transparent outline-none" />
+                rolls
+              </label>
+              <label className="flex h-11 flex-1 items-center gap-1 rounded-lg border border-line px-2 text-sm">
+                $<input inputMode="numeric" aria-label="Price for the film" placeholder="price" value={filmAsk} onChange={(e) => setFilmAsk(e.target.value.replace(/\D/g, "").slice(0, 6))} className="w-full bg-transparent outline-none" />
+              </label>
+              <button type="button" disabled={busy || !Number(rolls) || !Number(filmAsk) || (wallet?.film ?? 0) < Number(rolls) * ROLL} onClick={() => void sellFilm()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+                List
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      {note && board ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      {open ? <CollectionViewer owned={open} onClose={() => (setOpen(null), void refresh())} /> : null}
+    </div>
+  );
+}
+
+/** A bought photo's picture (fetched to this phone if it isn't here yet). */
+function useCollectionPicture(o: OwnedPhoto) {
+  const photo = useHuntPhoto(o.specimenId);
+  useEffect(() => {
+    let live = true;
+    void getHuntPhoto(o.specimenId).then(async (have) => {
+      if (have?.url || !live) return;
+      const { collectionImage } = await import("@/lib/bounty");
+      const r = await collectionImage({ data: { id: o.specimenId } }).catch(() => null);
+      if (r && live) await saveHuntPhoto(o.specimenId, { url: r.image, clear: o.clear, odds: 0, at: Date.now(), bought: { from: "a friend", price: 0, at: Date.now(), kind: o.kind } });
+    });
+    return () => {
+      live = false;
+    };
+  }, [o.specimenId, o.clear, o.kind]);
+  return photo;
+}
+
+function CollectionThumb({ owned, onOpen }: { owned: OwnedPhoto; onOpen: () => void }) {
+  const photo = useCollectionPicture(owned);
+  return (
+    <button type="button" aria-label={`${nameOfKind(owned.kind)} photo`} onClick={onOpen} className="relative block w-full">
+      {photo?.url ? <img src={photo.url} alt="" className="aspect-square w-full rounded-lg object-cover" /> : <span className="grid aspect-square w-full place-items-center rounded-lg bg-elevated text-xl">📷</span>}
+      {owned.grade != null ? <span className="absolute -right-1 -bottom-1 rounded-full bg-[#b3261e] px-1 text-[9px] font-bold text-white">{owned.grade}</span> : null}
+      {owned.listed ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">LISTED</span> : null}
+    </button>
+  );
+}
+
+/** A bought photo, big: grade it, sell it, or list it again. */
+function CollectionViewer({ owned, onClose }: { owned: OwnedPhoto; onClose: () => void }) {
+  const photo = useCollectionPicture(owned);
+  const where = useWallet((s) => s.where);
+  const [panel, setPanel] = useState<"grade" | "sell" | "list" | null>(null);
+  const name = nameOfKind(owned.kind);
+  return createPortal(
+    <div role="dialog" aria-label={`${name} photo (bought)`} className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-black text-white">
+      <div className="safe-top flex items-center gap-3 px-4 py-3">
+        <p className="min-w-0 flex-1 truncate text-sm text-white/70">{photo?.bought ? `Bought from ${photo.bought.from}${photo.bought.price ? ` for ${money(photo.bought.price)}` : ""}` : "Your collection"}</p>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center px-3">
+        {photo?.sold ? (
+          <p className="text-sm text-white/80">Sold to {photo.sold.to} for {money(photo.sold.amount)}.</p>
+        ) : photo?.url ? (
+          <img src={photo.url} alt={`${name} photo`} className="max-h-[50vh] max-w-full rounded-lg object-contain" />
+        ) : (
+          <p className="text-sm text-white/60">Getting the picture…</p>
+        )}
+      </div>
+      <div className="px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)] text-center">
+        <p className="font-serif text-2xl">{name}</p>
+        <p className="mt-1 text-sm text-white/80">{[owned.label ?? (owned.clear ? "Clear" : "Blurry"), owned.notable ?? owned.size].filter(Boolean).join(" · ")}</p>
+        {!photo?.sold ? (
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {(["grade", "sell", "list"] as const).map((p) => (
+              <button key={p} type="button" aria-expanded={panel === p} onClick={() => setPanel((v) => (v === p ? null : p))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                {p === "grade" ? "Grade" : p === "sell" ? "Sell" : "List"}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {panel === "grade" && !photo?.sold ? <GradePhoto specimenId={owned.specimenId} clear={owned.clear} /> : null}
+        {panel === "sell" && !photo?.sold ? <SellPhoto specimenId={owned.specimenId} clear={owned.clear} state={where.state} paper={where.paper} /> : null}
+        {panel === "list" && !photo?.sold ? <ListPhoto specimenId={owned.specimenId} clear={owned.clear} /> : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The Cryptid Index: today's number, a month of it, the movers, and the analyst. */
+function CryptidIndex() {
+  const day = marketDay();
+  const hist = indexHistory(day);
+  const now = cryptidIndex(day);
+  const prev = hist.at(-2) ?? now;
+  const pct = ((now - prev) / prev) * 100;
+  const m = movers(day);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">Cryptid Index · CRYX</p>
+          <p className="mt-1 font-serif text-2xl">
+            {now.toFixed(1)}{" "}
+            <span className={"font-sans text-sm " + (pct >= 0 ? "text-accent" : "text-muted")}>
+              {pct >= 0 ? "▲" : "▼"} {Math.abs(pct).toFixed(1)}%
+            </span>
+          </p>
+        </div>
+        <FilmChart prices={hist} label="Cryptid Index" />
+      </div>
+      <p className="mt-2 text-xs">
+        <span className="text-accent">▲</span> {m.up.map((x) => `${x.name} ${x.pct}%`).join(" · ")}
+      </p>
+      <p className="text-xs">
+        <span className="text-muted">▼</span> {m.down.map((x) => `${x.name} ${Math.abs(x.pct)}%`).join(" · ")}
+      </p>
+      <p className="mt-2 text-xs text-muted italic">{analystLine(day)}</p>
+    </div>
+  );
+}
+
+/** Put a graded photo in your display case (friends see it on your page). */
+function CaseToggle({ specimenId, clear, shown, onChange }: { specimenId: string; clear: boolean; shown: boolean; onChange: (shown: boolean) => void }) {
+  const photo = useHuntPhoto(specimenId);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    if (busy || !photo?.url) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const { showInCase } = await import("@/lib/bounty");
+      const r = await showInCase({ data: { id: specimenId, clear, show: !shown, image: shown ? "" : photo.url, thumb: shown ? "" : await thumbOf(photo.url) } });
+      onChange(r.shown);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" disabled={busy || !photo?.url} onClick={() => void go()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
+        {shown ? "In your display case · take it out" : "Put it in your display case"}
+      </button>
+      {err ? <p className="text-center text-xs text-white/70">{err}</p> : null}
+    </>
+  );
+}
+
+/** Someone's display case: graded slabs in their label look. */
+export function DisplayCase({ friendId, name }: { friendId: string; name: string }) {
+  const [box, setBox] = useState<{ look: string; slabs: CaseSlab[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ displayCase }) => displayCase({ data: { friendId } }))
+      .then((b) => live && setBox(b))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [friendId]);
+  if (!box?.slabs.length) return null;
+  return (
+    <section className="mt-5">
+      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{name}'s display case · {box.slabs.length}</h3>
+      <ul className="mt-2 grid grid-cols-3 gap-2">
+        {box.slabs.map((s) => (
+          <li key={s.specimenId} className="overflow-hidden rounded-lg border-2 border-line bg-elevated p-1">
+            <p className="truncate rounded-sm px-1 py-0.5 text-center font-mono text-[10px] font-bold" style={slabStyle(box.look)}>
+              {s.label.replace(/^CAB /, "")}
+            </p>
+            {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
+            <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

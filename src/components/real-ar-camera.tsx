@@ -9,6 +9,7 @@
  * and a clear one only on the hidden dice roll.
  */
 import { takeShot, useWallet } from "@/lib/hunt-wallet";
+import { hasKit } from "@/lib/hunt-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -419,7 +420,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
     const framing = Math.max(0, Math.min(1, 1 - (shot.dist - 2) / 8));
     const lens = await fitLens().catch(() => false);
     const { odds, clear } = rollOdds(creature, lens, clarity.current);
-    const shotFacts = { clarity: clarity.current, framing, lens };
+    const shotFacts = { clarity: clarity.current, framing, lens, tripod: hasKit("tripod") };
     setDeveloping(true);
     setNote(null);
     const photo = { url: await develop(shot.image, clear), clear, odds, at: Date.now(), shot: shotFacts };

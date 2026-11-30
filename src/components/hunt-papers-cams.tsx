@@ -195,7 +195,7 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
                       {c.near ? ` · ${c.near}` : ""}
                     </span>
                     <span className="block text-xs text-muted">
-                      {camLive(c, now) ? `Battery: ${Math.ceil((c.at + BATTERY_MS - now) / 3_600_000)} h left` : "Battery dead"} · {shots.length} {shots.length === 1 ? "photo" : "photos"}
+                      {c.broken ? c.broken.why : camLive(c, now) ? `Battery: ${Math.ceil((c.at + BATTERY_MS - now) / 3_600_000)} h left` : "Battery dead"} · {shots.length} {shots.length === 1 ? "photo" : "photos"}
                     </span>
                   </span>
                   {unseen ? <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-ink">{unseen} new</span> : null}
@@ -220,8 +220,9 @@ function CamPage({ cam, onClose }: { cam: TrailCam; onClose: () => void }) {
     <Screen title={`Cam ${cam.n}${cam.near ? ` · ${cam.near}` : ""}`} onClose={onClose} back>
       <img src={cam.photo} alt="Where this trail cam is" className="mt-4 max-h-48 w-full rounded-xl object-cover" />
       <p className="mt-2 text-xs text-muted">
-        Placed {shortWhen(cam.at)} · {camLive(cam) ? `battery ${Math.ceil((cam.at + BATTERY_MS - Date.now()) / 3_600_000)} h left` : "battery dead"}
+        Placed {shortWhen(cam.at)} · {cam.broken ? `wrecked ${shortWhen(cam.broken.at)}` : camLive(cam) ? `battery ${Math.ceil((cam.at + BATTERY_MS - Date.now()) / 3_600_000)} h left` : "battery dead"}
       </p>
+      {cam.broken ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{cam.broken.why} Build a new one at a hardware store{" "}(trail cam housings from the outfitters keep the weather off, but not lightning).</p> : null}
       <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">Caught on film · {shots.length}</h3>
       {shots.length ? (
         <ul className="mt-2 grid grid-cols-2 gap-2">

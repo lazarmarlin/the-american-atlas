@@ -40,7 +40,20 @@ const GAP_MS = 6 * 3_600_000;
 
 export type Build = { id: string; at: number; store: string; storeName: string };
 export type Sighting = { at: number; kind: string; spot: string; seen?: boolean; shot?: string };
-export type TrailCam = { id: string; n: number; lat: number; lon: number; at: number; photo: string; near: string; sightings: Sighting[] };
+export type TrailCam = {
+  id: string;
+  n: number;
+  lat: number;
+  lon: number;
+  at: number;
+  photo: string;
+  near: string;
+  sightings: Sighting[];
+  /** Wrecked by the weather or bad luck (hunt-mishaps.ts): when, and what happened. */
+  broken?: { at: number; why: string };
+  /** The weather's been gone through up to here. */
+  checked?: number;
+};
 export type CamState = { builds: Build[]; ready: number; cams: TrailCam[]; storeDays: Record<string, number>; nextN: number };
 
 const store = kvStore("trail-cams");
@@ -96,7 +109,7 @@ export function useTrailCams(): CamState | null {
   return state;
 }
 
-export const camLive = (cam: TrailCam, now = Date.now()) => now - cam.at < BATTERY_MS;
+export const camLive = (cam: TrailCam, now = Date.now()) => !cam.broken && now - cam.at < BATTERY_MS;
 /** Sightings that have happened by now. */
 export const camShots = (cam: TrailCam, now = Date.now()) => cam.sightings.filter((s) => s.at <= now);
 export const unseenShots = (state: CamState | null, now = Date.now()) => (state?.cams ?? []).reduce((n, c) => n + camShots(c, now).filter((s) => !s.seen).length, 0);
@@ -193,6 +206,21 @@ export async function removeCam(id: string) {
   if (!cam) return;
   void cancelHuntNotes(cam.sightings.map((s) => noteKey(cam, s)));
   await saveCams({ ...state, cams: state.cams.filter((c) => c.id !== id) });
+}
+
+/** Wrecked: nothing it would have caught after that, and no notifications for it. */
+export async function breakCam(id: string, at: number, why: string) {
+  const state = await loadCams();
+  const cam = state.cams.find((c) => c.id === id);
+  if (!cam || cam.broken) return;
+  const lost = cam.sightings.filter((s) => s.at > at);
+  void cancelHuntNotes(lost.map((s) => noteKey(cam, s)));
+  await saveCams({ ...state, cams: state.cams.map((c) => (c.id !== id ? c : { ...c, broken: { at, why }, checked: Date.now(), sightings: c.sightings.filter((s) => s.at <= at) })) });
+}
+
+export async function markCamChecked(id: string, upTo: number) {
+  const state = await loadCams();
+  await saveCams({ ...state, cams: state.cams.map((c) => (c.id !== id ? c : { ...c, checked: upTo })) });
 }
 
 /** Seen: the shot (drawn once, then kept). */
