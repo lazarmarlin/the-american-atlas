@@ -1,0 +1,300 @@
+package com.lazarmarlin.americanatlas
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.opengl.Matrix
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Base64
+import android.view.PixelCopy
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.ar.core.ArCoreApk
+import com.google.ar.core.Config
+import com.google.ar.core.Plane
+import com.google.ar.core.TrackingState
+import io.github.sceneview.ar.ARSceneView
+import io.github.sceneview.ar.node.AnchorNode
+import io.github.sceneview.math.Position
+import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Size
+import io.github.sceneview.node.ImageNode
+import java.io.ByteArrayOutputStream
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/**
+ * Real AR for the cryptid camera (Android phones with Google Play Services for AR).
+ *
+ * ARCore finds the ground; the creature's picture stands on it as a flat cutout that always turns to
+ * face you, so you can walk up to it and around it. The camera picture is drawn behind the web page
+ * (made see-through while this runs), so the page keeps the buttons, grain and notes on top.
+ *
+ * The page asks for the camera first (the Mic plugin). Phones without ARCore keep the tilt camera:
+ * [available] says which.
+ */
+@CapacitorPlugin(name = "RealAr")
+class RealArPlugin : Plugin() {
+    private var sceneView: ARSceneView? = null
+    private var anchor: AnchorNode? = null
+    private var cutout: ImageNode? = null
+    private var art: Bitmap? = null
+    private var tallM = 2.0f
+    private var upM = 0f
+    private var floorFound = false
+    private var lastView = 0L
+    private var lastReport: Pair<Boolean, Int>? = null
+    private var restoreColor = Color.BLACK
+
+    /** Does this phone do ARCore? (`installed`: ready now; else it can be added from the Play Store.) */
+    @PluginMethod
+    fun available(call: PluginCall) {
+        val apk = ArCoreApk.getInstance()
+        val tries = intArrayOf(0)
+        val handler = Handler(context.mainLooper)
+        fun check() {
+            val a = apk.checkAvailability(context)
+            if (a.isTransient && tries[0]++ < 20) {
+                handler.postDelayed({ check() }, 150)
+                return
+            }
+            call.resolve(
+                JSObject()
+                    .put("supported", a.isSupported)
+                    .put("installed", a == ArCoreApk.Availability.SUPPORTED_INSTALLED)
+            )
+        }
+        check()
+    }
+
+    /** Start the AR camera behind the page, with the creature's picture ready to stand somewhere. */
+    @PluginMethod
+    fun start(call: PluginCall) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            call.reject("camera")
+            return
+        }
+        val image = call.getString("image")
+        if (image == null) {
+            call.reject("No picture")
+            return
+        }
+        val bitmap = runCatching {
+            val bytes = Base64.decode(image.substringAfter(","), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+        if (bitmap == null) {
+            call.reject("Couldn't read the picture")
+            return
+        }
+        art = bitmap
+        tallM = call.getFloat("tall") ?: 2.0f
+        upM = call.getFloat("up") ?: 0f
+        restoreColor = runCatching { Color.parseColor(call.getString("restoreColor") ?: "#000000") }.getOrDefault(Color.BLACK)
+        floorFound = false
+        lastReport = null
+
+        activity.runOnUiThread {
+            if (sceneView != null) {
+                call.resolve()
+                return@runOnUiThread
+            }
+            try {
+                bridge.webView.setBackgroundColor(Color.TRANSPARENT)
+                val view = ARSceneView(context, sharedActivity = activity, sharedLifecycle = activity.lifecycle).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    configureSession { _, config ->
+                        config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
+                        config.lightEstimationMode = Config.LightEstimationMode.DISABLED
+                        config.depthMode = Config.DepthMode.DISABLED
+                        config.instantPlacementMode = Config.InstantPlacementMode.DISABLED
+                    }
+                    planeRenderer.isVisible = true
+                    onSessionFailed = { e -> notifyListeners("failed", JSObject().put("message", e.message ?: e.javaClass.simpleName)) }
+                    onTrackingFailureChanged = { reason -> notifyListeners("tracking", JSObject().put("reason", reason?.name ?: "")) }
+                    onSessionUpdated = { session, frame ->
+                        // The ground: any upward-facing plane being tracked (all of them, not just
+                        // the ones this frame changed, or it would flicker off).
+                        val found = session.getAllTrackables(Plane::class.java).any {
+                            it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.trackingState == TrackingState.TRACKING
+                        }
+                        if (found != floorFound) {
+                            floorFound = found
+                            notifyListeners("floor", JSObject().put("found", found))
+                        }
+                        // Turn the cutout to face you (about the up axis only, so it stays standing).
+                        val node = cutout
+                        if (node != null) {
+                            val cam = cameraNode.worldPosition
+                            val at = node.worldPosition
+                            val yaw = Math.toDegrees(atan2((cam.x - at.x).toDouble(), (cam.z - at.z).toDouble())).toFloat()
+                            node.worldRotation = Rotation(0f, yaw, 0f)
+                        }
+                        // Is it in the frame, and how far: a few times a second.
+                        val now = System.currentTimeMillis()
+                        if (anchor != null && now - lastView > 250) {
+                            lastView = now
+                            val seen = seenNow(this)
+                            if (seen != null) {
+                                val report = Pair(seen.getBoolean("inView"), Math.round(seen.getDouble("dist") * 2).toInt())
+                                if (report != lastReport) {
+                                    lastReport = report
+                                    notifyListeners("view", seen)
+                                }
+                            }
+                        }
+                    }
+                }
+                val root = bridge.webView.parent as ViewGroup
+                root.addView(view, 0)
+                sceneView = view
+                call.resolve()
+            } catch (e: Throwable) {
+                bridge.webView.setBackgroundColor(restoreColor)
+                call.reject("ARCore didn't start: ${e.message}")
+            }
+        }
+    }
+
+    /** Stand the creature on the ground where the middle of the screen points (again: moves it there). */
+    @PluginMethod
+    fun place(call: PluginCall) {
+        val view = sceneView
+        val bitmap = art
+        if (view == null || bitmap == null) {
+            call.reject("Not running")
+            return
+        }
+        activity.runOnUiThread {
+            val frame = view.frame
+            if (frame == null || frame.camera.trackingState != TrackingState.TRACKING) {
+                call.resolve(JSObject().put("placed", false))
+                return@runOnUiThread
+            }
+            val hit = frame.hitTest(view.width / 2f, view.height * 0.55f).firstOrNull {
+                val t = it.trackable
+                t is Plane && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING && t.isPoseInPolygon(it.hitPose) && it.distance > 1.2f
+            }
+            if (hit == null) {
+                call.resolve(JSObject().put("placed", false))
+                return@runOnUiThread
+            }
+            try {
+                anchor?.let {
+                    view.removeChildNode(it)
+                    it.destroy()
+                }
+                val wide = tallM * bitmap.width / bitmap.height.toFloat()
+                val node = AnchorNode(view.engine, hit.createAnchor())
+                val image = ImageNode(
+                    materialLoader = view.materialLoader,
+                    bitmap = bitmap,
+                    size = Size(wide, tallM),
+                    center = Position(0f, upM + tallM / 2f, 0f),
+                )
+                node.addChildNode(image)
+                view.addChildNode(node)
+                anchor = node
+                cutout = image
+                lastReport = null
+                view.planeRenderer.isVisible = false
+                call.resolve(JSObject().put("placed", true).put("dist", hit.distance.toDouble()))
+            } catch (e: Throwable) {
+                call.reject("Couldn't place it: ${e.message}")
+            }
+        }
+    }
+
+    /** Take the photo: the camera picture with the creature in it, as a JPEG, and whether it was in the frame. */
+    @PluginMethod
+    fun snap(call: PluginCall) {
+        val view = sceneView
+        if (view == null) {
+            call.reject("Not running")
+            return
+        }
+        activity.runOnUiThread {
+            val seen = seenNow(view) ?: JSObject().put("inView", false).put("dist", -1.0)
+            val w = view.width
+            val h = view.height
+            if (w <= 0 || h <= 0) {
+                call.reject("No picture")
+                return@runOnUiThread
+            }
+            val shot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val thread = HandlerThread("ar-snap").apply { start() }
+            PixelCopy.request(view, shot, { result ->
+                thread.quitSafely()
+                if (result != PixelCopy.SUCCESS) {
+                    call.reject("Couldn't take the picture ($result)")
+                    return@request
+                }
+                // Not much bigger than the photo ends up (720 wide).
+                val scale = 900f / w.coerceAtLeast(1)
+                val small = if (scale < 1f) Bitmap.createScaledBitmap(shot, 900, (h * scale).toInt().coerceAtLeast(1), true) else shot
+                val out = ByteArrayOutputStream()
+                small.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                seen.put("image", "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                call.resolve(seen)
+            }, Handler(thread.looper))
+        }
+    }
+
+    /** Put the camera away and the page back as it was. */
+    @PluginMethod
+    fun stop(call: PluginCall) {
+        activity.runOnUiThread {
+            tearDown()
+            call.resolve()
+        }
+    }
+
+    override fun handleOnDestroy() {
+        tearDown()
+        super.handleOnDestroy()
+    }
+
+    private fun tearDown() {
+        anchor?.let { runCatching { it.destroy() } }
+        anchor = null
+        cutout = null
+        sceneView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            runCatching { view.destroy() }
+        }
+        sceneView = null
+        floorFound = false
+        runCatching { bridge.webView.setBackgroundColor(restoreColor) }
+    }
+
+    /** Is the creature's middle on screen right now, and how far away is it (meters)? */
+    private fun seenNow(view: ARSceneView): JSObject? {
+        val a = anchor ?: return null
+        val frame = view.frame ?: return null
+        val cam = frame.camera
+        if (cam.trackingState != TrackingState.TRACKING) return JSObject().put("inView", false).put("dist", -1.0)
+        val pose = a.anchor.pose
+        val proj = FloatArray(16)
+        val viewM = FloatArray(16)
+        val both = FloatArray(16)
+        cam.getProjectionMatrix(proj, 0, 0.1f, 200f)
+        cam.getViewMatrix(viewM, 0)
+        Matrix.multiplyMM(both, 0, proj, 0, viewM, 0)
+        val p = floatArrayOf(pose.tx(), pose.ty() + upM + tallM / 2f, pose.tz(), 1f)
+        val clip = FloatArray(4)
+        Matrix.multiplyMV(clip, 0, both, 0, p, 0)
+        val inView = clip[3] > 0f && Math.abs(clip[0] / clip[3]) < 0.88f && Math.abs(clip[1] / clip[3]) < 0.95f
+        val cp = cam.pose
+        val dist = hypot((cp.tx() - pose.tx()).toDouble(), (cp.tz() - pose.tz()).toDouble())
+        return JSObject().put("inView", inView).put("dist", dist)
+    }
+}

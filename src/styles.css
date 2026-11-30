@@ -557,3 +557,13 @@
   85% { opacity: 1; }
   100% { transform: translateY(110vh) rotate(var(--turn, 20deg)); opacity: 0; }
 }
+
+/* Real AR (the cryptid camera on Android): the phone draws the camera behind the page, so the page
+   goes see-through and only the camera's own layer shows. */
+html.real-ar,
+html.real-ar body {
+  background: transparent !important;
+}
+html.real-ar body > *:not(.real-ar-layer) {
+  visibility: hidden !important;
+}
