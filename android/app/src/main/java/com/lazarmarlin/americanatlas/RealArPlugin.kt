@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
@@ -173,6 +176,12 @@ class RealArPlugin : Plugin() {
                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         scaleType = ImageView.ScaleType.FIT_XY
                         visibility = android.view.View.INVISIBLE
+                        // Smooth the stretch into a soft smear (Android 12+; older phones get the
+                        // smear from the tiny picture alone).
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val r = 14f * resources.displayMetrics.density
+                            setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+                        }
                     }
                     root.addView(fuzz, 1)
                     fuzzView = fuzz
@@ -201,10 +210,15 @@ class RealArPlugin : Plugin() {
                 call.resolve(JSObject().put("placed", false))
                 return@runOnUiThread
             }
-            val hit = frame.hitTest(view.width / 2f, view.height * 0.55f).firstOrNull {
-                val t = it.trackable
-                t is Plane && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING && t.isPoseInPolygon(it.hitPose) && it.distance > 1.2f
+            // Out on the ground ahead: 3 m or more if there's room, else as far as the ground goes
+            // (at least 0.8 m, for a small room), scanning up the middle of the screen.
+            val hits = listOf(0.62f, 0.55f, 0.5f, 0.45f, 0.4f, 0.35f).mapNotNull { fy ->
+                frame.hitTest(view.width / 2f, view.height * fy).firstOrNull {
+                    val t = it.trackable
+                    t is Plane && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING && t.isPoseInPolygon(it.hitPose)
+                }
             }
+            val hit = hits.firstOrNull { it.distance in 3f..12f } ?: hits.filter { it.distance >= 0.8f }.maxByOrNull { it.distance }
             if (hit == null) {
                 call.resolve(JSObject().put("placed", false))
                 return@runOnUiThread
@@ -310,6 +324,7 @@ class RealArPlugin : Plugin() {
             try {
                 PixelCopy.request(view, target, { result ->
                     if (result == PixelCopy.SUCCESS && fuzzOn) {
+                        smear(target)
                         ui.post {
                             val iv = fuzzView ?: return@post
                             val d = android.graphics.drawable.BitmapDrawable(context.resources, target).apply { isFilterBitmap = true }
@@ -325,6 +340,53 @@ class RealArPlugin : Plugin() {
             }
         }
         handler.post { tick() }
+    }
+
+    private val noise = java.util.Random()
+
+    /** The trail-cam look on the tiny picture: blurred, dim, washed out and grainy. */
+    private fun smear(b: Bitmap) {
+        val w = b.width
+        val h = b.height
+        val px = IntArray(w * h)
+        b.getPixels(px, 0, w, 0, 0, w, h)
+        val tmp = IntArray(w * h)
+        repeat(2) {
+            boxPass(px, tmp, w, h, 1, 0)
+            boxPass(tmp, px, w, h, 0, 1)
+        }
+        for (i in px.indices) {
+            val c = px[i]
+            var r = (c shr 16) and 0xff
+            var g = (c shr 8) and 0xff
+            var bl = c and 0xff
+            val grey = (r * 30 + g * 59 + bl * 11) / 100
+            // Mostly grey, a little contrast lost, darker, and grain.
+            val n = (noise.nextGaussian() * 16).toInt()
+            r = ((grey * 0.65 + r * 0.35) * 0.82 + 14 + n).toInt().coerceIn(0, 255)
+            g = ((grey * 0.65 + g * 0.35) * 0.82 + 14 + n).toInt().coerceIn(0, 255)
+            bl = ((grey * 0.65 + bl * 0.35) * 0.82 + 10 + n).toInt().coerceIn(0, 255)
+            px[i] = (0xff shl 24) or (r shl 16) or (g shl 8) or bl
+        }
+        b.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    /** One step of a 3-wide box blur, along x (dx=1) or y (dy=1). */
+    private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, dx: Int, dy: Int) {
+        for (y in 0 until h) for (x in 0 until w) {
+            var r = 0
+            var g = 0
+            var b = 0
+            for (k in -1..1) {
+                val xx = (x + k * dx).coerceIn(0, w - 1)
+                val yy = (y + k * dy).coerceIn(0, h - 1)
+                val c = src[yy * w + xx]
+                r += (c shr 16) and 0xff
+                g += (c shr 8) and 0xff
+                b += c and 0xff
+            }
+            dst[y * w + x] = (0xff shl 24) or ((r / 3) shl 16) or ((g / 3) shl 8) or (b / 3)
+        }
     }
 
     private fun stopFuzz() {
