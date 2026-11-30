@@ -22,6 +22,9 @@ import { RealAr, trackingNote } from "@/lib/real-ar";
 import { BODY_M, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, SHOTS } from "@/lib/cryptid-photo";
 import type { CameraProps } from "@/components/cryptid-camera";
 
+/** How wide the live picture is drawn (pixels) before it's stretched back: much rougher than the tilt camera. */
+const AR_LO = 48;
+
 /** The page's own background, put back on the web view after. */
 const PAGE_BG = "#121410";
 
@@ -110,7 +113,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       handles.push(RealAr.addListener("failed", (e) => fail(e.message)));
       const body = BODY_M[creature.body] ?? BODY_M.beast;
       try {
-        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: LO_W });
+        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: AR_LO });
       } catch (err) {
         fail(String((err as Error)?.message ?? err));
         return;
@@ -185,10 +188,10 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
     if (!clear) {
       // Through the trail-cam filter: tiny, soft and grainy, like the live view.
       const lo = document.createElement("canvas");
-      lo.width = LO_W;
-      lo.height = Math.max(1, Math.round((LO_W * H) / W));
+      lo.width = AR_LO;
+      lo.height = Math.max(1, Math.round((AR_LO * H) / W));
       const l = lo.getContext("2d")!;
-      l.filter = `${look === "infrared" ? "grayscale(1) brightness(2.4)" : LOOK_FILTER[look]} brightness(0.85) blur(0.6px)`;
+      l.filter = `${look === "infrared" ? "grayscale(1) brightness(2.4)" : LOOK_FILTER[look]} brightness(0.82) blur(1px)`;
       l.drawImage(img, 0, 0, lo.width, lo.height);
       l.filter = "none";
       const px = l.getImageData(0, 0, lo.width, lo.height);
@@ -200,7 +203,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       }
       l.putImageData(px, 0, 0);
       ctx.imageSmoothingEnabled = true;
-      ctx.filter = "blur(3px)";
+      ctx.filter = "blur(9px)";
       ctx.drawImage(lo, 0, 0, W, H);
       ctx.filter = "none";
       lookPass(ctx, look, W, H, 0);
