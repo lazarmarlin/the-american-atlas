@@ -11,6 +11,7 @@ import android.os.HandlerThread
 import android.util.Base64
 import android.view.PixelCopy
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
@@ -54,6 +55,15 @@ class RealArPlugin : Plugin() {
     private var lastView = 0L
     private var lastReport: Pair<Boolean, Int>? = null
     private var restoreColor = Color.BLACK
+
+    // The trail-cam blur: the camera view copied small a few times a second and stretched back
+    // over it (the page can't see the camera picture to blur it itself).
+    private var fuzzView: ImageView? = null
+    private var fuzzWide = 110
+    private var fuzzThread: HandlerThread? = null
+    private var fuzzBufs = arrayOfNulls<Bitmap>(2)
+    private var fuzzTurn = 0
+    @Volatile private var fuzzOn = false
 
     /** Does this phone do ARCore? (`installed`: ready now; else it can be added from the Play Store.) */
     @PluginMethod
@@ -99,6 +109,7 @@ class RealArPlugin : Plugin() {
         art = bitmap
         tallM = call.getFloat("tall") ?: 2.0f
         upM = call.getFloat("up") ?: 0f
+        fuzzWide = (call.getInt("fuzz") ?: 110).coerceIn(0, 400)
         restoreColor = runCatching { Color.parseColor(call.getString("restoreColor") ?: "#000000") }.getOrDefault(Color.BLACK)
         floorFound = false
         lastReport = null
@@ -157,6 +168,16 @@ class RealArPlugin : Plugin() {
                 val root = bridge.webView.parent as ViewGroup
                 root.addView(view, 0)
                 sceneView = view
+                if (fuzzWide > 0) {
+                    val fuzz = ImageView(context).apply {
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        scaleType = ImageView.ScaleType.FIT_XY
+                        visibility = android.view.View.INVISIBLE
+                    }
+                    root.addView(fuzz, 1)
+                    fuzzView = fuzz
+                    startFuzz(view)
+                }
                 call.resolve()
             } catch (e: Throwable) {
                 bridge.webView.setBackgroundColor(restoreColor)
@@ -263,7 +284,60 @@ class RealArPlugin : Plugin() {
         super.handleOnDestroy()
     }
 
+    private fun startFuzz(view: ARSceneView) {
+        fuzzOn = true
+        val thread = HandlerThread("ar-fuzz").apply { start() }
+        fuzzThread = thread
+        val handler = Handler(thread.looper)
+        val ui = Handler(context.mainLooper)
+        fun tick() {
+            if (!fuzzOn) return
+            val w = view.width
+            val h = view.height
+            if (w <= 0 || h <= 0 || view.holder.surface?.isValid != true) {
+                handler.postDelayed({ tick() }, 100)
+                return
+            }
+            val bw = fuzzWide
+            val bh = (fuzzWide * h / w.toFloat()).toInt().coerceAtLeast(1)
+            val turn = fuzzTurn
+            var buf = fuzzBufs[turn]
+            if (buf == null || buf.width != bw || buf.height != bh) {
+                buf = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                fuzzBufs[turn] = buf
+            }
+            val target = buf!!
+            try {
+                PixelCopy.request(view, target, { result ->
+                    if (result == PixelCopy.SUCCESS && fuzzOn) {
+                        ui.post {
+                            val iv = fuzzView ?: return@post
+                            val d = android.graphics.drawable.BitmapDrawable(context.resources, target).apply { isFilterBitmap = true }
+                            iv.setImageDrawable(d)
+                            iv.visibility = android.view.View.VISIBLE
+                        }
+                        fuzzTurn = 1 - turn
+                    }
+                    handler.postDelayed({ tick() }, 70)
+                }, handler)
+            } catch (e: Throwable) {
+                handler.postDelayed({ tick() }, 200)
+            }
+        }
+        handler.post { tick() }
+    }
+
+    private fun stopFuzz() {
+        fuzzOn = false
+        fuzzThread?.quitSafely()
+        fuzzThread = null
+        fuzzView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        fuzzView = null
+        fuzzBufs = arrayOfNulls(2)
+    }
+
     private fun tearDown() {
+        stopFuzz()
         anchor?.let { runCatching { it.destroy() } }
         anchor = null
         cutout = null

@@ -3,8 +3,9 @@
  *
  * The phone finds the ground, and the creature stands on it a few meters ahead as a cutout that
  * always turns to face you, so you can walk up to it and around it. The camera picture is drawn by
- * the phone behind this page, so the grain here is laid over it (the picture itself can't be
- * blurred live); the photo gets the same treatment as the tilt camera's: almost always a bad one,
+ * the phone behind this page; the phone also lays the trail-cam blur over it (the view copied tiny
+ * and stretched back), and the grain and tint here sit on top. The shutter takes the sharp picture
+ * underneath, and the photo gets the same treatment as the tilt camera's: almost always a bad one,
  * and a clear one only on the hidden dice roll.
  */
 import { useEffect, useRef, useState } from "react";
@@ -109,7 +110,7 @@ export function RealArCamera({ creature, onSnap, onFled, onClose, onTilt }: Came
       handles.push(RealAr.addListener("failed", (e) => fail(e.message)));
       const body = BODY_M[creature.body] ?? BODY_M.beast;
       try {
-        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG });
+        await RealAr.start({ image: spritePng(sprite), tall: body.tall, up: body.up, restoreColor: PAGE_BG, fuzz: LO_W });
       } catch (err) {
         fail(String((err as Error)?.message ?? err));
         return;
