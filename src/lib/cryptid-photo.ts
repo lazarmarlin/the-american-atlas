@@ -56,6 +56,21 @@ const CREATURE_M: Record<string, [number, number?]> = {
   "white-river-monster": [2.5], "altamaha-ha": [1.8], "gloucester-sea-serpent": [3.0], cadborosaurus: [2.6], "the-interstate-wyrm": [3.5],
   "colossal-claude": [2.8], "bear-lake-monster": [2.5], "flathead-lake-monster": [2.5], "crater-lake-monster": [2.2], memphre: [2.4],
   "lake-norman-monster": [1.8], sharlie: [2.2],
+  // Campus and big-box.
+  "the-greeter": [2.3], "the-pledge": [2.1], "the-professor": [1.8], "the-associate": [1.85], "the-ra": [1.9, 0.5],
+  "the-night-manager": [1.95], "the-registrar": [1.8], "the-tailgater": [2.0],
+  // Everyday goofballs.
+  "shopping-cart-stray": [1.0], "lawn-flamingo-lurker": [0.9], "sock-goblin": [0.3], "traffic-cone-gnome": [0.45],
+  "inflatable-tube-man": [3.2], "leaf-pile-lump": [0.8], "porch-light-mothling": [0.2, 2.2], "drive-thru-speaker-spirit": [1.5, 0.3],
+  "lost-balloon-drifter": [0.45, 2.2], "garden-gnome-night-shift": [0.35], "mailbox-mimic": [1.3], "curb-couch-crawler": [0.4],
+  "ice-cream-truck-phantom": [1.2, 0.3], "squirrel-mob-boss": [0.35], "pigeon-prophet": [0.35], "sprinkler-serpent": [0.3], "speed-bump-sleeper": [0.3],
+  // Small-town folklore and tall tales.
+  bozho: [2.6], "dewey-lake-monster": [2.4], "billiwhack-monster": [2.2], "char-man": [1.9, 0.5], "crawfordsville-monster": [3.0, 6.0],
+  "wolf-woman-of-mobile": [1.6], "gray-man-of-pawleys-island": [1.85, 0.5], "beaman-monster": [2.5], "lawton-wolfman": [2.0],
+  elbedritsch: [0.5], teakettler: [0.4], "axehandle-hound": [0.7], "goofus-bird": [0.5], gillygaloo: [0.5], "whirling-whimpus": [2.2],
+  "cactus-cat": [0.8], snoligoster: [1.5], rumptifusel: [1.2], tripodero: [2.0], "belled-buzzard": [0.9], "tote-road-shagamaw": [2.0],
+  // The road cousins.
+  "i-90-road-coyote": [1.0], "i-80-road-coyote": [1.0], "i-95-road-coyote": [1.0], "i-10-road-coyote": [1.0], "bumper-sticker-bigfoot": [2.4],
   // Spirits: person-sized, floating a little off the ground (the lights float higher).
   skinwalker: [1.9, 0.5], "la-llorona": [1.75, 0.5], "lady-in-white": [1.7, 0.5], "weeping-woman-of-the-bridge": [1.7, 0.5], wendigo: [3.0, 0.5],
   "stick-people": [2.4, 0.5], "dark-watchers": [3.0, 0.5], nightmarchers: [1.8, 0.5], "boo-hag": [1.6, 0.5], tommyknockers: [0.9, 0.5],
