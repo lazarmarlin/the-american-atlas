@@ -1506,6 +1506,18 @@ function AtlasShell() {
     await vaultTripStop(tripId, poiId, true).catch(() => setError("Couldn't add that place to the trip."));
   }
 
+  // Friend distances (only if you've switched them on): your rough spot, from the last
+  // location the app saw, when the app opens or comes back. It never asks for a location.
+  useEffect(() => {
+    const send = () => {
+      if (document.visibilityState !== "visible") return;
+      void import("@/lib/friend-distance-spot").then(({ keepDistanceSpot }) => keepDistanceSpot());
+    };
+    send();
+    document.addEventListener("visibilitychange", send);
+    return () => document.removeEventListener("visibilitychange", send);
+  }, []);
+
   useEffect(() => {
     if (!locating) return;
     // Sharing only: the position goes to friends, but no places are added and no miles logged.
@@ -1872,7 +1884,11 @@ function AtlasShell() {
     if (known) paintTracker(known, true);
     push(takeNativeFixes());
     refreshDot();
-    const beat = window.setInterval(() => shareLive(), 12000);
+    const beat = window.setInterval(() => {
+      shareLive();
+      // Friend distances (only if you've switched them on), every 10 minutes at most.
+      void import("@/lib/friend-distance-spot").then(({ keepDistanceSpot }) => keepDistanceSpot());
+    }, 12000);
     const unsubLive = useLiveShare.subscribe((state, prev) => {
       if (state.viewers.join() === prev.viewers.join()) return;
       shareLive(true);
