@@ -4,6 +4,7 @@
  */
 import type { Creature } from "@/lib/cryptids";
 import { wornEffects } from "@/lib/hunt-charms";
+import { hasKit } from "@/lib/hunt-kit";
 import { clearMultiplier, type FilterId, type FrameId } from "@/lib/hunt-level";
 
 /** Shots before it's gone. */
@@ -110,12 +111,16 @@ export const LENS_BOOST = 2.5;
 /** Clarity: every time it moves, a little better or worse for a clear shot (never said, only hinted by how sharp it looks). */
 export const CLARITY_MIN = 0.55;
 export const CLARITY_MAX = 1.7;
-export const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(CLARITY_MIN, c * (0.8 + Math.random() * 0.45)));
+/** A tripod (kit): the moment never gets as bad. */
+export const TRIPOD_MIN = 0.8;
+export const shiftClarity = (c: number) => Math.min(CLARITY_MAX, Math.max(hasKit("tripod") ? TRIPOD_MIN : CLARITY_MIN, c * (0.8 + Math.random() * 0.45)));
+/** A telephoto lens (kit): a better chance at a clear one. */
+export const TELEPHOTO_BOOST = 1.3;
 /** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
 export function rollOdds(creature: Creature, lens = false, clarity = 1) {
   // Higher levels: a little likelier.
   // Keen eyes (a charm): likelier still.
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * clearMultiplier() * (1 + wornEffects().keen));
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * (hasKit("telephoto") ? TELEPHOTO_BOOST : 1) * clearMultiplier() * (1 + wornEffects().keen));
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }

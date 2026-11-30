@@ -8,6 +8,8 @@
  * underneath, and the photo gets the same treatment as the tilt camera's: almost always a bad one,
  * and a clear one only on the hidden dice roll.
  */
+import { takeShot, useWallet } from "@/lib/hunt-wallet";
+import { hasKit } from "@/lib/hunt-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -72,6 +74,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
   const [backedOff, setBackedOff] = useState(0);
   const [lost, setLost] = useState<string | null>(null);
   const [allShots] = useState(() => SHOTS + wornEffects().shots);
+  const film = useWallet((st) => st.wallet?.film ?? null);
   const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
@@ -391,6 +394,10 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
 
   async function shoot() {
     if (developing || shots <= 0 || stage === "starting") return;
+    if (!(await takeShot())) {
+      setNote("Out of film. Buy a roll in your bag.");
+      return;
+    }
     setFlash(true);
     window.setTimeout(() => setFlash(false), 160);
     let shot: { image: string; inView: boolean; dist: number };
@@ -409,10 +416,14 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       } else setNote(stage === "tracking" ? "Nothing yet. Follow the tracks." : stage !== "placed" ? "Nothing yet. Look down for tracks first." : "Just trees. It's not in the frame.");
       return;
     }
-    const { odds, clear } = rollOdds(creature, await fitLens().catch(() => false), clarity.current);
+    // How well framed: close is best (about 2 m), far off is worst.
+    const framing = Math.max(0, Math.min(1, 1 - (shot.dist - 2) / 8));
+    const lens = await fitLens().catch(() => false);
+    const { odds, clear } = rollOdds(creature, lens, clarity.current);
+    const shotFacts = { clarity: clarity.current, framing, lens, tripod: hasKit("tripod") };
     setDeveloping(true);
     setNote(null);
-    const photo = { url: await develop(shot.image, clear), clear, odds, at: Date.now() };
+    const photo = { url: await develop(shot.image, clear), clear, odds, at: Date.now(), shot: shotFacts };
     const ok = await onSnap(photo).catch(() => false);
     if (!ok) {
       setDeveloping(false);
@@ -517,6 +528,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
           <p className="w-16 text-right font-mono text-xs text-white/80" aria-label={`${shots} shots left`}>
             {"●".repeat(shots)}
             <span className="text-white/25">{"●".repeat(Math.max(0, allShots - shots))}</span>
+            {film != null ? <span className="mt-1 block text-[10px] text-white/60">{film} film</span> : null}
           </p>
           <button
             type="button"

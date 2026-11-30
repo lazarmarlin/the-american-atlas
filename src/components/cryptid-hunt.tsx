@@ -44,6 +44,9 @@ import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut,
 import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
+import { loadWallet, useWallet } from "@/lib/hunt-wallet";
+import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
 import {
@@ -356,6 +359,31 @@ export function CryptidHunt({
   const { huntStateOf } = useStates();
   // The local paper: brought up to date once the spots around you are in, and only once you've been
   // in one place a while (an hour), so it doesn't change along a drive; the very first one, right away.
+  // Money: your wallet, and where you'd sell a photo from (your state, your local paper).
+  useEffect(() => {
+    void loadWallet();
+  }, []);
+  useEffect(() => {
+    if (!fix || !huntStateOf) return;
+    const latest = [...(issues ?? [])].filter((i) => i.at <= Date.now()).sort((a, b) => b.at - a.at)[0];
+    useWallet.getState().setWhere({ state: huntStateOf(fix.lat, fix.lon) ?? "", paper: latest?.paper ?? "" });
+  }, [fix, huntStateOf, issues]);
+  // Bad luck (hunt-mishaps.ts): what broke, shown until you close it. Trail cams go through the weather.
+  const [mishaps, setMishaps] = useState<string[]>([]);
+  useEffect(() => {
+    const check = () =>
+      void import("@/lib/hunt-mishaps")
+        .then(({ checkCamsWeather }) => checkCamsWeather())
+        .then((lines) => lines.length && setMishaps((cur) => [...lines, ...cur].slice(0, 3)))
+        .catch(() => {});
+    check();
+    const t = window.setInterval(check, 30 * 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    // The weather here, looked up ahead of time (so raising the camera doesn't wait on it).
+    if (fix) void import("@/lib/hunt-mishaps").then(({ weatherNow }) => weatherNow(fix.lat, fix.lon)).catch(() => {});
+  }, [fix]);
   const papered = useRef(0);
   const [paperTick, setPaperTick] = useState(0);
   useEffect(() => {
@@ -652,6 +680,16 @@ export function CryptidHunt({
   function startCatch(target: CatchTarget, creature: Creature | undefined) {
     if (!creature) return void catchIt(target);
     if (fled.has(fledKey(target))) return setNote("It's spooked. Another may turn up later.");
+    const w = useWallet.getState().wallet;
+    if (w && w.film <= 0) return setNote(w.coupon ? "Out of film. The drugstore has a free roll for you: open your bag, Money." : "Out of film. Buy a roll in your bag (Money).");
+    // Bad luck, worse in bad weather: something breaks as you get the camera out.
+    const [lat, lon] = "spawn" in target ? [target.spawn.spot[3], target.spawn.spot[4]] : [target.lat, target.lon];
+    void import("@/lib/hunt-mishaps")
+      .then(({ fieldMishap }) => fieldMishap({ lat, lon, spotKind: "spawn" in target ? target.spawn.spot[1] : null }))
+      .then((text) => {
+        if (text) setMishaps((cur) => [text, ...cur].slice(0, 3));
+      })
+      .catch(() => {});
     setCamera({ target, creature });
   }
 
@@ -667,7 +705,13 @@ export function CryptidHunt({
       const specimen = await catchCryptid({
         data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile } : { ...where, bait: target.bait },
       });
-      if (photo) await saveHuntPhoto(specimen.id, photo);
+      if (photo) {
+        await saveHuntPhoto(specimen.id, photo);
+        // Its hidden quality, kept on the server (photo-market.ts).
+        void import("@/lib/bounty")
+          .then(({ filePhoto }) => filePhoto({ data: { id: specimen.id, clear: photo.clear, ...(photo.shot ?? {}) } }))
+          .catch(() => {});
+      }
       // XP: a clear photo, and catching the creature the paper tipped you about.
       if (photo?.clear) earn({ source: "clear", ref: specimen.id });
       void loadIssues().then((issues) => {
@@ -878,6 +922,22 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+          {mishaps.length ? (
+            <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-line bg-elevated px-3 py-2 text-sm">
+              <MishapArt text={mishaps[0]!} />
+              <span className="min-w-0 flex-1">
+                {mishaps.map((m) => (
+                  <span key={m} className="block">
+                    {m}
+                  </span>
+                ))}
+                <span className="block text-xs text-muted">Replace it at the outfitters: your bag, Money.</span>
+              </span>
+              <button type="button" aria-label="Dismiss" onClick={() => setMishaps([])} className="-mr-1 grid size-8 place-items-center rounded-full text-muted">
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
       {drift ? <StrangeDrift glyph={drift} /> : null}
@@ -1220,7 +1280,7 @@ function BagSheet({
   onClose: () => void;
 }) {
   useBackClose(onClose);
-  const [tab, setTab] = useState<"bag" | "craft">("bag");
+  const [tab, setTab] = useState<"bag" | "craft" | "money">("bag");
   const cams = useTrailCams();
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
@@ -1257,15 +1317,17 @@ function BagSheet({
         </button>
       </div>
       <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
-        {(["bag", "craft"] as const).map((t) => (
+        {(["bag", "craft", "money"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"h-9 flex-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
-            {t === "bag" ? "Bag" : "Crafting"}
+            {t === "bag" ? "Bag" : t === "craft" ? "Crafting" : "Money"}
           </button>
         ))}
       </div>
       <div className="flex-1 overflow-y-auto px-4 pb-10">
-        {!bag ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
-        {tab === "craft" ? (
+        {!bag && tab !== "money" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
+        {tab === "money" ? (
+          <MoneyPanel />
+        ) : tab === "craft" ? (
           <section className="mt-4">
             <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Workshop</h3>
             <p className="mt-1 text-sm text-muted">Things you build take time. Start them, keep hunting, and they're ready when you come back.</p>
@@ -1963,11 +2025,20 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
 /** A specimen's photo (with a mark for a clear one; tap to see it big), or its drawing if it was caught before the camera. */
 function SpecimenThumb({ specimen, creature, onOpen }: { specimen: Specimen; creature: Creature; onOpen?: () => void }) {
   const photo = useHuntPhoto(specimen.id);
+  if (photo?.sold)
+    return (
+      <button type="button" aria-label="Photo sold" onClick={onOpen} className="relative shrink-0">
+        <CreatureArt creature={creature} size={36} albino={specimen.notable?.kind === "Albino"} />
+        <span className="absolute -right-1 -bottom-1 rounded-full bg-ink px-1 text-[9px] font-bold text-bg">SOLD</span>
+      </button>
+    );
   if (!photo) return <CreatureArt creature={creature} size={36} albino={specimen.notable?.kind === "Albino"} />;
   return (
     <button type="button" aria-label="See the photo" onClick={onOpen} className="relative shrink-0">
       <img src={photo.url} alt={photo.clear ? "Clear photo" : "Blurry photo"} className="size-12 rounded-lg object-cover" />
-      {photo.clear ? (
+      {photo.slab ? (
+        <span className="absolute -right-1 -bottom-1 rounded-full bg-[#b3261e] px-1 text-[9px] font-bold text-white">{photo.slab.grade}</span>
+      ) : photo.clear ? (
         <span className="absolute -right-1 -bottom-1 rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink">
           CLEAR
         </span>
@@ -1981,6 +2052,10 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
   useBackClose(onClose);
   const photo = useHuntPhoto(specimen.id);
   const [note, setNote] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"sell" | "grade" | "list" | null>(null);
+  useEffect(() => setPanel(null), [specimen.id]);
+  const sellFrom = useWallet((s) => s.where);
+  const slabLook = useWallet((s) => s.wallet?.slabLook ?? "red");
   const swipe = useRef<number | null>(null);
   const what = creature.sacred ? "Encounter" : specimen.notable ? `“${specimen.notable.nickname}” · ${specimen.notable.kind}` : [specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].filter(Boolean).join(" · ");
   const where = (specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]) + (specimen.county ? ` · ${specimen.county}` : "") + (specimen.state ? `, ${specimen.state}` : "");
@@ -2005,7 +2080,26 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
         </button>
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-3">
-        {photo ? (
+        {photo?.sold ? (
+          <div className="grid place-items-center gap-3 text-center text-white/70">
+            <CreatureArt creature={creature} size={120} albino={specimen.notable?.kind === "Albino"} />
+            <div className="relative">
+              <Glyph name="sold-stamp" size={88} />
+              <p className="absolute -right-10 bottom-0 rounded-md border-2 border-white/70 px-3 py-1 font-mono text-lg font-bold tracking-widest text-white/90 -rotate-6">SOLD</p>
+            </div>
+            <p className="text-sm">
+              Photo sold to {photo.sold.to} for {money(photo.sold.amount)} · {shortDate(photo.sold.at)}
+            </p>
+          </div>
+        ) : photo?.slab ? (
+          <div className="flex max-h-full max-w-full flex-col rounded-xl border-4 border-white/80 bg-white/10 p-2 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-3 rounded-md px-3 py-1.5 font-mono" style={slabStyle(slabLook)}>
+              <span className="truncate text-xs">{creature.name.toUpperCase()} · {new Date(specimen.caughtAt).getFullYear()}</span>
+              <span className="shrink-0 text-sm font-bold">{photo.slab.label.replace(/^CAB /, "")}</span>
+            </div>
+            <img src={photo.url} alt={`Graded photo of ${creature.name}: ${photo.slab.label}`} className="min-h-0 max-w-full flex-1 rounded object-contain" />
+          </div>
+        ) : photo ? (
           <img src={photo.url} alt={photo.clear ? `Clear photo of ${creature.name}` : `Blurry photo of ${creature.name}`} className="max-h-full max-w-full rounded-lg object-contain" />
         ) : (
           <div className="grid place-items-center gap-3 text-center text-white/70">
@@ -2033,7 +2127,8 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
         <p className="mt-1 text-xs text-white/60">
           {where} · {shortDate(specimen.caughtAt)}
         </p>
-        {photo ? (
+        {photo && !photo.sold ? (
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -2043,11 +2138,28 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
                 .then((how) => how === "saved" && setNote("Saved."))
                 .catch(() => setNote("Couldn't share it."));
             }}
-            className="mt-4 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black"
+            className="rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-black"
           >
-            Share or save
+            Share
           </button>
+          {!creature.sacred ? (
+            <>
+              <button type="button" aria-expanded={panel === "grade"} onClick={() => setPanel((v) => (v === "grade" ? null : "grade"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                Grade
+              </button>
+              <button type="button" aria-expanded={panel === "sell"} onClick={() => setPanel((v) => (v === "sell" ? null : "sell"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                {panel === "sell" ? "Keep it" : "Sell"}
+              </button>
+              <button type="button" aria-expanded={panel === "list"} onClick={() => setPanel((v) => (v === "list" ? null : "list"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+                List
+              </button>
+            </>
+          ) : null}
+          </div>
         ) : null}
+        {panel === "sell" && photo && !photo.sold ? <SellPhoto specimenId={specimen.id} clear={photo.clear} state={sellFrom.state} paper={sellFrom.paper} /> : null}
+        {panel === "grade" && photo && !photo.sold ? <GradePhoto specimenId={specimen.id} clear={photo.clear} /> : null}
+        {panel === "list" && photo && !photo.sold ? <ListPhoto specimenId={specimen.id} clear={photo.clear} /> : null}
         {note ? <p className="mt-2 text-xs text-white/70">{note}</p> : null}
       </div>
     </div>,
@@ -2283,3 +2395,10 @@ const BODIES: Record<Body, (eye: string) => ReactElement> = {
     </>
   ),
 };
+
+/** A picture for a piece of bad luck: lightning, snow, or a critter (else a warning sign). */
+function MishapArt({ text }: { text: string }) {
+  const name = /lightning/i.test(text) ? "mishap-lightning-cam" : /snow|drift|iced/i.test(text) ? "mishap-snow-cam" : /raccoon|bear|deer|squirrel|took it home/i.test(text) ? "mishap-raccoon" : null;
+  if (!name) return <span aria-hidden>⚠️</span>;
+  return <Glyph name={name} size={56} paper className="rounded-md" />;
+}

@@ -803,7 +803,7 @@ export const devAgeBait = createServerFn({ method: "POST" })
 // --- Levels
 
 /** A hunter's XP and level: catches, firsts, streaks and clippings from their tables, and the rest from cryptid_xp. */
-async function userLevel(sql: Sql, userId: string): Promise<LevelInfo> {
+export async function userLevel(sql: Sql, userId: string): Promise<LevelInfo> {
   const [catches, clips, extra] = await Promise.all([
     sql<{ kind: string; at: number }>`select kind, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens where user_id = ${userId} and not test`,
     sql<{ n: number }>`select count(*)::int as n from strange_clippings where user_id = ${userId}`,
