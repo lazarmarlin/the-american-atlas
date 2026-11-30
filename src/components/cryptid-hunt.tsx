@@ -29,9 +29,9 @@ import {
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
-import { ShelfScreen } from "@/components/hunt-shelf";
+import { Jar, ShelfScreen } from "@/components/hunt-shelf";
 import { PickupScene } from "@/components/hunt-pickup-scene";
-import { refreshShelf, useShelf } from "@/lib/hunt-shelf";
+import { refreshShelf, setShelfLab, useShelf } from "@/lib/hunt-shelf";
 import { PART_GLYPH, partName, wornEffects } from "@/lib/hunt-charms";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
@@ -64,7 +64,7 @@ import {
 import { MIGRATION, type MigrationLeg } from "@/lib/cryptid-migration";
 import { COOK_MS, INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, INGREDIENT_WHERE, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 import { useBackClose } from "@/lib/sheet-back";
-import { HUNT_LAB, LAB_REANCHOR_FEET, LAB_SPOTS } from "@/lib/hunt-lab";
+import { HUNT_LAB, LAB_REANCHOR_FEET, LAB_SPOTS, LAB_STORES, LAB_VISIT_SECONDS } from "@/lib/hunt-lab";
 import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
@@ -79,6 +79,9 @@ type KeptTile = { at: number; tile: HuntTile };
 
 /** Supplies within this far show on the map and in the status. */
 const SUPPLY_MILES = 0.5;
+
+// The lab shows its own jars on the Shelf too.
+if (HUNT_LAB) setShelfLab(true);
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
 export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks: HuntMark[]) => void; onFirstFix?: (lat: number, lon: number) => void; onClose: () => void }) {
@@ -189,6 +192,41 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
   const [camsOpen, setCamsOpen] = useState<{ id: string | null } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
+  // The lab: visit any store (the pickup pop-up, nothing added to your bag), and find specimens.
+  const [labVisit, setLabVisit] = useState<{ sup: Supply; at: number; got: string | null } | null>(null);
+  const [labFound, setLabFound] = useState<Creature | null>(null);
+  useEffect(() => {
+    if (!labVisit || labVisit.got) return;
+    const t = window.setInterval(() => {
+      setLabVisit((cur) => {
+        if (!cur || cur.got) return cur;
+        if (Date.now() - cur.at < LAB_VISIT_SECONDS * 1000) return { ...cur };
+        const k = cur.sup[1];
+        const got = (isIngredient(k) ? INGREDIENT_NAMES[k] : GEAR_NAMES[k as GearKind]).toLowerCase();
+        window.setTimeout(() => setLabVisit(null), 2400);
+        return { ...cur, got };
+      });
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [labVisit]);
+  function visitLabStore(plate: string) {
+    const store = LAB_STORES.find((x) => x.plate === plate);
+    if (!store) return;
+    setLabVisit({ sup: [`lab:store:${plate}`, store.kind as Supply[1], `Lab ${store.name}`, 0, 0, null, plate], at: Date.now(), got: null });
+  }
+  async function findLabSpecimen(kind: string) {
+    const pool = SHOWN_CREATURES.filter((c) => !c.sacred);
+    const c = kind === "random" ? pool[Math.floor(Math.random() * pool.length)]! : creatureById.get(kind);
+    if (!c) return;
+    try {
+      const { labSpecimen } = await import("@/lib/hunt");
+      await labSpecimen({ data: { kind: c.id } });
+      void refreshShelf().catch(() => {});
+      setLabFound(c);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't find one.");
+    }
+  }
   // Your worn charms (kept on the phone for the camera, trail cams, radar and builds).
   useShelf();
   // A tapped notification: open what it was about.
@@ -849,6 +887,35 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
             </label>
           ) : null}
           {HUNT_LAB ? (
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">Visit a store:</span>
+              <select value="" onChange={(e) => e.target.value && visitLabStore(e.target.value)} aria-label="Lab store" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink">
+                <option value="">Pick one…</option>
+                {LAB_STORES.map((st) => (
+                  <option key={st.plate} value={st.plate}>
+                    {st.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {HUNT_LAB ? (
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">Find a specimen:</span>
+              <select value="" onChange={(e) => e.target.value && void findLabSpecimen(e.target.value)} aria-label="Lab specimen" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink">
+                <option value="">Pick one…</option>
+                <option value="random">A random one</option>
+                {SHOWN_CREATURES.filter((c) => !c.sacred).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {partName(c)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {HUNT_LAB ? (
             // Strange Days on demand: its drift and clipping, not saved (the real ones come about one day in six).
             <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
               <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
@@ -919,6 +986,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           onHide={() => setScene(null)}
         />
       ) : null}
+      {labVisit ? (
+        <PickupScene sup={labVisit.sup} total={LAB_VISIT_SECONDS} left={Math.max(0, LAB_VISIT_SECONDS - (Date.now() - labVisit.at) / 1000)} got={labVisit.got} onHide={() => setLabVisit(null)} />
+      ) : null}
+      {labFound ? <LabFound creature={labFound} onShelf={() => (setLabFound(null), setShelfOpen(true))} onClose={() => setLabFound(null)} /> : null}
       {shelfOpen ? <ShelfScreen onClose={() => setShelfOpen(false)} /> : null}
       {levelOpen ? <LevelSheet info={level} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
@@ -1097,6 +1168,27 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
             </li>
           ))}
         </ol>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The lab: you found a specimen (a lab jar). */
+function LabFound({ creature, onShelf, onClose }: { creature: Creature; onShelf: () => void; onClose: () => void }) {
+  useBackClose(onClose);
+  return createPortal(
+    <div role="dialog" aria-label="You found a specimen" className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-6" onClick={onClose}>
+      <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border border-[#5a4330] bg-[#241a13] p-5 text-center text-[#f3e9d2] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <p className="text-xs font-semibold tracking-wide uppercase opacity-70">You found a specimen · lab</p>
+        <div className="mt-2 flex justify-center">
+          <Jar creature={creature} size={110} />
+        </div>
+        <p className="mt-2 font-serif text-2xl leading-tight">{partName(creature)}</p>
+        <p className="mt-1 text-sm opacity-75">It's on your Shelf (as a lab jar).</p>
+        <button type="button" onClick={onShelf} className="mt-4 h-11 w-full rounded-full bg-[#e2b15a] text-[15px] font-semibold text-[#1d1510]">
+          See it on the Shelf
+        </button>
       </div>
     </div>,
     document.body,
