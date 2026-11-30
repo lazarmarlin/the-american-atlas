@@ -39,7 +39,7 @@ import { refreshShelf, setShelfLab, useShelf } from "@/lib/hunt-shelf";
 import { PART_GLYPH, partName, wornEffects } from "@/lib/hunt-charms";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
-import { loadIssues, refreshPapers, unreadIssues, useIssues } from "@/lib/newspapers";
+import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssues } from "@/lib/newspapers";
 import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
@@ -397,13 +397,24 @@ export function CryptidHunt({
   }, [wanted]);
 
   const { huntStateOf } = useStates();
-  // The local paper: brought up to date once the spots around you are in.
-  const papered = useRef(false);
+  // The local paper: brought up to date once the spots around you are in, and only once you've been
+  // in one place a while (an hour), so it doesn't change along a drive; the very first one, right away.
+  const papered = useRef(0);
+  const [paperTick, setPaperTick] = useState(0);
   useEffect(() => {
-    if (papered.current || !fix || !huntStateOf || !mine) return;
+    const t = window.setInterval(() => setPaperTick((n) => n + 1), 5 * 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (!fix || !huntStateOf || !mine || !issues) return;
+    const now = Date.now();
+    const since = settledAt(fix.lat, fix.lon, now);
+    if (now - papered.current < 10 * 60_000) return;
     const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
     if (!spots.length) return;
-    papered.current = true;
+    const firstEver = !issues.length;
+    if (!firstEver && now - since < SETTLE_MS) return;
+    papered.current = now;
     const center = { lat: fix.lat, lon: fix.lon };
     void refreshPapers({
       center,
@@ -427,7 +438,7 @@ export function CryptidHunt({
         })(),
       },
     });
-  }, [fix, tiles, huntStateOf, mine, me, level.level]);
+  }, [fix, tiles, huntStateOf, mine, me, level.level, issues, paperTick]);
   async function buildCam(sup: Supply) {
     const err = await startBuild(sup);
     setNote(err ?? `Building a trail cam: ready in ${Math.round(buildTime(BUILD_MS) / 60_000)} minutes. Build as many as you like, one per store a day.`);
