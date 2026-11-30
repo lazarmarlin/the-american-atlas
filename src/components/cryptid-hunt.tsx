@@ -20,6 +20,7 @@ import {
   spawnsFor,
   tracksArea,
   windowOf,
+  catchSeed,
   type Body,
   type Creature,
   type HuntSpot,
@@ -1010,6 +1011,7 @@ export function CryptidHunt({
       {camera ? (
         <CryptidCamera
           creature={camera.creature}
+          seed={"spawn" in camera.target ? catchSeed(camera.target.spawn.spot[0], windowOf(Date.now()), camera.creature.id) : `bait:${camera.target.bait}`}
           onClose={() => setCamera(null)}
           onFled={() => {
             const target = camera.target;

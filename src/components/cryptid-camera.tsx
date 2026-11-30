@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import type { Creature } from "@/lib/cryptids";
+import { sizeTraitFor, type Creature } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
@@ -22,7 +22,7 @@ import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
-import { BODY_M, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
+import { sizeOf, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
 import { prefersRealAr, realArAvailable, setPrefersRealAr } from "@/lib/real-ar";
 import { RealArCamera } from "@/components/real-ar-camera";
 
@@ -50,9 +50,9 @@ type Where = { heading: number; dist: number; shown: number };
  * eye height over flat ground, something standing `dist` meters away has its feet that far below
  * the horizon (and hoverers float above them). Size falls off with distance.
  */
-function placeOf(it: Where, creature: Creature, aimAt: { heading: number; pitch: number }, w: number, h: number, viewDeg: number, aspect: number) {
+function placeOf(it: Where, dims: { tall: number; up: number }, aimAt: { heading: number; pitch: number }, w: number, h: number, viewDeg: number, aspect: number) {
   const px = w / viewDeg;
-  const { tall, up } = BODY_M[creature.body] ?? BODY_M.beast;
+  const { tall, up } = dims;
   const deg = (m: number) => (Math.atan2(m - EYE_M, it.dist) * 180) / Math.PI;
   const feetY = h / 2 - (deg(up) - aimAt.pitch) * px;
   const headY = h / 2 - (deg(up + tall) - aimAt.pitch) * px;
@@ -119,6 +119,8 @@ export type CameraProps = {
   /** Out of shots. */
   onFled: () => void;
   onClose: () => void;
+  /** Its catch seed (catchSeed): sets the size it shows at (its size trait). */
+  seed?: string;
 };
 
 /** The camera: real AR where the phone can (Android app with ARCore), else the tilt camera. */
@@ -162,8 +164,10 @@ export function CryptidCamera(props: CameraProps) {
   );
 }
 
-function TiltCamera({ creature, onSnap, onFled, onClose, onRealAr }: CameraProps & { onRealAr?: () => void }) {
+function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: CameraProps & { onRealAr?: () => void }) {
   useBackClose(onClose);
+  // How big it is: its own size, by the size trait it'll have.
+  const [dims] = useState(() => sizeOf(creature, sizeTraitFor(creature, seed)));
   const gadgets = useGadgets();
   const video = useRef<HTMLVideoElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
@@ -379,7 +383,7 @@ function TiltCamera({ creature, onSnap, onFled, onClose, onRealAr }: CameraProps
       const img = sprite.current;
       const dx = norm(it.heading - heading);
       if (img && it.shown > 0.02) {
-        const at = placeOf(it, creature, { heading, pitch }, w, h, viewDeg.current, (img.width || 1) / (img.height || 1));
+        const at = placeOf(it, dims, { heading, pitch }, w, h, viewDeg.current, (img.width || 1) / (img.height || 1));
         const bob = at.grounded ? 0 : Math.sin(t * 2.1) * at.ih * 0.05;
         ctx.save();
         ctx.translate(sx, sy);
@@ -428,7 +432,7 @@ function TiltCamera({ creature, onSnap, onFled, onClose, onRealAr }: CameraProps
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [camera, creature]);
+  }, [camera, creature, dims]);
 
   /** Is it in the frame right now (and showing): its middle on screen? */
   function inFrame() {
@@ -436,7 +440,7 @@ function TiltCamera({ creature, onSnap, onFled, onClose, onRealAr }: CameraProps
     const lo = view.current;
     if (!it || !lo || it.shown < 0.45) return false;
     const img = sprite.current;
-    const at = placeOf(it, creature, aim.current, lo.width, lo.height, viewDeg.current, img ? (img.width || 1) / (img.height || 1) : 0.6);
+    const at = placeOf(it, dims, aim.current, lo.width, lo.height, viewDeg.current, img ? (img.width || 1) / (img.height || 1) : 0.6);
     const midY = at.feetY - at.ih / 2;
     return at.x > lo.width * 0.06 && at.x < lo.width * 0.94 && midY > 0 && midY < lo.height;
   }
@@ -463,7 +467,7 @@ function TiltCamera({ creature, onSnap, onFled, onClose, onRealAr }: CameraProps
       ctx.filter = look === "infrared" ? "grayscale(1) brightness(2.2)" : LOOK_FILTER[look];
       const img = sprite.current;
       if (img) {
-        const at = placeOf(where.current!, creature, aim.current, W, H, viewDeg.current, (img.width || 1) / (img.height || 1));
+        const at = placeOf(where.current!, dims, aim.current, W, H, viewDeg.current, (img.width || 1) / (img.height || 1));
         if (at.grounded) {
           ctx.fillStyle = "rgba(0,0,0,0.3)";
           ctx.beginPath();

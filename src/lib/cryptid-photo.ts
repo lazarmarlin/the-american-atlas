@@ -22,6 +22,57 @@ export const BODY_M: Record<Creature["body"], { tall: number; up: number }> = {
   glow: { tall: 0.6, up: 1.2 },
 };
 
+/** How big each creature is, where it differs from its body type: [tall, up] in meters (from its
+ *  stories: a 7-foot Bigfoot, a 3-foot goblin, a moose-sized hugag, a lake monster's hump-and-neck). */
+const CREATURE_M: Record<string, [number, number?]> = {
+  // Upright ones.
+  "bigfoot-bluff-creek": [2.2], bigfoot: [2.4], sasquatch: [2.6], "ozark-bigfoot": [2.3], "hudson-valley-bigfoot": [2.3],
+  "smoky-mountain-bigfoot": [2.3], "skunk-ape": [2.1], momo: [2.1], fouke: [2.1], mogollon: [2.3], "hairy-man": [2.4],
+  "white-thang": [2.1], "ohio-grassman": [2.4], "grafton-monster": [2.7], sheepsquatch: [2.4], "glacier-blue-ape": [2.6],
+  "wood-devils": [2.3], "big-thicket-wild-man": [2.0], woodbooger: [2.1], "huggin-molly": [2.1], "fresno-nightcrawler": [1.1],
+  "pope-lick-monster": [2.0], "lake-worth-monster": [2.1], "flatwoods-monster": [3.0], "lizard-man": [2.1],
+  "spottsville-monster": [2.1], "murphysboro-mud-monster": [2.2], "maryland-goatman": [2.0], "goatman-of-old-alton-bridge": [2.1],
+  "pigman-of-vermont": [1.8], "bunny-man": [1.8], boojum: [2.4], "tennessee-wildman": [2.0], "wild-man-of-the-navidad": [1.9],
+  "wolf-girl-of-devils-river": [1.5], "taku-he": [2.6], "selbyville-swamp-monster": [1.9], "pocomoke-swamp-monster": [2.1],
+  // Little folk.
+  "kelly-hopkinsville-goblins": [1.0], "dover-demon": [1.1], pukwudgie: [0.9], "pukwudgie-of-indiana": [0.9], menehune: [0.7],
+  "melon-heads": [1.1], "michigan-nain-rouge": [0.8], albatwitch: [1.0], snipe: [0.35], agropelter: [1.0],
+  // Fliers.
+  mothman: [2.1], "jersey-devil": [1.3], thunderbird: [2.5], "piasa-bird": [3.0], batsquatch: [2.7], snallygaster: [2.5],
+  "big-bird": [1.7], "lawndale-thunderbird": [2.0], "tombstone-thunderbird": [3.0], "van-meter-visitor": [2.4], "chicago-phantom": [2.1],
+  // Hoppers.
+  "loveland-frog": [1.2], jackalope: [0.45], "jackalope-wild": [0.4], "phantom-kangaroo": [1.5],
+  // Hounds and cats.
+  dogman: [2.0], "beast-of-bray-road": [1.8], rougarou: [1.9], chupacabra: [0.9], "wampus-cat": [1.1], "black-dog": [1.0],
+  "beast-of-bladenboro": [0.9], "alien-big-cat": [0.9], "ozark-howler": [1.1], "shunka-warakin": [1.2], "wolfman-of-defiance": [2.0],
+  "snarly-yow": [1.1], dwayyo: [1.8], "splinter-cat": [0.9], "beast-of-lbl": [1.8], wog: [1.4],
+  // Beasts.
+  hodag: [1.2], "paul-bunyans-babe": [3.5], "mesa-thunder-lizard": [2.5], gowrow: [1.5], kushtaka: [1.3], "enfield-horror": [1.5],
+  "goatsucker-of-puerto-rico": [1.2], squonk: [0.6], "hide-behind": [2.0], "sidehill-gouger": [0.9], "beast-of-busco": [1.2],
+  hugag: [2.4], "slide-rock-bolter": [3.0], gumberoo: [1.5], glawackus: [1.0], wapaloosie: [0.6], grunch: [1.0],
+  // Water and snakes.
+  hellbender: [0.25], "fur-bearing-trout": [0.4], "upland-trout": [0.4], "joint-snake": [0.3], "hoop-snake": [0.6],
+  champ: [2.8], bessie: [2.4], chessie: [2.0], cassie: [2.0], "tahoe-tessie": [2.4], elsie: [2.0], illie: [2.5], tizheruk: [2.0],
+  "white-river-monster": [2.5], "altamaha-ha": [1.8], "gloucester-sea-serpent": [3.0], cadborosaurus: [2.6], "the-interstate-wyrm": [3.5],
+  "colossal-claude": [2.8], "bear-lake-monster": [2.5], "flathead-lake-monster": [2.5], "crater-lake-monster": [2.2], memphre: [2.4],
+  "lake-norman-monster": [1.8], sharlie: [2.2],
+  // Spirits that walk (on the ground, not floating like the lights).
+  skinwalker: [1.9, 0], "la-llorona": [1.75, 0], "lady-in-white": [1.7, 0], "weeping-woman-of-the-bridge": [1.7, 0], wendigo: [3.0, 0],
+  "stick-people": [2.4, 0], "dark-watchers": [3.0, 0], nightmarchers: [1.8, 0], "boo-hag": [1.6, 0], tommyknockers: [0.9, 0],
+  "pascagoula-river-visitors": [1.6, 0],
+};
+
+/** How a catch's size trait scales it (rolled when it turns up, so the photo and the card agree). */
+const SIZE_SCALE: Record<string, number> = { Runt: 0.72, Small: 0.86, Average: 1, Large: 1.15, Huge: 1.32, Giant: 1.6 };
+
+/** How tall it stands and how high it hovers (meters): its own size, else its body type's, times its size trait. */
+export function sizeOf(creature: Pick<Creature, "id" | "body">, size?: string): { tall: number; up: number } {
+  const body = BODY_M[creature.body] ?? BODY_M.beast;
+  const own = CREATURE_M[creature.id];
+  const k = (size && SIZE_SCALE[size]) || 1;
+  return { tall: (own?.[0] ?? body.tall) * k, up: own?.[1] ?? body.up };
+}
+
 // --- The dice.
 
 /** The chance of a clear photo, by how rare it is. */

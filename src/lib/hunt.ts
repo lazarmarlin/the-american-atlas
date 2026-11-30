@@ -17,6 +17,8 @@ import {
   HUNT_TILE_ZOOM,
   huntTile,
   rollTraits,
+  catchSeed,
+  seededRandom,
   spawnsFor,
   windowOf,
   WINDOW_MS,
@@ -252,8 +254,11 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // What came to your bait (the bait's id instead of a spot).
     const bait = row.bait == null ? null : String(row.bait);
     if (bait != null && !BAIT_ID_RE.test(bait)) throw new Error("Unknown bait");
+    // The lab's seed for its traits (the camera showed that size); only the lab may choose one.
+    const seed = lab != null && typeof row.seed === "string" ? row.seed.slice(0, 160) : undefined;
     return {
       lab,
+      seed,
       bait,
       preview,
       spot,
@@ -267,7 +272,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ context, data }): Promise<Specimen> => {
-    if (data.lab) return labCatch(context.userId, data.lab, data.lat, data.lon, data.county);
+    if (data.lab) return labCatch(context.userId, data.lab, data.lat, data.lon, data.county, data.seed);
     if (data.mocked) throw new Error("This phone is reporting a made-up location.");
     if (data.mph != null && data.mph > HUNT_MAX_MPH) throw new Error("Too fast: stop first (no sightings above 15 mph).");
     if (data.bait) return baitCatch(context.userId, data.bait, data);
@@ -302,7 +307,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     await catchChecks(sql, context.userId, creature, spot[3], spot[4], now);
     // The gear it takes, used up (and given back if the catch doesn't go through).
     const used = await spendGear(sql, context.userId, creature);
-    const { traits, notable } = traitsFor(creature);
+    const { traits, notable } = traitsFor(creature, catchSeed(spot[0], found.win, creature.id));
     const id = `cs-${crypto.randomUUID()}`;
     const rows = await sql`
       insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable)
@@ -658,7 +663,7 @@ async function baitCatch(userId: string, baitId: string, data: { lat: number; lo
     throw err;
   }
   const { huntStateOf } = await import("@/lib/hunt-states");
-  const { traits, notable } = traitsFor(creature);
+  const { traits, notable } = traitsFor(creature, `bait:${bait.id}`);
   const id = `cs-${crypto.randomUUID()}`;
   try {
     const made = await sql`
@@ -709,16 +714,16 @@ export const huntArt = createServerFn({ method: "GET" })
   });
 
 /** Rolled traits, except for a sacred figure: met as it is, with no size, temper or nickname. */
-function traitsFor(creature: Creature | undefined) {
+function traitsFor(creature: Creature | undefined, seed?: string) {
   if (creature?.sacred) return { traits: { size: "", markings: "", temperament: "" }, notable: null };
-  return rollTraits(() => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
+  return rollTraits(seed ? seededRandom(seed) : () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
 }
 
 /** A lab catch (test app only): whatever creature was asked for, right where you are, marked as a test. */
-async function labCatch(userId: string, kind: string, lat: number, lon: number, county: string): Promise<Specimen> {
+async function labCatch(userId: string, kind: string, lat: number, lon: number, county: string, seed?: string): Promise<Specimen> {
   const sql = await openSql();
   const { huntStateOf } = await import("@/lib/hunt-states");
-  const { traits, notable } = traitsFor(creatureById.get(kind));
+  const { traits, notable } = traitsFor(creatureById.get(kind), seed);
   const id = `cs-${crypto.randomUUID()}`;
   const rows = await sql`
     insert into cryptid_specimens (id, user_id, kind, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable, test)
