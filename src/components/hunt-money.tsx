@@ -14,6 +14,7 @@ import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
 import type { CaseSlab, EconomyReport, LedgerLine } from "@/lib/bounty";
+import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
@@ -82,6 +83,7 @@ export function MoneyPanel() {
         </div>
       </div>
       <CryptidIndex />
+      <WantedBoard />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -152,13 +154,13 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
       live = false;
     };
   }, [specimenId, clear, state]);
-  async function sell(to: "bureau" | "paper") {
+  async function sell(to: "bureau" | "paper" | "bounty", bounty = "") {
     if (busy) return;
     setBusy(true);
     setErr(null);
     try {
       const { sellPhoto } = await import("@/lib/bounty");
-      const r = await sellPhoto({ data: { id: specimenId, clear, state, to, paper } });
+      const r = await sellPhoto({ data: { id: specimenId, clear, state, to, paper, bounty } });
       await markPhotoSold(specimenId, { to: r.to, amount: r.amount, at: Date.now() });
       void loadWallet();
       setDone(`Sold to ${r.to} for ${money(r.amount)}. You have ${money(r.cash)}.`);
@@ -176,6 +178,15 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
   return (
     <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
       <p className="text-center text-xs text-white/60">You sell the photo. The creature stays in your guide.</p>
+      {offers.bounties.map((b) => (
+        <button key={b.id} type="button" disabled={busy} onClick={() => void sell("bounty", b.id)} className="rounded-xl border-2 border-dashed border-[#e7c96a] bg-[#e7c96a]/10 px-4 py-2.5 disabled:opacity-60">
+          <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+            <span className="truncate">WANTED · {b.title}</span>
+            <span>{money(b.reward)}</span>
+          </span>
+          <span className="block text-[11px] text-white/55">{b.from === "paper" ? `${paper || "Your local paper"}'s poster` : "The Bureau's poster"} · pays once</span>
+        </button>
+      ))}
       {offers.paper ? (
         <button type="button" disabled={busy} onClick={() => void sell("paper")} className="rounded-xl bg-white px-4 py-2.5 text-black disabled:opacity-60">
           <span className="flex items-center justify-between gap-2 text-sm font-semibold">
@@ -1031,6 +1042,44 @@ function EconomyAdmin() {
           <LedgerList lines={who.lines} />
         </>
       ) : null}
+    </div>
+  );
+}
+
+/** This week's wanted posters. */
+function WantedBoard() {
+  const where = useWallet((s) => s.where);
+  const [posters, setPosters] = useState<(Bounty & { paid: boolean })[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ wantedPosters }) => wantedPosters({ data: { state: where.state } }))
+      .then((r) => live && setPosters(r.posters))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [where.state]);
+  if (!posters?.length) return null;
+  const days = 7 - ((marketDay() + 3) % 7);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Wanted this week</p>
+        <p className="text-xs text-faint">new posters in {days} {days === 1 ? "day" : "days"}</p>
+      </div>
+      <ul className="mt-2 grid gap-2">
+        {posters.map((b) => (
+          <li key={b.id} className={"flex items-center gap-3 rounded-lg border-2 border-dashed px-3 py-2 " + (b.paid ? "border-line opacity-60" : "border-[#c9a54a]")}>
+            {b.from === "bureau" ? <Glyph name="bureau-seal" emoji="🔏" size={32} /> : <Glyph name="newspaper" emoji="📰" size={32} />}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-medium">{b.title}</span>
+              <span className="block text-xs text-muted">{b.from === "bureau" ? "The Bureau" : where.paper || "Your local paper"}{b.paid ? " · paid you" : " · turn one in from a photo's Sell"}</span>
+            </span>
+            <span className="font-serif text-lg">{b.paid ? "✓" : money(b.reward)}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

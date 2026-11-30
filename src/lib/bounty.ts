@@ -26,6 +26,10 @@ import {
   EXPRESS_X,
   GRADE_FEE,
   GRADE_MS,
+  bountiesFor,
+  bountyFits,
+  bountyWeek,
+  type Bounty,
   COUNTER_BRANDS,
   COUNTER_FEE,
   COUNTER_FEET,
@@ -279,7 +283,7 @@ function parseShot(row: Record<string, unknown>): ShotFacts {
   return { clear: row.clear === true, clarity: num(row.clarity, 0.55, 1.7), framing: num(row.framing, 0, 1), lens: row.lens === true, tripod: row.tripod === true };
 }
 
-type SpecRow = { user_id: string; kind: string; lat: number; caught_at: unknown; lon: number; traits: unknown; notable: unknown; test: boolean | null };
+type SpecRow = { user_id: string; kind: string; state: string; lat: number; caught_at: unknown; lon: number; traits: unknown; notable: unknown; test: boolean | null };
 
 /**
  * A photo you own: your own catch's (filed the first time it's asked about), or one you bought
@@ -287,7 +291,7 @@ type SpecRow = { user_id: string; kind: string; lat: number; caught_at: unknown;
  */
 async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   const rows = await sql<SpecRow>`
-    select user_id, kind, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
+    select user_id, kind, state, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
     from cryptid_specimens where id = ${id}
   `;
   const row = rows[0];
@@ -339,6 +343,8 @@ export type PhotoOffers = {
   paper: Price | null;
   /** Why the paper won't take it (null: it will). */
   paperNote: string | null;
+  /** Wanted posters this photo fits (and you haven't been paid for yet). */
+  bounties: { id: string; title: string; reward: number; from: "bureau" | "paper" }[];
   /** Why nobody can buy it (a sacred figure). Lab catches (test app only) can be sold, to try it out. */
   notForSale: string | null;
   cash: number;
@@ -352,11 +358,11 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   `;
   const photo = kept[0]!;
   const base = { cash: w.cash, clearKept: photo.clear };
-  if (photo.sold_at) return { ...base, sold: { to: photo.sold_to ?? "", amount: Number(photo.sold_for ?? 0), at: ms(photo.sold_at) ?? 0 }, bureau: null, paper: null, paperNote: null, notForSale: null };
-  if (creature.sacred) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Photos of sacred figures aren't for sale." };
-  if (photo.listed) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's listed on the friends market. Take it down first." };
+  if (photo.sold_at) return { ...base, sold: { to: photo.sold_to ?? "", amount: Number(photo.sold_for ?? 0), at: ms(photo.sold_at) ?? 0 }, bureau: null, paper: null, paperNote: null, notForSale: null, bounties: [] };
+  if (creature.sacred) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "Photos of sacred figures aren't for sale.", bounties: [] };
+  if (photo.listed) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's listed on the friends market. Take it down first.", bounties: [] };
   const gradingUntil = ms(photo.grading_until);
-  if (gradingUntil && gradingUntil > Date.now()) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's at the Bureau being graded." };
+  if (gradingUntil && gradingUntil > Date.now()) return { ...base, sold: null, bureau: null, paper: null, paperNote: null, notForSale: "It's at the Bureau being graded.", bounties: [] };
   const grade = gradingUntil && photo.grade != null ? Number(photo.grade) : null;
   const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
   const traits = json<{ size?: string }>(row.traits) ?? {};
@@ -366,7 +372,12 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   `;
   const bureau = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
   const paperNote = !photo.clear ? "The paper only prints clear photos." : w.paperAt ? "The paper already bought a photo today." : null;
-  return { ...base, sold: null, bureau, paper: paperNote ? null : paperPrice(bureau), paperNote, notForSale: null };
+  const posters = bountiesFor(bountyWeek(), state).filter((b) => bountyFits(b, { kind: row.kind, clear: photo.clear, grade, state: row.state }));
+  const paid = posters.length
+    ? await sql<{ bounty_id: string }>`select bounty_id from bounty_claims where user_id = ${userId} and bounty_id = any(${posters.map((b) => b.id)})`
+    : [];
+  const bounties = posters.filter((b) => !paid.some((p) => p.bounty_id === b.id)).map((b) => ({ id: b.id, title: b.title, reward: b.reward, from: b.from }));
+  return { ...base, sold: null, bureau, paper: paperNote ? null : paperPrice(bureau), paperNote, notForSale: null, bounties };
 }
 
 const parseOfferInput = (input: unknown) => {
@@ -374,7 +385,7 @@ const parseOfferInput = (input: unknown) => {
   const id = String(row.id ?? "");
   if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
   const state = String(row.state ?? "");
-  return { id, clear: row.clear === true, state: STATE_RE.test(state) ? state : "", to: row.to === "paper" ? ("paper" as const) : ("bureau" as const), paper: String(row.paper ?? "").replace(/[^\p{L}\p{N} .'&-]/gu, "").slice(0, 60) };
+  return { id, clear: row.clear === true, state: STATE_RE.test(state) ? state : "", to: row.to === "paper" ? ("paper" as const) : row.to === "bounty" ? ("bounty" as const) : ("bureau" as const), bounty: typeof row.bounty === "string" ? row.bounty.slice(0, 40) : "", paper: String(row.paper ?? "").replace(/[^\p{L}\p{N} .'&-]/gu, "").slice(0, 60) };
 };
 
 /** What buyers will pay for a catch's photo today. */
@@ -398,6 +409,28 @@ export const sellPhoto = createServerFn({ method: "POST" })
     const offers = await offersFor(sql, context.userId, data.id, data.clear, data.state);
     if (offers.sold) throw new Error("You already sold that photo.");
     if (offers.notForSale) throw new Error(offers.notForSale);
+    if (data.to === "bounty") {
+      const poster = offers.bounties.find((b) => b.id === data.bounty);
+      if (!poster) throw new Error("That poster doesn't fit this photo, or it's already paid you.");
+      const who = poster.from === "paper" ? `${data.paper || "The local paper"} (wanted poster)` : "The Bureau (wanted poster)";
+      const rows = await sql<{ cash: number }>`
+        with claim as (
+          insert into bounty_claims (user_id, bounty_id, specimen_id, reward) values (${context.userId}, ${poster.id}, ${data.id}, ${poster.reward})
+          on conflict do nothing returning bounty_id
+        ), sold as (
+          update cryptid_photos set sold_at = now(), sold_to = ${who}, sold_for = ${poster.reward}, shown = false
+          where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed and exists (select 1 from claim)
+          returning specimen_id
+        ), paid as (
+          update hunt_wallet set cash = cash + ${poster.reward} where user_id = ${context.userId} and exists (select 1 from sold) returning cash
+        ), led as (
+          insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${poster.reward}, 'bounty', ${poster.id} from sold
+        )
+        select cash from paid
+      `;
+      if (!rows[0]) throw new Error("That didn't go through. Try again.");
+      return { amount: poster.reward, to: who, cash: Number(rows[0].cash) };
+    }
     const price = data.to === "paper" ? offers.paper : offers.bureau;
     if (!price) throw new Error(offers.paperNote ?? "Nobody's buying that.");
     const to = data.to === "paper" ? data.paper || "The local paper" : "The Bureau";
@@ -1180,4 +1213,19 @@ export const adminLedger = createServerFn({ method: "POST" })
     if (!u[0]) throw new Error("No player with that email.");
     const w = await walletRow(sql, u[0].id);
     return { cash: w.cash, film: w.film, lines: await ledgerFor(sql, u[0].id, 200) };
+  });
+
+/** This week's wanted posters (the Bureau's, and your paper's for your state), and which have paid you. */
+export const wantedPosters = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const st = String((input as { state?: unknown } | null)?.state ?? "");
+    return STATE_RE.test(st) ? st : "";
+  })
+  .handler(async ({ context, data: state }): Promise<{ week: number; posters: (Bounty & { paid: boolean })[] }> => {
+    const sql = await openSql();
+    const week = bountyWeek();
+    const posters = bountiesFor(week, state);
+    const paid = await sql<{ bounty_id: string }>`select bounty_id from bounty_claims where user_id = ${context.userId} and bounty_id = any(${posters.map((b) => b.id)})`;
+    return { week, posters: posters.map((b) => ({ ...b, paid: paid.some((p) => p.bounty_id === b.id) })) };
   });
