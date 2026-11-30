@@ -72,8 +72,12 @@ export function gearWords(kinds: GearKind[]) {
 
 export type SupplyKind = GearKind | Ingredient;
 export const isIngredient = (kind: SupplyKind): kind is Ingredient => kind === "flour" || kind === "meat" || kind === "fish" || kind === "produce" || kind === "sugar";
-/** [id, kind, name, lat, lon, from]: `from` names the place it's handed out for, when it's moved to a public spot nearby. */
-export type Supply = [string, SupplyKind, string, number, number, string?];
+/**
+ * [id, kind, name, lat, lon, from, plate]: `from` names the place it's handed out for, when it's moved
+ * to a public spot nearby; `plate` is the kind of place it is (its store plate). Either can be null,
+ * and older area files have neither.
+ */
+export type Supply = [string, SupplyKind, string, number, number, (string | null)?, (string | null)?];
 
 /** How close you have to be, and for how long, to pick something up. */
 export const PICKUP_FEET = 100;
