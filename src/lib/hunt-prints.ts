@@ -33,11 +33,11 @@ export type Trail = { prints: PrintName[]; pattern: "steps" | "line" | "scatter"
 export const printUrl = (name: PrintName) => `/hunt-prints/print-${name}.webp`;
 
 const THREE_TOED = new Set(["fouke", "lizard-man", "honey-island-swamp-monster", "spottsville-monster", "murphysboro-mud-monster"]);
-const HOOVED = new Set(["maryland-goatman", "goatman-of-old-alton-bridge", "pigman-of-vermont", "jersey-devil", "paul-bunyans-babe", "hugag", "sheepsquatch", "snallygaster"]);
-const CATS = new Set(["wampus-cat", "alien-big-cat", "splinter-cat", "beast-of-bladenboro", "ozark-howler", "glawackus"]);
-const LITTLE = new Set(["kelly-hopkinsville-goblins", "dover-demon", "pukwudgie", "pukwudgie-of-indiana", "menehune", "melon-heads", "michigan-nain-rouge", "albatwitch", "tommyknockers"]);
+const HOOVED = new Set(["billiwhack-monster", "maryland-goatman", "goatman-of-old-alton-bridge", "pigman-of-vermont", "jersey-devil", "paul-bunyans-babe", "hugag", "sheepsquatch", "snallygaster"]);
+const CATS = new Set(["cactus-cat", "wampus-cat", "alien-big-cat", "splinter-cat", "beast-of-bladenboro", "ozark-howler", "glawackus"]);
+const LITTLE = new Set(["sock-goblin", "traffic-cone-gnome", "garden-gnome-night-shift", "kelly-hopkinsville-goblins", "dover-demon", "pukwudgie", "pukwudgie-of-indiana", "menehune", "melon-heads", "michigan-nain-rouge", "albatwitch", "tommyknockers"]);
 const WEBBED = new Set(["loveland-frog", "gumberoo"]);
-const SCORCHED = new Set(["flatwoods-monster", "skinwalker", "wendigo"]);
+const SCORCHED = new Set(["flatwoods-monster", "skinwalker", "wendigo", "char-man"]);
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
