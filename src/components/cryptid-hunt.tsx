@@ -29,6 +29,8 @@ import {
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
+import { Glyph } from "@/components/glyph";
+import { PART_GLYPH_NAME, strangeGlyph, supplyGlyphName } from "@/lib/glyph-map";
 import { ShelfScreen } from "@/components/hunt-shelf";
 import { PickupScene } from "@/components/hunt-pickup-scene";
 import { refreshShelf, useShelf } from "@/lib/hunt-shelf";
@@ -69,7 +71,7 @@ import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
 
-export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string };
+export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string };
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
@@ -551,9 +553,10 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
       lat: s.sup[3],
       lon: s.sup[4],
       feet: 0,
-      glyph: supplyGlyph(s.sup[1]),
+      glyph: supplyGlyphName(s.sup[1]),
+      emoji: supplyGlyph(s.sup[1]),
     }));
-    if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "🍽️" });
+    if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "bait", emoji: "🍽️" });
     onMarks([...tracks, ...dots]);
   }, [near, supplies, out, onMarks]);
   useEffect(() => () => onMarks([]), [onMarks]);
@@ -697,7 +700,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               Lv {level.level}
             </button>
             <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
-              🫙 Shelf
+              <Glyph name="jar" emoji="🫙" size={20} /> Shelf
             </BadgeButton>
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Papers
@@ -738,8 +741,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
               {baitCreature && baitHere ? (
                 <CreatureArt creature={baitCreature} size={56} hidden />
               ) : (
-                <span className="grid size-14 shrink-0 place-items-center text-2xl" aria-hidden>
-                  🍽️
+                <span className="grid size-14 shrink-0 place-items-center" aria-hidden>
+                  <Glyph name="bait" emoji="🍽️" size={44} />
                 </span>
               )}
               <div className="min-w-0 flex-1">
@@ -780,8 +783,8 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           ) : null}
           {strangeNow ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl p-2.5" style={{ background: PAPER, color: INK }}>
-              <span className="grid size-11 shrink-0 place-items-center text-2xl" aria-hidden>
-                {strangeNow.glyph}
+              <span className="grid size-11 shrink-0 place-items-center" aria-hidden>
+                <Glyph name={strangeGlyph(strangeNow.id)} emoji={strangeNow.glyph} size={40} paper />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-serif text-[15px] font-semibold leading-tight">Something strange…</p>
@@ -801,7 +804,7 @@ export function CryptidHunt({ onMarks, onFirstFix, onClose }: { onMarks: (marks:
           ) : null}
           {levelUp ? (
             <button type="button" onClick={() => (setLevelOpen(true), setLevelUp(null))} className="mt-2 w-full rounded-xl bg-accent px-3 py-2 text-left text-sm text-accent-ink">
-              <span className="font-bold">⭐ Level {levelUp}!</span> Clear photos a little likelier, builds a little quicker.
+              <Glyph name="star" emoji="⭐" size={20} /> <span className="font-bold">Level {levelUp}!</span> Clear photos a little likelier, builds a little quicker.
             </button>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
@@ -886,11 +889,11 @@ function listWords(items: string[]) {
 }
 
 /** Something you can build: what it does, where and how long, how many you have, and a button. */
-function CraftRow({ glyph, name, what, where, have, building, action, extra }: { glyph: string; name: string; what: string; where: string; have: number; building: number[]; action: { label: string; run: () => void } | null; extra?: React.ReactNode }) {
+function CraftRow({ glyph, emoji, name, what, where, have, building, action, extra }: { glyph: string; emoji: string; name: string; what: string; where: string; have: number; building: number[]; action: { label: string; run: () => void } | null; extra?: React.ReactNode }) {
   return (
     <li className="flex items-start gap-3 px-3 py-3">
-      <span className="mt-0.5 text-2xl" aria-hidden>
-        {glyph}
+      <span className="mt-0.5" aria-hidden>
+        <Glyph name={glyph} emoji={emoji} size={40} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-medium">
@@ -898,7 +901,7 @@ function CraftRow({ glyph, name, what, where, have, building, action, extra }: {
         </p>
         <p className="text-xs text-muted">{what}</p>
         <p className="mt-0.5 text-xs text-faint">{where}</p>
-        {building.length ? <p className="mt-1 text-xs">🔨 Building {building.length > 1 ? `${building.length}: ` : ""}ready in {Math.min(...building)} min</p> : null}
+        {building.length ? <p className="mt-1 flex items-center gap-1 text-xs"><Glyph name="hammer" emoji="🔨" size={16} /> Building {building.length > 1 ? `${building.length}: ` : ""}ready in {Math.min(...building)} min</p> : null}
         {extra}
       </div>
       {action ? (
@@ -948,8 +951,8 @@ function LevelSheet({ info, onClose }: { info: LevelInfo; onClose: () => void })
         <h3 className="mt-5 text-xs font-semibold tracking-wide text-muted uppercase">What your level gives</h3>
         <ul className="mt-2 grid gap-1.5 text-sm">
           <li>📸 Clear photos {info.clearBoost ? `${Math.round(info.clearBoost * 100)}% likelier` : "at their usual chance"}{next.clearBoost > info.clearBoost ? ` (${Math.round(next.clearBoost * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
-          <li>🔨 Building and cooking {info.craftCut ? `${Math.round(info.craftCut * 100)}% quicker` : "at the usual speed"}{next.craftCut > info.craftCut ? ` (${Math.round(next.craftCut * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
-          <li>📹 {maxCamsOut(info.level)} trail cams out · 🔍 carry {lensCap(info.level)} lenses · 📡 radar lasts {radarHours(info.level)} h</li>
+          <li><Glyph name="hammer" emoji="🔨" size={18} /> Building and cooking {info.craftCut ? `${Math.round(info.craftCut * 100)}% quicker` : "at the usual speed"}{next.craftCut > info.craftCut ? ` (${Math.round(next.craftCut * 100)}% at level ${info.level + 1})` : " (the most there is)"}</li>
+          <li><Glyph name="trail-cam-rig" emoji="📹" size={18} /> {maxCamsOut(info.level)} trail cams out · <Glyph name="lens" emoji="🔍" size={18} /> carry {lensCap(info.level)} lenses · <Glyph name="radar" emoji="📡" size={18} /> radar lasts {radarHours(info.level)} h</li>
           <li>{info.level >= LEGEND_LEVEL ? "🐉 Legendaries can turn up" : `🐉 Legendaries turn up from level ${LEGEND_LEVEL}`}</li>
           <li>{info.level >= PASSING_LEVEL ? "🧭 Creatures passing through and straying over can turn up" : `🧭 Creatures passing through turn up from level ${PASSING_LEVEL}`}</li>
         </ul>
@@ -1010,7 +1013,14 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">
                   {r.me ? `${r.name} (you)` : r.name}
-                  {r.charms.length ? <span className="ml-1.5" title="Charms worn">{r.charms.map((k) => { const c = creatureById.get(k); return c ? PART_GLYPH[c.body] : ""; }).join("")}</span> : null}
+                  {r.charms.length ? (
+                    <span className="ml-1.5 inline-flex gap-0.5 align-middle" title="Charms worn">
+                      {r.charms.map((k, i) => {
+                        const c = creatureById.get(k);
+                        return c ? <Glyph key={i} name={PART_GLYPH_NAME[c.body]} emoji={PART_GLYPH[c.body]} size={18} /> : null;
+                      })}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="block text-xs text-muted">
                   {r.rank} · {r.catches} {r.catches === 1 ? "catch" : "catches"} · {r.kinds} kinds
@@ -1041,7 +1051,10 @@ function CatchButton({ busy, need, missing, onCatch }: { busy: boolean; need: Ge
   if (missing.length) {
     return (
       <span className="max-w-[8.5rem] shrink-0 text-right text-xs leading-snug text-muted">
-        Needs {gearWords(missing)} {missing.map((k) => GEAR_GLYPHS[k]).join("")}
+        Needs {gearWords(missing)}{" "}
+        {missing.map((k) => (
+          <Glyph key={k} name={k} emoji={GEAR_GLYPHS[k]} size={18} />
+        ))}
       </span>
     );
   }
@@ -1065,8 +1078,8 @@ function SupplyRow({ target, special, left, busy, onPick }: { target: { sup: Sup
   const where = sup[5] ? `${sup[2] ? `${sup[2]} · ` : ""}from ${sup[5]}` : sup[2] || (isFood ? "A place to eat" : "Right here");
   return (
     <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
-      <span className="grid size-14 shrink-0 place-items-center rounded-full text-2xl" style={{ background: isFood ? "#b4530922" : "#0f766e22" }} aria-hidden>
-        {isIngredient(kind) ? INGREDIENT_GLYPHS[kind] : GEAR_GLYPHS[kind]}
+      <span className="grid size-14 shrink-0 place-items-center rounded-full" style={{ background: isFood ? "#b4530922" : "#0f766e22" }} aria-hidden>
+        <Glyph name={kind} emoji={isIngredient(kind) ? INGREDIENT_GLYPHS[kind] : GEAR_GLYPHS[kind]} size={42} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px] font-medium">{title}</p>
@@ -1168,7 +1181,8 @@ function BagSheet({
             {craftNote ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{craftNote}</p> : null}
             <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
               <CraftRow
-                glyph="📹"
+                glyph="trail-cam-rig"
+                emoji="📹"
                 name="Trail cam"
                 what="Leave it out around town: it lets you know when something walks past."
                 where={`At a hardware store · ${Math.round(buildTime(BUILD_MS) / 60_000)} min · as many as you like`}
@@ -1177,7 +1191,8 @@ function BagSheet({
                 action={hardware ? { label: "Build", run: () => onBuildCam(hardware) } : null}
               />
               <CraftRow
-                glyph="🔍"
+                glyph="lens"
+                emoji="🔍"
                 name="Clear lens"
                 what="Fitted on your next catch photo: a much better shot at a clear picture."
                 where={`At a hardware store · ${Math.round(buildTime(LENS_BUILD_MS) / 60_000)} min · carry ${lensCap(level)}`}
@@ -1186,7 +1201,8 @@ function BagSheet({
                 action={hardware ? { label: "Build", run: () => void buildLens(hardware).then((err) => setCraftNote(err ?? `Grinding a clear lens: ready in ${Math.round(buildTime(LENS_BUILD_MS) / 60_000)} minutes.`)) } : null}
               />
               <CraftRow
-                glyph="📡"
+                glyph="radar"
+                emoji="📡"
                 name="Cryptid radar"
                 what={`Switched on, it lasts ${radarHours(level)} hours: driving under ${RADAR_MAX_MPH} mph, your phone tells you to slow down when something's out near the road. Needs location tracking on.`}
                 where={`Anywhere · ${Math.round(buildTime(RADAR_BUILD_MS) / 60_000)} min · no materials · carry ${RADAR_CAP}`}
@@ -1215,9 +1231,7 @@ function BagSheet({
           <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
             {GEAR_KINDS.map((k) => (
               <li key={k} className="flex items-center gap-3 px-3 py-2.5">
-                <span className="text-2xl" aria-hidden>
-                  {GEAR_GLYPHS[k]}
-                </span>
+                <Glyph name={k} emoji={GEAR_GLYPHS[k]} size={36} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-medium">{GEAR_NAMES[k]}</p>
                   <p className="text-xs text-muted">{GEAR_WHERE[k]}</p>
@@ -1238,9 +1252,7 @@ function BagSheet({
           <ul className="mt-2 grid grid-cols-5 gap-1.5">
             {INGREDIENTS.map((k) => (
               <li key={k} className="flex flex-col items-center rounded-xl border border-line bg-surface px-1 py-2 text-center" title={INGREDIENT_WHERE[k]}>
-                <span className="text-xl" aria-hidden>
-                  {INGREDIENT_GLYPHS[k]}
-                </span>
+                <Glyph name={k} emoji={INGREDIENT_GLYPHS[k]} size={30} />
                 <span className="mt-0.5 text-[11px] text-muted">{INGREDIENT_NAMES[k]}</span>
                 <span className={"text-base font-semibold tabular-nums " + (have(k) ? "" : "text-faint")}>{have(k)}</span>
               </li>
@@ -1295,15 +1307,13 @@ function BagSheet({
           <ul className="mt-2 grid grid-cols-3 gap-1.5 text-center">
             {(
               [
-                ["📹", "Trail cams", cams?.ready ?? 0],
-                ["🔍", "Clear lenses", gadgets?.lens.ready ?? 0],
-                ["📡", (gadgets?.radar.onUntil ?? 0) > nowMs ? "Radar: on" : "Radars", gadgets?.radar.ready ?? 0],
+                ["trail-cam-rig", "📹", "Trail cams", cams?.ready ?? 0],
+                ["lens", "🔍", "Clear lenses", gadgets?.lens.ready ?? 0],
+                ["radar", "📡", (gadgets?.radar.onUntil ?? 0) > nowMs ? "Radar: on" : "Radars", gadgets?.radar.ready ?? 0],
               ] as const
-            ).map(([g, label, n]) => (
+            ).map(([g, e, label, n]) => (
               <li key={label} className="rounded-xl border border-line bg-surface px-1 py-2">
-                <span className="text-xl" aria-hidden>
-                  {g}
-                </span>
+                <Glyph name={g} emoji={e} size={30} />
                 <span className="block text-[11px] text-muted">{label}</span>
                 <span className={"text-base font-semibold tabular-nums " + (n ? "" : "text-faint")}>{n}</span>
               </li>
@@ -1321,7 +1331,7 @@ function BagSheet({
           <p className="mt-1 text-sm text-muted">Cooking takes {Math.round(COOK_MS / 60_000)} minutes, one dish at a time. Plan ahead.</p>
           {bag?.cooking ? (
             <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">
-              🍳 {bag.cooking.food} is cooking · ready in {Math.max(1, Math.ceil((bag.cooking.readyAt - Date.now()) / 60_000))} min
+              <Glyph name="pot" emoji="🍳" size={20} /> {bag.cooking.food} is cooking · ready in {Math.max(1, Math.ceil((bag.cooking.readyAt - Date.now()) / 60_000))} min
             </p>
           ) : null}
           <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
@@ -1452,7 +1462,7 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
           </div>
         )}
         {specimen.found && creatureById.get(specimen.found) ? (
-          <p className="mt-3 rounded-xl bg-accent/15 px-3 py-2 text-center text-sm font-medium">🫙 You also found a {partName(creatureById.get(specimen.found)!)}! It's on your Shelf.</p>
+          <p className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-accent/15 px-3 py-2 text-center text-sm font-medium"><Glyph name={PART_GLYPH_NAME[creatureById.get(specimen.found)!.body]} emoji="🫙" size={26} /> You also found a {partName(creatureById.get(specimen.found)!)}! It's on your Shelf.</p>
         ) : null}
         <p className="mt-3 text-center text-sm text-muted">
           {specimen.spotName || HUNT_KIND_NAMES[specimen.spotKind]}
@@ -1597,7 +1607,7 @@ function FieldGuide({ specimens, clippings = [], onClose }: { specimens: Specime
                     style={have ? { background: PAPER, color: INK } : { border: "1px dashed var(--color-line, #8a857a)" }}
                   >
                     <span className="text-lg leading-none" aria-hidden>
-                      {have ? e.glyph : "📰"}
+                      {have ? <Glyph name={strangeGlyph(e.id)} emoji={e.glyph} size={30} paper /> : <Glyph name="newspaper" emoji="📰" size={26} className="opacity-40" />}
                     </span>
                     <span className={"font-serif text-sm leading-tight " + (have ? "font-semibold" : "text-faint")}>{have ? e.title : "???"}</span>
                     <span className={"text-[11px] " + (have ? "opacity-70" : "text-faint")}>{have ? `${e.place}${have.count > 1 ? ` · ×${have.count}` : ""}` : e.month ? "Has a day of its own" : "Any day"}</span>
@@ -1793,7 +1803,15 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
           <dt className="text-muted">When</dt>
           <dd>{[WHEN_NAMES[creature.when], ...(creature.weather ?? []).map((w) => w[0]!.toUpperCase() + w.slice(1))].join(" · ")}</dd>
           <dt className="text-muted">Gear</dt>
-          <dd>{gearFor(creature).length ? gearFor(creature).map((k) => `${GEAR_GLYPHS[k]} ${GEAR_NAMES[k]}`).join(", ") : "None needed"}</dd>
+          <dd className="flex flex-wrap items-center gap-x-2">
+            {gearFor(creature).length
+              ? gearFor(creature).map((k) => (
+                  <span key={k} className="inline-flex items-center gap-1">
+                    <Glyph name={k} emoji={GEAR_GLYPHS[k]} size={22} /> {GEAR_NAMES[k]}
+                  </span>
+                ))
+              : "None needed"}
+          </dd>
           {seen && creature.first ? (
             <>
               <dt className="text-muted">First told</dt>
@@ -1861,7 +1879,9 @@ function BaitTip({ food }: { food: string }) {
   return (
     <div className="mt-4 rounded-xl border border-line bg-surface p-3">
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">Bait to craft</p>
-      <p className="mt-1 text-[15px] font-medium">🍽️ {food}</p>
+      <p className="mt-1 flex items-center gap-1.5 text-[15px] font-medium">
+        <Glyph name="bait" emoji="🍽️" size={28} /> {food}
+      </p>
       {parts.length ? <p className="mt-0.5 text-sm text-muted">Cook it from {parts.join(" + ")} ({Math.round(COOK_MS / 60_000)} min, in your bag under Crafting).</p> : null}
       {r?.special ? (
         <p className="mt-1 text-xs text-muted">
@@ -1903,10 +1923,10 @@ function StrangeDrift({ glyph }: { glyph: string }) {
       {bits.map((b, i) => (
         <span
           key={i}
-          className="absolute -top-12"
+          className="absolute -top-16"
           style={{ left: `${b.left}%`, fontSize: b.size, animation: `strange-fall 2.8s ease-in ${b.delay}s forwards`, ["--turn" as string]: `${b.turn}deg` }}
         >
-          {glyph}
+          <Glyph name={strangeGlyph(glyph)} emoji={glyph} size={b.size * 1.6} />
         </span>
       ))}
     </div>,
@@ -1928,8 +1948,8 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
         <p className="border-b-2 border-double pb-1 text-center font-serif text-[11px] font-semibold tracking-[0.25em] uppercase" style={{ borderColor: INK }}>
           The Field Gazette
         </p>
-        <div className="mt-3 text-center text-3xl" aria-hidden>
-          {event.glyph}
+        <div className="mt-3 flex justify-center" aria-hidden>
+          <Glyph name={strangeGlyph(event.id)} emoji={event.glyph} size={72} paper />
         </div>
         <h2 className="mt-2 text-center font-serif text-2xl leading-tight font-bold">{event.title}</h2>
         <p className="mt-1 text-center text-xs tracking-wide uppercase opacity-70">
