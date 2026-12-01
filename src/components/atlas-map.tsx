@@ -167,6 +167,8 @@ type Props = {
   huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string }[];
   /** Your home (only you see it): a house pin, with its range (feet) drawn faintly when `range` is set. */
   home?: { lat: number; lon: number; range?: number } | null;
+  /** The cryptid bestiary: each state's share of its own creatures caught (0–1), or null to hide it. */
+  bestiary?: Record<string, number> | null;
   /** Filled with a function that reads the map's center (for dropping a pin where the crosshair is). */
   centerOut?: { current: (() => { lat: number; lon: number }) | null };
   onGroupStop?: (id: string) => void;
@@ -418,6 +420,7 @@ export function AtlasMap({
   groupSpots = EMPTY_SPOTS,
   huntMarks = EMPTY_HUNT,
   home = null,
+  bestiary = null,
   centerOut,
   onGroupStop,
 }: Props) {
@@ -639,6 +642,16 @@ export function AtlasMap({
               0.1,
               0,
             ],
+          },
+        });
+        map.addLayer({
+          id: "states-bestiary",
+          type: "fill",
+          source: "states",
+          layout: { visibility: "none" },
+          paint: {
+            "fill-color": ["interpolate", ["linear"], ["coalesce", ["feature-state", "beast"], 0], 0, "#9b8f6a", 0.01, "#c9e2a8", 1, "#2f8a4c"],
+            "fill-opacity": ["case", [">", ["coalesce", ["feature-state", "beast"], 0], 0], 0.5, 0.12],
           },
         });
         map.addLayer({
@@ -1378,6 +1391,16 @@ export function AtlasMap({
       mapRef.current = null;
     };
   }, []);
+
+
+  // The bestiary shading: each state by how much of its own bestiary you've caught.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !map.getLayer("states-bestiary")) return;
+    map.setLayoutProperty("states-bestiary", "visibility", bestiary ? "visible" : "none");
+    if (!bestiary) return;
+    for (const [abbr, share] of Object.entries(bestiary)) map.setFeatureState({ source: "states", id: abbr }, { beast: share });
+  }, [bestiary, ready]);
 
   useEffect(() => {
     const map = mapRef.current;

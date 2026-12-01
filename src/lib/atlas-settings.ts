@@ -38,6 +38,8 @@ type Saved = {
   shareOnly: boolean;
   fastAdd: boolean;
   showParks: boolean;
+  /** Shade states by how much of their cryptid bestiary you've caught. */
+  showBestiary: boolean;
   showTowns: boolean;
   showReservations: boolean;
   /** Your own photo pins on the map. */
@@ -68,6 +70,7 @@ type Settings = Saved & {
   setShareOnly: (shareOnly: boolean) => void;
   setFastAdd: (fastAdd: boolean) => void;
   setShowParks: (showParks: boolean) => void;
+  setShowBestiary: (showBestiary: boolean) => void;
   setShowTowns: (showTowns: boolean) => void;
   setShowReservations: (showReservations: boolean) => void;
   setFollowState: (followState: boolean) => void;
@@ -94,6 +97,7 @@ const DEFAULTS: Saved = {
   shareOnly: false,
   fastAdd: false,
   showParks: true,
+  showBestiary: false,
   showTowns: true,
   showReservations: true,
   followState: false,
@@ -128,6 +132,7 @@ function readSaved(): Saved {
       shareOnly: raw.shareOnly === true,
       fastAdd: raw.fastAdd === true,
       showParks: raw.showParks !== false,
+      showBestiary: raw.showBestiary === true,
       showTowns: raw.showTowns !== false,
       showReservations: raw.showReservations !== false,
       followState: raw.followState === true,
@@ -207,6 +212,10 @@ export const useSettings = create<Settings>((set) => ({
     write({ showParks });
     set({ showParks });
   },
+  setShowBestiary: (showBestiary) => {
+    write({ showBestiary });
+    set({ showBestiary });
+  },
   setShowTowns: (showTowns) => {
     write({ showTowns });
     set({ showTowns });
@@ -271,6 +280,7 @@ export const useSettings = create<Settings>((set) => ({
     if (typeof saved.icons === "boolean") next.icons = saved.icons;
     if (typeof saved.fastAdd === "boolean") next.fastAdd = saved.fastAdd;
     if (typeof saved.showParks === "boolean") next.showParks = saved.showParks;
+    if (typeof saved.showBestiary === "boolean") next.showBestiary = saved.showBestiary;
     if (typeof saved.showTowns === "boolean") next.showTowns = saved.showTowns;
     if (typeof saved.showReservations === "boolean") next.showReservations = saved.showReservations;
     if (typeof saved.showPhotos === "boolean") next.showPhotos = saved.showPhotos;

@@ -52,6 +52,7 @@ import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { petAlong } from "@/lib/hunt-kit";
+import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
@@ -506,17 +507,21 @@ export function CryptidHunt({
     setSkyHere(fix ? tileWeatherFor(huntTile(fix.lat, fix.lon), win) : null);
   }, [fix, win, skyTick]);
   const sky = skyEvents();
+  // Your Atlas: road-trip corridors, and home-turf states where tracks reach farther (atlas-hunt.ts).
+  const corridors = useAtlasPerks((s) => s.corridors);
+  const turf = useAtlasPerks((s) => s.turf);
+  const onTurf = Boolean(fix && huntStateOf && turf.includes(huntStateOf(fix.lat, fix.lon) ?? ""));
   const spawns = useMemo(() => {
     if (!huntStateOf) return [] as (Spawn & { tile: string })[];
     const out: (Spawn & { tile: string })[] = [];
     for (const [tile, data] of Object.entries(tiles)) {
       if (!data) continue;
       // Day and night go by the window's middle, as on the server: what's at a spot holds all window.
-      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, level.level)) out.push({ ...s, tile });
+      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, level.level, undefined, corridors)) out.push({ ...s, tile });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level, skyTick]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick, corridors]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -525,9 +530,9 @@ export function CryptidHunt({
       .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       // A little brown bat along (fed): tracks from farther.
-      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1))
+      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (onTurf ? TURF_TRACKS_X : 1))
       .sort((a, b) => a.feet - b.feet);
-  }, [spawns, fix, caughtHere]);
+  }, [spawns, fix, caughtHere, onTurf]);
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
@@ -743,7 +748,7 @@ export function CryptidHunt({
     if (!spotHere || !huntStateOf || here || level.level >= 99) return null;
     const data = tiles[spotHere.tile];
     if (!data) return null;
-    const pick = spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, 99).find((x) => x.spot[0] === spotHere.spot[0]);
+    const pick = spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, 99, undefined, useAtlasPerks.getState().corridors).find((x) => x.spot[0] === spotHere.spot[0]);
     if (!pick || pick.creature.sacred) return null;
     return { creature: pick.creature, need: pick.creature.tier === "legendary" ? LEGEND_LEVEL : PASSING_LEVEL };
   }, [spotHere, huntStateOf, here, tiles, win, level.level]);
@@ -1058,12 +1063,13 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
-          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy ? (
+          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy || onTurf ? (
             <p className="mt-2 text-xs text-muted">
               {[
                 ...sky.map((e) => e.line),
                 ...(skyHere && !["clear", "cloud"].includes(skyHere.kind) ? [`${WEATHER_WORDS[skyHere.kind]} here: the ones that like it are about.`] : []),
                 ...(skyHere?.windy ? ["Windy: the wind-lovers are out."] : []),
+                ...(onTurf ? ["Home turf: every county here is in your Atlas, so tracks reach farther and you can catch more of each kind today."] : []),
               ].join(" ")}
             </p>
           ) : null}
