@@ -68,6 +68,8 @@ const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() :
 
 export type Wallet = {
   cash: number;
+  /** Pennies on top of `cash` (from trading shares, which goes to the cent). */
+  cents?: number;
   /** Shots of film left. */
   film: number;
   filmBuy: number;
@@ -163,12 +165,12 @@ async function walletRow(sql: Sql, userId: string) {
     insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, ${START_ROLLS * ROLL})
     on conflict (user_id) do nothing
   `;
-  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number; station: string | null }>`
-    select cash, film, coupon_at, slab_look, cred, station from hunt_wallet where user_id = ${userId}
+  const rows = await sql<{ cash: number; cents: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number; station: string | null }>`
+    select cash, cents, film, coupon_at, slab_look, cred, station from hunt_wallet where user_id = ${userId}
   `;
   const st = rows[0]?.station;
   const look = rows[0]?.slab_look;
-  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50), station: (st && st in STATIONS ? st : "tent") as StationLook };
+  return { cash: Number(rows[0]?.cash ?? 0), cents: Number(rows[0]?.cents ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50), station: (st && st in STATIONS ? st : "tent") as StationLook };
 }
 
 async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
@@ -213,6 +215,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     gearCap: cap,
     prices,
     cash: w.cash,
+    cents: w.cents,
     film: w.film,
     filmBuy: cheap(filmPrice(day)),
     filmSell: filmBuyback(day),
@@ -530,9 +533,13 @@ export const sellPhoto = createServerFn({ method: "POST" })
       const w = await walletRow(sql, context.userId);
       return { amount: 0, to: who, cash: w.cash, caught: true };
     };
-    // An honest sale: a little credibility back.
+    // An honest sale: a little credibility back. A parrot along (fed) repeats your story: twice as
+    // much, and even a hoax that got past the buyer earns some.
+    const along = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const parrot = (await import("@/lib/station")).parrotCred(along.species === "parrot" ? along.strength : 0);
     const honest = async () => {
-      if (!offers.hoax) await sql`update hunt_wallet set cred = least(100, cred + 1) where user_id = ${context.userId}`;
+      const gain = offers.hoax ? parrot.hoax : parrot.honest;
+      if (gain) await sql`update hunt_wallet set cred = least(100, cred + ${gain}) where user_id = ${context.userId}`;
     };
     if (data.to === "bounty") {
       const poster = offers.bounties.find((b) => b.id === data.bounty);
@@ -1774,4 +1781,26 @@ export const buyInsurance = createServerFn({ method: "POST" })
       on conflict (user_id) do update set until = excluded.until, claims = 0, premium = excluded.premium
     `;
     return { premium, cash: Number(paid[0].cash), policy: { until: Date.parse(until), claims: 0, premium } };
+  });
+
+/** Hoaxes you've sold in the last couple of hours that nobody caught (Critter argues about them). */
+export const myHoaxBuzz = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    const rows = await sql<{ specimen_id: string; kind: string; sold_at: unknown; sold_to: string | null }>`
+      select specimen_id, kind, sold_at, sold_to from cryptid_photos
+      where user_id = ${context.userId} and hoax and not exposed and sold_for > 0 and sold_at > now() - interval '2 hours'
+      order by sold_at desc limit 3
+    `;
+    return rows.map((r) => ({ id: r.specimen_id, kind: r.kind, at: ms(r.sold_at) ?? 0, to: r.sold_to ?? "" }));
+  });
+
+/** Your latest staged photo (your parrot won't stop repeating it). */
+export const myLastHoax = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    const rows = await sql<{ kind: string }>`select kind from cryptid_photos where user_id = ${context.userId} and hoax order by filed_at desc limit 1`;
+    return rows[0]?.kind ?? null;
   });

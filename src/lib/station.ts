@@ -78,6 +78,21 @@ export const DECOR: Decor[] = [
   { id: "graded-frame", name: "Framed graded photo", emoji: "🖼️", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "Get a photo graded 8 or better." },
   { id: "case-plaque", name: "Case Closed plaque", emoji: "🏅", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Close a case file." },
   { id: "chip-bobblehead", name: "Chip Hollister bobblehead", emoji: "📣", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Earn $1,000 in all." },
+  // Gifts your pets bring home overnight (room-life.ts): keepsakes, never for sale.
+  { id: "feather-jar", name: "Jar of feathers", emoji: "🪶", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "A pet brings you a feather." },
+  { id: "old-compass", name: "Antique compass", emoji: "🧭", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  { id: "arrowhead-box", name: "Arrowhead shadow box", emoji: "🪨", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  { id: "driftwood", name: "Driftwood sculpture", emoji: "🪵", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  { id: "brass-lantern", name: "Old brass lantern", emoji: "🏮", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  // Bureau contracts (contracts.ts): each one's own trophy.
+  { id: "deputy-flashlight", name: "Deputy's flashlight", emoji: "🔦", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Finish the Night Shift contract." },
+  { id: "survey-buoy", name: "Fish & Game survey buoy", emoji: "🛟", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "Finish the Lake Survey contract." },
+  { id: "museum-letter", name: "Letter from the Hollingsworth Museum", emoji: "📜", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Finish the Specimen Request contract." },
+  { id: "mile-marker", name: "Mile marker", emoji: "🪧", slot: "floor", price: 0, comfort: 1, how: "trophy", earn: "Finish the Road Survey contract." },
+  { id: "lookout-bell", name: "Fire lookout bell", emoji: "🔔", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "Finish the High Ground contract." },
+  { id: "pie-tin", name: "Luann's pie tin", emoji: "🥧", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Finish the Pie Problem contract." },
+  { id: "bureau-seal", name: "Bureau seal", emoji: "🏛️", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "Finish the Regional Report contract." },
+  { id: "gilded-cast", name: "Gilded legend cast", emoji: "🏆", slot: "floor", price: 0, comfort: 3, how: "trophy", earn: "Finish the Big One contract." },
   // One with each station look.
   { id: "camp-stove", name: "Camp stove", emoji: "🏕️", slot: "floor", price: 0, comfort: 1, how: "station", earn: "tent" },
   { id: "fireplace", name: "Stone fireplace", emoji: "🔥", slot: "floor", price: 0, comfort: 3, how: "station", earn: "cabin" },
@@ -298,7 +313,7 @@ export const comfortX = (comfort: number) => 1 + Math.min(10, comfort) * 0.05;
 
 // --- Pets
 
-export type Species = "hound" | "cat" | "raven" | "owl" | "ferret" | "bat" | "tortoise" | "possum" | "raccoon" | "skunk" | "goat" | "pig" | "jackalope";
+export type Species = "hound" | "cat" | "raven" | "owl" | "ferret" | "bat" | "tortoise" | "possum" | "raccoon" | "skunk" | "goat" | "pig" | "jackalope" | "parrot";
 export type PetKind = { id: Species; name: string; emoji: string; price: number; boost: string; tall: number };
 
 export const PETS: Record<Species, PetKind> = {
@@ -315,6 +330,7 @@ export const PETS: Record<Species, PetKind> = {
   goat: { id: "goat", name: "Pygmy goat", emoji: "🐐", price: 70, boost: "Eats anything: bait cooks faster.", tall: 0.6 },
   pig: { id: "pig", name: "Truffle pig", emoji: "🐖", price: 85, boost: "Forager: pickups at places to eat sometimes give a second helping.", tall: 0.5 },
   jackalope: { id: "jackalope", name: "Jackalope kit", emoji: "🐇", price: 250, boost: "Lucky: film and the outfitters cost you less.", tall: 0.35 },
+  parrot: { id: "parrot", name: "Parrot", emoji: "🦜", price: 110, boost: "Repeats your story: honest sales build credibility twice as fast, and a hoax that gets past the buyer earns credibility too.", tall: 0.35 },
 };
 export const SPECIES = Object.keys(PETS) as Species[];
 
@@ -440,6 +456,8 @@ export const possumShots = (s: number) => (s > 0 ? 1 : 0);
 export const raccoonSave = (s: number) => 0.15 * s;
 /** Skunk: hoaxes get caught this much as often. */
 export const skunkX = (s: number) => Math.max(0.35, 1 - 0.3 * s);
+/** Parrot (fed): credibility from an honest sale, and from a hoax nobody caught. */
+export const parrotCred = (s: number) => ({ honest: s > 0 ? 2 : 1, hoax: s > 0 ? 1 : 0 });
 /** Pygmy goat: bait cooks in this much of the time. */
 export const goatX = (s: number) => Math.max(0.4, 1 - 0.3 * s);
 /** Truffle pig: the chance a pickup at a place to eat gives a second helping. */
@@ -486,7 +504,7 @@ export function randomPet(weights: [Species, number][], roll: number, roll2: num
  */
 export const DELIVERY_CHANCE = 1 / 40;
 export const DELIVERY_PETS: [Species, number][] = [
-  ["cat", 30], ["hound", 30], ["raccoon", 8], ["possum", 8], ["goat", 6], ["pig", 6], ["skunk", 5], ["tortoise", 5], ["bat", 4], ["raven", 4], ["owl", 2], ["ferret", 2], ["jackalope", 0.5],
+  ["cat", 30], ["hound", 30], ["raccoon", 8], ["possum", 8], ["goat", 6], ["pig", 6], ["skunk", 5], ["tortoise", 5], ["bat", 4], ["raven", 4], ["owl", 2], ["ferret", 2], ["parrot", 1], ["jackalope", 0.5],
 ];
 export const DELIVERY_NAMES = ["Parcel", "Postage", "Sir Shipsalot", "Tracking Number", "Fragile", "This Side Up", "Box", "C.O.D.", "Priority", "Mr. Bubblewrap", "Return to Sender", "Signature Required"];
 const DELIVERY_HOW = [

@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { marketDay } from "@/lib/photo-market";
 import { FINISHES, finishById, readFinish, homeHolds, takesRoom, resaleOf, storageFeePer, STORAGE_DAYS, type Finish, autoPlace, DECOR, PET_FURNITURE_COMFORT, petFurnitureOut, setsOut, type SetId, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
+import { giftFor, GIFT_FED_MS, GIFT_KEEP_DAYS, peekAt, peekSlot, PEEK_PAY, PEEK_PAY_NEW, type Gift } from "@/lib/room-life";
 import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, decorById, FED_MS, PETS, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -39,7 +40,11 @@ export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isomet
   holds: number;
   atHome: number;
   /** The storage unit's bill: per piece, when it's next due, and whether it's overdue. */
-  bill: { per: number; next: number | null; overdue: boolean }; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number> };
+  bill: { per: number; next: number | null; overdue: boolean }; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number>;
+  /** Your own den only: gifts your pets left that you haven't picked up, feathers in the jar, and the kinds you've seen at the window. */
+  gifts?: { petId: string; pet: string; species: string; day: number; gift: Gift }[];
+  feathers?: number;
+  peeked?: string[] };
 
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
@@ -136,13 +141,119 @@ async function grantEarned(sql: Sql, userId: string) {
   await saveLayout(sql, userId, layout);
 }
 
+/** Give an earned trophy (a Bureau contract's) and set it out in the room. Trophies never take a furniture spot. */
+export async function giveTrophy(sql: Sql, userId: string, id: string): Promise<"room" | "had"> {
+  const had = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = ${`decor:${id}`} and n > 0`;
+  if (had[0]) return "had";
+  await sql`insert into cryptid_bag (user_id, item, n) values (${userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
+  const den = await denFor(sql, userId);
+  await saveLayout(sql, userId, autoPlace(den.layout, id, roomSize(den.station)));
+  return "room";
+}
+
 export const myDen = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const sql = await openSql();
     await grantEarned(sql, context.userId).catch(() => {});
     await settleStorage(sql, context.userId).catch(() => {});
-    return denFor(sql, context.userId);
+    const den = await denFor(sql, context.userId);
+    return { ...den, ...(await roomLife(sql, context.userId, den.pets).catch(() => ({}))) };
+  });
+
+/** Work out overnight gifts (for the last few mornings) and what's waiting, plus feathers and window kinds. */
+async function roomLife(sql: Sql, userId: string, pets: Pet[]) {
+  const now = Date.now();
+  const today = marketDay(now);
+  const adopted = await sql<{ id: string; adopted_at: unknown }>`select id, adopted_at from hunt_pets where user_id = ${userId}`;
+  const since = new Map(adopted.map((a) => [a.id, ms(a.adopted_at)]));
+  for (let day = today - GIFT_KEEP_DAYS + 1; day <= today; day++) {
+    // Morning: 6 AM Eastern. A pet fed the evening before (within a day and a half) brings something.
+    const morning = day * 86_400_000 + 5 * 3_600_000 + 6 * 3_600_000;
+    if (now < morning) continue;
+    for (const p of pets) {
+      if (p.listed || (since.get(p.id) ?? now) > morning - 12 * 3_600_000) continue;
+      if (!p.fedAt || p.fedAt > morning || morning - p.fedAt > GIFT_FED_MS) continue;
+      const gift = giftFor(p.id, p.species, day);
+      if (gift) await sql`insert into hunt_pet_gifts (user_id, pet_id, day, gift) values (${userId}, ${p.id}, ${day}, ${JSON.stringify(gift)}::jsonb) on conflict do nothing`;
+    }
+  }
+  const [waiting, feather, seen] = await Promise.all([
+    sql<{ pet_id: string; day: number; gift: unknown }>`select pet_id, day, gift from hunt_pet_gifts where user_id = ${userId} and taken_at is null and day > ${today - GIFT_KEEP_DAYS} order by day, pet_id`,
+    sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = 'feather'`,
+    sql<{ kind: string }>`select distinct kind from hunt_peeks where user_id = ${userId}`,
+  ]);
+  const byId = new Map(pets.map((p) => [p.id, p]));
+  return {
+    gifts: waiting
+      .filter((w) => byId.has(w.pet_id))
+      .map((w) => ({ petId: w.pet_id, pet: byId.get(w.pet_id)!.name, species: byId.get(w.pet_id)!.species, day: Number(w.day), gift: (typeof w.gift === "string" ? JSON.parse(w.gift) : w.gift) as Gift })),
+    feathers: Number(feather[0]?.n ?? 0),
+    peeked: seen.map((r) => r.kind),
+  };
+}
+
+/** Pick up what your pets left: ingredients to the bag (up to the usual cap), feathers to the jar, keepsakes to the room. */
+export const takeGifts = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    const { INGREDIENT_CAP } = await import("@/lib/hunt-recipes");
+    const today = marketDay();
+    const rows = await sql<{ pet_id: string; day: number; gift: unknown }>`
+      update hunt_pet_gifts set taken_at = now() where user_id = ${context.userId} and taken_at is null and day > ${today - GIFT_KEEP_DAYS} returning pet_id, day, gift
+    `;
+    const got: string[] = [];
+    let full = 0;
+    for (const r of rows) {
+      const g = (typeof r.gift === "string" ? JSON.parse(r.gift) : r.gift) as Gift;
+      if (g.kind === "ing") {
+        const put = await sql<{ n: number }>`
+          insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${`ing:${g.ing}`}, 1)
+          on conflict (user_id, item) do update set n = cryptid_bag.n + 1 where cryptid_bag.n < ${INGREDIENT_CAP} returning n
+        `;
+        if (put[0]) got.push(`ing:${g.ing}`);
+        else full++;
+      } else if (g.kind === "feather") {
+        await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, 'feather', 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
+        await giveTrophy(sql, context.userId, "feather-jar");
+        got.push("feather");
+      } else {
+        // A keepsake you have already: it's a feather instead.
+        const had = await giveTrophy(sql, context.userId, g.id);
+        if (had === "had") await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, 'feather', 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
+        got.push(had === "had" ? "feather" : `decor:${g.id}`);
+      }
+    }
+    return { got, full };
+  });
+
+/** Photograph what's peeking in your window (this slot or the one just before). */
+export const snapPeek = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { slot: number; kind: string; dev?: boolean }) => {
+    if (!Number.isInteger(d?.slot) || typeof d?.kind !== "string") throw new Error("Bad photo.");
+    return d;
+  })
+  .handler(async ({ data, context }) => {
+    const now = peekSlot();
+    // (Browser tests run the page on a made-up clock.)
+    const testing = import.meta.env.DEV && data.dev;
+    if (!testing && data.slot !== now && data.slot !== now - 1) throw new Error("It's gone. Keep an eye on the window.");
+    const who = peekAt(data.slot);
+    if (!who || who.id !== data.kind) throw new Error("Nothing there but the dark.");
+    const sql = await openSql();
+    const seen = await sql<{ n: number }>`select count(*)::int as n from hunt_peeks where user_id = ${context.userId} and kind = ${who.id}`;
+    const fresh = Number(seen[0]?.n ?? 0) === 0;
+    const ins = await sql<{ slot: number }>`insert into hunt_peeks (user_id, slot, kind) values (${context.userId}, ${data.slot}, ${who.id}) on conflict do nothing returning slot`;
+    if (!ins[0]) throw new Error("You got that one already.");
+    const amount = fresh ? PEEK_PAY_NEW : PEEK_PAY;
+    await ensureWallet(sql, context.userId);
+    await sql`
+      with paid as (update hunt_wallet set cash = cash + ${amount} where user_id = ${context.userId} returning cash)
+      insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${amount}, 'window', ${who.id} from paid
+    `;
+    return { kind: who.id, name: who.name, pay: amount, fresh };
   });
 
 /** A friend's station room and pet (for visiting). */
@@ -613,5 +724,18 @@ export const devStorageDue = createServerFn({ method: "POST" })
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const sql = await openSql();
     await sql`update hunt_storage_bill set next_due = now() - interval '1 minute' where user_id = ${context.userId}`;
+    return { ok: true };
+  });
+
+/** Development only (browser tests): leave a gift from your first pet for today. */
+export const devGift = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { gift: Gift }) => d)
+  .handler(async ({ data, context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    const pet = (await sql<{ id: string }>`select id from hunt_pets where user_id = ${context.userId} order by adopted_at limit 1`)[0];
+    if (!pet) throw new Error("No pet.");
+    await sql`insert into hunt_pet_gifts (user_id, pet_id, day, gift) values (${context.userId}, ${pet.id}, ${marketDay()}, ${JSON.stringify(data.gift)}::jsonb) on conflict (user_id, pet_id, day) do update set gift = excluded.gift, taken_at = null`;
     return { ok: true };
   });
