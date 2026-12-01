@@ -10,7 +10,7 @@ import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { PetPortrait } from "@/components/hunt-station";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
-import { comfortX, COZY, decorById, DECOR, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -37,6 +37,8 @@ export function IsoRoom({
   pets = [],
   editable = false,
   onSave,
+  onPet,
+  onChest,
 }: {
   layout: Layout;
   station: string;
@@ -45,6 +47,10 @@ export function IsoRoom({
   editable?: boolean;
   /** Save the arrangement; resolves to an error message, or null. */
   onSave?: (layout: Layout) => Promise<string | null>;
+  /** Tapping a pet opens its page (your own room); without it, a name tag shows. */
+  onPet?: (pet: Pet) => void;
+  /** Tapping a chest opens it (your own room). */
+  onChest?: (id: string) => void;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -213,7 +219,11 @@ export function IsoRoom({
           }
           const free = open.filter((o) => !taken.has(`${o.x},${o.y}`));
           const rugs = free.filter((o) => cozy.has(`${o.x},${o.y}`));
-          const to = (rugs.length && Math.random() < 0.35 ? rugs : free)[Math.floor(Math.random() * (rugs.length && Math.random() < 0.35 ? rugs : free).length)] ?? free[0]!;
+          // Its own furniture (a cat's scratching post, a dog's house) is where it most likes to be.
+          const own = free.filter((o) => shown.floor.some((f) => f.x === o.x && f.y === o.y && decorById.get(f.id)?.pets?.includes(p.species)));
+          const roll = Math.random();
+          const from = own.length && roll < 0.45 ? own : rugs.length && roll < 0.7 ? rugs : free;
+          const to = from[Math.floor(Math.random() * from.length)] ?? free[0]!;
           taken.add(`${to.x},${to.y}`);
           const flip = was ? to.x - to.y < was.x - was.y : Math.random() < 0.5;
           next[p.id] = { ...to, flip };
@@ -290,12 +300,13 @@ export function IsoRoom({
         <button
           type="button"
           aria-label={d.name}
-          disabled={!editing}
+          disabled={!editing && !(onChest && isChest(f.id))}
+          onClick={() => !editing && onChest && isChest(f.id) && onChest(f.id)}
           onPointerDown={(e) => onItemDown(e, f.id)}
           onPointerMove={onItemMove}
           onPointerUp={onItemUp}
           onPointerCancel={onItemUp}
-          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : "pointer-events-none")}
+          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : onChest && isChest(f.id) ? "cursor-pointer" : "pointer-events-none")}
           style={{ left: cx - w / 2, top: cy + (th * (fp.w + fp.d)) / 4 - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.75 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 4px #e2b15a) drop-shadow(0 0 2px #e2b15a)" : "drop-shadow(0 3px 2px rgba(0,0,0,0.45))" }}
         >
           {art ? <img src={art} alt="" draggable={false} className="h-full w-full object-contain object-bottom" style={{ filter: "brightness(1.4) contrast(1.05)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}
@@ -316,7 +327,7 @@ export function IsoRoom({
         <button
           type="button"
           aria-label={`${p.name}, level ${petLevel(p.xp)}`}
-          onClick={() => setPetTap(petTap === p.id ? null : p.id)}
+          onClick={() => (onPet ? onPet(p) : setPetTap(petTap === p.id ? null : p.id))}
           className={"absolute select-none " + (editing ? "pointer-events-none opacity-60" : "")}
           style={{ left: cx - w / 2, top: cy + th * 0.4 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
         >
@@ -348,21 +359,29 @@ export function IsoRoom({
       <div ref={host} className="relative mt-2 w-full overflow-hidden" style={{ height }} aria-label={`Your room: ${placedIds(shown).length} things out${home.length ? `, ${home.length} pet${home.length > 1 ? "s" : ""}` : ""}`}>
         <svg width={width} height={height} className="absolute inset-0" aria-hidden={!editing}>
           <defs>
+            {/* Textures laid on the slant: one floor texture per 2×2 tiles, one wall texture per tile across. */}
             {floorTex ? (
-              <pattern id={`floor-${station}`} patternUnits="userSpaceOnUse" width={tw} height={th}>
-                <image href={floorTex} width={tw} height={th} preserveAspectRatio="none" />
+              <pattern id={`floor-${station}`} patternUnits="userSpaceOnUse" width={2} height={2} patternTransform={`matrix(${tw / 2} ${th / 2} ${-tw / 2} ${th / 2} ${corner[0]} ${corner[1]})`}>
+                <image href={floorTex} width={2} height={2} preserveAspectRatio="none" />
               </pattern>
             ) : null}
             {wallTex ? (
-              <pattern id={`wall-${station}`} patternUnits="userSpaceOnUse" width={tw} height={wallH}>
-                <image href={wallTex} width={tw} height={wallH} preserveAspectRatio="none" />
-              </pattern>
+              <>
+                <pattern id={`wallr-${station}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                  <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
+                </pattern>
+                <pattern id={`walll-${station}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${-tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                  <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
+                </pattern>
+              </>
             ) : null}
           </defs>
           {/* The back walls */}
-          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wall-${station})` : look.wallL} />
-          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wall-${station})` : look.wallR} />
-          {wallTex ? <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#000" opacity="0.18" /> : null}
+          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#walll-${station})` : look.wallL} />
+          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wallr-${station})` : look.wallR} />
+          {/* Lamplight: the left wall in a little shadow, the room a touch dimmer than the page's art. */}
+          {wallTex ? <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.38" /> : null}
+          {wallTex ? <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.2" /> : null}
           <polyline points={[up(left, wallH), up(corner, wallH), up(right, wallH)].map(pt).join(" ")} fill="none" stroke={look.trim} strokeWidth="3" />
           <line x1={corner[0]} y1={corner[1]} x2={corner[0]} y2={corner[1] - wallH} stroke={look.trim} strokeWidth="2" opacity="0.7" />
           {/* Things on the walls */}
@@ -390,7 +409,12 @@ export function IsoRoom({
             );
           })}
           {/* The floor, then rugs on it */}
-          {floorTex ? <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${station})`} /> : null}
+          {floorTex ? (
+            <>
+              <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${station})`} />
+              <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill="#1a120a" opacity="0.28" />
+            </>
+          ) : null}
           {tiles}
           {shown.floor
             .filter((f) => footOf(f.id, f.rot).flat)
@@ -402,7 +426,12 @@ export function IsoRoom({
               const m = `matrix(${(fp.w * tw) / 2} ${(fp.w * th) / 2} ${(-fp.d * tw) / 2} ${(fp.d * th) / 2} ${ex} ${ey})`;
               return (
                 <g key={f.id} onPointerDown={(e) => onItemDown(e as unknown as ReactPointerEvent, f.id)} onPointerMove={(e) => onItemMove(e as unknown as ReactPointerEvent)} onPointerUp={onItemUp} style={editing ? { cursor: "grab", touchAction: "none" } : { pointerEvents: "none" }}>
-                  {art ? <image href={art} width="1" height="1" preserveAspectRatio="none" transform={m} opacity="0.95" /> : <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="#8a3b2e" opacity="0.8" />}
+                  {glyphUrl(`iso-${f.id}`) ? (
+                    // Slanted art already: fit it to the footprint's diamond.
+                    <image href={glyphUrl(`iso-${f.id}`)!} x={iso(at.x, at.y + fp.d)[0]} y={iso(at.x, at.y)[1]} width={iso(at.x + fp.w, at.y)[0] - iso(at.x, at.y + fp.d)[0]} height={iso(at.x + fp.w, at.y + fp.d)[1] - iso(at.x, at.y)[1]} preserveAspectRatio="xMidYMid meet" style={{ filter: "brightness(1.2)" }} />
+                  ) : art ? (
+                    <image href={art} width="1" height="1" preserveAspectRatio="none" transform={m} opacity="0.95" />
+                  ) : <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="#8a3b2e" opacity="0.8" />}
                   {sel?.id === f.id ? <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="none" stroke="#e2b15a" strokeWidth="2" /> : null}
                 </g>
               );
