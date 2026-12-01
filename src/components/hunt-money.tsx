@@ -21,7 +21,7 @@ import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
-import { variantById, BREED_PERK, BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
+import { LUXURY_LEVEL, variantById, BREED_PERK, BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -1605,7 +1605,10 @@ function PetSupplies() {
                 <Glyph name={`style-${st.id}`} emoji={st.emoji} size={32} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15px] font-medium">{st.name}</span>
-                  <span className="block text-xs text-muted">{have ? `You have ${have}` : "None yet"} · sells back for {money(wallet.sellPrices[st.item] ?? 0)}</span>
+                  <span className="block text-xs text-muted">
+                    {have ? `You have ${have}` : "None yet"} · sells back for {money(wallet.sellPrices[st.item] ?? 0)}
+                    {LUXURY_LEVEL(st.item) ? <b className="text-[#c9a54a]"> · level {LUXURY_LEVEL(st.item)}+</b> : null}
+                  </span>
                 </span>
                 <button
                   type="button"

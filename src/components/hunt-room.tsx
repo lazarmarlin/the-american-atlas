@@ -19,6 +19,11 @@ const LOOKS: Record<string, Look> = {
   cabin: { floor: ["#6b4a2c", "#634428"], line: "#45301c", wallL: "#5a3a22", wallR: "#6a4528", trim: "#3a2616" },
   airstream: { floor: ["#cfc8b8", "#2f2f2f"], line: "#1d1d1d", wallL: "#8d959e", wallR: "#a3abb3", trim: "#5d646b" },
   lookout: { floor: ["#77705f", "#6f6858"], line: "#4f4a3e", wallL: "#3f5162", wallR: "#4b6073", trim: "#2b3946" },
+  // Luxury finishes (colors until their textures are painted).
+  marble: { floor: ["#e7e3dc", "#d6d1c8"], line: "#b8b2a7", wallL: "#cfc9bf", wallR: "#ddd8cf", trim: "#9a948a" },
+  "gold-parquet": { floor: ["#b98a2e", "#a3771f"], line: "#6e4f12", wallL: "#8a6a2a", wallR: "#9c7a33", trim: "#5a4210" },
+  velvet: { floor: ["#5b1220", "#4c0e1a"], line: "#2e0810", wallL: "#6e1426", wallR: "#82182d", trim: "#c9a54a" },
+  "gold-leaf": { floor: ["#c9a54a", "#b8943b"], line: "#7d6322", wallL: "#b8943b", wallR: "#d4b257", trim: "#6e561c" },
   lighthouse: { floor: ["#85827a", "#7c7972"], line: "#5d5b55", wallL: "#cbc6ba", wallR: "#d8d4ca", trim: "#8f8a7e" },
 };
 const glyphUrl = (name: string) => (GLYPH_NAMES.has(name) ? `/hunt-glyphs/${name}.webp` : null);
@@ -631,7 +636,8 @@ export function IsoRoom({
                     >
                       {tex ? <img src={tex} alt="" className="block size-12 rounded object-cover" /> : <span className="block size-12 rounded" style={{ background: (LOOKS[f.id] ?? look).floor[0] }} />}
                       <span>{f.name}</span>
-                      <span className="text-muted">{have ? (on ? "On" : "Yours") : `$${f.price}`}</span>
+                      <span className="text-muted">{have ? (on ? "On" : "Yours") : `$${f.price.toLocaleString("en-US")}`}</span>
+                      {!have && f.level ? <span className="text-[#c9a54a]">Lv {f.level}+</span> : null}
                     </button>
                   );
                 })}

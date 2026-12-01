@@ -626,6 +626,9 @@ export const buyItem = createServerFn({ method: "POST" })
     const before = await walletFor(sql, context.userId);
     const price = before.prices[item];
     if (!price) throw new Error("They don't sell that.");
+    // Luxury accessories wait for higher levels.
+    const lux = (await import("@/lib/station")).LUXURY_LEVEL(item);
+    if (lux && (await (await import("@/lib/hunt")).userLevel(sql, context.userId)).level < lux) throw new Error(`That's for hunters at level ${lux} and up.`);
     if (item.startsWith("station:")) {
       const need = STATION_LEVEL[item.slice(8) as StationLook] ?? 1;
       const { userLevel } = await import("@/lib/hunt");

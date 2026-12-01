@@ -519,9 +519,10 @@ function GiftsCard({ gifts, setNote }: { gifts: NonNullable<Den["gifts"]>; setNo
 
 const GROUPS: { title: string; note?: string; pick: (d: (typeof DECOR)[number]) => boolean }[] = [
   { title: "Chests", note: "Keep what you can't carry. Put one in your room and tap it to open it, at home only.", pick: (d) => Boolean(d.chest) },
-  { title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest },
+  { title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest && !d.level },
   { title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) },
   { title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) },
+  { title: "Luxury", note: "For the well-off at higher levels. Mostly for show: comfort tops out at 10, so they won't make pets stronger than ordinary furniture can.", pick: (d) => Boolean(d.level) },
 ];
 
 /** Buying furniture: plain pieces, the sets (and whether yours is complete), and pet furniture. */
@@ -554,6 +555,7 @@ function FurnitureShop({ owned, cash, sets, setNote }: { owned: string[]; cash: 
                       {d.forWho ? `${d.forWho} · ` : ""}
                       {d.chest ? `Holds ${d.chest} · ` : ""}
                       {SLOT_NAMES[d.slot]} · comfort +{d.comfort}
+                      {d.level ? <b className="text-[#c9a54a]"> · level {d.level}+</b> : null}
                     </span>
                   </span>
                   <button
