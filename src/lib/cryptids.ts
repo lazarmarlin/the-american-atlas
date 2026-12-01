@@ -12,8 +12,9 @@
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
-import { skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
+import { ICE_RATE, skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
 import { STATE_NEIGHBORS } from "@/lib/state-neighbors";
+import { LAIR_MILES, LAIR_PER_MILLE, roamAt, type Roam } from "@/lib/roamer";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
 
@@ -181,6 +182,14 @@ const LEGEND_PER_MILLE = 600;
 
 export type Spawn = { creature: Creature; spot: HuntSpot; window: number };
 
+/** Legendaries that can go wandering: released, with a home point, and not sacred figures. */
+export const WANDERERS: string[] = CREATURES.filter((c) => c.tier === "legendary" && c.point && !c.preview && !c.sacred).map((c) => c.id);
+
+/** Where this month's wandering legendary is (roamer.ts). */
+export function wandererAt(at: number): Roam | null {
+  return roamAt(at, WANDERERS);
+}
+
 /**
  * What's at each spot in a window. `stateOf` says which state a spot is in
  * (regionals only show up in theirs). Legendaries take the spot nearest
@@ -211,11 +220,14 @@ export function spawnsFor(
   const pool = preview ? CREATURES : CREATURES.filter((c) => !c.preview);
   const out: Spawn[] = [];
   const legendAt = new Map<string, Creature>();
+  const roam = legacy ? null : wandererAt(now);
   for (const creature of pool) {
     if (creature.tier !== "legendary" || !creature.point || level < LEGEND_LEVEL) continue;
-    const [plat, plon] = creature.point;
+    // This month's Wanderer has left home: it turns up near its lair instead.
+    const roaming = roam?.id === creature.id;
+    const [plat, plon] = roaming ? roam.lair : creature.point;
     let best: HuntSpot | null = null;
-    let bestFeet = LEGEND_MILES * 5280;
+    let bestFeet = (roaming ? LAIR_MILES : LEGEND_MILES) * 5280;
     for (const spot of spots) {
       const feet = feetBetween(plat, plon, spot[3], spot[4]);
       if (feet < bestFeet) {
@@ -224,8 +236,14 @@ export function spawnsFor(
       }
     }
     if (!best) continue;
-    if (!whenOk(creature.when, sunHour(now, best[4])) || !monthOk(creature.months, now)) continue;
-    if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
+    if (roaming) {
+      // On the road it keeps its hours but not its months, and shows itself less.
+      if (!whenOk(creature.when, sunHour(now, best[4]))) continue;
+      if (hash(`${creature.id}|${window}|roam`) % 1000 >= LAIR_PER_MILLE) continue;
+    } else {
+      if (!whenOk(creature.when, sunHour(now, best[4])) || !monthOk(creature.months, now)) continue;
+      if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
+    }
     legendAt.set(best[0], creature);
   }
   // Where each creature is this window: its states (migrated or home), and where it strays or passes through.
@@ -238,7 +256,9 @@ export function spawnsFor(
     }
     const h = hash(`${spot[0]}|${window}`);
     const hour = sunHour(now, spot[4]);
-    if (h % 1000 >= (legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour))) continue;
+    const sky = legacy ? null : weatherAt(spot);
+    const iced = Boolean(sky?.frozen) && spot[1] === "water";
+    if (h % 1000 >= (legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour) + (iced ? ICE_RATE : 0))) continue;
     let state: string | null | undefined;
     // Passing through on its way somewhere: it can turn up, but rarely.
     const passing = new Set<string>();
@@ -265,11 +285,10 @@ export function spawnsFor(
       return false;
     });
     if (!fits.length) continue;
-    const sky = legacy ? null : weatherAt(spot);
     // Weights in tenths, so the weather's and sky's multipliers stay whole numbers.
     const weights = fits.map((c) => {
       const w = passing.has(c.id) ? PASSING_WEIGHT : c.tier === "regional" ? REGIONAL_WEIGHT : COMMON_WEIGHT;
-      return legacy ? w : Math.max(1, Math.round(w * 10 * skyWeight(c, sky, now, hour)));
+      return legacy ? w : Math.max(1, Math.round(w * 10 * skyWeight(c, sky, now, hour, spot[1])));
     });
     let pick = hash(`${spot[0]}|${window}|pick`) % weights.reduce((a, b) => a + b, 0);
     let chosen = fits[0]!;
