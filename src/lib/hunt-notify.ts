@@ -4,7 +4,7 @@
  */
 import { nativeApp } from "@/lib/native";
 
-export type HuntOpen = { open: "trailcam"; cam: string } | { open: "newspaper"; issue: string } | { open: "radar" };
+export type HuntOpen = { open: "trailcam"; cam: string } | { open: "newspaper"; issue: string } | { open: "radar" } | { open: "hunt" };
 
 const CHANNEL = "cryptid-hunt";
 let channelMade = false;
@@ -85,7 +85,7 @@ export async function watchHuntNotes(openHunt: () => void) {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
     await LocalNotifications.addListener("localNotificationActionPerformed", (action) => {
       const extra = action.notification.extra as HuntOpen | undefined;
-      if (extra?.open !== "trailcam" && extra?.open !== "newspaper" && extra?.open !== "radar") return;
+      if (extra?.open !== "trailcam" && extra?.open !== "newspaper" && extra?.open !== "radar" && extra?.open !== "hunt") return;
       pending = extra;
       openHunt();
       listeners.forEach((fn) => fn(extra));

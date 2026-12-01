@@ -1,0 +1,272 @@
+/**
+ * Your field station's room and your pets (the Station tab).
+ *
+ * Furniture and decorations (bought with Bounty Bucks) go in the room's slots: two on the wall,
+ * two on the floor, one on the desk. Each adds comfort; a comfortable station makes your pet's
+ * boost stronger (up to half again).
+ *
+ * Pets come along on hunts: each kind has its own boost, on while it's been fed in the last day
+ * (treats are cheap). Name it, pick its coat and an accessory, and see it in the app or in AR.
+ * Shared by the phone and the server.
+ */
+
+export type DecorSlot = "wall" | "floor" | "desk";
+export const SLOTS: Record<DecorSlot, number> = { wall: 2, floor: 2, desk: 1 };
+
+export type Decor = { id: string; name: string; emoji: string; slot: DecorSlot; price: number; comfort: number };
+
+export const DECOR: Decor[] = [
+  { id: "topo-map", name: "Topo map", emoji: "🗺️", slot: "wall", price: 20, comfort: 1 },
+  { id: "photo-wall", name: "Wall of blurry photos", emoji: "🖼️", slot: "wall", price: 25, comfort: 1 },
+  { id: "antlers", name: "Mounted antlers", emoji: "🦌", slot: "wall", price: 45, comfort: 2 },
+  { id: "certificate", name: "Bureau certificate", emoji: "📜", slot: "wall", price: 35, comfort: 1 },
+  { id: "rug", name: "Braided rug", emoji: "🧶", slot: "floor", price: 25, comfort: 1 },
+  { id: "rocker", name: "Rocking chair", emoji: "🪑", slot: "floor", price: 50, comfort: 2 },
+  { id: "woodstove", name: "Woodstove", emoji: "🔥", slot: "floor", price: 90, comfort: 3 },
+  { id: "jackalope-mount", name: "Stuffed jackalope", emoji: "🐇", slot: "floor", price: 60, comfort: 2 },
+  { id: "oil-lamp", name: "Oil lamp", emoji: "🪔", slot: "desk", price: 15, comfort: 1 },
+  { id: "typewriter", name: "Typewriter", emoji: "⌨️", slot: "desk", price: 40, comfort: 1 },
+  { id: "ham-radio", name: "Ham radio", emoji: "📻", slot: "desk", price: 70, comfort: 2 },
+  { id: "evidence-board", name: "Evidence board", emoji: "🧷", slot: "desk", price: 100, comfort: 3 },
+];
+export const decorById = new Map(DECOR.map((d) => [d.id, d]));
+
+export type Room = Record<DecorSlot, (string | null)[]>;
+export const EMPTY_ROOM: Room = { wall: [null, null], floor: [null, null], desk: [null] };
+
+export function readRoom(raw: unknown): Room {
+  const r = (typeof raw === "string" ? JSON.parse(raw) : raw) as Partial<Room> | null;
+  const out: Room = { wall: [null, null], floor: [null, null], desk: [null] };
+  for (const slot of Object.keys(SLOTS) as DecorSlot[]) {
+    const list = Array.isArray(r?.[slot]) ? r![slot]! : [];
+    for (let i = 0; i < SLOTS[slot]; i++) {
+      const id = list[i];
+      out[slot][i] = typeof id === "string" && decorById.get(id)?.slot === slot ? id : null;
+    }
+  }
+  return out;
+}
+
+export function comfortOf(room: Room) {
+  return (Object.values(room).flat().filter(Boolean) as string[]).reduce((n, id) => n + (decorById.get(id)?.comfort ?? 0), 0);
+}
+
+/** How much stronger a comfortable station makes your pet's boost: 1x to 1.5x (at 10 comfort). */
+export const comfortX = (comfort: number) => 1 + Math.min(10, comfort) * 0.05;
+
+// --- Pets
+
+export type Species = "hound" | "cat" | "raven" | "owl" | "ferret" | "bat" | "tortoise" | "possum" | "raccoon" | "skunk" | "goat" | "pig" | "jackalope";
+export type PetKind = { id: Species; name: string; emoji: string; price: number; boost: string; tall: number };
+
+export const PETS: Record<Species, PetKind> = {
+  hound: { id: "hound", name: "Dog", emoji: "🐕", price: 60, boost: "Nose for it: finds specimen jars more often.", tall: 0.6 },
+  cat: { id: "cat", name: "Cat", emoji: "🐈", price: 50, boost: "Night eyes: a better chance at a clear photo after dark.", tall: 0.3 },
+  raven: { id: "raven", name: "Raven", emoji: "🐦‍⬛", price: 70, boost: "Weather-wise: gear breaks less, especially in bad weather.", tall: 0.35 },
+  owl: { id: "owl", name: "Barn owl", emoji: "🦉", price: 90, boost: "Night ears: more on your night recordings.", tall: 0.4 },
+  ferret: { id: "ferret", name: "Ferret", emoji: "🦦", price: 80, boost: "Charmer: buyers pay you a little more.", tall: 0.25 },
+  bat: { id: "bat", name: "Little brown bat", emoji: "🦇", price: 55, boost: "Echolocation: you pick up tracks from farther away.", tall: 0.15 },
+  tortoise: { id: "tortoise", name: "Box tortoise", emoji: "🐢", price: 65, boost: "Unhurried: the moment for a clear shot never gets as bad.", tall: 0.15 },
+  possum: { id: "possum", name: "Opossum", emoji: "🐀", price: 45, boost: "Plays dead: one more shot before a creature bolts.", tall: 0.25 },
+  raccoon: { id: "raccoon", name: "Raccoon (reformed)", emoji: "🦝", price: 60, boost: "Thrifty: now and then a shot doesn't use up film.", tall: 0.35 },
+  skunk: { id: "skunk", name: "Skunk", emoji: "🦨", price: 75, boost: "Nobody looks too close: hoaxes get caught less.", tall: 0.3 },
+  goat: { id: "goat", name: "Pygmy goat", emoji: "🐐", price: 70, boost: "Eats anything: bait cooks faster.", tall: 0.6 },
+  pig: { id: "pig", name: "Truffle pig", emoji: "🐖", price: 85, boost: "Forager: pickups at places to eat sometimes give a second helping.", tall: 0.5 },
+  jackalope: { id: "jackalope", name: "Jackalope kit", emoji: "🐇", price: 250, boost: "Lucky: film and the outfitters cost you less.", tall: 0.35 },
+};
+export const SPECIES = Object.keys(PETS) as Species[];
+
+/** Dogs and cats come in breeds (a look and a size; every dog has a dog's nose, every cat a cat's eyes). */
+export type Breed = { id: string; name: string; emoji: string; tall: number; price: number };
+export const BREEDS: Partial<Record<Species, Breed[]>> = {
+  hound: [
+    { id: "bloodhound", name: "Bloodhound", emoji: "🐕", tall: 0.6, price: 60 },
+    { id: "beagle", name: "Beagle", emoji: "🐕", tall: 0.4, price: 55 },
+    { id: "coonhound", name: "Coonhound", emoji: "🐕", tall: 0.6, price: 60 },
+    { id: "shepherd", name: "German shepherd", emoji: "🐕‍🦺", tall: 0.65, price: 75 },
+    { id: "retriever", name: "Golden retriever", emoji: "🦮", tall: 0.6, price: 70 },
+    { id: "collie", name: "Border collie", emoji: "🐕", tall: 0.55, price: 70 },
+    { id: "husky", name: "Husky", emoji: "🐺", tall: 0.6, price: 80 },
+    { id: "corgi", name: "Corgi", emoji: "🐕", tall: 0.3, price: 85 },
+    { id: "dachshund", name: "Dachshund", emoji: "🌭", tall: 0.25, price: 65 },
+    { id: "chihuahua", name: "Chihuahua", emoji: "🐕", tall: 0.2, price: 50 },
+  ],
+  cat: [
+    { id: "barn-cat", name: "Barn cat", emoji: "🐈", tall: 0.3, price: 50 },
+    { id: "black-cat", name: "Black cat", emoji: "🐈‍⬛", tall: 0.3, price: 60 },
+    { id: "orange-tabby", name: "Orange tabby", emoji: "🐈", tall: 0.3, price: 55 },
+    { id: "calico", name: "Calico", emoji: "🐈", tall: 0.3, price: 55 },
+    { id: "tuxedo", name: "Tuxedo cat", emoji: "🐈", tall: 0.3, price: 55 },
+    { id: "siamese", name: "Siamese", emoji: "🐈", tall: 0.3, price: 70 },
+    { id: "maine-coon", name: "Maine coon", emoji: "🦁", tall: 0.4, price: 80 },
+    { id: "sphynx", name: "Sphynx", emoji: "🐈", tall: 0.3, price: 90 },
+  ],
+};
+
+/** A pet's breed (dogs and cats), or null. */
+export const breedOf = (species: Species, breed: string | null | undefined) => BREEDS[species]?.find((b) => b.id === breed) ?? BREEDS[species]?.[0] ?? null;
+/** What a pet's picture is called (public/hunt-glyphs/<name>.webp): its breed's, else its kind's. */
+export const petGlyph = (species: Species, breed?: string | null) => `pet-${breedOf(species, breed)?.id ?? species}`;
+/** What it's called and costs. */
+export const petLabel = (species: Species, breed?: string | null) => breedOf(species, breed)?.name ?? PETS[species]?.name ?? "Pet";
+
+/** Coats: a tint on the pet's picture (CSS filter). */
+/** Coats and accessories are bought with Bounty Bucks (once; then any of your pets can wear them). */
+export const COATS: { id: string; name: string; filter: string; price: number }[] = [
+  { id: "natural", name: "Natural", filter: "none", price: 0 },
+  { id: "pale", name: "Pale", filter: "brightness(1.35) saturate(0.6)", price: 15 },
+  { id: "dark", name: "Dark", filter: "brightness(0.6) contrast(1.1)", price: 15 },
+  { id: "red", name: "Russet", filter: "sepia(0.6) saturate(2.2) hue-rotate(-20deg)", price: 20 },
+  { id: "gold", name: "Golden", filter: "sepia(0.8) saturate(1.8) brightness(1.1)", price: 30 },
+  { id: "ghost", name: "Ghostly", filter: "grayscale(1) brightness(1.4) opacity(0.85)", price: 50 },
+];
+export const coatFilter = (id: string | null | undefined) => COATS.find((c) => c.id === id)?.filter ?? "none";
+
+export const ACCESSORIES: { id: string; name: string; emoji: string; price: number }[] = [
+  { id: "none", name: "None", emoji: "", price: 0 },
+  { id: "bandana", name: "Red bandana", emoji: "🧣", price: 10 },
+  { id: "collar", name: "Collar and tag", emoji: "🏷️", price: 12 },
+  { id: "badge", name: "Bureau badge", emoji: "🎖️", price: 20 },
+  { id: "goggles", name: "Aviator goggles", emoji: "🥽", price: 25 },
+  { id: "tophat", name: "Tiny top hat", emoji: "🎩", price: 35 },
+];
+
+/** A coat or accessory's bag item ("petcoat:gold", "petacc:tophat"). The free ones need none. */
+export const styleItem = (kind: "coat" | "acc", id: string) => `${kind === "coat" ? "petcoat" : "petacc"}:${id}`;
+
+/**
+ * Coats and accessories are market goods like film: bought at the market (the price moves daily),
+ * sold back for a bit less, or traded on the friends market. Each one a pet wears is one you own;
+ * you can't sell the one off its back.
+ */
+export const STYLE_ITEMS: { item: string; name: string; emoji: string; list: number; kind: "coat" | "acc"; id: string }[] = [
+  ...COATS.filter((c) => c.price).map((c) => ({ item: styleItem("coat", c.id), name: `${c.name} coat`, emoji: "🎨", list: c.price, kind: "coat" as const, id: c.id })),
+  ...ACCESSORIES.filter((a) => a.price).map((a) => ({ item: styleItem("acc", a.id), name: a.name, emoji: a.emoji, list: a.price, kind: "acc" as const, id: a.id })),
+];
+export const styleByItem = new Map(STYLE_ITEMS.map((s) => [s.item, s]));
+/** How many of your pets wear it. */
+export const wearing = (pets: Pick<Pet, "coat" | "accessory">[], item: string) => {
+  const st = styleByItem.get(item);
+  if (!st) return 0;
+  return pets.filter((p) => (st.kind === "coat" ? p.coat === st.id : p.accessory === st.id)).length;
+};
+
+/** Treats: a day of boost. */
+export const TREAT_PRICE = 2;
+export const FED_MS = 24 * 3_600_000;
+
+export type Pet = { id: string; species: Species; breed: string | null; name: string; coat: string; accessory: string; fedAt: number; active: boolean; xp: number; listed: boolean };
+
+// --- Pet levels: a pet that's along (and fed) earns XP when you hunt: catches, clear photos,
+// specimen jars, night recordings, group hunts. Each level makes its boost a little stronger.
+
+export const PET_MAX_LEVEL = 10;
+/** XP to reach a level (level 1 is 0; 2 is 40, 3 is 120, … 10 is 1800). */
+export const petXpFor = (level: number) => 20 * (level - 1) * level;
+export function petLevel(xp: number) {
+  let lv = 1;
+  while (lv < PET_MAX_LEVEL && xp >= petXpFor(lv + 1)) lv++;
+  return lv;
+}
+/** XP the pet earns for what you did with it along. */
+export const PET_XP = { catch: 8, legendary: 25, group: 20, clear: 5, jar: 12, recording: 8 } as const;
+/** Each level past the first: 6% stronger (up to +54% at level 10). */
+export const levelX = (level: number) => 1 + 0.06 * (level - 1);
+
+/** A pet's boost strength now: 0 (hungry, or up for sale) or more by your station's comfort and its level. */
+export const petStrength = (pet: Pick<Pet, "fedAt"> & Partial<Pick<Pet, "xp" | "listed">> | null | undefined, comfort: number, now = Date.now()) =>
+  pet && !pet.listed && now - pet.fedAt < FED_MS ? comfortX(comfort) * levelX(petLevel(pet.xp ?? 0)) : 0;
+
+// The boosts, by strength s (0 off, 1 to 1.5):
+/** Bloodhound: specimen jars found this much more often. */
+export const houndX = (s: number) => 1 + 0.5 * s;
+/** Barn cat: clear photos at night this much more often. */
+export const catX = (s: number) => 1 + 0.3 * s;
+/** Raven: gear breaks this much as often (fewer). */
+export const ravenX = (s: number) => Math.max(0.3, 1 - 0.35 * s);
+/** Barn owl: a night recording picks up something nearby this often when nothing's at the spot. */
+export const owlChance = (s: number) => 0.3 + 0.25 * s;
+/** Ferret: buyers pay this much more. */
+export const ferretX = (s: number) => 1 + 0.06 * s;
+/** Little brown bat: tracks show from this much farther. */
+export const batX = (s: number) => 1 + 0.4 * s;
+/** Box tortoise: the moment for a clear shot never drops below this (a tripod's is 0.8). */
+export const tortoiseMin = (s: number) => Math.min(0.85, 0.55 + 0.17 * s);
+/** Opossum: extra shots before it bolts. */
+export const possumShots = (s: number) => (s > 0 ? 1 : 0);
+/** Raccoon: the chance a shot doesn't use film. */
+export const raccoonSave = (s: number) => 0.15 * s;
+/** Skunk: hoaxes get caught this much as often. */
+export const skunkX = (s: number) => Math.max(0.35, 1 - 0.3 * s);
+/** Pygmy goat: bait cooks in this much of the time. */
+export const goatX = (s: number) => Math.max(0.4, 1 - 0.3 * s);
+/** Truffle pig: the chance a pickup at a place to eat gives a second helping. */
+export const pigChance = (s: number) => 0.3 * s;
+/** Jackalope kit: film and the outfitters cost this much. */
+export const jackalopeX = (s: number) => Math.max(0.75, 1 - 0.1 * s);
+
+// --- Pet shop, the Delivery System, and strays
+
+function hashOf(text: string) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995);
+  return (h ^ (h >>> 15)) >>> 0;
+}
+
+/** Pet shop prices move daily like everything at the market: 85%-120% of the list price. */
+export function petShopPrice(species: Species, breed: string | null | undefined, day: number) {
+  const b = breedOf(species, breed);
+  const list = b?.price ?? PETS[species]?.price ?? 50;
+  return Math.max(5, Math.round(list * (0.85 + ((hashOf(`pet|${b?.id ?? species}|${day}`) % 1000) / 1000) * 0.35)));
+}
+
+function pickWeighted<T>(list: [T, number][], roll: number): T {
+  let r = roll * list.reduce((a, [, w]) => a + w, 0);
+  for (const [v, w] of list) {
+    r -= w;
+    if (r < 0) return v;
+  }
+  return list[list.length - 1]![0];
+}
+
+/** A random kind (and breed) of pet, by how common each is. */
+export function randomPet(weights: [Species, number][], roll: number, roll2: number): { species: Species; breed: string | null } {
+  const species = pickWeighted(weights, roll);
+  const breeds = BREEDS[species];
+  return { species, breed: breeds ? breeds[Math.floor(roll2 * breeds.length)]!.id : null };
+}
+
+/**
+ * The [Cat] Delivery System: once a day (the first time you open the hunt) there's a very small
+ * chance a pet arrives out of nowhere, as unexplained as the Kentucky Meat Shower of 1876.
+ */
+export const DELIVERY_CHANCE = 1 / 40;
+export const DELIVERY_PETS: [Species, number][] = [
+  ["cat", 30], ["hound", 30], ["raccoon", 8], ["possum", 8], ["goat", 6], ["pig", 6], ["skunk", 5], ["tortoise", 5], ["bat", 4], ["raven", 4], ["owl", 2], ["ferret", 2], ["jackalope", 0.5],
+];
+export const DELIVERY_NAMES = ["Parcel", "Postage", "Sir Shipsalot", "Tracking Number", "Fragile", "This Side Up", "Box", "C.O.D.", "Priority", "Mr. Bubblewrap", "Return to Sender", "Signature Required"];
+const DELIVERY_HOW = [
+  "It came down out of a clear blue sky, like the Kentucky Meat Shower of 1876. Nobody can explain it.",
+  "It was in a slightly damp box on your doorstep. The return address is just a smudge.",
+  "A parachute, a crate, and no explanation. There's a sticker on the crate: \"You're welcome.\"",
+  "The driver said it was \"on the list.\" There is no list.",
+  "It was just sitting in your bag. You didn't put it there.",
+];
+export const deliveryHow = (roll: number) => DELIVERY_HOW[Math.floor(roll * DELIVERY_HOW.length)]!;
+/** "The Cat Delivery System", "The Truffle Pig Delivery System"… */
+export const deliverySystem = (species: Species, breed: string | null) =>
+  `The ${(breedOf(species, breed)?.name ?? PETS[species].name).replace(/\s*\(.*\)$/, "").replace(/\b\w/g, (c) => c.toUpperCase())} Delivery System`;
+
+/**
+ * Strays: now and then an animal hangs around a place to eat in town (2.5% of places, a two-hour
+ * window at a time; the same on every phone). Give it a treat and it follows you home.
+ */
+export const STRAY_PER_MILLE = 25;
+export const STRAY_PETS: [Species, number][] = [["cat", 35], ["hound", 30], ["raccoon", 10], ["possum", 10], ["skunk", 5], ["goat", 4], ["pig", 4], ["tortoise", 2]];
+export function strayAt(placeId: string, win: number): { species: Species; breed: string | null } | null {
+  const h = hashOf(`${placeId}|${win}|stray`);
+  if (h % 1000 >= STRAY_PER_MILLE) return null;
+  return randomPet(STRAY_PETS, ((h >>> 10) % 1000) / 1000, ((h >>> 20) % 997) / 997);
+}

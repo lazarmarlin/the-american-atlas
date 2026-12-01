@@ -15,6 +15,7 @@ import {
   WHEN_NAMES,
   creatureById,
   feetBetween,
+  huntTile,
   huntTilesNear,
   specimenRank,
   spawnsFor,
@@ -45,7 +46,14 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
+import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { GroupHunt } from "@/components/hunt-group";
+import { NightRecorder } from "@/components/hunt-night";
+import { PetPortrait, StationTab } from "@/components/hunt-station";
+import { petAlong } from "@/lib/hunt-kit";
+import { batX, breedOf, petGlyph, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
+import type { Arrival } from "@/lib/pets";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
 import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
@@ -362,7 +370,40 @@ export function CryptidHunt({
   // Money: your wallet, and where you'd sell a photo from (your state, your local paper).
   useEffect(() => {
     void loadWallet();
+    void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
   }, []);
+  // The Delivery System: once a day the server rolls a very small chance that a pet just shows up.
+  const [arrival, setArrival] = useState<Arrival>(null);
+  useEffect(() => {
+    const today = new Date().toDateString();
+    try {
+      if (import.meta.env.DEV && location.search.includes("delivery")) localStorage.removeItem("hunt-delivery-day");
+      if (localStorage.getItem("hunt-delivery-day") === today) return;
+      localStorage.setItem("hunt-delivery-day", today);
+    } catch {
+      /* private mode: the server only rolls once a day anyway */
+    }
+    void import("@/lib/pets")
+      .then(({ petDelivery, devDelivery }) => (import.meta.env.DEV && location.search.includes("delivery") ? devDelivery() : petDelivery()))
+      .then((got) => {
+        if (!got) return;
+        setArrival(got);
+        void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+      })
+      .catch(() => {});
+  }, []);
+  // The daily heads-up (hunt-daily.ts): the next evenings, rescheduled at most every 6 hours.
+  useEffect(() => {
+    if (!fix || !huntStateOf) return;
+    try {
+      if (Date.now() - Number(localStorage.getItem("hunt-daily-at") ?? 0) < 6 * 3_600_000) return;
+      localStorage.setItem("hunt-daily-at", String(Date.now()));
+    } catch {
+      /* no storage: schedule anyway */
+    }
+    void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(fix), huntStateOf]);
   useEffect(() => {
     if (!fix || !huntStateOf) return;
     const latest = [...(issues ?? [])].filter((i) => i.at <= Date.now()).sort((a, b) => b.at - a.at)[0];
@@ -438,6 +479,30 @@ export function CryptidHunt({
     return null;
   }
   const win = windowOf(Date.now());
+  // The weather over the tiles around you this window (from the server, so spawns match it): fog
+  // brings fog-lovers, and so on (hunt-sky.ts).
+  const [skyTick, setSkyTick] = useState(0);
+  const [skyHere, setSkyHere] = useState<SkyNow | null>(null);
+  const tileKeys = Object.keys(tiles).sort().join(",");
+  useEffect(() => {
+    if (!tileKeys) return;
+    let live = true;
+    void import("@/lib/hunt-weather")
+      .then(({ huntWeather }) => huntWeather({ data: { tiles: tileKeys.split(",") } }))
+      .then((r) => {
+        if (!live) return;
+        for (const [t, w] of Object.entries(r.weather)) if (w) setTileWeather(t, r.win, w);
+        setSkyTick((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [tileKeys, win]);
+  useEffect(() => {
+    setSkyHere(fix ? tileWeatherFor(huntTile(fix.lat, fix.lon), win) : null);
+  }, [fix, win, skyTick]);
+  const sky = skyEvents();
   const spawns = useMemo(() => {
     if (!huntStateOf) return [] as (Spawn & { tile: string })[];
     const out: (Spawn & { tile: string })[] = [];
@@ -448,7 +513,7 @@ export function CryptidHunt({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -456,7 +521,8 @@ export function CryptidHunt({
     return spawns
       .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
-      .filter((s) => s.feet <= TRACKS_MILES * 5280)
+      // A little brown bat along (fed): tracks from farther.
+      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1))
       .sort((a, b) => a.feet - b.feet);
   }, [spawns, fix, caughtHere]);
 
@@ -498,6 +564,37 @@ export function CryptidHunt({
     return list.sort((a, b) => a.feet - b.feet);
   }, [tiles, fix, picked]);
   const supplyHere = supplies.find((s) => s.feet <= PICKUP_FEET + slack) ?? null;
+  // Strays: now and then a dog or cat (or a possum) hangs around a diner or market for a while.
+  const strayWin = windowOf(nowMs);
+  const strays = useMemo(() => {
+    const list: { place: string; tile: string; name: string; lat: number; lon: number; feet: number; species: Species; breed: string | null }[] = [];
+    for (const s of supplies) {
+      if (!isIngredient(s.sup[1])) continue;
+      const stray = strayAt(s.sup[0], strayWin) ?? strayAt(s.sup[0], strayWin - 1);
+      if (stray) list.push({ place: s.sup[0], tile: s.tile, name: s.sup[2] || "a shop nearby", lat: s.sup[3], lon: s.sup[4], feet: s.feet, ...stray });
+    }
+    return list;
+  }, [supplies, strayWin]);
+  const [strayGone, setStrayGone] = useState<Set<string>>(() => new Set());
+  const strayHere = strays.find((s) => s.feet <= 150 + slack && !strayGone.has(`${s.place}|${strayWin}`)) ?? null;
+  const befriend = async (stray: NonNullable<typeof strayHere>) => {
+    if (!fix || busy) return;
+    setBusy(true);
+    try {
+      const { befriendStray } = await import("@/lib/pets");
+      const den = await befriendStray({ data: { place: stray.place, tile: stray.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
+      setStrayGone((g) => new Set(g).add(`${stray.place}|${strayWin}`));
+      setNote(`${den.pet.name} followed you home. They're at your field station now: name them in the Station tab.`);
+      void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+      void loadWallet();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "It ran off.";
+      if (/already|wandered/.test(msg)) setStrayGone((g) => new Set(g).add(`${stray.place}|${strayWin}`));
+      setNote(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
   /** The hunt spot you're standing at (for setting bait). */
   // Quick feet (a charm): quicker pickups (the server checks the same).
   const pickupSecs = PICKUP_SECONDS * (1 - wornEffects().quick);
@@ -627,10 +724,14 @@ export function CryptidHunt({
       glyph: supplyGlyphName(s.sup[1]),
       emoji: supplyGlyph(s.sup[1]),
     }));
+    for (const st of strays.slice(0, 6)) {
+      if (strayGone.has(`${st.place}|${strayWin}`)) continue;
+      dots.push({ id: `stray:${st.place}`, kind: "bait", lat: st.lat + 0.00012, lon: st.lon + 0.00012, feet: 0, glyph: petGlyph(st.species, st.breed), emoji: breedOf(st.species, st.breed)?.emoji ?? PETS[st.species].emoji });
+    }
     if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "bait", emoji: "🍽️" });
     if (paperPin) dots.push({ id: "paper-pin", kind: "paper", lat: paperPin.lat, lon: paperPin.lon, feet: 0, glyph: "newspaper", emoji: "📰" });
     onMarks([...tracks, ...dots]);
-  }, [near, supplies, out, onMarks, paperPin]);
+  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin]);
   useEffect(() => () => onMarks([]), [onMarks]);
 
   const here = near.find((s) => s.feet <= SIGHT_FEET + slack);
@@ -703,7 +804,7 @@ export function CryptidHunt({
       const { catchCryptid } = await import("@/lib/hunt");
       const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county, preview: TEST_APP };
       const specimen = await catchCryptid({
-        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile } : { ...where, bait: target.bait },
+        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile, saw: target.spawn.creature.id } : { ...where, bait: target.bait },
       });
       if (photo) {
         await saveHuntPhoto(specimen.id, photo);
@@ -723,6 +824,10 @@ export function CryptidHunt({
       });
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
+      if (specimen.petUp) {
+        setNote(`${specimen.petUp.name} reached level ${specimen.petUp.level}! Their boost is a little stronger.`);
+        void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
+      }
       return true;
     } catch (err) {
       setNote(err instanceof Error ? err.message : "It got away.");
@@ -752,6 +857,7 @@ export function CryptidHunt({
 
   return (
     <>
+      {arrival ? <DeliveryPopup arrival={arrival} onClose={() => setArrival(null)} /> : null}
       <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
         <div ref={cardRef} role="status" className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface/95 p-3 shadow-md backdrop-blur-sm">
           <div className="flex items-center gap-3">
@@ -824,6 +930,21 @@ export function CryptidHunt({
               </button>
             </div>
           ) : null}
+          {spotHere && fix && !tooFast ? <NightRecorder spot={spotHere.spot} tile={spotHere.tile} fix={fix} preview={TEST_APP} /> : null}
+          {spotHere && fix && !tooFast ? (
+            <GroupHunt
+              spot={spotHere.spot}
+              tile={spotHere.tile}
+              fix={fix}
+              preview={TEST_APP}
+              county={() => countyName(spotHere.spot[3], spotHere.spot[4])}
+              onCaught={(sp, line) => {
+                setMine((cur) => [sp, ...(cur ?? [])]);
+                setCaught(sp);
+                setNote(line);
+              }}
+            />
+          ) : null}
           {out && !tooFast ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
               {baitCreature && baitHere ? (
@@ -858,6 +979,18 @@ export function CryptidHunt({
               busy={Boolean(picking)}
               onPick={() => void startPick(supplyHere)}
             />
+          ) : null}
+          {strayHere && !tooFast ? (
+            <div className="mt-2 flex items-center gap-3 rounded-2xl border border-line p-3">
+              <PetPortrait pet={{ species: strayHere.species, breed: strayHere.breed, coat: "natural", accessory: "none" }} size={48} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium">A stray {breedOf(strayHere.species, strayHere.breed)?.name.toLowerCase() ?? PETS[strayHere.species].name.toLowerCase()}</p>
+                <p className="text-[13px] text-muted">Hanging around {strayHere.name}. Give it a treat and it might follow you home.</p>
+              </div>
+              <button type="button" disabled={busy} onClick={() => void befriend(strayHere)} className="h-10 shrink-0 rounded-full bg-accent px-4 text-[14px] font-medium text-accent-ink disabled:opacity-50">
+                Treat ${TREAT_PRICE}
+              </button>
+            </div>
           ) : null}
           {supplyHere && isHardware(supplyHere.sup) && !tooFast ? (
             <button type="button" onClick={() => void buildCam(supplyHere.sup)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
@@ -922,6 +1055,15 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy ? (
+            <p className="mt-2 text-xs text-muted">
+              {[
+                ...sky.map((e) => e.line),
+                ...(skyHere && !["clear", "cloud"].includes(skyHere.kind) ? [`${WEATHER_WORDS[skyHere.kind]} here: the ones that like it are about.`] : []),
+                ...(skyHere?.windy ? ["Windy: the wind-lovers are out."] : []),
+              ].join(" ")}
+            </p>
+          ) : null}
           {mishaps.length ? (
             <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-line bg-elevated px-3 py-2 text-sm">
               <MishapArt text={mishaps[0]!} />
@@ -1280,7 +1422,7 @@ function BagSheet({
   onClose: () => void;
 }) {
   useBackClose(onClose);
-  const [tab, setTab] = useState<"bag" | "craft" | "money">("bag");
+  const [tab, setTab] = useState<"bag" | "craft" | "money" | "station">("bag");
   const cams = useTrailCams();
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
@@ -1317,15 +1459,17 @@ function BagSheet({
         </button>
       </div>
       <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
-        {(["bag", "craft", "money"] as const).map((t) => (
+        {(["bag", "craft", "money", "station"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"h-9 flex-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
-            {t === "bag" ? "Bag" : t === "craft" ? "Crafting" : "Money"}
+            {t === "bag" ? "Bag" : t === "craft" ? "Crafting" : t === "money" ? "Money" : "Station"}
           </button>
         ))}
       </div>
       <div className="flex-1 overflow-y-auto px-4 pb-10">
-        {!bag && tab !== "money" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
-        {tab === "money" ? (
+        {!bag && tab !== "money" && tab !== "station" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
+        {tab === "station" ? (
+          <StationTab />
+        ) : tab === "money" ? (
           <MoneyPanel />
         ) : tab === "craft" ? (
           <section className="mt-4">
@@ -1981,6 +2125,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
         {creature.bait && !creature.sacred ? <BaitTip food={creature.bait} /> : null}
         {creature.tier === "regional" && !creature.sacred ? <MigrationMap creature={creature} /> : null}
         {creature.sacred ? <p className="mt-3 text-xs text-muted">From {creature.tradition} tradition. Told here with respect; it can't be traded or released.</p> : null}
+        {seen && !creature.sacred ? <CaseFile creature={creature} specimens={specimens} /> : null}
         {seen ? (
           <p className="mt-4 text-[15px] leading-relaxed">{creature.legend}</p>
         ) : (
@@ -2401,4 +2546,41 @@ function MishapArt({ text }: { text: string }) {
   const name = /lightning/i.test(text) ? "mishap-lightning-cam" : /snow|drift|iced/i.test(text) ? "mishap-snow-cam" : /raccoon|bear|deer|squirrel|took it home/i.test(text) ? "mishap-raccoon" : null;
   if (!name) return <span aria-hidden>⚠️</span>;
   return <Glyph name={name} size={56} paper className="rounded-md" />;
+}
+
+/** "You've been given a corgi by the Corgi Delivery System!" Nobody knows who runs it. */
+function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; onClose: () => void }) {
+  const got = "pet" in arrival ? arrival.pet : null;
+  const kind = got ? (breedOf(got.species, got.breed)?.name ?? PETS[got.species].name).toLowerCase() : null;
+  return createPortal(
+    <div role="dialog" aria-label={arrival.system} className="fixed inset-0 z-[70] grid place-items-center bg-black/50 p-6" onClick={onClose}>
+      <div className="w-full max-w-sm rounded-card border border-line bg-surface p-5 text-center shadow-lg" onClick={(e) => e.stopPropagation()}>
+        <p className="text-[12px] font-semibold tracking-[0.18em] text-muted uppercase">{arrival.system}</p>
+        {got ? (
+          <>
+            <div className="mt-3 flex justify-center">
+              <PetPortrait pet={got} size={120} />
+            </div>
+            <h2 className="mt-3 font-serif text-2xl leading-tight">
+              You've been given {/^[aeiou]/.test(kind ?? "") ? "an" : "a"} {kind} by {arrival.system}!
+            </h2>
+            {"how" in arrival ? <p className="mt-2 text-[14px] text-muted">{arrival.how}</p> : null}
+            <p className="mt-3 text-[14px]">
+              The tag on its collar says <b>{got.name}</b>. It's at your field station now; rename it in the Station tab.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="mt-3 text-5xl" aria-hidden>📦</div>
+            <h2 className="mt-3 font-serif text-2xl leading-tight">{arrival.system} tried to drop something off.</h2>
+            <p className="mt-2 text-[14px] text-muted">Your field station is full (six pets), so they took it back. Make some room and maybe they'll come again.</p>
+          </>
+        )}
+        <button type="button" onClick={onClose} className="mt-5 h-11 w-full rounded-full bg-accent text-[15px] font-medium text-accent-ink">
+          {got ? "Welcome home" : "Oh well"}
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
 }

@@ -4,7 +4,8 @@
  */
 import { create } from "zustand";
 import type { Wallet } from "@/lib/bounty";
-import { setOwnedKit } from "@/lib/hunt-kit";
+import { petAlong, setOwnedKit } from "@/lib/hunt-kit";
+import { raccoonSave } from "@/lib/station";
 
 type WalletState = {
   wallet: Wallet | null;
@@ -16,8 +17,23 @@ type WalletState = {
 
 export const useWallet = create<WalletState>((set) => ({
   wallet: null,
-  set: (wallet) => {
-    setOwnedKit(wallet.kit ?? []);
+  set: (raw) => {
+    // A server older than the app leaves new fields out: fill them in, so nothing reads undefined.
+    const wallet: Wallet = {
+      ...raw,
+      kit: raw.kit ?? [],
+      gear: raw.gear ?? {},
+      prices: raw.prices ?? {},
+      filmChart: raw.filmChart?.length ? raw.filmChart : [raw.filmBuy ?? 0, raw.filmBuy ?? 0],
+      looks: raw.looks ?? ["red"],
+      slabLook: raw.slabLook ?? "red",
+      cred: raw.cred ?? 50,
+      stations: raw.stations ?? ["tent"],
+      station: raw.station ?? "tent",
+      styles: raw.styles ?? {},
+      sellPrices: raw.sellPrices ?? {},
+    };
+    setOwnedKit(wallet.kit);
     set({ wallet });
   },
   where: { state: "", paper: "" },
@@ -45,6 +61,9 @@ export async function takeShot(): Promise<boolean> {
   const w = useWallet.getState().wallet ?? (await loadWallet());
   if (!w) return true; // No connection: the shot happens; the catch needs the server anyway.
   if (w.film <= 0) return false;
+  // A raccoon along (fed): now and then a shot doesn't use film.
+  const coon = petAlong("raccoon");
+  if (coon && Math.random() < raccoonSave(coon)) return true;
   useWallet.getState().set({ ...w, film: w.film - 1 });
   void import("@/lib/bounty")
     .then(({ spendFilm }) => spendFilm())

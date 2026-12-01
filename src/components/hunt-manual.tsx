@@ -14,6 +14,8 @@ import { FIRST_KIND_XP, FRAMES, FILTERS, LEGEND_LEVEL, PASSING_LEVEL, RANKS, XP_
 import { BATTERY_MS, BUILD_MS, CAM_FEET } from "@/lib/trail-cams";
 import { LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_MAX_MPH } from "@/lib/hunt-gadgets";
 import { useBackClose } from "@/lib/sheet-back";
+import { ROLL, START_ROLLS } from "@/lib/photo-market";
+import { PETS, SPECIES } from "@/lib/station";
 
 const PAPER = "#f3ead6";
 const INK = "#2a241c";
@@ -348,6 +350,117 @@ const SECTIONS: Section[] = [
       <>
         <p>
           Every so often, something strange happens wherever you are, and more often on its anniversary. You'll know it when you see it. Tap <b>Take a look</b> on the card to keep the newspaper clipping. Clippings are collected in the field guide and earn XP.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "money",
+    glyph: "bounty-bucks",
+    emoji: "💵",
+    title: "Money, film and the market",
+    body: (
+      <>
+        <p>
+          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Your bag's <b>Money</b> tab shows your cash, your film, your credibility and everything below.
+        </p>
+        <p>
+          <b>Film.</b> You start with {START_ROLLS} free rolls of {ROLL} shots, and every press of the shutter uses a shot. After that you buy film. A roll's price changes every day (the same for everyone), and you can sell whole rolls back for a bit under the day's price, so buy on cheap days. Out of film and broke? The drugstore has a coupon now and then.
+        </p>
+        <p>
+          <b>Selling photos.</b> You sell the photo, never the creature: it stays in your guide. Open a catch's photo and tap <b>Sell</b>. The Bureau buys anything; its prices swing daily, drop when lots of people sold that creature this week, and rise far from where it lives. Your local paper buys one clear photo a day and pays more. Wanted posters (below) pay most of all.
+        </p>
+        <p>
+          <b>Hidden quality and grading.</b> Every photo has a hidden quality nobody sees: how good the moment was, how well you framed it, the light, your gear, a little luck. Tap <b>Grade</b> to send it to the Cryptozoological Authentication Bureau: it comes back in about a day (an hour, express) in a slab with a grade from 1 to 10. Graded photos sell by grade. Don't like the grade? Crack the slab and send it again (careful getting it out).
+        </p>
+        <p>
+          <b>Photo counters.</b> At a drugstore, big-box store or camera shop with a photo counter, the Grade panel offers a touch-up for a few bucks. Once per counter a day, and only so much per photo. Graded, it says <i>Enhanced</i>, which buyers like a little less, and it can never be a perfect 10.
+        </p>
+        <p>
+          <b>Wanted posters.</b> Every Monday the Bureau puts up three posters and your paper two: a clear photo of this, that one photographed in its home state, something graded 7 or better. A photo that fits shows the poster in <b>Sell</b>. Each poster pays you once.
+        </p>
+        <p>
+          <b>The friends market.</b> Tap <b>List</b> on a photo to sell it to friends at your price, or list rolls of film. Friends buy from their Money tab; the Bureau keeps a small fee. A photo you buy goes in <b>Your collection</b>, where you can grade it, sell it or list it again.
+        </p>
+        <p>
+          <b>The outfitters.</b> Kit you buy: a tripod (steadier shots, better photos), a telephoto lens (a better chance at a clear one), a rain cover, trail cam housings, slab label looks, and bag gear if you'd rather not walk for it. Prices change daily.
+        </p>
+        <p>
+          <b>Bad luck.</b> Gear breaks and gets lost now and then, much more in bad weather (the real weather where you are). A rain cover keeps rain, snow and ice off; nothing stops lightning, which can also take out a trail cam left in a storm. Replace things at the outfitters. The Money tab keeps a log, and your money history.
+        </p>
+        <p>
+          <b>Hoaxes and credibility.</b> A cheap costume lets you stage a hoax photo of anything. It passes for real… until someone notices: buyers sometimes do, graders usually do, and a friend who buys it and has it graded exposes you too. Caught, the photo's worthless and your <b>credibility</b> drops. Honest sales build it back, and credibility sets what buyers pay you.
+        </p>
+        <p>
+          <b>Display case and the Cryptid Index.</b> Put graded photos in your display case for friends to see, with the slab label you've chosen, plus plaques for closed cases. The Cryptid Index follows the whole market day to day, with an analyst who always has a theory.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "sky",
+    glyph: "strange-meteors",
+    emoji: "🌕",
+    title: "Weather and the sky",
+    body: (
+      <>
+        <p>
+          The real weather where you are changes what turns up. Creatures that like fog, rain, storms, snow, wind or clear skies come out far more in it, and less without it. The guide says what each one likes. The hunt card mentions it when the weather's doing something.
+        </p>
+        <p>The sky matters too: a full moon brings out the hounds and beasts after dark, the big meteor showers bring glowing and winged things, and Friday the 13th brings more of everything.</p>
+        <p>
+          The <b>daily heads-up</b> (switch it off in the Money tab) is one notification in the early evening when there's something worth knowing: the sky, the forecast and who likes it, cheap film, new posters.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "group",
+    glyph: "binoculars",
+    emoji: "👥",
+    title: "Group hunts and case files",
+    body: (
+      <>
+        <p>
+          At any hunt spot, tap <b>Gather</b>. When a friend gathers there too within a little while, a legendary turns up for the group: each of you photographs your own. Three of you draw out one of the rarest. Group catches earn the Expedition badge.
+        </p>
+        <p>
+          Every cryptid's guide page has a <b>case file</b>: a sighting, its tracks (follow them in the camera), trail cam footage, a clear photo and a specimen jar. With all five, close the case for its full file and a plaque in your display case.
+        </p>
+        <p>
+          <b>Night recordings.</b> With a parabolic mic from the outfitters, record the night at a hunt spot: whatever's about after dark may be on the tape. Sell recordings like photos (the Bureau and the paper like a good howl).
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "station",
+    glyph: "station-cabin",
+    emoji: "🏕️",
+    title: "Your field station and pets",
+    body: (
+      <>
+        <p>
+          <b>Your field station.</b> Your home base, in your bag's Station tab: your pets, your room, your display case, plaques, trophies and the look you've chosen (a tent to start; upgrade it with cash). Furniture and decorations for the room (a woodstove, a rocking chair, mounted antlers…) are bought with cash and placed on the wall or floor; each adds comfort, and comfort makes your pet's boost stronger. Friends can visit your station from your page.
+        </p>
+        <p>
+          <b>Getting a pet.</b> Three ways. <b>The Pet shop</b> in the Money tab sells every kind, dogs and cats in breeds (corgis, huskies, beagles, Siamese, Maine coons, tuxedos and more); prices change every day, like everything else on the market. <b>Strays:</b> now and then a stray hangs around a diner, deli or market in town for a couple of hours (it shows on the map, the same for everyone). Stand by it and give it a $2 treat and it follows you home; each stray goes home with each player once. <b>The Delivery System:</b> once in a very long while, a pet simply arrives ("You've been given a corgi by The Corgi Delivery System!"). Nobody knows who runs it. A station holds six pets; if it's full, the Delivery System takes it back.
+        </p>
+        <p>
+          <b>What each pet does.</b> One pet comes along on hunts (pick it in the Station tab), and its boost is on while it's been fed in the last day ($2 treats).
+        </p>
+        <ul className="grid gap-1 pl-4">
+          {SPECIES.map((k) => (
+            <li key={k} className="list-disc">
+              <b>{PETS[k].name}:</b> {PETS[k].boost}
+            </li>
+          ))}
+        </ul>
+        <p>
+          <b>Levels.</b> The pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. A hungry pet's boost is off, and so is one that's listed for sale.
+        </p>
+        <p>
+          <b>Coats and accessories</b> (a gold coat, a top hat, goggles, a bandana…) are market goods like gear: buy them in the Money tab (Pet supplies), sell them back, or list them on the friends market. Dress your pet in what you own from its card in the Station tab. You can sell a pet to a friend on the friends market too; its level goes with it, its clothes stay with you. Tap <b>See in AR</b> to put your pet in the room with you.
         </p>
       </>
     ),

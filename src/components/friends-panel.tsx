@@ -32,7 +32,7 @@ import { seenAgo, type LiveFriend } from "@/lib/live-share";
 import { friendsLeaderboard, periodRange, type LeaderRow } from "@/lib/recap";
 import { distanceSettings, friendDistances, setDistanceSettings, type DistanceSettings, type FriendDistance } from "@/lib/friend-distance";
 import { keepDistanceSpot, rememberDistanceSharing } from "@/lib/friend-distance-spot";
-import { DisplayCase } from "@/components/hunt-money";
+import { DisplayCase, FieldStation } from "@/components/hunt-money";
 import { DISTANCE_UNITS, MILES, sayDistance, unitById } from "@/lib/silly-units";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 
@@ -113,6 +113,7 @@ export function FriendsPanel({
   onShowShared?: (groupId: string, name: string, travelers: SharedTraveler[]) => number;
 }) {
   const [friends, setFriends] = useState<FriendRow[] | null>(null);
+  const [visiting, setVisiting] = useState(false);
   // How far away friends are (both sides switch it on), in the unit each friend picked.
   const [distSet, setDistSet] = useState<DistanceSettings | null>(null);
   const [dists, setDists] = useState<Map<string, FriendDistance>>(new Map());
@@ -349,6 +350,7 @@ export function FriendsPanel({
 
   useEffect(() => {
     setRealMiles(false);
+    setVisiting(false);
     if (!openId) {
       setPage(null);
       setDrop(false);
@@ -546,6 +548,10 @@ export function FriendsPanel({
 
             <div className="px-2">
               <DisplayCase friendId={page.id} name={page.name.split(" ")[0] || page.name} />
+              <button type="button" onClick={() => setVisiting(true)} className="mt-3 h-11 w-full rounded-lg border border-line text-sm">
+                Visit {page.name.split(" ")[0] || page.name}'s field station
+              </button>
+              {visiting ? <FieldStation friendId={page.id} name={page.name.split(" ")[0] || page.name} onClose={() => setVisiting(false)} /> : null}
             </div>
             <div className="mt-4 flex gap-1 px-2">
               {(

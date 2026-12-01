@@ -9,7 +9,8 @@
  * and a clear one only on the hidden dice roll.
  */
 import { takeShot, useWallet } from "@/lib/hunt-wallet";
-import { hasKit } from "@/lib/hunt-kit";
+import { hasKit, petAlong } from "@/lib/hunt-kit";
+import { possumShots } from "@/lib/station";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -73,7 +74,8 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
   const [wentOff, setWentOff] = useState(0);
   const [backedOff, setBackedOff] = useState(0);
   const [lost, setLost] = useState<string | null>(null);
-  const [allShots] = useState(() => SHOTS + wornEffects().shots);
+  // An opossum along (fed): one more shot.
+  const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")));
   const film = useWallet((st) => st.wallet?.film ?? null);
   const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);
@@ -230,6 +232,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
       } else if (phase === "stop" && now - stopAt > 1300) {
         phase = "up";
         setTrail("up");
+          void import("@/lib/case-files").then(({ logTracks }) => logTracks(creature.id));
         try {
           navigator.vibrate?.([60, 80, 120]);
         } catch {

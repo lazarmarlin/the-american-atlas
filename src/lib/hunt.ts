@@ -4,7 +4,7 @@
  * slow enough, under the daily cap, with the gear it takes), gear and bait
  * pickups, bait set out, and your specimens.
  */
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   type Creature,
@@ -22,6 +22,9 @@ import {
   spawnsFor,
   windowOf,
   WINDOW_MS,
+  GROUP_MINUTES,
+  groupCreature,
+  sunHour,
   type HuntKind,
   type HuntSpot,
   type Notable,
@@ -206,6 +209,8 @@ async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
   if (tileCache.size > 200) tileCache.delete(tileCache.keys().next().value!);
   return read;
 }
+/** The same, for other server modules (pets.ts strays); never shipped to the phone. */
+export const readServerTile = createServerOnlyFn((sql: Sql, tile: string) => serverTile(sql, tile));
 
 async function serverSpots(sql: Sql, tile: string): Promise<HuntSpot[] | null> {
   return (await serverTile(sql, tile))?.spots ?? null;
@@ -269,6 +274,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
       accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null,
       mocked,
       county: String(row.county ?? "").slice(0, 60),
+      // What the phone saw there (the weather it knew can differ from the server's): checked, never trusted.
+      saw: typeof row.saw === "string" && creatureById.has(row.saw) ? row.saw : null,
     };
   })
   .handler(async ({ context, data }): Promise<Specimen> => {
@@ -292,12 +299,19 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // What turns up for you goes by your level.
     const hunter = await userLevel(sql, context.userId);
     let found: { kind: string; win: number } | null = null;
+    // The weather over the tile (as the phone was told), and, for a phone that didn't have it
+    // or runs an older app, clear skies and the old rules.
+    const { weatherOver } = await import("@/lib/hunt-weather");
     for (const w of candidates) {
-      const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level).find((s) => s.spot[0] === spot[0]);
-      if (spawn) {
-        found = { kind: spawn.creature.id, win: w };
-        break;
+      const sky = await weatherOver(sql, data.tile, w).catch(() => null);
+      for (const rule of [() => sky, () => null, false] as const) {
+        const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level, rule).find((s) => s.spot[0] === spot[0]);
+        if (spawn && (!data.saw || spawn.creature.id === data.saw)) {
+          found = { kind: spawn.creature.id, win: w };
+          break;
+        }
       }
+      if (found) break;
     }
     if (!found) throw new Error("Nothing's here right now. It may have moved on.");
     const creature = creatureById.get(found.kind)!;
@@ -543,10 +557,13 @@ export const pickUp = createServerFn({ method: "POST" })
       where user_id = ${context.userId} and supply_id = ${sup[0]} and day = ${day} and done_at is null returning day
     `;
     if (!claimed[0]) throw new Error("You've picked up here today. Come back tomorrow.");
+    // A truffle pig along (fed): sometimes a second helping at places to eat.
+    const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const twice = pet.species === "pig" && isIngredient(sup[1]) && Math.random() < (await import("@/lib/station")).pigChance(pet.strength);
     for (const [item, cap] of fits) {
       await sql`
-        insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, 1)
-        on conflict (user_id, item) do update set n = least(cryptid_bag.n + 1, ${cap})
+        insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, ${twice ? 2 : 1})
+        on conflict (user_id, item) do update set n = least(cryptid_bag.n + ${twice ? 2 : 1}, ${cap})
       `;
     }
     return { items: fits.map((f) => f[0]), bag: await bagFor(sql, context.userId) };
@@ -582,7 +599,10 @@ export const cookBait = createServerFn({ method: "POST" })
       taken.push([item, n]);
     }
     // Quicker at higher levels.
-    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose));
+    // A pygmy goat along (fed): it all cooks faster.
+    const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const goat = pet.species === "goat" ? (await import("@/lib/station")).goatX(pet.strength) : 1;
+    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose) * goat);
     await sql`insert into cryptid_cooking (id, user_id, food, ms) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food}, ${ms})`;
     return bagFor(sql, context.userId);
   });
@@ -905,11 +925,16 @@ async function afterCatch(sql: Sql, userId: string, creature: Creature, specimen
     const bonus = Math.max(1, Math.round(XP_FOR_TIER[creature.tier] * fx.xp));
     await sql`insert into cryptid_xp (user_id, source, ref, xp) values (${userId}, 'charm', ${specimen.id}, ${bonus}) on conflict do nothing`.catch(() => undefined);
   }
-  if (!creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky)) {
-    await addRelic(sql, userId, creature.id);
-    return { ...specimen, found: creature.id };
-  }
-  return specimen;
+  // A bloodhound along (fed): jars turn up more often.
+  const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
+  const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
+  const jar = !creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky) * nose;
+  if (jar) await addRelic(sql, userId, creature.id);
+  // Your pet along (fed) earns XP: the catch, a legendary, a group hunt, a jar.
+  const { PET_XP } = await import("@/lib/station");
+  // (Lab catches count too, so the test app can try it.)
+  const petUp = await (await import("@/lib/pets")).petXp(sql, userId, (creature.tier === "legendary" ? PET_XP.legendary : PET_XP.catch) + (specimen.form === "group" ? PET_XP.group : 0) + (jar ? PET_XP.jar : 0)).catch(() => null);
+  return { ...specimen, ...(jar ? { found: creature.id } : {}), ...(petUp ? { petUp } : {}) };
 }
 
 export type Shelf = {
@@ -1030,7 +1055,9 @@ export const searchTraces = createServerFn({ method: "POST" })
     const fresh = await sql`insert into cryptid_searches (user_id, spot_id, win, reason) values (${context.userId}, ${spot[0]}, ${win}, ${data.reason}) on conflict do nothing returning win`;
     if (!fresh[0]) throw new Error("You've already searched here. Try again later.");
     const fx = effectsOf(await wornKinds(sql, context.userId));
-    const chance = (data.reason === "bolt" ? FIND_ON_BOLT : FIND_ON_SEARCH) * (1 + fx.lucky);
+    const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
+    const chance = (data.reason === "bolt" ? FIND_ON_BOLT : FIND_ON_SEARCH) * (1 + fx.lucky) * nose;
     if (Math.random() < chance) {
       await addRelic(sql, context.userId, creature.id);
       return { found: creature.id, kind: creature.id };
@@ -1051,4 +1078,215 @@ export const devShelf = createServerFn({ method: "POST" })
     for (let i = 0; i < data.n; i++) await addRelic(sql, context.userId, data.kind);
     if (data.charm) await sql`insert into cryptid_charms (id, user_id, kind, ready_at) values (${`ch-${crypto.randomUUID()}`}, ${context.userId}, ${data.kind}, now() - interval '1 minute')`;
     return shelfFor(sql, context.userId);
+  });
+
+// --- Group hunts
+
+export type Gathering = {
+  /** Friends (and you) at this spot in the last GROUP_MINUTES, by name. */
+  here: { id: string; name: string; me: boolean }[];
+  /** What's turned up for the group (two or more of you), if anything. */
+  creature: string | null;
+  /** You've caught it already this window. */
+  caught: boolean;
+};
+
+const gatherInput = (input: unknown) => {
+  const row = (input ?? {}) as Record<string, unknown>;
+  const spot = String(row.spot ?? "");
+  const tile = String(row.tile ?? "");
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  if (!SPOT_RE.test(spot) || !TILE_RE.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
+  const accuracy = row.accuracy == null ? null : Number(row.accuracy);
+  return { spot, tile, lat, lon, accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null, preview: row.preview === true, county: String(row.county ?? "").slice(0, 60), mocked: row.mocked === true };
+};
+
+async function gatheringAt(sql: Sql, userId: string, spotId: string, win: number, preview: boolean): Promise<Gathering> {
+  const since = new Date(Date.now() - GROUP_MINUTES * 60_000);
+  const rows = await sql<{ user_id: string; name: string }>`
+    select g.user_id, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'A friend') as name
+    from hunt_gatherings g
+    left join profiles p on p.user_id = g.user_id
+    left join "user" u on u.id = g.user_id
+    where g.spot_id = ${spotId} and g.at > ${since}
+      and (g.user_id = ${userId} or exists (select 1 from friendships f where f.user_id = ${userId} and f.friend_id = g.user_id))
+  `;
+  const here = rows.map((r) => ({ id: r.user_id, name: r.name, me: r.user_id === userId }));
+  const mine = here.some((h) => h.me);
+  const creature = mine ? groupCreature(spotId, win, here.length, preview) : null;
+  const caught = creature
+    ? Boolean((await sql<{ ok: boolean }>`select true as ok from cryptid_specimens where user_id = ${userId} and spot_id = ${`${spotId}#group`} and win = ${win} and form = 'group'`)[0])
+    : false;
+  return { here, creature: creature?.id ?? null, caught };
+}
+
+async function atSpot(sql: Sql, data: ReturnType<typeof gatherInput>) {
+  if (data.mocked) throw new Error("This phone is reporting a made-up location.");
+  const spots = await serverSpots(sql, data.tile);
+  const spot = spots?.find((p) => p[0] === data.spot);
+  if (!spot) throw new Error("That spot isn't on the map anymore.");
+  if (feetBetween(data.lat, data.lon, spot[3], spot[4]) > SIGHT_FEET + slackFeet(data.accuracy)) throw new Error("Get closer: gather within 100 feet of the spot.");
+  return spot;
+}
+
+/** Check in at a hunt spot for a group hunt; who else is here, and what's turned up. */
+export const gatherHere = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(gatherInput)
+  .handler(async ({ context, data }): Promise<Gathering> => {
+    const sql = await openSql();
+    await atSpot(sql, data);
+    const win = windowOf(Date.now());
+    await sql`
+      insert into hunt_gatherings (user_id, spot_id, win) values (${context.userId}, ${data.spot}, ${win})
+      on conflict (user_id, spot_id, win) do update set at = now()
+    `;
+    return gatheringAt(sql, context.userId, data.spot, win, data.preview);
+  });
+
+/** Who's gathered at a spot (no check-in). */
+export const gatheringNow = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const spot = String(row.spot ?? "");
+    if (!SPOT_RE.test(spot)) throw new Error("Unknown spot");
+    return { spot, preview: row.preview === true };
+  })
+  .handler(async ({ context, data }) => gatheringAt(await openSql(), context.userId, data.spot, windowOf(Date.now()), data.preview));
+
+/** Catch what turned up for the group (each of you catches your own). */
+export const catchGroup = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(gatherInput)
+  .handler(async ({ context, data }): Promise<Specimen & { members: string[] }> => {
+    const sql = await openSql();
+    const spot = await atSpot(sql, data);
+    const win = windowOf(Date.now());
+    const g = await gatheringAt(sql, context.userId, data.spot, win, data.preview);
+    if (!g.creature) throw new Error("It takes at least two of you here to draw it out.");
+    if (g.caught) throw new Error("You already caught the group's one here.");
+    const creature = creatureById.get(g.creature)!;
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const { traits, notable } = traitsFor(creature, `${spot[0]}|${win}|group|${context.userId}`);
+    const id = `cs-${crypto.randomUUID()}`;
+    // A group catch uses its own "spot" key so it doesn't take the spot's ordinary catch this window.
+    const rows = await sql`
+      insert into cryptid_specimens (id, user_id, kind, form, spot_id, spot_name, spot_kind, state, county, lat, lon, win, traits, notable)
+      values (${id}, ${context.userId}, ${creature.id}, 'group', ${`${spot[0]}#group`}, ${spot[2]}, ${spot[1]}, ${huntStateOf(spot[3], spot[4]) ?? ""}, ${data.county},
+              ${spot[3]}, ${spot[4]}, ${win}, ${JSON.stringify(traits)}::jsonb, ${notable ? JSON.stringify(notable) : null}::jsonb)
+      on conflict (user_id, spot_id, win) do nothing
+      returning *, (extract(epoch from caught_at) * 1000)::float8 as at
+    `;
+    if (!rows[0]) throw new Error("You already caught the group's one here.");
+    const members = g.here.map((h) => h.name);
+    await sql`insert into group_catches (specimen_id, spot_id, win, members) values (${id}, ${spot[0]}, ${win}, ${members.join(", ")}) on conflict do nothing`;
+    const specimen = await afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
+    return { ...specimen, members };
+  });
+
+// --- Night recordings
+
+export type Recording = { id: string; kind: string | null; spotName: string; at: number; sold: { to: string; amount: number } | null; price: number; radio: number | null };
+
+/** Record the night at the hunt spot you're at (a parabolic mic, after dark, once per spot a window). */
+export const recordNight = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(gatherInput)
+  .handler(async ({ context, data }): Promise<{ id: string; kind: string | null }> => {
+    const sql = await openSql();
+    const spot = await atSpot(sql, data);
+    const { isNight } = await import("@/lib/photo-market");
+    if (!isNight(sunHour(Date.now(), spot[4]))) throw new Error("Come back after dark: the night's what you're recording.");
+    const mic = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = 'kit:mic' and n > 0`;
+    if (!mic[0]) throw new Error("You need a parabolic mic from the outfitters.");
+    const win = windowOf(Date.now());
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const { weatherOver } = await import("@/lib/hunt-weather");
+    const spots = (await serverSpots(sql, data.tile)) ?? [];
+    const sky = await weatherOver(sql, data.tile, win).catch(() => null);
+    const hunter = await userLevel(sql, context.userId);
+    const here = spawnsFor(spots, win, huntStateOf, undefined, data.preview, hunter.level, () => sky).find((s) => s.spot[0] === spot[0]);
+    // What's here, or (now and then) something at another spot nearby; else crickets.
+    let kind: string | null = here && !here.creature.sacred ? here.creature.id : null;
+    // A barn owl along (fed) hears farther.
+    const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const farther = pet.species === "owl" ? (await import("@/lib/station")).owlChance(pet.strength) : 0.3;
+    if (!kind && Math.random() < farther) {
+      const near = spawnsFor(spots.filter((s) => feetBetween(s[3], s[4], spot[3], spot[4]) < 2640), win, huntStateOf, undefined, data.preview, hunter.level, () => sky).filter((s) => !s.creature.sacred);
+      kind = near.length ? near[Math.floor(Math.random() * near.length)]!.creature.id : null;
+    }
+    const id = `nr-${crypto.randomUUID()}`;
+    const rows = await sql<{ id: string }>`
+      insert into hunt_recordings (id, user_id, kind, quality, spot_id, spot_name, win)
+      values (${id}, ${context.userId}, ${kind}, ${1 + Math.floor(Math.random() * 100)}, ${spot[0]}, ${spot[2]}, ${win})
+      on conflict (user_id, spot_id, win) do nothing returning id
+    `;
+    if (!rows[0]) throw new Error("You've recorded here already. Try another spot, or later.");
+    if (kind) await (await import("@/lib/pets")).petXp(sql, context.userId, (await import("@/lib/station")).PET_XP.recording).catch(() => null);
+    return { id, kind };
+  });
+
+/** Your recordings, newest first, with what they'd fetch today. */
+export const myRecordings = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Recording[]> => recordingsFor(await openSql(), context.userId));
+
+async function recordingsFor(sql: Sql, userId: string): Promise<Recording[]> {
+    const context = { userId };
+    const { recordingPrice, RADIO_EVERY_MS } = await import("@/lib/photo-market");
+    const rows = await sql<{ id: string; kind: string | null; quality: number; spot_name: string; at: unknown; sold_at: unknown; sold_to: string | null; sold_for: number | null }>`
+      select id, kind, quality, spot_name, at, sold_at, sold_to, sold_for from hunt_recordings where user_id = ${context.userId} order by at desc limit 50
+    `;
+    const radio = await sql<{ at: unknown }>`select max(sold_at) as at from hunt_recordings where user_id = ${context.userId} and sold_to = 'The Midnight Caller'`;
+    const last = radio[0]?.at ? new Date(String(radio[0].at)).getTime() : 0;
+    const radioOpen = !last || Date.now() - last >= RADIO_EVERY_MS;
+    return rows.map((r) => {
+      const c = r.kind ? (creatureById.get(r.kind) ?? null) : null;
+      const price = recordingPrice(c, Number(r.quality));
+      return {
+        id: r.id,
+        kind: r.kind,
+        spotName: r.spot_name,
+        at: new Date(String(r.at)).getTime(),
+        sold: r.sold_at ? { to: r.sold_to ?? "", amount: Number(r.sold_for ?? 0) } : null,
+        price,
+        radio: c && radioOpen ? Math.round(price * 1.5) : null,
+      };
+    });
+}
+
+/** Sell a recording to the Bureau, or to the Midnight Caller (one a night, with something on it). */
+export const sellRecording = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!/^nr-[0-9a-f-]{36}$/.test(id)) throw new Error("Unknown recording");
+    return { id, to: row.to === "radio" ? ("radio" as const) : ("bureau" as const) };
+  })
+  .handler(async ({ context, data }): Promise<{ amount: number; to: string }> => {
+    const sql = await openSql();
+    const mine = (await recordingsFor(sql, context.userId)).find((r) => r.id === data.id);
+    // The wallet's there before the money goes in (it starts with the free film).
+    await sql`insert into hunt_wallet (user_id, cash, film) values (${context.userId}, 0, 36) on conflict (user_id) do nothing`;
+    if (!mine) throw new Error("Unknown recording");
+    if (mine.sold) throw new Error("You sold that one.");
+    const amount = data.to === "radio" ? mine.radio : mine.price;
+    if (amount == null) throw new Error("The Midnight Caller only plays one a night, and only with something on it.");
+    const to = data.to === "radio" ? "The Midnight Caller" : "The Bureau";
+    const rows = await sql<{ cash: number }>`
+      with sold as (
+        update hunt_recordings set sold_at = now(), sold_to = ${to}, sold_for = ${amount}
+        where id = ${data.id} and user_id = ${context.userId} and sold_at is null returning id
+      ), paid as (
+        update hunt_wallet set cash = cash + ${amount} where user_id = ${context.userId} and exists (select 1 from sold) returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${context.userId}, ${amount}, 'recording', ${data.id} from sold
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error("That didn't go through.");
+    return { amount, to };
   });
