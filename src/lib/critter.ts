@@ -6,8 +6,8 @@
  *   creatures in their home states, skeptics, small-town gossip, gear talk, hoaxes.
  * - The analysts' desk: market commentary built from the Exchange's real moves (what happened).
  * - Chip Hollister, host of "Bucks Wild!": a call every CHIP_MS during the session. He looks at a
- *   ticker, and the call is always the opposite of what it really does over the next few hours
- *   (exchange.ts knows). Do the opposite of Chip and you'll do fine.
+ *   ticker, and about two calls in three are the opposite of what it really does over the next
+ *   few hours (exchange.ts knows). Doing the opposite of Chip mostly works. Mostly.
  *
  * To add posts or accounts, drop a JSON file in /critter/posts or /critter/accounts (see
  * /critter/README.md): no code changes. Posts use {creature} {place} {town} {state} {time} {weather}.
@@ -22,6 +22,8 @@ export const POST_MS = 7 * 60_000;
 export const CHIP_MS = 75 * 60_000;
 /** How far ahead Chip's calls are (wrong) about. */
 export const CHIP_HORIZON_MS = 3 * 3_600_000;
+/** How often Chip's call is right (a coin he mostly loses). */
+export const CHIP_RIGHT = 0.35;
 const FEED_HOURS = 6;
 
 export type Account = { handle: string; name: string; emoji: string; glyph?: string; bio: string; badge?: "analyst" | "bureau" | "tv"; kinds: Kind[] };
@@ -236,7 +238,9 @@ export function chipCall(slot: number): Post {
   const pool = [0, 1, 2, 3].map((i) => pick(TICKERS, `${seed}|t${i}`));
   const move = (t: Ticker) => priceAt(t, judgedAt(t.sym, at)) / priceAt(t, at) - 1;
   const t = pool.sort((a, b) => Math.abs(move(b)) - Math.abs(move(a)))[0]!;
-  const call = move(t) >= 0 ? "down" : "up";
+  // Mostly wrong: about one call in three, he's right.
+  const really = move(t) >= 0 ? "up" : "down";
+  const call = hash01(`${seed}|right`) < CHIP_RIGHT ? really : really === "up" ? "down" : "up";
   const text =
     t.sym === "FILM"
       ? pick(call === "down" ? CHIP_FILM_DOWN : CHIP_FILM_UP, `${seed}|f`)

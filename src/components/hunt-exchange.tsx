@@ -4,8 +4,8 @@
  * the things you build sell here at the live price.
  */
 import { useEffect, useMemo, useState } from "react";
-import { loadDemand, loadPortfolio, useExchange } from "@/lib/exchange-store";
-import { BUY_X, MAX_SHARES, SELL_X } from "@/lib/stocks";
+import { bureauNotice, loadDemand, loadPortfolio, loadSales, loadTax, useExchange } from "@/lib/exchange-store";
+import { BUY_X, MAX_SHARES, SELL_X, TAX_OFFICIAL, TAX_TERM_DAYS } from "@/lib/stocks";
 import { createPortal } from "react-dom";
 import { Minus, Plus, X } from "lucide-react";
 import {
@@ -23,7 +23,11 @@ import {
   priceAt,
   quote,
   SECTOR_NAMES,
+  PERK_TIERS,
+  perkText,
+  saleLimit,
   sellValue,
+  tierOf,
   tickerBySym,
   TICKERS,
   yearRange,
@@ -99,17 +103,22 @@ function Change({ q, solid }: { q: Pick<Quote, "pct">; solid?: boolean }) {
 
 // --- What you hold: bag gear and food, and the things you've built.
 
-export type Holding = { item: string; name: string; emoji: string; n: number; sym: string; each: number };
+export type Holding = { item: string; name: string; emoji: string; n: number; sym: string; each: number; /** How many more you can sell today. */ left: number };
 
 export function useHoldings(bag: HuntBag | null, now: number): Holding[] {
   const gadgets = useGadgets();
   const cams = useTrailCams();
+  const sales = useExchange((s) => s.sales);
+  useEffect(() => {
+    void loadSales();
+  }, []);
   return useMemo(() => {
     const out: Holding[] = [];
     const add = (item: string, name: string, emoji: string, n: number) => {
       const g = goodOf(item);
       const each = sellValue(item, now);
-      if (g && each != null && n > 0) out.push({ item, name, emoji, n, sym: g.sym, each });
+      const left = Math.max(0, saleLimit(item, sales?.yesterday[item] ?? 0, now) - (sales?.today[item] ?? 0));
+      if (g && each != null && n > 0) out.push({ item, name, emoji, n, sym: g.sym, each, left });
     };
     for (const [k, n] of Object.entries(bag?.gear ?? {})) add(`gear:${k}`, GEAR_NAMES[k as GearKind], GEAR_GLYPHS[k as GearKind], n ?? 0);
     for (const [k, n] of Object.entries(bag?.ingredients ?? {})) add(`ing:${k}`, INGREDIENT_NAMES[k as Ingredient], INGREDIENT_GLYPHS[k as Ingredient], n ?? 0);
@@ -119,7 +128,7 @@ export function useHoldings(bag: HuntBag | null, now: number): Holding[] {
     add("craft:radar", CRAFT_NAMES.radar[0], CRAFT_NAMES.radar[1], gadgets?.radar.ready ?? 0);
     add("craft:rig", CRAFT_NAMES.rig[0], CRAFT_NAMES.rig[1], cams?.ready ?? 0);
     return out.sort((a, b) => b.each * b.n - a.each * a.n);
-  }, [bag, gadgets, cams, now]);
+  }, [bag, gadgets, cams, now, sales]);
 }
 
 async function sell(h: Holding, n: number): Promise<{ paid: number; bag?: HuntBag }> {
@@ -139,14 +148,16 @@ async function sell(h: Holding, n: number): Promise<{ paid: number; bag?: HuntBa
       } catch (err) {
         if (kind === "rig") await c.returnReadyCam();
         else await g.returnGadget(kind);
-        if (!paid) throw err;
+        if (!paid || bureauNotice(err)) throw err;
         break;
       }
     }
+    void loadSales();
     return { paid };
   }
   const res = await bounty.sellGoods({ data: { item: h.item, n } });
   useWallet.getState().set(res.wallet);
+  void loadSales();
   const { huntBag } = await import("@/lib/hunt");
   return { paid: res.paid, bag: await huntBag() };
 }
@@ -158,7 +169,12 @@ function SellRow({ h, onSold, busy, setBusy }: { h: Holding; onSold: (msg: strin
       const res = await sell(h, n);
       onSold(`Sold ${n > 1 ? `${n} × ` : ""}${h.name} for $${res.paid}.`, res.bag);
     } catch (err) {
-      onSold(err instanceof Error ? err.message : "The Exchange didn't take it.");
+      const notice = bureauNotice(err);
+      if (notice) {
+        useExchange.getState().setNotice(notice);
+        void loadSales();
+        onSold("");
+      } else onSold(err instanceof Error ? err.message : "The Exchange didn't take it.");
     } finally {
       setBusy(false);
     }
@@ -173,15 +189,15 @@ function SellRow({ h, onSold, busy, setBusy }: { h: Holding; onSold: (msg: strin
           {h.name} <span className="text-muted">× {h.n}</span>
         </span>
         <span className="block text-xs text-muted">
-          ${h.each} each · {h.sym}
+          ${h.each} each · {h.sym} · {h.left ? `${h.left} more today` : <span className="text-accent">limit reached today</span>}
         </span>
       </span>
       <button type="button" disabled={busy} onClick={() => void go(1)} className="h-9 shrink-0 rounded-full border border-line px-3 text-[13px] disabled:opacity-50">
         Sell ${h.each}
       </button>
-      {h.n > 1 ? (
-        <button type="button" disabled={busy} onClick={() => void go(Math.min(50, h.n))} className="h-9 shrink-0 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-ink disabled:opacity-50">
-          All ${h.each * Math.min(50, h.n)}
+      {h.n > 1 && h.left > 1 ? (
+        <button type="button" disabled={busy} onClick={() => void go(Math.min(50, h.n, h.left))} className="h-9 shrink-0 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-ink disabled:opacity-50">
+          {h.left < h.n ? `${Math.min(50, h.left)} for` : "All"} ${h.each * Math.min(50, h.n, h.left)}
         </button>
       ) : null}
     </li>
@@ -201,6 +217,7 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
   const portfolio = useExchange((s) => s.portfolio);
   useEffect(() => {
     void loadPortfolio();
+    void loadTax();
   }, []);
   const stocks = (portfolio?.holdings ?? []).filter((h) => tickerBySym.has(h.sym));
   const stockWorth = stocks.reduce((a, h) => a + priceAt(tickerBySym.get(h.sym)!, now) * h.shares, 0);
@@ -315,8 +332,118 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
       </ul>
       <p className="mt-2 text-[11px] leading-snug text-faint">Prices move all day and are the same for everyone. Goods sell at the bid, a little under the price. Film here is the film counter's price.</p>
       {open ? <TickerSheet sym={open} holdings={holdings} onSold={onSold} onClose={() => setOpen(null)} /> : null}
+      <BureauNotice />
+      <WealthTax />
     </div>
   );
+}
+
+/** The wealth tax: a quick fortune on the Exchange, and a newly elected official who noticed. */
+function WealthTax() {
+  const tax = useExchange((s) => s.tax);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  if (!tax || (tax.state !== "due" && !done)) return null;
+  const decide = async (pay: boolean) => {
+    setBusy(true);
+    try {
+      const st = await import("@/lib/stocks");
+      if (pay) {
+        const r = await st.payTax();
+        setDone(`Paid $${r.paid}. ${TAX_OFFICIAL.title} ${TAX_OFFICIAL.name} thanks you for your contribution to the common good.`);
+        useExchange.setState({ tax: null });
+      } else {
+        const t = await st.waitOutTax();
+        useExchange.setState({ tax: t });
+        setDone(`You're waiting it out. Trading's frozen until ${t?.until ? new Date(t.until).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" }) : "the term ends"}.`);
+      }
+      const { loadWallet } = await import("@/lib/hunt-wallet");
+      void loadWallet();
+    } catch (e) {
+      setDone(e instanceof Error ? e.message : "Something went wrong at City Hall.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return createPortal(
+    <div role="dialog" aria-label="Wealth tax" className="fixed inset-0 z-[90] grid place-items-center bg-black/60 p-5">
+      <div className="w-full max-w-sm overflow-hidden rounded-card border border-line bg-surface shadow-2xl">
+        <div className="bg-[#9b2a1e] px-4 py-2 text-center text-[12px] font-black tracking-[0.2em] text-white uppercase">Breaking news</div>
+        <div className="p-5">
+          {done ? (
+            <>
+              <p className="text-[15px] leading-snug">{done}</p>
+              <button type="button" onClick={() => setDone(null)} className="mt-4 h-11 w-full rounded-full bg-accent text-sm font-semibold text-accent-ink">
+                Okay
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="font-serif text-2xl leading-tight">
+                {TAX_OFFICIAL.name} of {TAX_OFFICIAL.party} wins the special election
+              </p>
+              <p className="mt-2 text-[14px] leading-snug text-muted">
+                Her first act as {TAX_OFFICIAL.title}: a <b className="text-ink">50% wealth tax</b> on anyone who got rich quick on the Exchange. You made ${tax.gains} in a day. Folks noticed.
+              </p>
+              <p className="mt-3 text-[15px]">
+                You owe <b>${tax.due}</b>, half your cash.
+              </p>
+              <div className="mt-4 grid gap-2">
+                <button type="button" disabled={busy} onClick={() => void decide(true)} className="h-11 rounded-full bg-accent text-sm font-semibold text-accent-ink disabled:opacity-50">
+                  Pay ${tax.due}
+                </button>
+                <button type="button" disabled={busy} onClick={() => void decide(false)} className="h-11 rounded-full border border-line text-sm disabled:opacity-50">
+                  Wait out her term ({TAX_TERM_DAYS} days, no trading)
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The Federal Bureau of Resale Oversight's notice: you've sold your limit of something today. */
+function BureauNotice() {
+  const notice = useExchange((s) => s.notice);
+  const close = () => useExchange.getState().setNotice(null);
+  if (!notice) return null;
+  const name = itemName(notice.item);
+  const no = 10000 + Math.floor((Date.now() / 1000) % 89999);
+  return createPortal(
+    <div role="dialog" aria-label="Federal Bureau of Resale Oversight" className="fixed inset-0 z-[90] grid place-items-center bg-black/60 p-5" onClick={close}>
+      <div className="relative w-full max-w-sm rotate-[-0.6deg] rounded-sm border-2 border-[#3a2f1e] bg-[#efe6cf] p-5 text-[#2a2216] shadow-2xl" onClick={(e) => e.stopPropagation()} style={{ fontFamily: "ui-serif, Georgia, serif" }}>
+        <p className="text-center text-[10px] font-bold tracking-[0.25em] uppercase">Federal Bureau of Resale Oversight</p>
+        <p className="text-center text-[10px] tracking-[0.15em] uppercase opacity-70">Division of Suspicious Surplus · Form 27-B</p>
+        <hr className="my-3 border-[#3a2f1e]/50" />
+        <p className="text-lg leading-snug font-bold">NOTICE OF EXCESSIVE {name.toUpperCase()} LIQUIDATION</p>
+        <p className="mt-2 text-[14px] leading-snug">
+          Our records show you have sold <b>{notice.sold}</b> {name.toLowerCase()}
+          {notice.sold === 1 ? "" : " units"} today, meeting your personal daily allowance of <b>{notice.limit}</b>. Further sales of this item are suspended until tomorrow, pending review of where exactly you are getting all of these.
+        </p>
+        <p className="mt-2 text-[12px] leading-snug opacity-80">Allowances are set each day by the item's going price, how its stock is trading, and how much you unloaded yesterday. The Bureau thanks you for your cooperation, and is watching.</p>
+        <div className="mt-4 flex items-end justify-between gap-3">
+          <p className="text-[10px] opacity-60">Case no. {no}</p>
+          <span className="rotate-[-8deg] rounded border-2 border-[#9b2a1e] px-2 py-0.5 text-[13px] font-black tracking-widest text-[#9b2a1e] uppercase">Denied</span>
+        </div>
+        <button type="button" onClick={close} className="mt-4 h-11 w-full rounded-sm bg-[#2a2216] text-[14px] font-semibold text-[#efe6cf]">
+          Understood
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function itemName(item: string) {
+  const [kind, ...rest] = item.split(":");
+  const k = rest.join(":");
+  if (kind === "craft") return CRAFT_NAMES[k as Crafted]?.[0] ?? k;
+  if (kind === "gear") return GEAR_NAMES[k as GearKind] ?? k;
+  if (kind === "ing") return INGREDIENT_NAMES[k as Ingredient] ?? k;
+  return kind === "bait" ? `${k} (cooked)` : k;
 }
 
 function NewsTape({ news }: { news: ReturnType<typeof headlines> }) {
@@ -484,6 +611,7 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
 /** Buy and sell shares, right on the ticker's page. */
 function TradePanel({ sym, price, open }: { sym: string; price: number; open: boolean }) {
   const portfolio = useExchange((s) => s.portfolio);
+  const tax = useExchange((s) => s.tax);
   const cash = useWallet((s) => s.wallet?.cash ?? portfolio?.cash ?? 0);
   const [n, setN] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -495,6 +623,7 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
     return <p className="mt-5 rounded-card border border-line bg-surface p-3 text-sm text-muted">Film isn't traded as shares: buy and sell rolls at the film counter (Money & markets).</p>;
   const mine = portfolio?.holdings.find((h) => h.sym === sym);
   const owned = mine?.shares ?? 0;
+  const frozen = tax?.state === "waiting" && tax.until ? `${TAX_OFFICIAL.title} ${TAX_OFFICIAL.name} is in office until ${new Date(tax.until).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}. Your trading's frozen till then.` : null;
   const buyCost = Math.max(1, Math.round(price * n * BUY_X));
   const sellGet = Math.round(price * Math.min(n, Math.max(owned, 1)) * SELL_X);
   const canAfford = Math.floor(cash / (price * BUY_X));
@@ -507,6 +636,7 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
       const st = await import("@/lib/stocks");
       const r = side === "buy" ? await st.buyShares({ data: { sym, n } }) : await st.sellShares({ data: { sym, n: Math.min(n, owned) } });
       useExchange.getState().setPortfolio(r.portfolio);
+      if (r.tax) useExchange.setState({ tax: r.tax });
       const { loadWallet } = await import("@/lib/hunt-wallet");
       void loadWallet();
       setNote(side === "buy" ? `Bought ${r.n} share${r.n > 1 ? "s" : ""} at ${usd(r.price)}: $${r.total}.` : `Sold ${r.n} share${r.n > 1 ? "s" : ""} at ${usd(r.price)}: $${r.total}.`);
@@ -569,13 +699,29 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
         ) : null}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <button type="button" disabled={!open || busy || buyCost > cash} onClick={() => void trade("buy")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: UP }}>
+        <button type="button" disabled={!open || busy || buyCost > cash || Boolean(frozen)} onClick={() => void trade("buy")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: UP }}>
           Buy {n} · ${buyCost}
         </button>
-        <button type="button" disabled={!open || busy || owned < 1} onClick={() => void trade("sell")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: DOWN }}>
+        <button type="button" disabled={!open || busy || owned < 1 || Boolean(frozen)} onClick={() => void trade("sell")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: DOWN }}>
           Sell {Math.min(n, Math.max(owned, 1))} · ${sellGet}
         </button>
       </div>
+      {perkText(sym, 1) ? (
+        <p className="mt-3 rounded-lg bg-elevated px-2.5 py-2 text-xs">
+          <b>Shareholder perk</b>
+          {tierOf(owned) ? (
+            <>
+              : {perkText(sym, tierOf(owned))}.{tierOf(owned) < PERK_TIERS.length ? ` At ${PERK_TIERS[tierOf(owned)]} shares: ${perkText(sym, tierOf(owned) + 1)}.` : " That's the most it gives."}
+            </>
+          ) : (
+            <>
+              {" "}
+              at {PERK_TIERS[0]} shares: {perkText(sym, 1)} (more at {PERK_TIERS[1]} and {PERK_TIERS[2]}).
+            </>
+          )}
+        </p>
+      ) : null}
+      {frozen ? <p className="mt-2 text-xs text-accent">{frozen}</p> : null}
       <p className="mt-2 text-[11px] text-faint">{open ? "Buys pay a hair over the price and sells a hair under, to the nearest dollar. What players buy and sell today nudges tomorrow's price." : "The market's closed. Trading opens at 6 AM Eastern."}</p>
       {note ? <p className="mt-1 text-xs">{note}</p> : null}
     </section>

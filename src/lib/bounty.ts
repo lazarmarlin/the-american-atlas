@@ -13,6 +13,7 @@ import {
   filmHistory,
   filmPrice,
   marketDay,
+  STATION_LEVEL,
   PAPER_EVERY_MS,
   paperPrice,
   photoQuality,
@@ -185,9 +186,12 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   const luck = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
   const lucky = luck.species === "jackalope" ? (await import("@/lib/station")).jackalopeX(luck.strength) : 1;
   const cheap = (n: number) => Math.max(1, Math.round(n * lucky));
+  // Shareholders in gear stocks get a discount at the outfitters.
+  const off = (await import("@/lib/exchange")).outfitterOff(await (await import("@/lib/stocks")).sharesOf(sql, userId));
+  const cheapGear = (n: number) => Math.max(1, Math.round(n * lucky * (1 - off)));
   const prices: Record<string, number> = {};
-  for (const k of KIT_KINDS) prices[`kit:${k}`] = cheap(storePrice(KIT[k].price, k, day));
-  for (const g of GEAR_KINDS) prices[`gear:${g}`] = cheap(storePrice(GEAR_PRICE[g] ?? 5, g, day));
+  for (const k of KIT_KINDS) prices[`kit:${k}`] = cheapGear(storePrice(KIT[k].price, k, day));
+  for (const g of GEAR_KINDS) prices[`gear:${g}`] = cheapGear(storePrice(GEAR_PRICE[g] ?? 5, g, day));
   for (const l of SLAB_KINDS) if (SLAB_LOOKS[l].price) prices[`look:${l}`] = SLAB_LOOKS[l].price;
   for (const st of STATION_KINDS) if (STATIONS[st].price) prices[`station:${st}`] = STATIONS[st].price;
   // Pet coats and accessories: market goods, priced daily; they sell back for 85%.
@@ -610,6 +614,12 @@ export const buyItem = createServerFn({ method: "POST" })
     const before = await walletFor(sql, context.userId);
     const price = before.prices[item];
     if (!price) throw new Error("They don't sell that.");
+    if (item.startsWith("station:")) {
+      const need = STATION_LEVEL[item.slice(8) as StationLook] ?? 1;
+      const { userLevel } = await import("@/lib/hunt");
+      const lvl = (await userLevel(sql, context.userId)).level;
+      if (lvl < need) throw new Error(`The ${STATIONS[item.slice(8) as StationLook].name} is for hunters level ${need} and up (you're ${lvl}). Get out there.`);
+    }
     const cap = item.startsWith("gear:") ? await gearCapFor(sql, context.userId, true) : STYLE_RE.test(item) ? STYLE_CAP : 1;
     const name = styleByItem.has(item) ? styleByItem.get(item)!.name : item.startsWith("station:") ? STATIONS[item.slice(8) as StationLook].name : item.startsWith("kit:") ? KIT[item.slice(4) as KitKind].name : item.startsWith("look:") ? `${SLAB_LOOKS[item.slice(5) as SlabLook].name} slab label` : GEAR_NAMES[item.slice(5) as GearKind];
     const rows = await sql<{ cash: number }>`
@@ -1596,10 +1606,73 @@ export const listPet = createServerFn({ method: "POST" })
 // --- The Exchange (exchange.ts): sell gear and food from your bag at the market price, right now.
 
 const GOOD_RE = /^(gear|ing|spec|bait):[\p{L}\p{N} &'.,()-]{1,60}$/u;
-/** A day's most of each phone-built thing sold: about what a busy day of building could make. */
-const CRAFTED_DAY: Record<string, number> = { lens: 8, radar: 6, rig: 6 };
+const CRAFTED_KINDS = ["lens", "radar", "rig"];
 
 export type GoodsSale = { wallet: Wallet; paid: number; each: number; n: number };
+/** What you've sold, per item, today and yesterday (for each item's daily limit). */
+export type Sales = { today: Record<string, number>; yesterday: Record<string, number> };
+
+async function salesOf(sql: Sql, userId: string): Promise<Sales> {
+  const day = marketDay();
+  const rows = await sql<{ day: number; item: string; n: number }>`select day, item, n from hunt_sales where user_id = ${userId} and day >= ${day - 1}`;
+  const out: Sales = { today: {}, yesterday: {} };
+  for (const r of rows) (Number(r.day) === day ? out.today : out.yesterday)[r.item] = Number(r.n);
+  return out;
+}
+
+export const mySales = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Sales> => salesOf(await openSql(), context.userId));
+
+/**
+ * Sell n of an item at the market price, within its daily limit (saleLimit). Over the limit, the
+ * error starts "FBRO:" (the Federal Bureau of Resale Oversight) and the phone shows its notice.
+ * `take` takes the things (from the bag) in the same statement, or is null (built on the phone).
+ */
+async function sellAt(sql: Sql, userId: string, item: string, n: number, fromBag: boolean): Promise<GoodsSale> {
+  const { applyServerDemand, addDemand } = await import("@/lib/stocks");
+  await applyServerDemand(sql);
+  const { sellValue, goodOf, saleLimit, CRAFTED_WEIGHT } = await import("@/lib/exchange");
+  const each = sellValue(item);
+  if (each == null) throw new Error("The Exchange doesn't trade that.");
+  await guard(sql, userId, "goods");
+  await walletRow(sql, userId);
+  const sold = await salesOf(sql, userId);
+  const limit = saleLimit(item, sold.yesterday[item] ?? 0);
+  const today = sold.today[item] ?? 0;
+  if (today + n > limit) throw new Error(`FBRO:${JSON.stringify({ item, limit, sold: today })}`);
+  const paid = each * n;
+  const day = marketDay();
+  const rows = fromBag
+    ? await sql<{ cash: number }>`
+        with gone as (
+          update cryptid_bag set n = n - ${n} where user_id = ${userId} and item = ${item} and n >= ${n} returning n
+        ), counted as (
+          insert into hunt_sales (user_id, day, item, n) select ${userId}, ${day}, ${item}, ${n} from gone
+          on conflict (user_id, day, item) do update set n = hunt_sales.n + excluded.n returning n
+        ), paid as (
+          update hunt_wallet set cash = cash + ${paid} where user_id = ${userId} and exists (select 1 from gone) returning cash
+        ), led as (
+          insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${userId}, ${paid}, 'goods-sell', ${`${item} x${n}`} from gone
+        )
+        select cash from paid
+      `
+    : await sql<{ cash: number }>`
+        with counted as (
+          insert into hunt_sales (user_id, day, item, n) values (${userId}, ${day}, ${item}, ${n})
+          on conflict (user_id, day, item) do update set n = hunt_sales.n + excluded.n returning n
+        ), paid as (
+          update hunt_wallet set cash = cash + ${paid} where user_id = ${userId} and exists (select 1 from counted) returning cash
+        ), led as (
+          insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${userId}, ${paid}, 'goods-sell', ${`${item} x${n}`} from counted
+        )
+        select cash from paid
+      `;
+  if (!rows[0]) throw new Error(n > 1 ? `You don't have ${n} of those.` : "You don't have one.");
+  // The market notices: things built at home count extra toward tomorrow's price.
+  await addDemand(sql, userId, goodOf(item)!.sym, -n * (item.startsWith("craft:") ? CRAFTED_WEIGHT : 1));
+  return { wallet: await walletFor(sql, userId), paid, each, n };
+}
 
 export const sellGoods = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -1611,67 +1684,20 @@ export const sellGoods = createServerFn({ method: "POST" })
     if (!(n >= 1 && n <= 50)) throw new Error("Sell 1 to 50 at a time.");
     return { item, n };
   })
-  .handler(async ({ context, data }): Promise<GoodsSale> => {
-    const sql = await openSql();
-    const { applyServerDemand, addDemand } = await import("@/lib/stocks");
-    await applyServerDemand(sql);
-    const { sellValue, goodOf } = await import("@/lib/exchange");
-    const each = sellValue(data.item);
-    if (each == null) throw new Error("The Exchange doesn't trade that.");
-    await guard(sql, context.userId, "goods");
-    await walletRow(sql, context.userId);
-    const paid = each * data.n;
-    const rows = await sql<{ cash: number }>`
-      with gone as (
-        update cryptid_bag set n = n - ${data.n} where user_id = ${context.userId} and item = ${data.item} and n >= ${data.n} returning n
-      ), paid as (
-        update hunt_wallet set cash = cash + ${paid} where user_id = ${context.userId} and exists (select 1 from gone) returning cash
-      ), led as (
-        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${paid}, 'goods-sell', ${`${data.item} x${data.n}`} from gone
-      )
-      select cash from paid
-    `;
-    if (!rows[0]) throw new Error(data.n > 1 ? `You don't have ${data.n} of those.` : "You don't have one.");
-    await addDemand(sql, context.userId, goodOf(data.item)!.sym, -data.n);
-    return { wallet: await walletFor(sql, context.userId), paid, each, n: data.n };
-  });
+  .handler(async ({ context, data }): Promise<GoodsSale> => sellAt(await openSql(), context.userId, data.item, data.n, true));
 
 /**
  * Sell something you built on the phone (a lens, a radar, a ready trail cam rig). The phone takes
- * it out of your kit; the server can't see it, so it only checks the day's count stays believable.
+ * it out of your kit; the server can't see it, so the daily limit is what keeps it honest.
  */
 export const sellCrafted = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const kind = String((input as { kind?: unknown })?.kind ?? "");
-    if (!(kind in CRAFTED_DAY)) throw new Error("Unknown item");
+    if (!CRAFTED_KINDS.includes(kind)) throw new Error("Unknown item");
     return { kind };
   })
-  .handler(async ({ context, data }): Promise<GoodsSale> => {
-    const sql = await openSql();
-    const { applyServerDemand, addDemand } = await import("@/lib/stocks");
-    await applyServerDemand(sql);
-    const { sellValue, goodOf } = await import("@/lib/exchange");
-    const each = sellValue(`craft:${data.kind}`)!;
-    await guard(sql, context.userId, "goods");
-    await walletRow(sql, context.userId);
-    const cap = CRAFTED_DAY[data.kind]!;
-    const rows = await sql<{ cash: number }>`
-      with counted as (
-        insert into hunt_crafted_sales (user_id, day, kind, n) values (${context.userId}, ${marketDay()}, ${data.kind}, 1)
-        on conflict (user_id, day, kind) do update set n = hunt_crafted_sales.n + 1 where hunt_crafted_sales.n < ${cap}
-        returning n
-      ), paid as (
-        update hunt_wallet set cash = cash + ${each} where user_id = ${context.userId} and exists (select 1 from counted) returning cash
-      ), led as (
-        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${each}, 'goods-sell', ${`craft:${data.kind}`} from counted
-      )
-      select cash from paid
-    `;
-    if (!rows[0]) throw new Error(`The Exchange takes ${cap} of those a day from one person. Try again tomorrow.`);
-    await addDemand(sql, context.userId, goodOf(`craft:${data.kind}`)!.sym, -1);
-    return { wallet: await walletFor(sql, context.userId), paid: each, each, n: 1 };
-  });
+  .handler(async ({ context, data }): Promise<GoodsSale> => sellAt(await openSql(), context.userId, `craft:${data.kind}`, 1, false));
 
 /** The speed limit for stock trades (stocks.ts). */
 export async function guardTrade(sql: Sql, userId: string) {

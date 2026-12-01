@@ -564,7 +564,9 @@ export const pickUp = createServerFn({ method: "POST" })
     if (!claimed[0]) throw new Error("You've picked up here today. Come back tomorrow.");
     // A truffle pig along (fed): sometimes a second helping at places to eat.
     const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
-    const twice = pet.species === "pig" && isIngredient(sup[1]) && Math.random() < (await import("@/lib/station")).pigChance(pet.strength);
+    // Food stock shareholders: sometimes a second helping of that food, too.
+    const helping = isIngredient(sup[1]) ? (await import("@/lib/exchange")).helpingChance(await (await import("@/lib/stocks")).sharesOf(sql, context.userId), sup[1]) : 0;
+    const twice = isIngredient(sup[1]) && ((pet.species === "pig" && Math.random() < (await import("@/lib/station")).pigChance(pet.strength)) || Math.random() < helping);
     for (const [item, cap] of fits) {
       await sql`
         insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, ${twice ? 2 : 1})
@@ -609,7 +611,9 @@ export const cookBait = createServerFn({ method: "POST" })
     const goat = pet.species === "goat" ? (await import("@/lib/station")).goatX(pet.strength) : 1;
     // The Kitchen set out in your room: 15% faster.
     const kitchen = (await (await import("@/lib/pets")).roomSets(sql, context.userId).catch((): string[] => [])).includes("kitchen") ? 0.85 : 1;
-    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose) * goat * kitchen);
+    // BAIT shareholders cook a little faster.
+    const bait = (await import("@/lib/exchange")).cookX(await (await import("@/lib/stocks")).sharesOf(sql, context.userId));
+    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose) * goat * kitchen * bait);
     await sql`insert into cryptid_cooking (id, user_id, food, ms) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food}, ${ms})`;
     return bagFor(sql, context.userId);
   });

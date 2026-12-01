@@ -301,6 +301,9 @@ export const arrangeRoom = createServerFn({ method: "POST" })
 /** The pet along (fed, not for sale) earns XP. Returns its new level if it went up. */
 export async function petXp(sql: Sql, userId: string, amount: number): Promise<{ name: string; level: number } | null> {
   const { petLevel } = await import("@/lib/station");
+  // Shareholders in that kind of pet (DOGS, CATS…) earn it a little more.
+  const along = await sql<{ species: string }>`select species from hunt_pets where user_id = ${userId} and active limit 1`.catch(() => []);
+  if (along[0]) amount *= (await import("@/lib/exchange")).petXpX(await (await import("@/lib/stocks")).sharesOf(sql, userId), along[0].species);
   const rows = await sql<{ name: string; xp: number }>`
     update hunt_pets set xp = xp + ${Math.round(amount)}
     where user_id = ${userId} and active and not listed and fed_at > ${new Date(Date.now() - FED_MS)}
@@ -309,7 +312,7 @@ export async function petXp(sql: Sql, userId: string, amount: number): Promise<{
   const r = rows[0];
   if (!r) return null;
   const now = petLevel(Number(r.xp));
-  return now > petLevel(Number(r.xp) - amount) ? { name: r.name, level: now } : null;
+  return now > petLevel(Number(r.xp) - Math.round(amount)) ? { name: r.name, level: now } : null;
 }
 
 // --- The [Cat] Delivery System, and strays

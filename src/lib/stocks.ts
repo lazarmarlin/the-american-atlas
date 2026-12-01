@@ -63,6 +63,12 @@ export const marketDemand = createServerFn({ method: "GET" })
     return { day: marketDay(), demand: await demandFrom(await openSql()) };
   });
 
+/** Your shares by ticker (for shareholder perks, exchange.ts). Server-side. */
+export async function sharesOf(sql: Sql, userId: string): Promise<Record<string, number>> {
+  const rows = await sql<{ sym: string; shares: number }>`select sym, shares from hunt_shares where user_id = ${userId} and shares > 0`.catch(() => []);
+  return Object.fromEntries(rows.map((r) => [r.sym, Number(r.shares)]));
+}
+
 export type Holding = { sym: string; shares: number; spent: number };
 export type Portfolio = { holdings: Holding[]; cash: number };
 
@@ -92,11 +98,91 @@ async function quoteFor(sql: Sql, sym: string) {
   const ex = await import("@/lib/exchange");
   const t = ex.tickerBySym.get(sym);
   if (!t || sym === "FILM") throw new Error("Film's bought by the roll, at the counter.");
-  if (!ex.marketOpen()) throw new Error(`The market's closed. It opens at ${ex.OPEN_MIN / 60} AM Eastern.`);
+  if (!ex.marketOpen() && !devOpen) throw new Error(`The market's closed. It opens at ${ex.OPEN_MIN / 60} AM Eastern.`);
   return ex.priceAt(t);
 }
 
-export type Trade = { portfolio: Portfolio; price: number; total: number; n: number };
+export type Trade = { portfolio: Portfolio; price: number; total: number; n: number; /** A quick fortune brought on the wealth tax. */ tax?: Tax | null };
+
+// --- The wealth tax (a gag with teeth): make TAX_TRIGGER or more on stocks within a day and a
+// newly elected official taxes half your cash. Pay it, or wait out their term (TAX_TERM_DAYS) with
+// your trading frozen. At most once a week.
+export const TAX_TRIGGER = 300;
+export const TAX_TERM_DAYS = 3;
+export const TAX_OFFICIAL = { name: "Mildred Thistlewood", party: "the Fair Share Party", title: "Treasurer" };
+export type Tax = { due: number; state: "due" | "waiting"; until: number | null; gains: number };
+
+async function taxOf(sql: Sql, userId: string): Promise<Tax | null> {
+  const rows = await sql<{ due: number; state: string; until: unknown }>`select due, state, until from hunt_tax where user_id = ${userId}`;
+  const r = rows[0];
+  if (!r || r.state === "paid" || r.state === "over") return null;
+  const until = r.until ? new Date(String(r.until instanceof Date ? r.until.toISOString() : r.until)).getTime() : null;
+  if (r.state === "waiting" && until && until <= Date.now()) {
+    await sql`update hunt_tax set state = 'over' where user_id = ${userId}`;
+    return null;
+  }
+  const g = await sql<{ gains: number }>`select coalesce(sum(profit), 0)::int as gains from hunt_gains where user_id = ${userId} and at > now() - interval '1 day'`;
+  return { due: Number(r.due), state: r.state as Tax["state"], until, gains: Number(g[0]?.gains ?? 0) };
+}
+
+/** After a sale: a day's stock profits over the line bring on the tax (once a week at most). */
+async function maybeTax(sql: Sql, userId: string): Promise<Tax | null> {
+  const g = await sql<{ gains: number }>`select coalesce(sum(profit), 0)::int as gains from hunt_gains where user_id = ${userId} and at > now() - interval '1 day'`;
+  if (Number(g[0]?.gains ?? 0) < TAX_TRIGGER) return null;
+  const w = await sql<{ cash: number }>`select cash from hunt_wallet where user_id = ${userId}`;
+  const due = Math.floor(Number(w[0]?.cash ?? 0) / 2);
+  if (due < 1) return null;
+  const made = await sql`
+    insert into hunt_tax (user_id, due, state, started, until) values (${userId}, ${due}, 'due', now(), null)
+    on conflict (user_id) do update set due = excluded.due, state = 'due', started = now(), until = null
+    where hunt_tax.started < now() - interval '7 days'
+    returning user_id
+  `;
+  return made[0] ? taxOf(sql, userId) : null;
+}
+
+/** Trading's frozen while the tax is owed (not yet decided) or while you wait out the term. */
+async function taxBlocks(sql: Sql, userId: string) {
+  const tax = await taxOf(sql, userId);
+  if (!tax) return;
+  if (tax.state === "due") throw new Error(`${TAX_OFFICIAL.title} ${TAX_OFFICIAL.name} wants a word: pay the wealth tax or wait out the term before trading again.`);
+  throw new Error(`${TAX_OFFICIAL.title} ${TAX_OFFICIAL.name} is in office until ${new Date(tax.until!).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}. Your trading's frozen till then.`);
+}
+
+export const myTax = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Tax | null> => taxOf(await openSql(), context.userId));
+
+/** Pay it: half your cash (as it was when the tax came in, or all you have now if less). */
+export const payTax = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ paid: number; cash: number }> => {
+    const sql = await openSql();
+    const tax = await taxOf(sql, context.userId);
+    if (!tax || tax.state !== "due") throw new Error("There's no tax to pay.");
+    const rows = await sql<{ paid: number; cash: number }>`
+      with owed as (
+        select least(${tax.due}, cash) as paid from hunt_wallet where user_id = ${context.userId}
+      ), paid as (
+        update hunt_wallet set cash = cash - (select paid from owed) where user_id = ${context.userId} returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${context.userId}, -(select paid from owed), 'wealth-tax', ${TAX_OFFICIAL.name} from owed
+      ), done as (
+        update hunt_tax set state = 'paid' where user_id = ${context.userId} returning user_id
+      )
+      select (select paid from owed) as paid, (select cash from paid) as cash
+    `;
+    return { paid: Number(rows[0]?.paid ?? 0), cash: Number(rows[0]?.cash ?? 0) };
+  });
+
+/** Don't pay: wait out the term, with your trading frozen until it ends. */
+export const waitOutTax = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Tax | null> => {
+    const sql = await openSql();
+    await sql`update hunt_tax set state = 'waiting', until = now() + make_interval(days => ${TAX_TERM_DAYS}) where user_id = ${context.userId} and state = 'due'`;
+    return taxOf(sql, context.userId);
+  });
 
 export const buyShares = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -105,6 +191,7 @@ export const buyShares = createServerFn({ method: "POST" })
     const sql = await openSql();
     const { guardTrade } = await import("@/lib/bounty");
     await guardTrade(sql, context.userId);
+    await taxBlocks(sql, context.userId);
     const price = await quoteFor(sql, data.sym);
     const total = Math.max(1, Math.round(price * data.n * BUY_X));
     const rows = await sql<{ cash: number }>`
@@ -131,8 +218,11 @@ export const sellShares = createServerFn({ method: "POST" })
     const sql = await openSql();
     const { guardTrade } = await import("@/lib/bounty");
     await guardTrade(sql, context.userId);
+    await taxBlocks(sql, context.userId);
     const price = await quoteFor(sql, data.sym);
     const total = Math.max(0, Math.round(price * data.n * SELL_X));
+    const held = await sql<{ shares: number; spent: number }>`select shares, spent from hunt_shares where user_id = ${context.userId} and sym = ${data.sym}`;
+    const basis = held[0] && Number(held[0].shares) >= data.n ? Math.floor((Number(held[0].spent) * data.n) / Number(held[0].shares)) : 0;
     // What these shares cost you, in proportion, comes off what you've spent on the rest.
     const rows = await sql<{ shares: number }>`
       with sold as (
@@ -148,5 +238,27 @@ export const sellShares = createServerFn({ method: "POST" })
     `;
     if (!rows[0]) throw new Error(`You don't have ${data.n} share${data.n > 1 ? "s" : ""} of ${data.sym}.`);
     await addDemand(sql, context.userId, data.sym, -data.n);
-    return { portfolio: await portfolioOf(sql, context.userId), price, total, n: data.n };
+    await sql`insert into hunt_gains (user_id, profit) values (${context.userId}, ${total - basis})`;
+    const tax = total > basis ? await maybeTax(sql, context.userId) : null;
+    return { portfolio: await portfolioOf(sql, context.userId), price, total, n: data.n, tax };
+  });
+
+// Development only (browser tests): trade outside market hours, and bring on the tax.
+let devOpen = false;
+export const devMarket = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ open: (input as { open?: unknown })?.open === true }))
+  .handler(async ({ data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    devOpen = data.open;
+    return { open: devOpen };
+  });
+export const devTax = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ gains: Math.floor(Number((input as { gains?: unknown })?.gains ?? 0)) }))
+  .handler(async ({ context, data }): Promise<Tax | null> => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`insert into hunt_gains (user_id, profit) values (${context.userId}, ${data.gains})`;
+    return maybeTax(sql, context.userId);
   });

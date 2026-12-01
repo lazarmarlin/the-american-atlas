@@ -5,16 +5,62 @@
 import { create } from "zustand";
 import { setDemand, type Demand } from "@/lib/exchange";
 import { marketDay } from "@/lib/photo-market";
-import type { Portfolio } from "@/lib/stocks";
+import type { Portfolio, Tax } from "@/lib/stocks";
+import type { Sales } from "@/lib/bounty";
 
 const KEY = "exchange-demand";
 
-type State = { version: number; portfolio: Portfolio | null; setPortfolio: (p: Portfolio) => void };
+/** The Bureau's notice: you hit an item's daily limit. */
+export type Notice = { item: string; limit: number; sold: number };
+type State = {
+  version: number;
+  portfolio: Portfolio | null;
+  setPortfolio: (p: Portfolio) => void;
+  sales: Sales | null;
+  notice: Notice | null;
+  setNotice: (n: Notice | null) => void;
+  /** The wealth tax, if one's owed or being waited out. */
+  tax: Tax | null;
+};
 export const useExchange = create<State>((set) => ({
   version: 0,
   portfolio: null,
   setPortfolio: (portfolio) => set({ portfolio }),
+  sales: null,
+  notice: null,
+  setNotice: (notice) => set({ notice }),
+  tax: null,
 }));
+
+export async function loadTax() {
+  try {
+    const { myTax } = await import("@/lib/stocks");
+    useExchange.setState({ tax: await myTax() });
+  } catch {
+    /* offline */
+  }
+}
+
+export async function loadSales() {
+  try {
+    const { mySales } = await import("@/lib/bounty");
+    useExchange.setState({ sales: await mySales() });
+  } catch {
+    /* offline */
+  }
+}
+
+/** An error from a sale: the Bureau's notice (shown as a pop-up), or null if it's some other error. */
+export function bureauNotice(err: unknown): Notice | null {
+  const msg = err instanceof Error ? err.message : String(err);
+  const m = /FBRO:(\{.*\})/.exec(msg);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[1]!) as Notice;
+  } catch {
+    return null;
+  }
+}
 
 function apply(demand: Demand) {
   setDemand(demand);

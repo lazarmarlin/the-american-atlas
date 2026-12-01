@@ -3,6 +3,7 @@
  * catch's photo (in the photo viewer). Prices and rules: src/lib/photo-market.ts.
  */
 import { Exchange } from "@/components/hunt-exchange";
+import { STATION_LEVEL } from "@/lib/photo-market";
 import { Critter } from "@/components/hunt-critter";
 import type { HuntBag } from "@/lib/hunt";
 import { useEffect, useState } from "react";
@@ -303,7 +304,7 @@ function Outfitters() {
         })}
         {STATION_KINDS.filter((st) => STATIONS[st].price).map((st) => {
           const owned = wallet.stations.includes(st);
-          return row(`station:${st}`, STATIONS[st].emoji, `${STATIONS[st].name} field station`, "A home base for your display case and trophies. Friends can visit.", owned ? "You have one" : null, !owned);
+          return row(`station:${st}`, STATIONS[st].emoji, `${STATIONS[st].name} field station`, `A bigger room for your furniture and pets. Hunter level ${STATION_LEVEL[st]}+.`, owned ? "You have one" : null, !owned);
         })}
         {SLAB_KINDS.filter((l) => SLAB_LOOKS[l].price).map((l) => {
           const owned = wallet.looks.includes(l);
@@ -1017,6 +1018,7 @@ const REASONS: Record<string, string> = {
   "goods-sell": "Sold on the Exchange",
   "stock-buy": "Bought shares",
   "stock-sell": "Sold shares",
+  "wealth-tax": "Wealth tax",
 };
 
 function lineText(l: LedgerLine) {
