@@ -70,7 +70,7 @@ export function MoneyPanel() {
   const move = wallet.filmBuy - yesterday;
   const low = Math.min(...prices);
   return (
-    <section className="mt-4 grid min-w-0 max-w-full gap-3">
+    <section className="mt-4 grid min-w-0 max-w-full grid-cols-1 gap-3">
       <div className="grid min-w-0 grid-cols-2 gap-2">
         <div className="min-w-0 rounded-card border border-line bg-surface p-3">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{CASH}</p>

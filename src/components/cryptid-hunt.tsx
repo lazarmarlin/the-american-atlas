@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Cctv, FlaskRound, Footprints, Hammer, Loader2, Newspaper, X } from "lucide-react";
+import { Backpack, BookOpen, Cctv, Coins, FlaskRound, Footprints, Hammer, House, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -782,7 +782,7 @@ export function CryptidHunt({
     if (!creature) return void catchIt(target);
     if (fled.has(fledKey(target))) return setNote("It's spooked. Another may turn up later.");
     const w = useWallet.getState().wallet;
-    if (w && w.film <= 0) return setNote(w.coupon ? "Out of film. The drugstore has a free roll for you: open your bag, Money." : "Out of film. Buy a roll in your bag (Money).");
+    if (w && w.film <= 0) return setNote(w.coupon ? "Out of film. The drugstore has a free roll for you: open Basecamp, Money." : "Out of film. Buy a roll in Basecamp, Money.");
     // Bad luck, worse in bad weather: something breaks as you get the camera out.
     const [lat, lon] = "spawn" in target ? [target.spawn.spot[3], target.spawn.spot[4]] : [target.lat, target.lon];
     void import("@/lib/hunt-mishaps")
@@ -867,8 +867,8 @@ export function CryptidHunt({
             <div className="min-w-0 flex-1">
               <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
             </div>
-            <button type="button" aria-label="Your bag" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
-              <Backpack className="size-5" />
+            <button type="button" aria-label="Basecamp" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
+              <Tent className="size-5" />
             </button>
             <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <BookOpen className="size-5" />
@@ -1073,7 +1073,7 @@ export function CryptidHunt({
                     {m}
                   </span>
                 ))}
-                <span className="block text-xs text-muted">Replace it at the outfitters: your bag, Money.</span>
+                <span className="block text-xs text-muted">Replace it at the outfitters: Basecamp, Money.</span>
               </span>
               <button type="button" aria-label="Dismiss" onClick={() => setMishaps([])} className="-mr-1 grid size-8 place-items-center rounded-full text-muted">
                 <X className="size-4" />
@@ -1395,7 +1395,7 @@ function SupplyRow({ target, special, left, busy, onPick }: { target: { sup: Sup
   );
 }
 
-/** Your bag: gear (and where it turns up) and bait (set it out at the hunt spot you're at). */
+/** Basecamp: your bag (gear and bait), crafting, money and your field station. */
 function BagSheet({
   bag,
   spotName,
@@ -1451,17 +1451,18 @@ function BagSheet({
     .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food));
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
-    <div role="dialog" aria-label="Your bag" className="fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg">
+    <div role="dialog" aria-label="Basecamp" className="fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
-        <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Your bag</h2>
+        <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Basecamp</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
         </button>
       </div>
       <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
         {(["bag", "craft", "money", "station"] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"h-9 flex-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
-            {t === "bag" ? "Bag" : t === "craft" ? "Crafting" : t === "money" ? "Money" : "Station"}
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
+            {t === "bag" ? <Backpack className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "craft" ? <Hammer className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "money" ? <Coins className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : <House className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden />}
+            <span className="truncate">{t === "bag" ? "Bag" : t === "craft" ? "Crafting" : t === "money" ? "Money" : "Station"}</span>
           </button>
         ))}
       </div>
@@ -2325,7 +2326,7 @@ function BaitTip({ food }: { food: string }) {
       <p className="mt-1 flex items-center gap-1.5 text-[15px] font-medium">
         <Glyph name="bait" emoji="🍽️" size={28} /> {food}
       </p>
-      {parts.length ? <p className="mt-0.5 text-sm text-muted">Cook it from {parts.join(" + ")} ({Math.round(COOK_MS / 60_000)} min, in your bag under Crafting).</p> : null}
+      {parts.length ? <p className="mt-0.5 text-sm text-muted">Cook it from {parts.join(" + ")} ({Math.round(COOK_MS / 60_000)} min, in Basecamp under Crafting).</p> : null}
       {r?.special ? (
         <p className="mt-1 text-xs text-muted">
           {r.special} comes from places to eat in {states?.length ? states.map((st) => STATE_NAMES[st] ?? st).join(", ") : "its region"}.

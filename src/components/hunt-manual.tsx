@@ -36,6 +36,9 @@ const SECTIONS: Section[] = [
           Tap <b>Hunt</b> on the map. The hunt takes over the whole map: the atlas steps back and only the hunt is shown. The card at the bottom is your field kit. Its <b>✕</b> ends the hunt and brings the atlas back.
         </p>
         <p>The hunt needs your location while it's open. It's a walking game: above {HUNT_MAX_MPH} mph it pauses and asks you to slow down. Phones that report a made-up location can't hunt.</p>
+        <p>
+          The <b>tent</b> button opens <b>Basecamp</b>: your <b>Bag</b> (gear and bait), <b>Crafting</b> (the workshop and kitchen), <b>Money</b> (cash, film and the markets) and your <b>Station</b> (your field station and pets).
+        </p>
         <p>The line under the title tells you what's going on: how close you are to tracks, what's nearby, or what to try next.</p>
       </>
     ),
@@ -185,7 +188,7 @@ const SECTIONS: Section[] = [
             <b>Local specialties:</b> each place to eat also hands out something only its region has. Regional bait needs one.
           </li>
           <li>
-            <b>Cook it:</b> open your bag, go to <b>Crafting</b>, then the <b>Kitchen</b>. Every recipe shows what you have and what's missing. Cooking takes {min(COOK_MS)} minutes (less as you level up), one dish at a time.
+            <b>Cook it:</b> open <b>Basecamp</b> (the tent button), go to <b>Crafting</b>, then the <b>Kitchen</b>. Every recipe shows what you have and what's missing. Cooking takes {min(COOK_MS)} minutes (less as you level up), one dish at a time.
           </li>
           <li>
             <b>Set it out</b> at a hunt spot. Something that eats it and belongs there (right habitat, region, time and season) comes in about {min(BAIT_ARRIVES_MS)} minutes and waits a couple of hours, just for you. One bait out at a time, and you can carry {BAIT_CAP} of each.
@@ -362,7 +365,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Your bag's <b>Money</b> tab shows your cash, your film, your credibility and everything below.
+          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Basecamp's <b>Money</b> tab shows your cash, your film, your credibility and everything below.
         </p>
         <p>
           <b>Film.</b> You start with {START_ROLLS} free rolls of {ROLL} shots, and every press of the shutter uses a shot. After that you buy film. A roll's price changes every day (the same for everyone), and you can sell whole rolls back for a bit under the day's price, so buy on cheap days. Out of film and broke? The drugstore has a coupon now and then.
@@ -441,7 +444,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          <b>Your field station.</b> Your home base, in your bag's Station tab: your pets, your room, your display case, plaques, trophies and the look you've chosen (a tent to start; upgrade it with cash). Furniture and decorations for the room (a woodstove, a rocking chair, mounted antlers…) are bought with cash and placed on the wall or floor; each adds comfort, and comfort makes your pet's boost stronger. Friends can visit your station from your page.
+          <b>Your field station.</b> Your home base, in Basecamp's Station tab: your pets, your room, your display case, plaques, trophies and the look you've chosen (a tent to start; upgrade it with cash). Furniture and decorations for the room (a woodstove, a rocking chair, mounted antlers…) are bought with cash and placed on the wall or floor; each adds comfort, and comfort makes your pet's boost stronger. Friends can visit your station from your page.
         </p>
         <p>
           <b>Getting a pet.</b> Three ways. <b>The Pet shop</b> in the Money tab sells every kind, dogs and cats in breeds (corgis, huskies, beagles, Siamese, Maine coons, tuxedos and more); prices change every day, like everything else on the market. <b>Strays:</b> now and then a stray hangs around a diner, deli or market in town for a couple of hours (it shows on the map, the same for everyone). Stand by it and give it a $2 treat and it follows you home; each stray goes home with each player once. <b>The Delivery System:</b> once in a very long while, a pet simply arrives ("You've been given a corgi by The Corgi Delivery System!"). Nobody knows who runs it. A station holds six pets; if it's full, the Delivery System takes it back.
