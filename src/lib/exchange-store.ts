@@ -105,3 +105,13 @@ export async function loadPortfolio() {
     /* signed out or offline */
   }
 }
+
+// Share alerts (share-alerts.ts) follow your holdings: rescheduled whenever they change.
+let lastHeld = "";
+useExchange.subscribe((s) => {
+  const held = (s.portfolio?.holdings ?? []).map((h) => ({ sym: h.sym, shares: h.shares }));
+  const key = JSON.stringify(held);
+  if (!s.portfolio || key === lastHeld) return;
+  lastHeld = key;
+  void import("@/lib/share-alerts").then(({ scheduleShareAlerts }) => scheduleShareAlerts(held)).catch(() => {});
+});
