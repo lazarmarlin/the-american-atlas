@@ -30,6 +30,8 @@ export type Decor = {
   pets?: string[];
   /** Who it's for, in words ("For cats"). */
   forWho?: string;
+  /** A chest: how many things it holds. */
+  chest?: number;
 };
 export type SetId = "night" | "kitchen";
 export const SETS: Record<SetId, { name: string; bonus: string }> = {
@@ -54,6 +56,10 @@ export const DECOR: Decor[] = [
   { id: "cot", name: "Camp cot", emoji: "🛏️", slot: "floor", price: 45, comfort: 2 },
   { id: "bookshelf", name: "Bookshelf of field guides", emoji: "📚", slot: "floor", price: 55, comfort: 2 },
   { id: "pet-bed", name: "Pet bed", emoji: "🧺", slot: "floor", price: 30, comfort: 1 },
+  // Chests: keep what you can't carry, at home. Each one out in the room adds its space.
+  { id: "chest-wood", name: "Footlocker", emoji: "🧰", slot: "floor", price: 40, comfort: 1, chest: 30 },
+  { id: "chest-strongbox", name: "Strongbox", emoji: "🔒", slot: "floor", price: 120, comfort: 1, chest: 60 },
+  { id: "chest-trunk", name: "Steamer trunk", emoji: "🧳", slot: "floor", price: 250, comfort: 2, chest: 100 },
   // Sets: all of one out in the room gives its bonus.
   { id: "telescope", name: "Brass telescope", emoji: "🔭", slot: "floor", price: 60, comfort: 2, set: "night" },
   { id: "star-chart", name: "Star chart", emoji: "🌌", slot: "wall", price: 25, comfort: 1, set: "night" },
@@ -137,6 +143,10 @@ export function setsOut(layout: Layout): SetId[] {
   const out = new Set(placedIds(layout));
   return (Object.keys(SETS) as SetId[]).filter((id) => DECOR.filter((d) => d.set === id).every((d) => out.has(d.id)));
 }
+/** How much your chests out in the room hold, together. */
+export const chestSpace = (layout: Layout) => placedIds(layout).reduce((n, id) => n + (decorById.get(id)?.chest ?? 0), 0);
+export const isChest = (id: string) => Boolean(decorById.get(id)?.chest);
+
 /** Pet furniture out for this kind of pet (its own scratching post, perch…). */
 export const petFurnitureOut = (layout: Layout, species: string) => placedIds(layout).some((id) => decorById.get(id)?.pets?.includes(species));
 /** Its own furniture in the room counts as a little more comfort for that pet. */

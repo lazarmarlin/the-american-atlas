@@ -486,6 +486,11 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
   return bag;
 }
 
+/** The bag, for other server modules (the chest). */
+export async function bagOf(sql: Sql, userId: string): Promise<HuntBag> {
+  return bagFor(sql, userId);
+}
+
 /** What's in your bag, the bait you've got out, and where you've picked up today. */
 export const huntBag = createServerFn({ method: "GET" })
   .middleware([authMiddleware])

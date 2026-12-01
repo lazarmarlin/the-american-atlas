@@ -52,6 +52,7 @@ import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { petAlong } from "@/lib/hunt-kit";
+import { setHuntFix } from "@/lib/hunt-fix";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
 import { money, slabStyle } from "@/lib/photo-market";
@@ -254,13 +255,15 @@ export function CryptidHunt({
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         setError(null);
-        setFix({
+        const next = {
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
           accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
           mph: pos.coords.speed != null && Number.isFinite(pos.coords.speed) ? pos.coords.speed * 2.237 : null,
           at: pos.timestamp || Date.now(),
-        });
+        };
+        setFix(next);
+        setHuntFix(next);
       },
       (err) => setError(err.code === 1 ? "Location is blocked. Allow it for The American Atlas to hunt." : "Couldn't read your location. Step outside or try again."),
       { enableHighAccuracy: true, maximumAge: 5_000, timeout: 30_000 },
@@ -1473,7 +1476,7 @@ function BagSheet({
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {!bag && tab !== "money" && tab !== "station" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
         {tab === "station" ? (
-          <StationTab />
+          <StationTab onBag={onBag} />
         ) : tab === "money" ? (
           <MoneyPanel bag={bag} onBag={onBag} />
         ) : tab === "craft" ? (

@@ -10,7 +10,7 @@ import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { PetPortrait } from "@/components/hunt-station";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
-import { comfortX, COZY, decorById, DECOR, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -38,6 +38,7 @@ export function IsoRoom({
   editable = false,
   onSave,
   onPet,
+  onChest,
 }: {
   layout: Layout;
   station: string;
@@ -48,6 +49,8 @@ export function IsoRoom({
   onSave?: (layout: Layout) => Promise<string | null>;
   /** Tapping a pet opens its page (your own room); without it, a name tag shows. */
   onPet?: (pet: Pet) => void;
+  /** Tapping a chest opens it (your own room). */
+  onChest?: (id: string) => void;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -297,12 +300,13 @@ export function IsoRoom({
         <button
           type="button"
           aria-label={d.name}
-          disabled={!editing}
+          disabled={!editing && !(onChest && isChest(f.id))}
+          onClick={() => !editing && onChest && isChest(f.id) && onChest(f.id)}
           onPointerDown={(e) => onItemDown(e, f.id)}
           onPointerMove={onItemMove}
           onPointerUp={onItemUp}
           onPointerCancel={onItemUp}
-          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : "pointer-events-none")}
+          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : onChest && isChest(f.id) ? "cursor-pointer" : "pointer-events-none")}
           style={{ left: cx - w / 2, top: cy + (th * (fp.w + fp.d)) / 4 - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.75 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 4px #e2b15a) drop-shadow(0 0 2px #e2b15a)" : "drop-shadow(0 3px 2px rgba(0,0,0,0.45))" }}
         >
           {art ? <img src={art} alt="" draggable={false} className="h-full w-full object-contain object-bottom" style={{ filter: "brightness(1.4) contrast(1.05)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}

@@ -4,6 +4,8 @@
  * see it in the app or in AR. Friends see your room and pet when they visit.
  */
 import { IsoRoom } from "@/components/hunt-room";
+import { ChestSheet } from "@/components/hunt-chest";
+import type { HuntBag } from "@/lib/hunt";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackClose } from "@/lib/sheet-back";
@@ -19,6 +21,7 @@ import {
   ACCESSORIES,
   COATS,
   DECOR,
+  decorById,
   FED_MS,
   PETS,
   TREAT_PRICE,
@@ -236,13 +239,14 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
 }
 
 /** The bag's Station tab. */
-export function StationTab() {
+export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
   const den = useDen((s) => s.den);
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
   const [edit, setEdit] = useState<Pet | null>(null);
   const [ar, setAr] = useState<Pet | null>(null);
   const [petOpen, setPetOpen] = useState<string | null>(null);
+  const [chestOpen, setChestOpen] = useState<string | null>(null);
 
   useEffect(() => {
     void loadDen();
@@ -270,6 +274,7 @@ export function StationTab() {
       {den ? (
         <IsoRoom
           onPet={(p) => setPetOpen(p.id)}
+          onChest={(id) => setChestOpen(id)}
           layout={den.layout}
           station={den.station}
           owned={den.owned}
@@ -296,6 +301,7 @@ export function StationTab() {
           })()}
         </PetSheet>
       ) : null}
+      {chestOpen ? <ChestSheet name={decorById.get(chestOpen)?.name ?? "Your chest"} onBag={onBag} onClose={() => setChestOpen(null)} /> : null}
       {edit ? <PetEditor pet={edit} onClose={() => setEdit(null)} /> : null}
       {ar ? <PetAr pet={ar} onClose={() => setAr(null)} /> : null}
     </section>
@@ -338,7 +344,8 @@ export function FriendDen({ friendId, name }: { friendId: string; name: string }
 }
 
 const GROUPS: { title: string; note?: string; pick: (d: (typeof DECOR)[number]) => boolean }[] = [
-  { title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets },
+  { title: "Chests", note: "Keep what you can't carry. Put one in your room and tap it to open it, at home only.", pick: (d) => Boolean(d.chest) },
+  { title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest },
   { title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) },
   { title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) },
 ];
@@ -371,6 +378,7 @@ function FurnitureShop({ owned, cash, sets, setNote }: { owned: string[]; cash: 
                     <span className="block text-xs text-muted">
                       {d.set ? `${SETS[d.set].name} · ` : ""}
                       {d.forWho ? `${d.forWho} · ` : ""}
+                      {d.chest ? `Holds ${d.chest} · ` : ""}
                       {SLOT_NAMES[d.slot]} · comfort +{d.comfort}
                     </span>
                   </span>

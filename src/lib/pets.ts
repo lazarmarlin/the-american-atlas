@@ -410,3 +410,8 @@ export const befriendStray = createServerFn({ method: "POST" })
     const den = await denFor(sql, context.userId);
     return { ...den, pet: den.pets.find((p) => p.id === id)! };
   });
+
+/** The room's layout, for the chest's space (chest.ts). */
+export async function denForChest(sql: Sql, userId: string) {
+  return denFor(sql, userId);
+}
