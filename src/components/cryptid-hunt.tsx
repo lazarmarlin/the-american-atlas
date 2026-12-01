@@ -407,6 +407,8 @@ export function CryptidHunt({
       /* no storage: schedule anyway */
     }
     void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
+    // Today's share alerts, with your holdings as they are now.
+    void import("@/lib/exchange-store").then(({ loadPortfolio }) => loadPortfolio()).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(fix), huntStateOf]);
   useEffect(() => {

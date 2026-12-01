@@ -427,7 +427,7 @@ const SECTIONS: Section[] = [
         </p>
         <p>The sky matters too: a full moon brings out the hounds and beasts after dark, the big meteor showers bring glowing and winged things, and Friday the 13th brings more of everything.</p>
         <p>
-          The <b>daily heads-up</b> (switch it off in the Money tab) is one notification in the early evening when there's something worth knowing: the sky, the forecast and who likes it, cheap film, new posters.
+          <b>Share alerts</b> (in Money): a phone notification when a stock you own moves 2, 3 or 5% on the day (your pick; again at twice that), and at the close after a big day, so you don't have to keep the app open to day trade. The <b>daily heads-up</b> (switch it off in the Money tab) is one notification in the early evening when there's something worth knowing: the sky, the forecast and who likes it, cheap film, new posters.
         </p>
       </>
     ),
