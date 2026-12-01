@@ -15,7 +15,8 @@ import { GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
 import { KIT, type KitKind } from "@/lib/photo-market";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { seededRandom } from "@/lib/cryptids";
-import { petAlong } from "@/lib/hunt-kit";
+import { brandOfOne, kitQ, petAlong } from "@/lib/hunt-kit";
+import { brandById, survivesChance, worksChance, type BrandId } from "@/lib/brands";
 import { ravenX } from "@/lib/station";
 
 export type Mishap = { at: number; text: string };
@@ -129,10 +130,10 @@ function carried(): Item[] {
 }
 
 /** Gone, or (insured, and it was the weather) replaced: returns true if Sasquatch Mutual replaced it. */
-async function lose(item: string, why: string, weather = false): Promise<boolean> {
+async function lose(item: string, why: string, weather = false, brand: string | null = null): Promise<boolean> {
   try {
     const { breakItem } = await import("@/lib/bounty");
-    const w = await breakItem({ data: { item, why, weather } });
+    const w = await breakItem({ data: { item, why, weather, brand } });
     useWallet.getState().set(w);
     logMishap(w.replaced ? `${why} Sasquatch Mutual replaced it.` : why);
     return Boolean(w.replaced);
@@ -173,16 +174,28 @@ export async function fieldMishap(input: { lat: number; lon: number; spotKind: H
     return (await lose("kit:rain-cover", text, true)) ? `${text} Sasquatch Mutual replaced it.` : text;
   }
   const victim = pick(items, random);
-  if (WET.includes(weather) && kit.includes("rain-cover")) {
+  // Its brand: a tough one sometimes takes the hit and survives (brands.ts).
+  const kind = victim.item.split(":")[1]!;
+  const total = victim.item.startsWith("gear:") ? (useWallet.getState().wallet?.gear[kind] ?? 1) : 1;
+  const brandId = victim.item.startsWith("kit:") ? (Object.keys(useWallet.getState().wallet?.brands?.[kind] ?? {})[0] as BrandId | undefined) ?? null : brandOfOne(kind, total, random());
+  const brand = brandId ? brandById.get(brandId) : null;
+  // A rain cover keeps the wet off, if it's a good one (a cheap brand sometimes lets it in).
+  if (WET.includes(weather) && kit.includes("rain-cover") && random() < worksChance(kitQ("rain-cover"))) {
     const text = `Your rain cover kept your ${victim.name} dry. Good call.`;
     logMishap(text);
     return text;
   }
   const byWeather = weather in BY_WEATHER && random() < 0.75;
   const lines = byWeather ? BY_WEATHER[weather]! : [...(input.spotKind ? (BY_SPOT[input.spotKind] ?? []) : []), ...ANYWHERE];
-  const text = pick(lines, random)(victim.name);
+  const named = brand ? `${brand.name} ${victim.name}` : victim.name;
+  if (brand && random() < survivesChance(brand.wear)) {
+    const text = `Your ${named} took a tumble and survived. Built tough.`;
+    logMishap(text);
+    return text;
+  }
+  const text = pick(lines, random)(named);
   // The weather's doing: covered, if you're insured.
-  return (await lose(victim.item, text, byWeather)) ? `${text} Sasquatch Mutual replaced it.` : text;
+  return (await lose(victim.item, text, byWeather, brandId)) ? `${text} Sasquatch Mutual replaced it.` : text;
 }
 
 // --- Trail cams in the weather
@@ -215,7 +228,7 @@ export function camHour(camId: string, hour: number, kind: WeatherKind, mm: numb
 export async function checkCamsWeather(): Promise<string[]> {
   const { loadCams, breakCam, markCamChecked, camLive } = await import("@/lib/trail-cams");
   const state = await loadCams();
-  const housing = useWallet.getState().wallet?.kit.includes("cam-housing") ?? false;
+  const housingQ = kitQ("cam-housing");
   const out: string[] = [];
   for (const cam of state.cams) {
     if (!camLive(cam) || cam.broken) continue;
@@ -228,6 +241,8 @@ export async function checkCamsWeather(): Promise<string[]> {
     for (const [hour, kind, mm] of hours) {
       if (hour + 3_600_000 <= from || hour > Date.now()) continue;
       last = Math.max(last, Math.min(Date.now(), hour + 3_600_000));
+      // Housings do their job, mostly: a cheap brand sometimes lets the weather in.
+      const housing = housingQ > 0 && seededRandom(`${cam.id}|${hour}|housing`)() < worksChance(housingQ);
       const why = camHour(cam.id, hour, kind, mm, housing);
       if (why) {
         broke = { at: Math.max(cam.at, hour + Math.floor(seededRandom(`${cam.id}|${hour}|t`)() * 3_600_000)), why };

@@ -249,7 +249,7 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
       </div>
       {news.length ? <NewsTape news={news.slice(0, 4)} /> : null}
       <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Sector">
-        {(["all", "gear", "food", "film", "pets", "yours"] as const).map((s) => (
+        {(["all", "gear", "brands", "food", "film", "pets", "yours"] as const).map((s) => (
           <button key={s} type="button" role="tab" aria-selected={sector === s} onClick={() => setSector(s)} className={"h-8 shrink-0 rounded-full px-3 text-[13px] " + (sector === s ? "bg-ink font-medium text-bg" : "border border-line text-muted")}>
             {s === "all" ? "All" : s === "yours" ? `Yours${holdings.length + stocks.length ? ` · ${holdings.length + stocks.length}` : ""}` : SECTOR_NAMES[s]}
           </button>

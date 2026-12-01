@@ -56,8 +56,9 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
         <p className="flex min-w-0 items-center gap-1 text-[14px]">
           <span className="truncate font-semibold">{p.who.name}</span>
           <Badge kind={p.who.badge} />
-          <span className="truncate text-muted">@{p.who.handle} · {ago(p.at, now)}</span>
+          <span className="truncate text-muted">@{p.who.handle}{p.ad ? "" : ` · ${ago(p.at, now)}`}</span>
         </p>
+        {p.ad ? <p className="text-[11px] font-medium text-muted">Promoted</p> : null}
         <p className="mt-0.5 break-words text-[15px] leading-snug">
           <Text text={p.text} onSym={onSym} />
         </p>

@@ -30,6 +30,9 @@ import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
+import { brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import type { KitKind } from "@/lib/photo-market";
+import type { GearKind } from "@/lib/hunt-supplies";
 
 /** Fourteen days of film prices, as a little line. */
 function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?: string }) {
@@ -269,7 +272,22 @@ function Outfitters() {
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [shop, setShop] = useState<ShopId>("ridgeway");
   if (!wallet) return null;
+  async function buyBrand(item: string, brand: BrandId, name: string) {
+    if (busy) return;
+    setBusy(`${item}|${brand}`);
+    setNote(null);
+    try {
+      const { buyBranded } = await import("@/lib/bounty");
+      useWallet.getState().set(await buyBranded({ data: { item, brand, shop } }));
+      setNote(`Bought: ${name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That didn't go through.");
+    } finally {
+      setBusy(null);
+    }
+  }
   async function buy(item: string, name: string) {
     if (busy) return;
     setBusy(item);
@@ -298,10 +316,63 @@ function Outfitters() {
       </button>
     </li>
   );
+  const here = SHOPS.find((x) => x.id === shop)!;
+  const low = (n: string) => (/^[A-Z]{2}/.test(n) ? n : n[0]!.toLowerCase() + n.slice(1));
+  // One brand's shelf: what it makes, its price today, what you already have of it.
+  const shelf = (b: Brand) => {
+    const kinds = b.makes.filter((k) => (KIT_KINDS as string[]).includes(k) || (GEAR_KINDS as string[]).includes(k));
+    return (
+      <div key={b.id} data-brand={b.id} className="border-t border-line">
+        <div className="flex items-center gap-3 px-3 pt-3">
+          <Glyph name={`brand-${b.id}`} emoji={b.emoji} size={36} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">{b.name} <span className="font-mono text-xs text-faint">{b.sym}</span></span>
+            <span className="block text-xs text-muted italic">{b.tagline}</span>
+            <span className="block text-xs text-faint">{statWords(b)}</span>
+          </span>
+        </div>
+        <ul className="mt-1 divide-y divide-line">
+          {kinds.map((k) => {
+            const isKit = (KIT_KINDS as string[]).includes(k);
+            const item = isKit ? `kit:${k}` : `gear:${k}`;
+            const price = wallet.brandPrices?.[`${item}|${b.id}`];
+            if (!price) return null;
+            const mine = wallet.brands?.[k]?.[b.id] ?? 0;
+            const name = isKit ? KIT[k as KitKind].name : GEAR_NAMES[k as GearKind];
+            const emoji = isKit ? KIT[k as KitKind].emoji : GEAR_GLYPHS[k as GearKind];
+            const ownsKit = isKit && wallet.kit.includes(k as KitKind);
+            const have = isKit ? (mine ? "You have this one" : ownsKit ? "Swaps out the one you have" : null) : `In your bag: ${mine} ${b.name}, ${wallet.gear[k as GearKind] ?? 0} of ${wallet.gearCap} in all`;
+            const full = !isKit && (wallet.gear[k as GearKind] ?? 0) >= wallet.gearCap;
+            return (
+              <li key={item} className="flex items-center gap-3 px-3 py-2.5">
+                <Glyph name={k} emoji={emoji} size={28} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{b.name} {low(name)}</span>
+                  {have ? <span className="block text-xs text-faint">{have}</span> : null}
+                </span>
+                <button type="button" disabled={(isKit && mine > 0) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
+                  {isKit && mine ? "Owned" : money(price)}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  };
   return (
     <div className="rounded-card border border-line bg-surface">
-      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Outfitters</p>
-      <p className="px-3 text-xs text-muted">Prices change daily. Kit breaks now and then, more in bad weather.</p>
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Shops</p>
+      <div role="tablist" className="flex gap-1.5 overflow-x-auto px-3 pt-2">
+        {SHOPS.map((x) => (
+          <button key={x.id} type="button" role="tab" aria-selected={shop === x.id} onClick={() => setShop(x.id)} className={"shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold " + (shop === x.id ? "bg-accent text-white" : "border border-line text-muted")}>
+            {x.name}
+          </button>
+        ))}
+      </div>
+      <p className="px-3 pt-2 text-xs text-muted italic">{here.tagline}</p>
+      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more.</p>
+      {shop === "ridgeway" ? (
       <ul className="mt-1 divide-y divide-line">
         {KIT_KINDS.map((k) => {
           const owned = wallet.kit.includes(k);
@@ -317,9 +388,11 @@ function Outfitters() {
         })}
         {GEAR_KINDS.map((g) => {
           const have = wallet.gear[g] ?? 0;
-          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
+          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Plain bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
         })}
       </ul>
+      ) : null}
+      {here.brands.filter((id): id is BrandId => id !== "plain").map((id) => shelf(brandById.get(id)!))}
       {wallet.looks.length > 1 ? (
         <div className="border-t border-line px-3 py-3">
           <p className="text-sm">Your slab label</p>

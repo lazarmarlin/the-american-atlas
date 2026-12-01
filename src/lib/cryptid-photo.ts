@@ -4,7 +4,8 @@
  */
 import type { Creature } from "@/lib/cryptids";
 import { wornEffects } from "@/lib/hunt-charms";
-import { hasKit, knows, petAlong } from "@/lib/hunt-kit";
+import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
+import { SPOTLIGHT_X } from "@/lib/photo-market";
 import { catX, tortoiseMin } from "@/lib/station";
 import { MASTER_CLEAR_X } from "@/lib/research";
 import { clearMultiplier, type FilterId, type FrameId } from "@/lib/hunt-level";
@@ -118,7 +119,9 @@ export const TRIPOD_MIN = 0.8;
 export const shiftClarity = (c: number) => {
   // A box tortoise along (fed) keeps things unhurried too.
   const turtle = petAlong("tortoise") ? tortoiseMin(petAlong("tortoise")) : CLARITY_MIN;
-  return Math.min(CLARITY_MAX, Math.max(hasKit("tripod") ? TRIPOD_MIN : CLARITY_MIN, turtle, c * (0.8 + Math.random() * 0.45)));
+  // A tripod's brand sets how steady (a Squatchmaster more than a Wobbleton).
+  const tripod = kitQ("tripod") ? CLARITY_MIN + (TRIPOD_MIN - CLARITY_MIN) * kitQ("tripod") : CLARITY_MIN;
+  return Math.min(CLARITY_MAX, Math.max(tripod, turtle, c * (0.8 + Math.random() * 0.45)));
 };
 /** A barn cat along (fed): better odds after dark (the phone's clock). */
 function nightEyes() {
@@ -126,13 +129,19 @@ function nightEyes() {
   const s = petAlong("cat");
   return s && (h >= 20 || h < 6) ? catX(s) : 1;
 }
+/** A spotlight (kit) after dark: better odds, more from a better brand. */
+function spotlight() {
+  const h = new Date().getHours();
+  const q = kitQ("spotlight");
+  return q && (h >= 20 || h < 6) ? SPOTLIGHT_X(q) : 1;
+}
 /** A telephoto lens (kit): a better chance at a clear one. */
 export const TELEPHOTO_BOOST = 1.3;
 /** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
 export function rollOdds(creature: Creature, lens = false, clarity = 1) {
   // Higher levels: a little likelier.
   // Keen eyes (a charm): likelier still.
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * (hasKit("telephoto") ? TELEPHOTO_BOOST : 1) * nightEyes() * clearMultiplier() * (1 + wornEffects().keen) * (knows("master") ? MASTER_CLEAR_X : 1));
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * (kitQ("telephoto") ? 1 + (TELEPHOTO_BOOST - 1) * kitQ("telephoto") : 1) * spotlight() * nightEyes() * clearMultiplier() * (1 + wornEffects().keen) * (knows("master") ? MASTER_CLEAR_X : 1));
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }

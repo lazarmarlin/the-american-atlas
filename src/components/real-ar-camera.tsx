@@ -9,7 +9,8 @@
  * and a clear one only on the hidden dice roll.
  */
 import { takeShot, useWallet } from "@/lib/hunt-wallet";
-import { hasKit, petAlong } from "@/lib/hunt-kit";
+import { hasKit, kitQ, petAlong } from "@/lib/hunt-kit";
+import { GHILLIE_SHOTS } from "@/lib/photo-market";
 import { possumShots } from "@/lib/station";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -75,7 +76,8 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
   const [backedOff, setBackedOff] = useState(0);
   const [lost, setLost] = useState<string | null>(null);
   // An opossum along (fed): one more shot.
-  const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")));
+  // A ghillie suit (kit) buys a shot or two more.
+  const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")) + (kitQ("ghillie-suit") ? GHILLIE_SHOTS(kitQ("ghillie-suit")) : 0));
   const film = useWallet((st) => st.wallet?.film ?? null);
   const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);

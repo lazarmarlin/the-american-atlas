@@ -23,7 +23,13 @@ async function openSql() {
 
 export const DAILY_REPLIES = 50;
 const MODEL = "claude-haiku-5-5";
-const POSTS_A_DAY = 24;
+/** A day's AI posts: three batches (morning, afternoon, evening) of POSTS_A_BATCH. */
+const POSTS_A_BATCH = 24;
+const PARTS: [string, number, number][] = [
+  ["morning", 360, 720],
+  ["afternoon", 720, 1020],
+  ["evening and late night", 1020, 1380],
+];
 const MAX_TEXT = 400;
 const ms = (v: unknown) => (v == null ? 0 : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
 const marketDayOf = (at: number) => Math.floor((at - 5 * 3_600_000) / 86_400_000);
@@ -127,20 +133,25 @@ export const dailyPosts = createServerFn({ method: "GET" })
     if (!mine[0]) return [];
     const list = await accounts();
     const roster = list.map((a) => `@${a.handle} (${a.name}): ${a.bio}`).join("\n");
-    const out = jsonArray<{ handle?: string; text?: string; minute?: number }>(
-      await ask(
-        `${RULES}\nYou write a day's worth of Critter posts, each from one of these accounts, in its voice:\n${roster}`,
-        `Today's news in the game:\n${await today(now)}\n\nWrite ${POSTS_A_DAY} posts spread across the day. Mix sightings, skeptics, small-town gossip, gear and bait talk, and a few market posts from the analysts (DougPemberton, MFenwickBureau, QuantSquatch, TinaOnFood) using only the numbers above. At most two from BucksWildChip, who is loudly certain and usually wrong. Answer with only a JSON array of objects: {"handle": "...", "text": "...", "minute": minutes after midnight Eastern, 360 to 1380}.`,
-        4000,
+    const news = await today(now);
+    // Three batches at once (one per part of the day): about one post every 15 minutes.
+    const batches = await Promise.all(
+      PARTS.map(([part, from, to]) =>
+        ask(
+          `${RULES}\nYou write Critter posts, each from one of these accounts, in its voice:\n${roster}`,
+          `Today's news in the game:\n${news}\n\nWrite ${POSTS_A_BATCH} posts for the ${part}. Mix sightings, skeptics, small-town gossip, gear and bait talk, and a few market posts from the analysts (DougPemberton, MFenwickBureau, QuantSquatch, TinaOnFood) using only the numbers above. At most one from BucksWildChip, who is loudly certain and usually wrong. Answer with only a JSON array of objects: {"handle": "...", "text": "...", "minute": minutes after midnight Eastern, ${from} to ${to}}.`,
+          4000,
+        ).then((t) => jsonArray<{ handle?: string; text?: string; minute?: number }>(t).map((p) => ({ ...p, from, to }))),
       ),
     );
+    const out = batches.flat();
     const dayStart = day * 86_400_000 + 5 * 3_600_000;
     let n = 0;
     for (const p of out) {
       const who = list.find((a) => a.handle.toLowerCase() === clean(p.handle, 40).replace(/^@/, "").toLowerCase());
       const text = clean(p.text, 280);
       if (!who || !text) continue;
-      const minute = Math.max(0, Math.min(1439, Math.round(Number(p.minute) || 360 + n * 40)));
+      const minute = Math.max(p.from, Math.min(p.to, Math.round(Number(p.minute) || p.from + (n % POSTS_A_BATCH) * 15)));
       await sql`insert into critter_ai_posts (id, day, at, handle, text) values (${`ai-${day}-${n}`}, ${day}, ${new Date(dayStart + minute * 60_000).toISOString()}, ${who.handle}, ${text}) on conflict do nothing`;
       n++;
     }

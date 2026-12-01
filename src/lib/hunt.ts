@@ -389,12 +389,19 @@ const specItem = (special: string) => `spec:${special}`;
 async function spendGear(sql: Sql, userId: string, creature: Creature): Promise<GearKind[]> {
   const need = gearFor(creature);
   const used: GearKind[] = [];
+  const { brandById, lastsChance } = await import("@/lib/brands");
   for (const kind of need) {
+    // The best brand you carry of it goes first, and a good one might not get used up at all.
+    const labels = await sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and item like ${`brand:${kind}:%`} and n > 0`;
+    const best = labels.map((l) => brandById.get(l.item.split(":")[2] as never)).filter(Boolean).sort((a, b) => b!.quality - a!.quality)[0];
+    const have = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = ${gearItem(kind)} and n > 0`;
+    if (have[0] && best && Math.random() < lastsChance(best.quality)) continue;
     const rows = await sql`update cryptid_bag set n = n - 1 where user_id = ${userId} and item = ${gearItem(kind)} and n > 0 returning n`;
     if (!rows[0]) {
       await giveBackGear(sql, userId, used);
       throw new Error(`You'll need ${gearWords(need)} to get a look at it.`);
     }
+    if (best) await (await import("@/lib/bounty")).dropLabel(sql, userId, kind, best.id);
     used.push(kind);
   }
   return used;
@@ -590,6 +597,12 @@ export const pickUp = createServerFn({ method: "POST" })
         insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, ${twice ? 2 : 1})
         on conflict (user_id, item) do update set n = least(cryptid_bag.n + ${twice ? 2 : 1}, ${cap})
       `;
+      // Gear from a place comes in the brand that place stocks (brands.ts placeBrand).
+      if (item.startsWith("gear:")) {
+        const { placeBrand } = await import("@/lib/brands");
+        const brand = placeBrand(sup[0], item.slice(5) as never);
+        if (brand) await (await import("@/lib/bounty")).addLabel(sql, context.userId, item.slice(5), brand, false);
+      }
     }
     return { items: fits.map((f) => f[0]), bag: await bagFor(sql, context.userId) };
   });
@@ -627,11 +640,14 @@ export const cookBait = createServerFn({ method: "POST" })
     // A pygmy goat along (fed): it all cooks faster.
     const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
     const goat = (await import("@/lib/station")).goatX((await import("@/lib/station")).boostOf(pet, "goat"));
+    // A bait cooler (kit): faster still, more so from a better brand.
+    const coolerQ = await (await import("@/lib/bounty")).kitQuality(sql, context.userId, "bait-cooler").catch(() => 0);
+    const cooler = coolerQ ? (await import("@/lib/photo-market")).COOLER_X(coolerQ) : 1;
     // The Kitchen set out in your room: 15% faster.
     const kitchen = (await (await import("@/lib/pets")).roomSets(sql, context.userId).catch((): string[] => [])).includes("kitchen") ? 0.85 : 1;
     // BAIT shareholders cook a little faster.
     const bait = (await import("@/lib/exchange")).cookX(await (await import("@/lib/stocks")).sharesOf(sql, context.userId));
-    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose) * goat * kitchen * bait);
+    const ms = Math.round(COOK_MS * (1 - perksFor((await userLevel(sql, context.userId)).level).craftCut) * (1 - effectsOf(await wornKinds(sql, context.userId)).nose) * goat * kitchen * bait * cooler);
     await sql`insert into cryptid_cooking (id, user_id, food, ms) values (${`ck-${crypto.randomUUID()}`}, ${context.userId}, ${data.food}, ${ms})`;
     return bagFor(sql, context.userId);
   });
@@ -1248,10 +1264,13 @@ export const recordNight = createServerFn({ method: "POST" })
       const near = spawnsFor(spots.filter((s) => feetBetween(s[3], s[4], spot[3], spot[4]) < 2640), win, huntStateOf, undefined, data.preview, hunter.level, () => sky).filter((s) => !s.creature.sacred);
       kind = near.length ? near[Math.floor(Math.random() * near.length)]!.creature.id : null;
     }
+    // A better mic (its brand) records clearer: the quality roll goes further.
+    const micQ = await (await import("@/lib/bounty")).kitQuality(sql, context.userId, "mic").catch(() => 1);
+    const micQuality = Math.min(100, Math.max(1, Math.round((1 + Math.floor(Math.random() * 100)) * (micQ || 1))));
     const id = `nr-${crypto.randomUUID()}`;
     const rows = await sql<{ id: string }>`
       insert into hunt_recordings (id, user_id, kind, quality, spot_id, spot_name, win)
-      values (${id}, ${context.userId}, ${kind}, ${1 + Math.floor(Math.random() * 100)}, ${spot[0]}, ${spot[2]}, ${win})
+      values (${id}, ${context.userId}, ${kind}, ${micQuality}, ${spot[0]}, ${spot[2]}, ${win})
       on conflict (user_id, spot_id, win) do nothing returning id
     `;
     if (!rows[0]) throw new Error("You've recorded here already. Try another spot, or later.");
