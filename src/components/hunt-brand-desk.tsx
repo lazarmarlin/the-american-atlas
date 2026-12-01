@@ -67,7 +67,7 @@ export function BrandDesk() {
       {/* Sponsor */}
       <div className="rounded-card border border-line bg-surface p-3" data-section="sponsor">
         <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
-          <Glyph name="sponsor-contract" emoji="🤝" size={22} /> Sponsors
+          <Glyph name="sponsor-contract" emoji="🤝" size={30} /> Sponsors
         </p>
         {desk.ended ? (
           <p className="mt-2 rounded-lg bg-elevated px-2 py-1.5 text-sm">
@@ -115,7 +115,7 @@ export function BrandDesk() {
       {desk.recall ? (
         <div className="rounded-card border border-[#e2553f] bg-surface p-3" data-section="recall">
           <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#e2553f] uppercase">
-            <Glyph name="recall-notice" emoji="⚠️" size={22} /> Recall
+            <Glyph name="recall-notice" emoji="⚠️" size={30} /> Recall
           </p>
           <p className="mt-1 text-sm">
             <b>{brandById.get(desk.recall.brand)!.name}</b> is recalling its gear: {desk.recall.why}. Send yours back this week for a full refund.
@@ -138,7 +138,7 @@ export function BrandDesk() {
       {/* Weekend drop */}
       <div className="rounded-card border border-line bg-surface p-3" data-section="drop">
         <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
-          <Glyph name="drop-box" emoji="📦" size={22} /> Weekend drop
+          <Glyph name="drop-box" emoji="📦" size={30} /> Weekend drop
         </p>
         {desk.drop ? (
           <div className="mt-2 flex items-center gap-3">
@@ -173,7 +173,7 @@ export function BrandDesk() {
       {/* Dividends */}
       <div className="rounded-card border border-line bg-surface p-3" data-section="dividends">
         <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
-          <Glyph name="dividend-check" emoji="💵" size={22} /> Earnings and dividends
+          <Glyph name="dividend-check" emoji="💵" size={30} /> Earnings and dividends
         </p>
         <p className="mt-1 text-sm text-muted">
           {reporting ? `This week: $${reporting.brand.sym} (${reporting.brand.name}) reports ${dayName(reporting.day)} at 10 AM. ` : "No earnings this week. "}
@@ -186,7 +186,7 @@ export function BrandDesk() {
       {desk.broken.length || desk.spares.length ? (
         <div className="rounded-card border border-line bg-surface p-3" data-section="bench">
           <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
-            <Glyph name="repair-bench" emoji="🔧" size={22} /> Repair bench and spares
+            <Glyph name="repair-bench" emoji="🔧" size={30} /> Repair bench and spares
           </p>
           <ul className="mt-1 divide-y divide-line">
             {desk.broken.map((b, i) => (
@@ -274,7 +274,7 @@ function ReviewBox({ left, spares, onDesk }: { left: number; spares: { kind: Equ
   return (
     <div className="rounded-card border border-line bg-surface p-3" data-section="review">
       <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
-        <Glyph name="review-stars" emoji="⭐" size={22} /> Review your gear
+        <Glyph name="review-stars" emoji="⭐" size={30} /> Review your gear
       </p>
       <p className="mt-1 text-xs text-muted">Post it on Critter. People will have opinions, and a good review (or a bad one) moves the brand's stock a little. {left} left today.</p>
       <select aria-label="Gear to review" value={pick} onChange={(e) => setPick(e.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line bg-surface px-2 text-sm">
