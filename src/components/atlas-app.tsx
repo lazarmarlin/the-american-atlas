@@ -3307,7 +3307,8 @@ function AtlasShell() {
           <>
         {/* A friend's live trail: it shrinks after a few seconds, and a tap shows it in full again.
             (The next new county isn't a chip any more: it took too much room. Drive mode still shows it.) */}
-        {friendLive || friendLines.length ? (
+        {/* Not over the hunt: it has its own card at the bottom and needs the map. */}
+        {(friendLive || friendLines.length) && !hunting ? (
           <div className="flex max-w-full items-center gap-1.5">
             {friendLive || friendLines.length ? (
               <button

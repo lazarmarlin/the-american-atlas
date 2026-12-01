@@ -530,9 +530,13 @@ export const sellPhoto = createServerFn({ method: "POST" })
       const w = await walletRow(sql, context.userId);
       return { amount: 0, to: who, cash: w.cash, caught: true };
     };
-    // An honest sale: a little credibility back.
+    // An honest sale: a little credibility back. A parrot along (fed) repeats your story: twice as
+    // much, and even a hoax that got past the buyer earns some.
+    const along = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
+    const parrot = (await import("@/lib/station")).parrotCred(along.species === "parrot" ? along.strength : 0);
     const honest = async () => {
-      if (!offers.hoax) await sql`update hunt_wallet set cred = least(100, cred + 1) where user_id = ${context.userId}`;
+      const gain = offers.hoax ? parrot.hoax : parrot.honest;
+      if (gain) await sql`update hunt_wallet set cred = least(100, cred + ${gain}) where user_id = ${context.userId}`;
     };
     if (data.to === "bounty") {
       const poster = offers.bounties.find((b) => b.id === data.bounty);
@@ -1703,3 +1707,25 @@ export const sellCrafted = createServerFn({ method: "POST" })
 export async function guardTrade(sql: Sql, userId: string) {
   await guard(sql, userId, "trade");
 }
+
+/** Hoaxes you've sold in the last couple of hours that nobody caught (Critter argues about them). */
+export const myHoaxBuzz = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    const rows = await sql<{ specimen_id: string; kind: string; sold_at: unknown; sold_to: string | null }>`
+      select specimen_id, kind, sold_at, sold_to from cryptid_photos
+      where user_id = ${context.userId} and hoax and not exposed and sold_for > 0 and sold_at > now() - interval '2 hours'
+      order by sold_at desc limit 3
+    `;
+    return rows.map((r) => ({ id: r.specimen_id, kind: r.kind, at: ms(r.sold_at) ?? 0, to: r.sold_to ?? "" }));
+  });
+
+/** Your latest staged photo (your parrot won't stop repeating it). */
+export const myLastHoax = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    const rows = await sql<{ kind: string }>`select kind from cryptid_photos where user_id = ${context.userId} and hoax order by filed_at desc limit 1`;
+    return rows[0]?.kind ?? null;
+  });

@@ -602,3 +602,9 @@ html.real-ar body > *:not(.real-ar-layer) {
     transform: translateY(-4px);
   }
 }
+
+/* A parrot flying around the room (hunt-room.tsx). */
+@keyframes parrot-bob {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -6px; }
+}

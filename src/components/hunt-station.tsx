@@ -255,6 +255,16 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
     void loadWallet();
   }, []);
   const pets = den?.pets ?? [];
+  // A parrot repeats your latest hoax.
+  const parrot = pets.some((p) => p.species === "parrot");
+  const [hoax, setHoax] = useState<string | null>(null);
+  useEffect(() => {
+    if (!parrot) return;
+    void import("@/lib/bounty")
+      .then(({ myLastHoax }) => myLastHoax())
+      .then(async (kind) => setHoax(kind ? ((await import("@/lib/cryptids")).creatureById.get(kind)?.name ?? null) : null))
+      .catch(() => {});
+  }, [parrot]);
   return (
     <section className="mt-4 grid gap-3">
       <StationView friendId="" />
@@ -275,6 +285,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       </p>
       {den ? (
         <IsoRoom
+          squawk={hoax}
           onPet={(p) => setPetOpen(p.id)}
           onChest={(id) => setChestOpen(id)}
           finish={den.finish}

@@ -2,10 +2,11 @@
  * Critter (Basecamp → Money → Critter): the hunt's social feed. Sightings from across the country,
  * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BadgeCheck, Heart, MessageCircle, Repeat2, Tv } from "lucide-react";
 import { Glyph } from "@/components/glyph";
-import { ago, chipResult, feed, type Post } from "@/lib/critter";
+import { ago, chipResult, DEBATE_MIN, feed, hoaxDebate, type Post } from "@/lib/critter";
+import { useDen } from "@/lib/hunt-den";
 import { tickerBySym } from "@/lib/exchange";
 import { TickerSheet, useHoldings, useNow } from "@/components/hunt-exchange";
 import type { HuntBag } from "@/lib/hunt";
@@ -56,6 +57,9 @@ function PostRow({ p, now, onSym }: { p: Post; now: number; onSym: (sym: string)
         <p className="mt-0.5 break-words text-[15px] leading-snug">
           <Text text={p.text} onSym={onSym} />
         </p>
+        {p.debate ? (
+          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium " + (p.debate === "real" ? "bg-[#4caf6e]/15 text-[#4caf6e]" : "bg-[#e2553f]/15 text-[#e2553f]")}>{p.debate === "real" ? "Team real" : "Team fake"} · the photo you sold</p>
+        ) : null}
         {result ? (
           <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium " + (result === "wrong" ? "bg-[#e2553f]/15 text-[#e2553f]" : "bg-[#4caf6e]/15 text-[#4caf6e]")}>
             {result === "wrong" ? `Readers added context: $${p.sym} went ${p.call === "up" ? "down" : "up"}.` : "Readers added context: he was right. Huh."}
@@ -82,7 +86,23 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("all");
   const [sym, setSym] = useState<string | null>(null);
   const holdings = useHoldings(bag, now);
-  const posts = feed(now).filter((p) => filter === "all" || p.kind === filter);
+  // Your hoaxes, argued over (and your parrot's two cents).
+  const [buzz, setBuzz] = useState<{ id: string; kind: string; at: number }[]>([]);
+  const tick = Math.floor(now / 120_000);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/bounty")
+      .then(({ myHoaxBuzz }) => myHoaxBuzz())
+      .then((r) => live && setBuzz(r.filter((b) => now - b.at < (DEBATE_MIN + 5) * 60_000)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+  const parrot = useDen((s) => s.den?.pets.find((p) => p.species === "parrot" && !p.listed)?.name ?? null);
+  const debate = hoaxDebate(buzz, now, parrot);
+  const posts = [...debate, ...feed(now)].sort((a, b) => b.at - a.at).filter((p) => filter === "all" || p.kind === filter);
   return (
     <section className="mt-4 min-w-0" aria-label="Critter">
       <div className="flex items-center gap-2">
