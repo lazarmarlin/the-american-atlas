@@ -361,6 +361,41 @@ export const BREEDS: Partial<Record<Species, Breed[]>> = {
   ],
 };
 
+/**
+ * Breeds have their own talent on top of their kind's boost: a share of another pet's boost (a
+ * German shepherd guards your gear like a raven, a Siamese hears like an owl), or more of their
+ * own kind's (a bloodhound's nose). Fed and along, same as any boost.
+ */
+export const BREED_PERK: Record<string, { like: Species; share: number; perk: string }> = {
+  bloodhound: { like: "hound", share: 0.5, perk: "The best nose there is: finds specimen jars even more often." },
+  beagle: { like: "bat", share: 0.6, perk: "Nose to the ground: picks up tracks from farther away." },
+  coonhound: { like: "owl", share: 0.6, perk: "Bays at the moon: your night recordings pick up more." },
+  shepherd: { like: "raven", share: 0.6, perk: "On guard: your gear breaks less." },
+  retriever: { like: "pig", share: 0.7, perk: "Fetches: pickups at places to eat sometimes give a second helping." },
+  collie: { like: "goat", share: 0.6, perk: "Keeps everything moving: bait cooks faster." },
+  husky: { like: "tortoise", share: 0.6, perk: "Patient in the cold: the moment for a clear shot never gets as bad." },
+  corgi: { like: "ferret", share: 0.6, perk: "Irresistible: buyers pay you a little more." },
+  dachshund: { like: "possum", share: 1, perk: "Low and stubborn: one more shot before a creature bolts." },
+  chihuahua: { like: "skunk", share: 0.6, perk: "Nobody argues with it: your hoaxes get caught less." },
+  "barn-cat": { like: "cat", share: 0.5, perk: "Born mouser: even more clear photos after dark." },
+  "black-cat": { like: "jackalope", share: 0.5, perk: "Bad luck for the shopkeeper: film and the outfitters cost you less." },
+  "orange-tabby": { like: "raccoon", share: 0.6, perk: "Light paws: now and then a shot doesn't use film." },
+  calico: { like: "hound", share: 0.4, perk: "Brings you presents: finds specimen jars more often." },
+  tuxedo: { like: "ferret", share: 0.6, perk: "Dressed for business: buyers pay you a little more." },
+  siamese: { like: "owl", share: 0.6, perk: "Never stops talking back: your night recordings pick up more." },
+  "maine-coon": { like: "raven", share: 0.6, perk: "Weatherproof coat: your gear breaks less, rain or snow." },
+  sphynx: { like: "bat", share: 0.6, perk: "Stares at things you can't see: picks up tracks from farther away." },
+};
+
+/** How strong a kind of boost is from the pet along: its own kind's, plus its breed's talent. */
+export function boostOf(pet: { species: string | null; breed?: string | null; strength: number } | null | undefined, kind: Species): number {
+  if (!pet?.species || !pet.strength) return 0;
+  let s = pet.species === kind ? pet.strength : 0;
+  const talent = pet.breed ? BREED_PERK[breedOf(pet.species as Species, pet.breed)?.id ?? ""] : undefined;
+  if (talent?.like === kind) s += pet.strength * talent.share;
+  return s;
+}
+
 /** A pet's breed (dogs and cats), or null. */
 export const breedOf = (species: Species, breed: string | null | undefined) => BREEDS[species]?.find((b) => b.id === breed) ?? BREEDS[species]?.[0] ?? null;
 /** What a pet's picture is called (public/hunt-glyphs/<name>.webp): its breed's, else its kind's. */

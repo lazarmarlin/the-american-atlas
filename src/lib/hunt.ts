@@ -584,7 +584,7 @@ export const pickUp = createServerFn({ method: "POST" })
     const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
     // Food stock shareholders: sometimes a second helping of that food, too.
     const helping = isIngredient(sup[1]) ? (await import("@/lib/exchange")).helpingChance(await (await import("@/lib/stocks")).sharesOf(sql, context.userId), sup[1]) : 0;
-    const twice = isIngredient(sup[1]) && ((pet.species === "pig" && Math.random() < (await import("@/lib/station")).pigChance(pet.strength)) || Math.random() < helping);
+    const twice = isIngredient(sup[1]) && (Math.random() < (await import("@/lib/station")).pigChance((await import("@/lib/station")).boostOf(pet, "pig")) || Math.random() < helping);
     for (const [item, cap] of fits) {
       await sql`
         insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${item}, ${twice ? 2 : 1})
@@ -626,7 +626,7 @@ export const cookBait = createServerFn({ method: "POST" })
     // Quicker at higher levels.
     // A pygmy goat along (fed): it all cooks faster.
     const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
-    const goat = pet.species === "goat" ? (await import("@/lib/station")).goatX(pet.strength) : 1;
+    const goat = (await import("@/lib/station")).goatX((await import("@/lib/station")).boostOf(pet, "goat"));
     // The Kitchen set out in your room: 15% faster.
     const kitchen = (await (await import("@/lib/pets")).roomSets(sql, context.userId).catch((): string[] => [])).includes("kitchen") ? 0.85 : 1;
     // BAIT shareholders cook a little faster.
@@ -956,7 +956,7 @@ async function afterCatch(sql: Sql, userId: string, creature: Creature, specimen
   }
   // A bloodhound along (fed): jars turn up more often.
   const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
-  const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
+  const nose = (await import("@/lib/station")).houndX((await import("@/lib/station")).boostOf(pet, "hound"));
   const jar = !creature.sacred && Math.random() < FIND_ON_CATCH[creature.tier] * (1 + fx.lucky) * nose;
   if (jar) await addRelic(sql, userId, creature.id);
   // Your pet along (fed) earns XP: the catch, a legendary, a group hunt, a jar.
@@ -1085,7 +1085,7 @@ export const searchTraces = createServerFn({ method: "POST" })
     if (!fresh[0]) throw new Error("You've already searched here. Try again later.");
     const fx = effectsOf(await wornKinds(sql, context.userId));
     const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
-    const nose = pet.species === "hound" ? (await import("@/lib/station")).houndX(pet.strength) : 1;
+    const nose = (await import("@/lib/station")).houndX((await import("@/lib/station")).boostOf(pet, "hound"));
     const chance = (data.reason === "bolt" ? FIND_ON_BOLT : FIND_ON_SEARCH) * (1 + fx.lucky) * nose;
     if (Math.random() < chance) {
       await addRelic(sql, context.userId, creature.id);
@@ -1243,7 +1243,7 @@ export const recordNight = createServerFn({ method: "POST" })
     const pet = await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 }));
     // The Night Watch set out in your room: something nearby, more often.
     const watch = (await (await import("@/lib/pets")).roomSets(sql, context.userId).catch((): string[] => [])).includes("night") ? 0.15 : 0;
-    const farther = Math.min(0.9, (pet.species === "owl" ? (await import("@/lib/station")).owlChance(pet.strength) : 0.3) + watch);
+    const farther = Math.min(0.9, ((await import("@/lib/station")).owlChance((await import("@/lib/station")).boostOf(pet, "owl"))) + watch);
     if (!kind && Math.random() < farther) {
       const near = spawnsFor(spots.filter((s) => feetBetween(s[3], s[4], spot[3], spot[4]) < 2640), win, huntStateOf, undefined, data.preview, hunter.level, () => sky).filter((s) => !s.creature.sacred);
       kind = near.length ? near[Math.floor(Math.random() * near.length)]!.creature.id : null;

@@ -15,7 +15,7 @@ import { BATTERY_MS, BUILD_MS, CAM_FEET } from "@/lib/trail-cams";
 import { LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_MAX_MPH } from "@/lib/hunt-gadgets";
 import { useBackClose } from "@/lib/sheet-back";
 import { ROLL, START_ROLLS } from "@/lib/photo-market";
-import { PETS, SPECIES } from "@/lib/station";
+import { BREED_PERK, BREEDS, PETS, SPECIES } from "@/lib/station";
 
 const PAPER = "#f3ead6";
 const INK = "#2a241c";
@@ -473,6 +473,16 @@ const SECTIONS: Section[] = [
               <b>{PETS[k].name}:</b> {PETS[k].boost}
             </li>
           ))}
+        </ul>
+        <p>
+          <b>Breeds.</b> Every dog and cat breed has a talent of its own on top of its kind's boost:
+        </p>
+        <ul className="grid gap-1 pl-4">
+          {(["hound", "cat"] as const).flatMap((k) => (BREEDS[k] ?? []).map((b) => (BREED_PERK[b.id] ? (
+            <li key={b.id} className="list-disc">
+              <b>{b.name}:</b> {BREED_PERK[b.id]!.perk}
+            </li>
+          ) : null)))}
         </ul>
         <p>
           <b>Levels.</b> The pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. A hungry pet's boost is off, and so is one that's listed for sale.

@@ -21,6 +21,8 @@ import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { money, STATIONS } from "@/lib/photo-market";
 import {
   ACCESSORIES,
+  BREED_PERK,
+  BREEDS,
   COATS,
   DECOR,
   decorById,
@@ -206,6 +208,7 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
             <div className="h-full bg-accent" style={{ width: `${lv >= PET_MAX_LEVEL ? 100 : Math.round(((pet.xp - from) / (to - from)) * 100)}%` }} />
           </div>
           <p className="mt-1 text-sm">{kind.boost}</p>
+          {BREED_PERK[breedOf(pet.species, pet.breed)?.id ?? ""] && BREEDS[pet.species] ? <p className="mt-0.5 text-sm text-accent">{petLabel(pet.species, pet.breed)}: {BREED_PERK[breedOf(pet.species, pet.breed)!.id]!.perk}</p> : null}
           <p className={"mt-1 text-xs " + (s ? "text-accent" : "text-muted")}>{s ? `Fed: boost on ×${s.toFixed(2)} for ${hungryIn} more ${hungryIn === 1 ? "hour" : "hours"}` : "Hungry: no boost until it's fed"}</p>
         </div>
       </div>
