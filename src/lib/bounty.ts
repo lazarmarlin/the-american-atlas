@@ -68,6 +68,8 @@ const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() :
 
 export type Wallet = {
   cash: number;
+  /** Pennies on top of `cash` (from trading shares, which goes to the cent). */
+  cents?: number;
   /** Shots of film left. */
   film: number;
   filmBuy: number;
@@ -163,12 +165,12 @@ async function walletRow(sql: Sql, userId: string) {
     insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, ${START_ROLLS * ROLL})
     on conflict (user_id) do nothing
   `;
-  const rows = await sql<{ cash: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number; station: string | null }>`
-    select cash, film, coupon_at, slab_look, cred, station from hunt_wallet where user_id = ${userId}
+  const rows = await sql<{ cash: number; cents: number; film: number; coupon_at: unknown; slab_look: string | null; cred: number; station: string | null }>`
+    select cash, cents, film, coupon_at, slab_look, cred, station from hunt_wallet where user_id = ${userId}
   `;
   const st = rows[0]?.station;
   const look = rows[0]?.slab_look;
-  return { cash: Number(rows[0]?.cash ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50), station: (st && st in STATIONS ? st : "tent") as StationLook };
+  return { cash: Number(rows[0]?.cash ?? 0), cents: Number(rows[0]?.cents ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50), station: (st && st in STATIONS ? st : "tent") as StationLook };
 }
 
 async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
@@ -213,6 +215,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     gearCap: cap,
     prices,
     cash: w.cash,
+    cents: w.cents,
     film: w.film,
     filmBuy: cheap(filmPrice(day)),
     filmSell: filmBuyback(day),
