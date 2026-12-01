@@ -17,9 +17,12 @@ import type { GearKind } from "@/lib/hunt-supplies";
 import type { KitKind } from "@/lib/photo-market";
 
 export type EquipKind = KitKind | GearKind;
-export type BrandId =
+export type StockBrandId =
   | "squatchmaster" | "blurrytech" | "wobbleton" | "probably" | "nightowl" | "pete"
   | "grainy" | "abominable" | "hoaxmart" | "spooky" | "cheapskate" | "rumor";
+/** Not on the Exchange: the knockoff, and the weekend collabs (limited drops). */
+export type ExtraBrandId = "squatchmastr" | "frontpage" | "nightwatch" | "dryspell" | "steadyfoot";
+export type BrandId = StockBrandId | ExtraBrandId;
 
 export type Brand = {
   id: BrandId;
@@ -33,6 +36,10 @@ export type Brand = {
   color: string;
   emoji: string;
   makes: EquipKind[];
+  /** A knockoff of this brand: it passes for it until it breaks. */
+  fakeOf?: StockBrandId;
+  /** A weekend collab of these two brands (limited drop, one each). */
+  collab?: [StockBrandId, StockBrandId];
 };
 
 export const BRANDS: Brand[] = [
@@ -49,7 +56,19 @@ export const BRANDS: Brand[] = [
   { id: "cheapskate", name: "Cheapskate Outdoors", sym: "SKAT", tagline: "Why pay more? (Please don't answer that.)", quality: 0.75, wear: 1.25, price: 0.5, color: "#e2553f", emoji: "🪙", makes: ["binoculars", "plaster-kit", "newspaper", "tripod", "rain-cover", "costume", "bait-cooler"] },
   { id: "rumor", name: "The Weekly Rumor", sym: "RUMR", tagline: "All the news that's fit to whisper.", quality: 1.2, wear: 1, price: 1.3, color: "#c4b48a", emoji: "🗞️", makes: ["newspaper"] },
 ];
-export const brandById = new Map(BRANDS.map((b) => [b.id, b]));
+/** The knockoff (sold at Cheapskate and handed out at a few places) and the weekend collabs. */
+export const KNOCKOFF: Brand = { id: "squatchmastr", name: "Squatchmastr", sym: "", tagline: "For when you absolutely, positivly have to photograph a legend.", quality: 0.75, wear: 1.3, price: 0.55, color: "#b8963e", emoji: "🦶", makes: ["binoculars", "night-vision", "thermal", "tripod", "telephoto", "spotlight", "emf-meter"], fakeOf: "squatchmaster" };
+export const COLLABS: Brand[] = [
+  { id: "frontpage", name: "Hoaxmart × Weekly Rumor", sym: "", tagline: "The Front Page costume. Comes with its own headline.", quality: 1.6, wear: 0.8, price: 2.4, color: "#8a3b2e", emoji: "📰", makes: ["costume"], collab: ["hoaxmart", "rumor"] },
+  { id: "nightwatch", name: "Night Owl × Squatchmaster", sym: "", tagline: "The Night Watch spotlight. Brighter than your future.", quality: 1.6, wear: 0.6, price: 2.4, color: "#5a4a8a", emoji: "🔦", makes: ["spotlight"], collab: ["nightowl", "squatchmaster"] },
+  { id: "dryspell", name: "Pete's × Probably Waterproof", sym: "", tagline: "The Dry Spell bait cooler. Definitely waterproof. Pete checked.", quality: 1.6, wear: 0.5, price: 2.2, color: "#3d7ab5", emoji: "🧊", makes: ["bait-cooler"], collab: ["pete", "probably"] },
+  { id: "steadyfoot", name: "Wobbleton × Squatchmaster", sym: "", tagline: "The Steadyfoot tripod. Finally, a Wobbleton that doesn't.", quality: 1.6, wear: 0.6, price: 2.3, color: "#8a6a4a", emoji: "🎥", makes: ["tripod"], collab: ["wobbleton", "squatchmaster"] },
+];
+export const ALL_BRANDS: Brand[] = [...BRANDS, KNOCKOFF, ...COLLABS];
+export const brandById = new Map(ALL_BRANDS.map((b) => [b.id, b]));
+export const isStockBrand = (id: string): id is StockBrandId => BRANDS.some((b) => b.id === id);
+/** The badge art for a brand: the knockoff borrows the real one's until it has its own. */
+export const badgeOf = (b: Brand, has: (n: string) => boolean) => (has(`brand-${b.id}`) ? `brand-${b.id}` : b.fakeOf ? `brand-${b.fakeOf}` : `brand-${b.id}`);
 export const brandBySym = new Map(BRANDS.map((b) => [b.sym, b]));
 export const isBrand = (id: string): id is BrandId => brandById.has(id as BrandId);
 export const brandsFor = (kind: EquipKind) => BRANDS.filter((b) => b.makes.includes(kind));
@@ -59,7 +78,7 @@ export const brandsFor = (kind: EquipKind) => BRANDS.filter((b) => b.makes.inclu
 export type ShopId = "ridgeway" | "cheapskate" | "pro";
 export const SHOPS: { id: ShopId; name: string; tagline: string; brands: (BrandId | "plain")[] }[] = [
   { id: "ridgeway", name: "Ridgeway Outfitters", tagline: "The usual. Plain gear and the dependable names.", brands: ["plain", "abominable", "wobbleton", "probably", "rumor"] },
-  { id: "cheapskate", name: "Cheapskate Outdoors", tagline: "Prices so low they should be investigated.", brands: ["cheapskate", "blurrytech", "grainy", "hoaxmart"] },
+  { id: "cheapskate", name: "Cheapskate Outdoors", tagline: "Prices so low they should be investigated.", brands: ["cheapskate", "blurrytech", "grainy", "hoaxmart", "squatchmastr"] },
   { id: "pro", name: "Squatchmaster Pro Shop", tagline: "Serious gear for serious people who are serious about Bigfoot.", brands: ["squatchmaster", "nightowl", "spooky", "pete"] },
 ];
 
@@ -76,7 +95,8 @@ function hash01(t: string) {
 }
 /** The brand a real place hands out for a kind of gear, or null (plain). */
 export function placeBrand(placeId: string, kind: EquipKind): BrandId | null {
-  const options: (BrandId | null)[] = [null, null, ...brandsFor(kind).map((b) => b.id)];
+  // Now and then a place has knockoffs in (where Squatchmaster would be).
+  const options: (BrandId | null)[] = [null, null, ...brandsFor(kind).map((b) => (b.id === "squatchmaster" && hash01(`fake|${placeId}`) < 0.35 ? "squatchmastr" : b.id))];
   return options[Math.floor(hash01(`place|${placeId}|${kind}`) * options.length)] ?? null;
 }
 
@@ -137,7 +157,7 @@ export function statWords(b: Brand | null): string {
 
 // --- Critter ads
 
-export const AD_LINES: Record<BrandId, string[]> = {
+export const AD_LINES: Record<StockBrandId, string[]> = {
   squatchmaster: ["Squatchmaster binoculars: see Bigfoot before Bigfoot sees you. (Results not guaranteed. Bigfoot not guaranteed.)", "Professionals trust Squatchmaster. Amateurs also trust Squatchmaster, but we charge them the same.", "The Squatchmaster tripod. So steady, your hands will feel inadequate."],
   blurrytech: ["Blurrytech: because a blurry photo is still a photo. Technically.", "Can't afford clear? Try Blurrytech. Every picture starts a conversation.", "Blurrytech trail cams. 50% off. 50% in focus."],
   wobbleton: ["Wobbleton tripods: steady-ish since 1974. Now with a third leg on most models.", "Why stand still when your tripod can do it for you? Mostly. Wobbleton.", "Wobbleton. The tripod that keeps you humble."],

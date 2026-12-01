@@ -193,9 +193,12 @@ export async function fieldMishap(input: { lat: number; lon: number; spotKind: H
     logMishap(text);
     return text;
   }
-  const text = pick(lines, random)(named);
-  // The weather's doing: covered, if you're insured.
-  return (await lose(victim.item, text, byWeather, brandId)) ? `${text} Sasquatch Mutual replaced it.` : text;
+  // A knockoff gives itself away when it goes (brands.ts KNOCKOFF).
+  const fake = brand?.fakeOf ? ` Look closer: it says ${brand.name}. It was a knockoff the whole time.` : "";
+  const text = pick(lines, random)(named) + fake;
+  // The weather's doing: covered, if you're insured. Kit that isn't goes to the repair bench.
+  if (await lose(victim.item, text, byWeather, brandId)) return `${text} Sasquatch Mutual replaced it.`;
+  return victim.item.startsWith("kit:") ? `${text} It's on the repair bench in Money.` : text;
 }
 
 // --- Trail cams in the weather

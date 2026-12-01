@@ -49,6 +49,20 @@ async function demandFrom(sql: Sql): Promise<Demand> {
     const day = String(Number(r.day) + 1);
     (out[day] ??= {})[r.sym] = Math.round(pushFrom(Number(r.net)) * 1e6) / 1e6;
   }
+  // Earnings (brand-events.ts): beat or miss, from what players bought from the brand this
+  // quarter (the 91 days before) against the quarter before that. Sent as "E:<sym>": ±1.
+  const { earningsOf, earningsFrom, weekOf, QUARTER_WEEKS } = await import("@/lib/brand-events");
+  const sales = await sql<{ brand: string; day: number; spent: number }>`
+    select split_part(ref, '|', 2) as brand, floor(extract(epoch from at) / 86400)::int as day, sum(-amount)::int as spent
+    from hunt_ledger where reason = 'buy' and ref like '%|%' and at > now() - interval '200 days'
+    group by 1, 2
+  `.catch(() => [] as { brand: string; day: number; spent: number }[]);
+  const between = (brand: string, from: number, to: number) => sales.filter((r) => r.brand === brand && Number(r.day) >= from && Number(r.day) < to).reduce((n, r) => n + Number(r.spent), 0);
+  for (let w = weekOf(today) - QUARTER_WEEKS; w <= weekOf(today); w++) {
+    const e = earningsOf(w);
+    if (!e || e.day > today) continue;
+    (out[String(e.day)] ??= {})[`E:${e.brand.sym}`] = earningsFrom(between(e.brand.id, e.day - 91, e.day), between(e.brand.id, e.day - 182, e.day - 91), e.brand.sym, e.day);
+  }
   cached = { day: today, at: Date.now(), demand: out };
   return out;
 }

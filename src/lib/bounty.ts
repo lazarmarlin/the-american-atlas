@@ -128,6 +128,7 @@ const LIMITS: Record<string, [number, number]> = {
   "market-buy": [30, 600],
   look: [20, 600],
   show: [30, 600],
+  brand: [40, 600],
 };
 
 /** Count one try at an action; past its limit, it's refused (and the refusal noted for the admin view). */
@@ -177,6 +178,10 @@ async function walletRow(sql: Sql, userId: string) {
   const look = rows[0]?.slab_look;
   return { cash: Number(rows[0]?.cash ?? 0), cents: Number(rows[0]?.cents ?? 0), film: Number(rows[0]?.film ?? 0), couponAt: ms(rows[0]?.coupon_at), slabLook: (look && look in SLAB_LOOKS ? look : "red") as SlabLook, cred: Number(rows[0]?.cred ?? 50), station: (st && st in STATIONS ? st : "tent") as StationLook };
 }
+
+/** For other server modules (brand-life.ts). */
+export const walletOf = (sql: Sql, userId: string) => walletFor(sql, userId);
+export const rateGuard = (sql: Sql, userId: string, action: keyof typeof LIMITS) => guard(sql, userId, action);
 
 async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   const w = await walletRow(sql, userId);
@@ -267,12 +272,13 @@ async function stockRatio(sym: string) {
 
 /** Today's price for each brand of each kit and gear kind, after your shareholder discount. */
 async function brandPricesFor(sql: Sql, userId: string, prices: Record<string, number>) {
-  const { BRANDS, brandPrice, brandShareOff } = await import("@/lib/brands");
+  const { ALL_BRANDS, brandPrice, brandShareOff } = await import("@/lib/brands");
   const shares = await (await import("@/lib/stocks")).sharesOf(sql, userId).catch(() => ({}) as Record<string, number>);
   const out: Record<string, number> = {};
-  for (const b of BRANDS) {
-    const ratio = await stockRatio(b.sym);
-    const off = brandShareOff(shares[b.sym] ?? 0);
+  for (const b of ALL_BRANDS) {
+    // The knockoff and the collabs aren't on the Exchange: no stock nudge, no shareholders.
+    const ratio = b.sym ? await stockRatio(b.sym) : 1;
+    const off = b.sym ? brandShareOff(shares[b.sym] ?? 0) : 0;
     for (const kind of b.makes) {
       const item = (KIT_KINDS as string[]).includes(kind) ? `kit:${kind}` : `gear:${kind}`;
       const base = prices[item];
@@ -329,12 +335,21 @@ export const buyBranded = createServerFn({ method: "POST" })
     const kit = data.item.startsWith("kit:");
     const kind = data.item.slice(kit ? 4 : 5);
     const shop = SHOPS.find((x) => x.id === data.shop);
-    if (!shop || !isBrand(data.brand) || !shop.brands.includes(data.brand) || !brandById.get(data.brand)!.makes.includes(kind as never)) throw new Error("That shop doesn't carry that.");
+    // The weekend drop (brand-events.ts): Friday to Sunday, one each.
+    const { dropNow, spareItem } = await import("@/lib/brand-events");
+    const drop = data.shop === "drop" ? dropNow() : null;
+    if (data.shop === "drop") {
+      if (!drop || drop.id !== data.brand || !kit || !drop.makes.includes(kind as never)) throw new Error("That drop's over. The next one's Friday.");
+      const got = await sql<{ n: number }>`select 1 as n from hunt_ledger where user_id = ${context.userId} and reason = 'buy' and ref = ${`${data.item}|${data.brand}`} and at > now() - interval '7 days'`;
+      if (got[0]) throw new Error("One each: you've got yours.");
+    } else if (!shop || !isBrand(data.brand) || !shop.brands.includes(data.brand) || !brandById.get(data.brand)!.makes.includes(kind as never)) throw new Error("That shop doesn't carry that.");
     const before = await walletFor(sql, context.userId);
     const price = before.brandPrices?.[`${data.item}|${data.brand}`];
     if (!price) throw new Error("They don't sell that.");
     const had = kit && before.kit.includes(kind as KitKind);
     if (had && before.brands?.[kind]?.[data.brand]) throw new Error(`You already have a ${brandById.get(data.brand)!.name} one.`);
+    // What you had of that kind (swapped out) goes in your bag as a spare.
+    const old = had ? ((Object.keys(before.brands?.[kind] ?? {})[0] as BrandId | undefined) ?? null) : null;
     const cap = kit ? 1 : await gearCapFor(sql, context.userId, true);
     const rows = await sql<{ cash: number }>`
       with paid as (
@@ -351,7 +366,9 @@ export const buyBranded = createServerFn({ method: "POST" })
       select cash from paid
     `;
     if (!rows[0]) throw new Error(before.cash < price ? "Not enough Bounty Bucks for that." : `Your bag can't hold more.`);
+    if (had) await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${spareItem(kind as KitKind, old)}, 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
     await addLabel(sql, context.userId, kind, data.brand, kit);
+    // (A rival brand's kit and your sponsor calls it off: the brand desk tells you, brand-life.ts.)
     return walletFor(sql, context.userId);
   });
 
@@ -823,15 +840,24 @@ export const breakItem = createServerFn({ method: "POST" })
         return { ...(await walletFor(sql, context.userId)), replaced: true };
       }
     }
-    await sql`
+    // Kit's brand, read before it goes (it goes to the repair bench with it).
+    const kitKind = data.item.startsWith("kit:") ? data.item.slice(4) : null;
+    const was = kitKind ? ((await sql<{ item: string }>`select item from cryptid_bag where user_id = ${context.userId} and item like ${`brand:${kitKind}:%`} and n > 0 limit 1`)[0]?.item.split(":")[2] as BrandId | undefined) ?? null : null;
+    const broke = await sql<{ n: number }>`
       with gone as (
         update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${data.item} and n > 0 returning n
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, 0, 'broke', ${`${data.item}|${data.why}`} from gone
       )
-      insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, 0, 'broke', ${`${data.item}|${data.why}`} from gone
+      select n from gone
     `;
     // Its brand label goes with it (kit: the whole label; gear: the one that broke, or the plainest).
     const kind = data.item.slice(data.item.startsWith("kit:") ? 4 : 5);
-    if (data.item.startsWith("kit:")) await addLabel(sql, context.userId, kind, null, true);
+    if (data.item.startsWith("kit:")) {
+      // Broken kit goes to the repair bench (brand-life.ts), its brand with it.
+      if (broke[0]) await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${(await import("@/lib/brand-events")).spareItem(kind as KitKind, was, true)}, 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
+      await addLabel(sql, context.userId, kind, null, true);
+    }
     else await dropLabel(sql, context.userId, kind, data.brand);
     return walletFor(sql, context.userId);
   });

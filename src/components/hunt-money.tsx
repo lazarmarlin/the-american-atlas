@@ -30,7 +30,10 @@ import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
-import { brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import { BrandDesk } from "@/components/hunt-brand-desk";
+import { spareInfo } from "@/lib/brand-events";
+import { GLYPH_NAMES } from "@/lib/glyph-names";
 import type { KitKind } from "@/lib/photo-market";
 import type { GearKind } from "@/lib/hunt-supplies";
 
@@ -174,6 +177,7 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
       <PetShop />
       <PetSupplies />
       <FriendsMarket />
+      <BrandDesk />
       <Outfitters />
       <BadLuck />
       <MoneyHistory />
@@ -324,9 +328,9 @@ function Outfitters() {
     return (
       <div key={b.id} data-brand={b.id} className="border-t border-line">
         <div className="flex items-center gap-3 px-3 pt-3">
-          <Glyph name={`brand-${b.id}`} emoji={b.emoji} size={36} />
+          <Glyph name={badgeOf(b, (n) => GLYPH_NAMES.has(n))} emoji={b.emoji} size={36} />
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">{b.name} <span className="font-mono text-xs text-faint">{b.sym}</span></span>
+            <span className="block text-[15px] font-semibold">{b.name} {b.sym ? <span className="font-mono text-xs text-faint">{b.sym}</span> : null}</span>
             <span className="block text-xs text-muted italic">{b.tagline}</span>
             <span className="block text-xs text-faint">{statWords(b)}</span>
           </span>
@@ -730,7 +734,7 @@ function FriendsMarket() {
       useWallet.getState().set(r.wallet);
       if (r.photo) await saveHuntPhoto(r.photo.specimenId, { url: r.photo.image, clear: r.photo.clear, odds: 0, at: Date.now(), bought: { from: r.photo.from, price: r.photo.price, at: Date.now(), kind: r.photo.kind } });
       if (l.what === "pet") void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
-      setNote(l.what === "pet" && l.pet ? `${l.pet.name} is yours now. Say hello in the Station tab.` : l.what === "item" ? `Bought ${styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
+      setNote(l.what === "pet" && l.pet ? `${l.pet.name} is yours now. Say hello in the Station tab.` : l.what === "item" ? `Bought ${spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
       await refresh();
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't go through.");
@@ -777,8 +781,8 @@ function FriendsMarket() {
       </>
     ) : l.what === "item" ? (
       <>
-        <span className="block truncate text-[15px] font-medium">{styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
-        <span className="block text-xs text-muted">Market price today {money(wallet?.prices[l.item ?? ""] ?? 0)}</span>
+        <span className="block truncate text-[15px] font-medium">{spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
+        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
       </>
     ) : l.photo ? (
       <>
@@ -800,7 +804,7 @@ function FriendsMarket() {
       <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
     ) : (
       <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">
-        {l.what === "pet" && l.pet ? <PetPortrait pet={{ species: l.pet.species as Species, breed: l.pet.breed, coat: "natural", accessory: "none", variant: l.pet.variant }} size={44} /> : l.what === "item" ? (styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}
+        {l.what === "pet" && l.pet ? <PetPortrait pet={{ species: l.pet.species as Species, breed: l.pet.breed, coat: "natural", accessory: "none", variant: l.pet.variant }} size={44} /> : l.what === "item" ? (spareInfo(l.item ?? "")?.emoji ?? styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}
       </span>
     );
   return (
@@ -849,7 +853,7 @@ function FriendsMarket() {
           ) : null}
           {board.sold.length ? (
             <p className="px-3 pt-2 text-xs text-muted">
-              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.what === "pet" ? (l.pet?.name ?? "a pet") : l.what === "item" ? (styleByItem.get(l.item ?? "")?.name ?? "an item") : l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
+              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.what === "pet" ? (l.pet?.name ?? "a pet") : l.what === "item" ? (spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "an item") : l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
             </p>
           ) : null}
           {owned.length ? (
