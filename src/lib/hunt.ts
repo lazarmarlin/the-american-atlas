@@ -196,7 +196,7 @@ export const huntSpots = createServerFn({ method: "POST" })
 /** Areas' spots read back from R2 on the server (to check catches), kept a while per server instance. */
 const tileCache = new Map<string, { at: number; looked: number; tile: HuntTile }>();
 
-async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
+export async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
   const row = await tileRow(sql, tile);
   if (!row?.file_key) return null;
   const hit = tileCache.get(tile);

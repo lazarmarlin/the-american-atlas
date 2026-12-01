@@ -15,7 +15,7 @@ import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
-import { petLabel, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
+import { BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -129,6 +129,7 @@ export function MoneyPanel() {
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       <NightRecordings />
+      <PetShop />
       <PetSupplies />
       <FriendsMarket />
       <Outfitters />
@@ -1532,6 +1533,77 @@ function PetSupplies() {
                       List for friends
                     </button>
                   )}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {note ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+    </div>
+  );
+}
+
+/** The pet shop (market prices, daily): adopt a pet, dogs and cats by breed. */
+function PetShop() {
+  const wallet = useWallet((s) => s.wallet);
+  const [name, setName] = useState("");
+  const [pick, setPick] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!wallet) return null;
+  const day = marketDay();
+  async function adopt(species: Species, breed: string | null, label: string) {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { adoptPet } = await import("@/lib/pets");
+      const den = await adoptPet({ data: { species, breed, name } });
+      const { useDen } = await import("@/lib/hunt-den");
+      useDen.getState().set(den);
+      void loadWallet();
+      setNote(`Welcome home, ${name || label}! Meet them in the Station tab.`);
+      setName("");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't go through.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-card border border-line bg-surface">
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Pet shop</p>
+      <p className="px-3 text-xs text-muted">Prices change daily. Up to six pets; one comes along on hunts.</p>
+      <label className="mx-3 mt-2 flex h-10 items-center gap-2 rounded-lg border border-line px-2 text-sm">
+        <span className="text-muted">Name:</span>
+        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 24))} placeholder="(you can change it)" className="min-w-0 flex-1 bg-transparent outline-none" aria-label="New pet's name" />
+      </label>
+      <ul className="mt-1 divide-y divide-line">
+        {SPECIES.map((sp) => {
+          const breeds = BREEDS[sp];
+          const breed = breeds ? (breeds.find((b) => b.id === pick[sp]) ?? breeds[0]!) : null;
+          const price = petShopPrice(sp, breed?.id, day);
+          const label = breed?.name ?? PETS[sp].name;
+          return (
+            <li key={sp} className="px-3 py-2.5">
+              <div className="flex items-center gap-3">
+                <PetPortrait pet={{ species: sp, breed: breed?.id, coat: "natural", accessory: "none" }} size={44} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium">{label}</span>
+                  <span className="block text-xs text-muted">{PETS[sp].boost}</span>
+                </span>
+                <button type="button" disabled={busy || wallet.cash < price} onClick={() => void adopt(sp, breed?.id ?? null, label)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
+                  {money(price)}
+                </button>
+              </div>
+              {breeds ? (
+                <div className="-mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                  {breeds.map((b) => (
+                    <button key={b.id} type="button" aria-pressed={breed?.id === b.id} onClick={() => setPick((cur) => ({ ...cur, [sp]: b.id }))} className={"shrink-0 rounded-full border px-2.5 py-1 text-xs " + (breed?.id === b.id ? "border-accent" : "border-line")}>
+                      {b.name} · {money(petShopPrice(sp, b.id, day))}
+                    </button>
+                  ))}
                 </div>
               ) : null}
             </li>

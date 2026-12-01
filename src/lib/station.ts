@@ -204,3 +204,69 @@ export const goatX = (s: number) => Math.max(0.4, 1 - 0.3 * s);
 export const pigChance = (s: number) => 0.3 * s;
 /** Jackalope kit: film and the outfitters cost this much. */
 export const jackalopeX = (s: number) => Math.max(0.75, 1 - 0.1 * s);
+
+// --- Pet shop, the Delivery System, and strays
+
+function hashOf(text: string) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995);
+  return (h ^ (h >>> 15)) >>> 0;
+}
+
+/** Pet shop prices move daily like everything at the market: 85%-120% of the list price. */
+export function petShopPrice(species: Species, breed: string | null | undefined, day: number) {
+  const b = breedOf(species, breed);
+  const list = b?.price ?? PETS[species]?.price ?? 50;
+  return Math.max(5, Math.round(list * (0.85 + ((hashOf(`pet|${b?.id ?? species}|${day}`) % 1000) / 1000) * 0.35)));
+}
+
+function pickWeighted<T>(list: [T, number][], roll: number): T {
+  let r = roll * list.reduce((a, [, w]) => a + w, 0);
+  for (const [v, w] of list) {
+    r -= w;
+    if (r < 0) return v;
+  }
+  return list[list.length - 1]![0];
+}
+
+/** A random kind (and breed) of pet, by how common each is. */
+export function randomPet(weights: [Species, number][], roll: number, roll2: number): { species: Species; breed: string | null } {
+  const species = pickWeighted(weights, roll);
+  const breeds = BREEDS[species];
+  return { species, breed: breeds ? breeds[Math.floor(roll2 * breeds.length)]!.id : null };
+}
+
+/**
+ * The [Cat] Delivery System: once a day (the first time you open the hunt) there's a very small
+ * chance a pet arrives out of nowhere, as unexplained as the Kentucky Meat Shower of 1876.
+ */
+export const DELIVERY_CHANCE = 1 / 40;
+export const DELIVERY_PETS: [Species, number][] = [
+  ["cat", 30], ["hound", 30], ["raccoon", 8], ["possum", 8], ["goat", 6], ["pig", 6], ["skunk", 5], ["tortoise", 5], ["bat", 4], ["raven", 4], ["owl", 2], ["ferret", 2], ["jackalope", 0.5],
+];
+export const DELIVERY_NAMES = ["Parcel", "Postage", "Sir Shipsalot", "Tracking Number", "Fragile", "This Side Up", "Box", "C.O.D.", "Priority", "Mr. Bubblewrap", "Return to Sender", "Signature Required"];
+const DELIVERY_HOW = [
+  "It came down out of a clear blue sky, like the Kentucky Meat Shower of 1876. Nobody can explain it.",
+  "It was in a slightly damp box on your doorstep. The return address is just a smudge.",
+  "A parachute, a crate, and no explanation. There's a sticker on the crate: \"You're welcome.\"",
+  "The driver said it was \"on the list.\" There is no list.",
+  "It was just sitting in your bag. You didn't put it there.",
+];
+export const deliveryHow = (roll: number) => DELIVERY_HOW[Math.floor(roll * DELIVERY_HOW.length)]!;
+/** "The Cat Delivery System", "The Truffle Pig Delivery System"… */
+export const deliverySystem = (species: Species, breed: string | null) =>
+  `The ${(breedOf(species, breed)?.name ?? PETS[species].name).replace(/\s*\(.*\)$/, "").replace(/\b\w/g, (c) => c.toUpperCase())} Delivery System`;
+
+/**
+ * Strays: now and then an animal hangs around a place to eat in town (2.5% of places, a two-hour
+ * window at a time; the same on every phone). Give it a treat and it follows you home.
+ */
+export const STRAY_PER_MILLE = 25;
+export const STRAY_PETS: [Species, number][] = [["cat", 35], ["hound", 30], ["raccoon", 10], ["possum", 10], ["skunk", 5], ["goat", 4], ["pig", 4], ["tortoise", 2]];
+export function strayAt(placeId: string, win: number): { species: Species; breed: string | null } | null {
+  const h = hashOf(`${placeId}|${win}|stray`);
+  if (h % 1000 >= STRAY_PER_MILLE) return null;
+  return randomPet(STRAY_PETS, ((h >>> 10) % 1000) / 1000, ((h >>> 20) % 997) / 997);
+}

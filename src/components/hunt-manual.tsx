@@ -15,6 +15,7 @@ import { BATTERY_MS, BUILD_MS, CAM_FEET } from "@/lib/trail-cams";
 import { LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_MAX_MPH } from "@/lib/hunt-gadgets";
 import { useBackClose } from "@/lib/sheet-back";
 import { ROLL, START_ROLLS } from "@/lib/photo-market";
+import { PETS, SPECIES } from "@/lib/station";
 
 const PAPER = "#f3ead6";
 const INK = "#2a241c";
@@ -429,11 +430,37 @@ const SECTIONS: Section[] = [
         <p>
           <b>Night recordings.</b> With a parabolic mic from the outfitters, record the night at a hunt spot: whatever's about after dark may be on the tape. Sell recordings like photos (the Bureau and the paper like a good howl).
         </p>
+      </>
+    ),
+  },
+  {
+    id: "station",
+    glyph: "station-cabin",
+    emoji: "🏕️",
+    title: "Your field station and pets",
+    body: (
+      <>
         <p>
-          <b>Your field station.</b> Your home base, in your bag's Station tab: your display case, plaques, trophies and the look you've chosen. Friends can visit it from your page.
+          <b>Your field station.</b> Your home base, in your bag's Station tab: your pets, your room, your display case, plaques, trophies and the look you've chosen (a tent to start; upgrade it with cash). Furniture and decorations for the room (a woodstove, a rocking chair, mounted antlers…) are bought with cash and placed on the wall or floor; each adds comfort, and comfort makes your pet's boost stronger. Friends can visit your station from your page.
         </p>
         <p>
-          <b>Pets.</b> Adopt a pet at your station (dogs and cats come in breeds) and one comes along on hunts. Each kind has its own boost (a dog's nose for specimen jars, a cat's eyes after dark, a raven's weather sense, and more), on while it's been fed in the last day. Furniture and decorations in your station's room add comfort, which makes the boost stronger. A pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. Coats and accessories are market goods: buy them in the Money tab (Pet supplies), sell them back or trade them. You can sell a pet to a friend on the friends market too (its clothes stay with you). See your pets in AR.
+          <b>Getting a pet.</b> Three ways. <b>The Pet shop</b> in the Money tab sells every kind, dogs and cats in breeds (corgis, huskies, beagles, Siamese, Maine coons, tuxedos and more); prices change every day, like everything else on the market. <b>Strays:</b> now and then a stray hangs around a diner, deli or market in town for a couple of hours (it shows on the map, the same for everyone). Stand by it and give it a $2 treat and it follows you home; each stray goes home with each player once. <b>The Delivery System:</b> once in a very long while, a pet simply arrives ("You've been given a corgi by The Corgi Delivery System!"). Nobody knows who runs it. A station holds six pets; if it's full, the Delivery System takes it back.
+        </p>
+        <p>
+          <b>What each pet does.</b> One pet comes along on hunts (pick it in the Station tab), and its boost is on while it's been fed in the last day ($2 treats).
+        </p>
+        <ul className="grid gap-1 pl-4">
+          {SPECIES.map((k) => (
+            <li key={k} className="list-disc">
+              <b>{PETS[k].name}:</b> {PETS[k].boost}
+            </li>
+          ))}
+        </ul>
+        <p>
+          <b>Levels.</b> The pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. A hungry pet's boost is off, and so is one that's listed for sale.
+        </p>
+        <p>
+          <b>Coats and accessories</b> (a gold coat, a top hat, goggles, a bandana…) are market goods like gear: buy them in the Money tab (Pet supplies), sell them back, or list them on the friends market. Dress your pet in what you own from its card in the Station tab. You can sell a pet to a friend on the friends market too; its level goes with it, its clothes stay with you. Tap <b>See in AR</b> to put your pet in the room with you.
         </p>
       </>
     ),

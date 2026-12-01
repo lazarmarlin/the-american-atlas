@@ -22,7 +22,6 @@ import {
   FED_MS,
   PETS,
   SLOTS,
-  SPECIES,
   TREAT_PRICE,
   coatFilter,
   petStrength,
@@ -31,7 +30,6 @@ import {
   petLevel,
   petXpFor,
   PET_MAX_LEVEL,
-  BREEDS,
   breedOf,
   petGlyph,
   petLabel,
@@ -299,8 +297,7 @@ export function StationTab() {
   const [note, setNote] = useState<string | null>(null);
   const [edit, setEdit] = useState<Pet | null>(null);
   const [ar, setAr] = useState<Pet | null>(null);
-  const [adoptName, setAdoptName] = useState("");
-  const [breedPick, setBreedPick] = useState<Record<string, string>>({});
+
   useEffect(() => {
     void loadDen();
     void loadWallet();
@@ -321,54 +318,9 @@ export function StationTab() {
           )}
         </div>
       </div>
-      <div className="rounded-card border border-line bg-surface">
-        <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Adopt</p>
-        <label className="mx-3 mt-2 flex h-10 items-center gap-2 rounded-lg border border-line px-2 text-sm">
-          <span className="text-muted">Name:</span>
-          <input value={adoptName} onChange={(e) => setAdoptName(e.target.value.slice(0, 24))} placeholder="(you can change it)" className="min-w-0 flex-1 bg-transparent outline-none" aria-label="New pet's name" />
-        </label>
-        <ul className="mt-1 divide-y divide-line">
-          {SPECIES.map((sp) => {
-            const breeds = BREEDS[sp];
-            const breed = breeds ? (breeds.find((b) => b.id === breedPick[sp]) ?? breeds[0]!) : null;
-            const price = breed?.price ?? PETS[sp].price;
-            return (
-              <li key={sp} className="px-3 py-2.5">
-                <div className="flex items-center gap-3">
-                  <PetPortrait pet={{ species: sp, breed: breed?.id, coat: "natural", accessory: "none" }} size={44} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-medium">{breed ? `${breed.name}` : PETS[sp].name}</span>
-                    <span className="block text-xs text-muted">{PETS[sp].boost}</span>
-                  </span>
-                  <button
-                    type="button"
-                    disabled={(wallet?.cash ?? 0) < price}
-                    onClick={() => void act((b) => b.adoptPet({ data: { species: sp, breed: breed?.id, name: adoptName } }), setNote, `Welcome home, ${adoptName || breed?.name || PETS[sp].name}!`).then(() => setAdoptName(""))}
-                    className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
-                  >
-                    {money(price)}
-                  </button>
-                </div>
-                {breeds ? (
-                  <div className="mt-2 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-                    {breeds.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        aria-pressed={breed?.id === b.id}
-                        onClick={() => setBreedPick((cur) => ({ ...cur, [sp]: b.id }))}
-                        className={"shrink-0 rounded-full border px-2.5 py-1 text-xs " + (breed?.id === b.id ? "border-accent" : "border-line")}
-                      >
-                        {b.name} · {money(b.price)}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
+        New pets are at the <b>Pet shop</b> on the market (Money tab). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
+      </p>
       {den ? <RoomView room={den.room} owned={den.owned} comfort={den.comfort} editable setNote={setNote} /> : null}
       <div className="rounded-card border border-line bg-surface">
         <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Furniture and decorations</p>

@@ -3,7 +3,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
+import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -93,14 +93,15 @@ export const adoptPet = createServerFn({ method: "POST" })
     if (!PETS[species]) throw new Error("Unknown pet");
     const breeds = BREEDS[species];
     const breed = breeds ? (breeds.find((b) => b.id === row.breed) ?? breeds[0]!) : null;
-    return { species, breed: breed?.id ?? null, price: breed?.price ?? PETS[species].price, name: cleanName(row.name) || breed?.name || PETS[species].name };
+    return { species, breed: breed?.id ?? null, name: cleanName(row.name) || breed?.name || PETS[species].name };
   })
   .handler(async ({ context, data }): Promise<Den> => {
     const sql = await openSql();
     await ensureWallet(sql, context.userId);
     const have = await sql<{ n: number }>`select count(*)::int as n from hunt_pets where user_id = ${context.userId}`;
     if (Number(have[0]?.n ?? 0) >= 6) throw new Error("Your station's full of pets already.");
-    await pay(sql, context.userId, data.price, "pet", data.breed ?? data.species);
+    const { marketDay } = await import("@/lib/photo-market");
+    await pay(sql, context.userId, petShopPrice(data.species, data.breed, marketDay()), "pet", data.breed ?? data.species);
     const first = Number(have[0]?.n ?? 0) === 0;
     // A new pet comes fed.
     await sql`insert into hunt_pets (id, user_id, species, breed, name, fed_at, active) values (${`pt-${crypto.randomUUID()}`}, ${context.userId}, ${data.species}, ${data.breed}, ${data.name}, now(), ${first})`;
@@ -231,3 +232,102 @@ export async function petXp(sql: Sql, userId: string, amount: number): Promise<{
   const now = petLevel(Number(r.xp));
   return now > petLevel(Number(r.xp) - amount) ? { name: r.name, level: now } : null;
 }
+
+// --- The [Cat] Delivery System, and strays
+
+export type Arrival = { pet: Pet; system: string; how: string } | { full: true; system: string } | null;
+
+async function newPet(sql: Sql, userId: string, species: Species, breed: string | null, name: string, origin: string): Promise<string | null> {
+  const have = await sql<{ n: number; active: number }>`select count(*)::int as n, count(*) filter (where active)::int as active from hunt_pets where user_id = ${userId}`;
+  if (Number(have[0]?.n ?? 0) >= 6) return null;
+  const id = `pt-${crypto.randomUUID()}`;
+  await sql`
+    insert into hunt_pets (id, user_id, species, breed, name, fed_at, active, origin)
+    values (${id}, ${userId}, ${species}, ${breed}, ${name}, now(), ${Number(have[0]?.active ?? 0) === 0}, ${origin})
+  `;
+  return id;
+}
+
+/** Once a day, the first time the hunt opens: a very small chance a pet's delivered. */
+export const petDelivery = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Arrival> => {
+    const sql = await openSql();
+    const { marketDay } = await import("@/lib/photo-market");
+    const first = await sql<{ day: number }>`
+      insert into hunt_deliveries (user_id, day) values (${context.userId}, ${marketDay()}) on conflict do nothing returning day
+    `;
+    if (!first[0] || Math.random() >= DELIVERY_CHANCE) return null;
+    const { species, breed } = randomPet(DELIVERY_PETS, Math.random(), Math.random());
+    const system = deliverySystem(species, breed);
+    const name = DELIVERY_NAMES[Math.floor(Math.random() * DELIVERY_NAMES.length)]!;
+    await ensureWallet(sql, context.userId);
+    const id = await newPet(sql, context.userId, species, breed, name, "delivery");
+    if (!id) return { full: true, system };
+    await sql`update hunt_deliveries set pet_id = ${id} where user_id = ${context.userId} and day = ${marketDay()}`;
+    const den = await denFor(sql, context.userId);
+    return { pet: den.pets.find((p) => p.id === id)!, system, how: deliveryHow(Math.random()) };
+  });
+
+/** Dev only (tests): the Delivery System, now, for sure. */
+export const devDelivery = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Arrival> => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    const { species, breed } = randomPet(DELIVERY_PETS, Math.random(), Math.random());
+    await ensureWallet(sql, context.userId);
+    const id = await newPet(sql, context.userId, species, breed, "Parcel", "delivery");
+    const system = deliverySystem(species, breed);
+    if (!id) return { full: true, system };
+    const den = await denFor(sql, context.userId);
+    return { pet: den.pets.find((p) => p.id === id)!, system, how: deliveryHow(Math.random()) };
+  });
+
+/** A stray hanging around a place to eat: give it a treat and it follows you home. */
+export const befriendStray = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const place = String(row.place ?? "");
+    const tile = String(row.tile ?? "");
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!/^osm:[nwr]\d{1,14}$/.test(place) || !/^\d{1,5}\/\d{1,5}$/.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown place");
+    const accuracy = row.accuracy == null ? null : Number(row.accuracy);
+    return { place, tile, lat, lon, accuracy: Number.isFinite(accuracy) ? accuracy : null, mocked: row.mocked === true, name: cleanName(row.name) };
+  })
+  .handler(async ({ context, data }): Promise<Den & { pet: Pet }> => {
+    if (data.mocked) throw new Error("This phone is reporting a made-up location.");
+    const sql = await openSql();
+    const { serverTile } = await import("@/lib/hunt");
+    const { feetBetween, windowOf } = await import("@/lib/cryptids");
+    const { isIngredient } = await import("@/lib/hunt-supplies");
+    const tile = await serverTile(sql, data.tile);
+    const sup = tile?.supplies.find((p) => p[0] === data.place);
+    if (!sup || !isIngredient(sup[1])) throw new Error("That place isn't on the map anymore.");
+    if (feetBetween(data.lat, data.lon, sup[3], sup[4]) > 150 + Math.min(50, Math.max(0, (data.accuracy ?? 0) * 3.28 - 30))) throw new Error("Get closer: it's shy.");
+    const now = Date.now();
+    const win = [windowOf(now), windowOf(now) - 1].find((w) => strayAt(sup[0], w));
+    if (win == null) throw new Error("It wandered off.");
+    const stray = strayAt(sup[0], win)!;
+    const claimed = await sql<{ win: number }>`
+      insert into hunt_strays (user_id, place_id, win) values (${context.userId}, ${sup[0]}, ${win}) on conflict do nothing returning win
+    `;
+    if (!claimed[0]) throw new Error("You already took that one home.");
+    await ensureWallet(sql, context.userId);
+    try {
+      await pay(sql, context.userId, TREAT_PRICE, "treats", `stray:${sup[0]}`);
+    } catch (e) {
+      await sql`delete from hunt_strays where user_id = ${context.userId} and place_id = ${sup[0]} and win = ${win}`;
+      throw e;
+    }
+    const id = await newPet(sql, context.userId, stray.species, stray.breed, data.name || (breedOf(stray.species, stray.breed)?.name ?? PETS[stray.species].name), "stray");
+    if (!id) {
+      await sql`delete from hunt_strays where user_id = ${context.userId} and place_id = ${sup[0]} and win = ${win}`;
+      throw new Error("Your station's full (six pets). It ate the treat anyway.");
+    }
+    await sql`update hunt_strays set pet_id = ${id} where user_id = ${context.userId} and place_id = ${sup[0]} and win = ${win}`;
+    const den = await denFor(sql, context.userId);
+    return { ...den, pet: den.pets.find((p) => p.id === id)! };
+  });
