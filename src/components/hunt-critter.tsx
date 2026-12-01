@@ -1,3 +1,4 @@
+import { GLYPH_NAMES } from "@/lib/glyph-names";
 /**
  * Critter (Basecamp → Money → Critter): the hunt's social feed. Sightings from across the country,
  * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
@@ -59,6 +60,7 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
           <span className="truncate text-muted">@{p.who.handle}{p.ad ? "" : ` · ${ago(p.at, now)}`}</span>
         </p>
         {p.ad ? <p className="text-[11px] font-medium text-muted">Promoted</p> : null}
+        {p.ad && GLYPH_NAMES.has(`ad-${p.ad}`) ? <Glyph name={`ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
         <p className="mt-0.5 break-words text-[15px] leading-snug">
           <Text text={p.text} onSym={onSym} />
         </p>
