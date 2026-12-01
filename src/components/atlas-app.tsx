@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
-import { Award, Car, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Award, Car, ChartColumn, Check, ChevronDown, SlidersHorizontal, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCurrentUser, useCurrentUserState } from "@/lib/auth/use-current-user";
 import {
   loadMeta,
@@ -325,6 +325,39 @@ function AtlasShell() {
   const user = useCurrentUser();
   const [meta, setMeta] = useState<AtlasMeta | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
+  // How much map is showing between the card at the top and the buttons along the bottom: too
+  // little for the filter chips (two rows, about 76px) and they fold into one button.
+  const tallyCard = useRef<HTMLDivElement>(null);
+  const bottomStack = useRef<HTMLDivElement>(null);
+  const [mapTight, setMapTight] = useState(false);
+  /** Hardly any map at all: not even room for the Filters button. */
+  const [mapTiny, setMapTiny] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const card = tallyCard.current?.getBoundingClientRect();
+      const bottom = bottomStack.current?.getBoundingClientRect();
+      if (!card || !bottom || !card.height) return;
+      // The bottom stack's top edge: its first visible child (it's pinned to the bottom).
+      const kids = [...(bottomStack.current?.children ?? [])].map((k) => k.getBoundingClientRect()).filter((r) => r.height > 0);
+      const top = kids.length ? Math.min(...kids.map((r) => r.top)) : bottom.bottom;
+      const tight = top - card.bottom < 96;
+      setMapTight(tight);
+      setMapTiny(top - card.bottom < 48);
+      if (!tight) setFiltersOpen(false);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    if (tallyCard.current) ro.observe(tallyCard.current);
+    if (bottomStack.current) ro.observe(bottomStack.current);
+    window.addEventListener("resize", check);
+    const t = window.setInterval(check, 800);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", check);
+      window.clearInterval(t);
+    };
+  }, []);
   // The hunt's Atlas perks (road-trip corridors, home turf) follow your saved places.
   useEffect(() => {
     useAtlasPerks.getState().set(marks);
@@ -3302,7 +3335,7 @@ function AtlasShell() {
             buttons in one row that tucks away behind the arrow. */}
         {/* The button row along the bottom gets the full width (the zoom buttons sit above it);
             the chips above it stay clear of the zoom buttons. */}
-        <div className="pointer-events-none absolute right-safe bottom-safe left-safe z-10 flex flex-col items-start gap-2">
+        <div ref={bottomStack} className="pointer-events-none absolute right-safe bottom-safe left-safe z-10 flex flex-col items-start gap-2">
           <div className="pointer-events-auto flex max-w-[calc(100%-2.5rem)] flex-col items-start gap-2">
         {tripRoutes && !(friendLive || friendLines.length) ? (
           <button
@@ -3734,7 +3767,7 @@ function AtlasShell() {
               }}
             />
           ) : null}
-          <div className={"pointer-events-auto rounded-card border border-line bg-surface/95 px-3 py-2 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting ? "hidden" : "")}>
+          <div ref={tallyCard} className={"pointer-events-auto rounded-card border border-line bg-surface/95 px-3 py-2 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting ? "hidden" : "")}>
             <div className="font-serif text-lg leading-none">{stats.places.toLocaleString()} on the map</div>
             <div className="mt-1 text-xs text-muted">
               {stateAbbr
@@ -3761,7 +3794,19 @@ function AtlasShell() {
               </div>
             </div>
           ) : null}
-          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting ? " hidden" : "")}>
+          {/* Not much map showing (a short phone, the sheet pulled up): the filters fold into one button. */}
+          {mapTight && !mapTiny && !gameOn && !hunting ? (
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((o) => !o)}
+              className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              {filtersOpen ? "Hide filters" : "Filters"}
+            </button>
+          ) : null}
+          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny ? " hidden" : "")}>
             <div className="flex h-8 overflow-hidden rounded-full border border-line bg-surface text-[11px]">
               <button
                 type="button"
