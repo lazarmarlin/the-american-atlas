@@ -44,7 +44,7 @@ const big = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `
 const CRAFT_NAMES: Record<Crafted, [string, string]> = { lens: ["Clear lens", "🔍"], radar: ["Cryptid radar", "📡"], rig: ["Trail cam rig", "📹"] };
 
 /** A re-render every few seconds, so prices move while you watch. */
-function useNow(ms = 10_000) {
+export function useNow(ms = 10_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), ms);
@@ -88,9 +88,9 @@ function Change({ q, solid }: { q: Pick<Quote, "pct">; solid?: boolean }) {
 
 // --- What you hold: bag gear and food, and the things you've built.
 
-type Holding = { item: string; name: string; emoji: string; n: number; sym: string; each: number };
+export type Holding = { item: string; name: string; emoji: string; n: number; sym: string; each: number };
 
-function useHoldings(bag: HuntBag | null, now: number): Holding[] {
+export function useHoldings(bag: HuntBag | null, now: number): Holding[] {
   const gadgets = useGadgets();
   const cams = useTrailCams();
   return useMemo(() => {
@@ -315,7 +315,7 @@ function Chart({ values, base, up }: { values: number[]; base?: number; up: bool
   );
 }
 
-function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; holdings: Holding[]; onSold: (msg: string, bag?: HuntBag) => void; onClose: () => void }) {
+export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; holdings: Holding[]; onSold: (msg: string, bag?: HuntBag) => void; onClose: () => void }) {
   useBackClose(onClose);
   const now = useNow(5_000);
   const t = tickerBySym.get(sym)!;

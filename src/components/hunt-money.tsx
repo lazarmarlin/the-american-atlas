@@ -3,6 +3,7 @@
  * catch's photo (in the photo viewer). Prices and rules: src/lib/photo-market.ts.
  */
 import { Exchange } from "@/components/hunt-exchange";
+import { Critter } from "@/components/hunt-critter";
 import type { HuntBag } from "@/lib/hunt";
 import { useEffect, useState } from "react";
 import type { PhotoOffers } from "@/lib/bounty";
@@ -43,8 +44,38 @@ function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?:
   );
 }
 
-/** The bag's Money tab: cash, film, and the film market. */
+/** Basecamp's Money tab: your money and the markets, or Critter (the hunt's social feed). */
 export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?: (bag: HuntBag) => void } = {}) {
+  const [view, setView] = useState<"money" | "critter">(() => {
+    try {
+      return localStorage.getItem("hunt-money-view") === "critter" ? "critter" : "money";
+    } catch {
+      return "money";
+    }
+  });
+  const pick = (v: "money" | "critter") => {
+    setView(v);
+    try {
+      localStorage.setItem("hunt-money-view", v);
+    } catch {
+      /* fine */
+    }
+  };
+  return (
+    <>
+      <div className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-line p-1" role="tablist" aria-label="Money or Critter">
+        {(["money", "critter"] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => pick(v)} className={"flex h-8 items-center justify-center gap-1.5 rounded-full text-[13px] font-semibold " + (view === v ? "bg-ink text-bg" : "text-muted")}>
+            {v === "money" ? "Money & markets" : <><Glyph name="critter-logo" emoji="🦗" size={16} /> Critter</>}
+          </button>
+        ))}
+      </div>
+      {view === "critter" ? <Critter bag={bag} onBag={onBag} /> : <WalletPanel bag={bag} onBag={onBag} />}
+    </>
+  );
+}
+
+function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBag) => void }) {
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
