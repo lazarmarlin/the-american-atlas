@@ -13,6 +13,7 @@
  */
 import { CREATURES, type Creature } from "@/lib/cryptids";
 import { STATE_NAMES } from "@/lib/state-names";
+import { MORE_POSTS } from "@/lib/critter-posts";
 import { marketDay } from "@/lib/photo-market";
 import { CLOSE_MIN, headlines, marketMinute, OPEN_MIN, priceAt, quote, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
@@ -90,15 +91,15 @@ export const ACCOUNTS: Account[] = [
 type Template = { kind: Kind; text: string };
 export const POSTS: Template[] = [
   { kind: "sighting", text: "Okay I know how this sounds but I just saw {creature} at {place} {time}. It looked right at me. I'm still in the truck." },
-  { kind: "sighting", text: "{time} near {place}, {town}. {weather}. Something big crossed the road. My dog won't get out of the back seat. {creature}?" },
+  { kind: "sighting", text: "{time} near {place}, {town}, out in the {weather}. Something big crossed the road. My dog won't get out of the back seat. {creature}?" },
   { kind: "sighting", text: "Not saying it was {creature}. Saying it was tall, it was fast, and {place} is closed until further notice for 'unrelated reasons.'" },
   { kind: "sighting", text: "Third night in a row at {place}. Tonight: footprints. Big ones. {state} folks, is {creature} back?" },
-  { kind: "sighting", text: "Whoever left the pie on the porch at {place}: it's gone, the plate's licked clean, and there are prints in the {weather}. Thanks I guess." },
+  { kind: "sighting", text: "Whoever left the pie on the porch at {place}: it's gone, the plate's licked clean, and there are prints out there in the {weather}. Thanks I guess." },
   { kind: "sighting", text: "Pulled over outside {town} for what I thought was a deer. It was not a deer. Pretty sure it was {creature}. Photo is blurry because I was screaming." },
   { kind: "sighting", text: "Heard it before I saw it. That low hum everyone talks about. {place}, {time}. {creature} season is ON in {state}." },
   { kind: "sighting", text: "Fishing off the dock at {place} {time} and the whole lake went quiet. Then the ripple. {creature}, I'm told. I'm told by me." },
   { kind: "skeptic", text: "Everyone posting about {creature} at {place}: that was a black bear. I've seen the photo. It's a bear. It's wearing a bear's face." },
-  { kind: "skeptic", text: "Friendly reminder that an owl in {weather} at {time} looks like literally anything. Including {creature}. Especially {creature}." },
+  { kind: "skeptic", text: "Friendly reminder that an owl in the {weather} at {time} looks like literally anything. Including {creature}. Especially {creature}." },
   { kind: "skeptic", text: "Went to {place} to debunk the {creature} thing. Will report back. (If I don't report back, it was real.)" },
   { kind: "skeptic", text: "The {town} {creature} 'footage' is a guy named Dale in a rented costume. I know because I rented it to him." },
   { kind: "local", text: "Diner's out of cherry pie AGAIN. Line out the door since the {creature} thing at {place}. Not complaining. Order the peach." },
@@ -108,7 +109,7 @@ export const POSTS: Template[] = [
   { kind: "local", text: "New mural going up on Main Street in {town}: {creature} holding a fishing pole. Tourism's up 40%." },
   { kind: "hoax", text: "Okay, confession. The {creature} photo from {place} last spring was my cousin and a garbage bag. We're sorry. Mostly sorry." },
   { kind: "hoax", text: "That viral {creature} pic from {state}? Zoom in on the left. You can see the price tag on the costume." },
-  { kind: "gear", text: "Night vision fogged up at {place} {time}, right as something walked past. {weather} wins again. Buying the good kind tomorrow." },
+  { kind: "gear", text: "Night vision fogged up at {place} {time}, right as something walked past. The {weather} wins again. Buying the good kind tomorrow." },
   { kind: "gear", text: "Trail cam at {place} got 912 photos last night. 911 raccoons. One I'm sending to the Bureau." },
   { kind: "gear", text: "Out of film at {place} with {creature} RIGHT THERE. If you're reading this, buy film before you go. Learn from me." },
   { kind: "gear", text: "Cast a print at {place} the size of a cookie sheet. Plaster's setting now. Garage is going to need a bigger shelf." },
@@ -121,10 +122,13 @@ export const POSTS: Template[] = [
   { kind: "meta", text: "Unpopular opinion: {creature} is the most underrated cryptid in {state}. Fight me at {place}. Not at night, though." },
 ];
 
+const ALL_POSTS: Template[] = [...POSTS, ...MORE_POSTS];
+
 const PLACES = ["the old quarry", "the county fairgrounds", "the boat ramp", "Riverside Park", "the cemetery on Hill Road", "the fire tower trail", "the train trestle overlook", "the reservoir", "the picnic shelter", "the covered bridge", "the state park campground", "the rest stop on 41", "the marina", "the abandoned drive-in", "the cranberry bogs", "the ridge trail"];
 const TOWNS = ["Millbrook", "Cedar Falls", "Point Pleasant", "Harlan", "Fouke", "Willow Bend", "Bluff City", "Lake Ellis", "Granite Gap", "Two Rivers", "Hollow Creek", "Pine Ridge", "Shady Grove", "Fox Lake", "Clearwater", "Bear Run"];
 const TIMES = ["around 2 AM", "at dusk", "just before sunrise", "around midnight", "right after supper", "at 4:15 this morning", "in broad daylight", "around 11 last night"];
-const WEATHERS = ["Fog so thick you could chew it", "Light rain", "Clear and cold", "A full moon", "Drizzle", "Low clouds", "Snow coming down", "Dead still air"];
+/** Plain words: used mid-sentence ("in the {weather}") as well as to start one. */
+const WEATHERS = ["fog", "rain", "drizzle", "snow", "mist", "dark", "moonlight", "wind", "sleet", "low clouds"];
 
 function hash01(s: string) {
   let h = 2166136261;
@@ -139,6 +143,12 @@ const POSTABLE = () => CREATURES.filter((c) => !c.sacred && !c.preview);
 function stateOf(c: Creature, seed: string): string {
   const abbr = c.state ?? (c.states?.length ? pick(c.states, `${seed}|st`) : pick(Object.keys(STATE_NAMES), `${seed}|any`));
   return STATE_NAMES[abbr] ?? abbr;
+}
+
+/** A legendary's home as a place name, if it reads like one (some are notes, like "… (pick later)"). */
+function homeName(c: Creature): string | null {
+  const h = c.home?.trim();
+  return h && h.length <= 40 && !/[()/;:]/.test(h) && !/pick|later|tbd|todo/i.test(h) ? h : null;
 }
 
 export type Post = {
@@ -164,12 +174,12 @@ function engagement(id: string, base: number) {
 
 function sightingPost(slot: number): Post {
   const seed = `post|${slot}`;
-  const t = pick(POSTS, `${seed}|t`);
+  const t = pick(ALL_POSTS, `${seed}|t`);
   const who = pick(ACCOUNTS.filter((a) => a.kinds.includes(t.kind)), `${seed}|a`);
   const c = pick(POSTABLE(), `${seed}|c`);
   const text = t.text
     .replaceAll("{creature}", c.name)
-    .replaceAll("{place}", c.tier === "legendary" && c.home && hash01(`${seed}|home`) < 0.4 ? c.home : pick(PLACES, `${seed}|p`))
+    .replaceAll("{place}", c.tier === "legendary" && homeName(c) && hash01(`${seed}|home`) < 0.4 ? homeName(c)! : pick(PLACES, `${seed}|p`))
     .replaceAll("{town}", pick(TOWNS, `${seed}|tn`))
     .replaceAll("{state}", stateOf(c, seed))
     .replaceAll("{time}", pick(TIMES, `${seed}|tm`))
