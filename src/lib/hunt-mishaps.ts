@@ -128,13 +128,18 @@ function carried(): Item[] {
   return [...kit, ...gear];
 }
 
-async function lose(item: string, why: string) {
-  logMishap(why);
+/** Gone, or (insured, and it was the weather) replaced: returns true if Sasquatch Mutual replaced it. */
+async function lose(item: string, why: string, weather = false): Promise<boolean> {
   try {
     const { breakItem } = await import("@/lib/bounty");
-    useWallet.getState().set(await breakItem({ data: { item, why } }));
+    const w = await breakItem({ data: { item, why, weather } });
+    useWallet.getState().set(w);
+    logMishap(w.replaced ? `${why} Sasquatch Mutual replaced it.` : why);
+    return Boolean(w.replaced);
   } catch {
     /* offline: it's still gone from the log's point of view; the server catches up next time */
+    logMishap(why);
+    return false;
   }
 }
 
@@ -165,8 +170,7 @@ export async function fieldMishap(input: { lat: number; lon: number; spotKind: H
   // A storm can take the rain cover itself.
   if (weather === "storm" && kit.includes("rain-cover") && random() < 0.4) {
     const text = "The storm ripped your rain cover away.";
-    await lose("kit:rain-cover", text);
-    return text;
+    return (await lose("kit:rain-cover", text, true)) ? `${text} Sasquatch Mutual replaced it.` : text;
   }
   const victim = pick(items, random);
   if (WET.includes(weather) && kit.includes("rain-cover")) {
@@ -174,10 +178,11 @@ export async function fieldMishap(input: { lat: number; lon: number; spotKind: H
     logMishap(text);
     return text;
   }
-  const lines = weather in BY_WEATHER && random() < 0.75 ? BY_WEATHER[weather]! : [...(input.spotKind ? (BY_SPOT[input.spotKind] ?? []) : []), ...ANYWHERE];
+  const byWeather = weather in BY_WEATHER && random() < 0.75;
+  const lines = byWeather ? BY_WEATHER[weather]! : [...(input.spotKind ? (BY_SPOT[input.spotKind] ?? []) : []), ...ANYWHERE];
   const text = pick(lines, random)(victim.name);
-  await lose(victim.item, text);
-  return text;
+  // The weather's doing: covered, if you're insured.
+  return (await lose(victim.item, text, byWeather)) ? `${text} Sasquatch Mutual replaced it.` : text;
 }
 
 // --- Trail cams in the weather

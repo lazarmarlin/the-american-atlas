@@ -5,6 +5,7 @@
 import { Exchange } from "@/components/hunt-exchange";
 import { STATION_LEVEL } from "@/lib/photo-market";
 import { Critter } from "@/components/hunt-critter";
+import { InsuranceCard } from "@/components/hunt-insurance";
 import type { HuntBag } from "@/lib/hunt";
 import { useEffect, useState } from "react";
 import type { PhotoOffers } from "@/lib/bounty";
@@ -126,6 +127,7 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
       <Exchange bag={bag} onBag={onBag} />
       <CryptidIndex />
       <WantedBoard />
+      <InsuranceCard />
       <HoaxWorkshop />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex min-w-0 items-center justify-between gap-3">
