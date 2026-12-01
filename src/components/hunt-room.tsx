@@ -10,7 +10,7 @@ import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { PetPortrait } from "@/components/hunt-station";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
-import { FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -118,7 +118,21 @@ export function IsoRoom({
       setNote("Something's in the way there.");
       return false;
     }
-    setDraft((d) => ({ ...d, floor: [...d.floor.filter((o) => o.id !== item.id), clamped] }));
+    setDraft((d) => {
+      const was = d.floor.find((o) => o.id === item.id);
+      let floor = [...d.floor.filter((o) => o.id !== item.id), clamped];
+      // Moving a table: what's on it comes along (where it still fits).
+      if (was && isSurface(item.id) && (was.x !== clamped.x || was.y !== clamped.y || was.rot !== clamped.rot)) {
+        const dx = clamped.x - was.x;
+        const dy = clamped.y - was.y;
+        for (const o of d.floor.filter((o) => surfaceUnder(d, o)?.id === item.id)) {
+          const moved = { ...o, x: o.x + dx, y: o.y + dy };
+          const next = { ...d, floor: floor.filter((x) => x.id !== o.id) };
+          if (fitsFloor(next, moved, size)) floor = [...next.floor, moved];
+        }
+      }
+      return { ...d, floor };
+    });
     setNote(null);
     return true;
   };
@@ -181,7 +195,15 @@ export function IsoRoom({
     if (!item) return;
     const { sx, sy } = local(e);
     const f = footOf(item.id, item.rot);
-    const t = tileAt(sx, sy + (th * (f.w + f.d)) / 4);
+    let t = tileAt(sx, sy + (th * (f.w + f.d)) / 4);
+    // A small thing held up over a table: aim for the tabletop under your finger.
+    if (isSmall(item.id)) {
+      for (const o of draft.floor.filter((o) => isSurface(o.id) && o.id !== item.id)) {
+        const up = tileAt(sx, sy + SURFACE[o.id]! * tw + th / 2);
+        const of = footOf(o.id, o.rot);
+        if (up.x >= o.x && up.x < o.x + of.w && up.y >= o.y && up.y < o.y + of.d) t = up;
+      }
+    }
     const x = Math.max(0, Math.min(size.w - f.w, t.x - Math.floor((f.w - 1) / 2)));
     const y = Math.max(0, Math.min(size.d - f.d, t.y - Math.floor((f.d - 1) / 2)));
     if (x !== item.x || y !== item.y) d.moved = true;
@@ -303,18 +325,26 @@ export function IsoRoom({
   };
 
   const sprites: { key: string; z: number; el: React.ReactElement }[] = [];
+  // While a table's dragged, what's on it rides along.
+  const riding = ghost && isSurface(ghost.id) ? shown.floor.find((o) => o.id === ghost.id) : null;
   for (const f of shown.floor) {
     const fp = footOf(f.id, f.rot);
     if (fp.flat) continue;
-    const at = ghost?.id === f.id ? ghost : f;
-    const [cx, cy] = iso(at.x + fp.w / 2, at.y + fp.d / 2);
+    const onIt = riding && surfaceUnder(shown, f)?.id === riding.id;
+    const at = ghost?.id === f.id ? ghost : onIt ? { ...f, x: f.x + ghost!.x - riding!.x, y: f.y + ghost!.y - riding!.y } : f;
+    // On a table: drawn up at its top, in front of it.
+    const table = surfaceUnder(ghost?.id === f.id ? { ...shown, floor: shown.floor.filter((o) => o.id !== f.id) } : shown, at);
+    const tableAt = table && riding?.id === table.id ? ghost! : table;
+    const lift = table ? SURFACE[table.id]! * tw : 0;
+    const [cx, cy0] = iso(at.x + fp.w / 2, at.y + fp.d / 2);
+    const cy = cy0 - lift;
     const w = ((fp.w + fp.d) / 2) * tw * 0.95 * scaleOf(f.id);
     const art = artOf(f.id);
     const d = decorById.get(f.id)!;
     const chosen = sel?.id === f.id;
     sprites.push({
       key: f.id,
-      z: (at.x + fp.w + at.y + fp.d) * 10,
+      z: Math.max((at.x + fp.w + at.y + fp.d) * 10, tableAt ? (tableAt.x + footOf(tableAt.id, tableAt.rot).w + tableAt.y + footOf(tableAt.id, tableAt.rot).d) * 10 + 1 : 0),
       el: (
         <button
           type="button"

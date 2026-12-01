@@ -157,12 +157,34 @@ export function footOf(id: string, rot: 0 | 1 = 0) {
 }
 export const onWall = (id: string) => decorById.get(id)?.slot === "wall";
 
+/**
+ * Tables and other tops small things can sit on, and how high the top is (in tile widths, for
+ * drawing). Small things (a lamp, a typewriter…) go on them, one to a tile.
+ */
+export const SURFACE: Record<string, number> = { desk: 0.5, dinette: 0.45, icebox: 0.85, bookshelf: 1.15, fireplace: 1.0 };
+export const isSmall = (id: string) => decorById.get(id)?.slot === "desk";
+export const isSurface = (id: string) => id in SURFACE;
+
 function overlaps(a: FloorItem, b: FloorItem) {
   const fa = footOf(a.id, a.rot);
   const fb = footOf(b.id, b.rot);
   // A rug lies under things: only two flat things (or two standing things) can't share a tile.
   if (fa.flat !== fb.flat) return false;
+  // A small thing can sit on a table (but not on another small thing).
+  if ((isSmall(a.id) && isSurface(b.id)) || (isSmall(b.id) && isSurface(a.id))) return false;
   return a.x < b.x + fb.w && b.x < a.x + fa.w && a.y < b.y + fb.d && b.y < a.y + fa.d;
+}
+
+/** The table a small thing is sitting on (its tile is under the table's top), or null. */
+export function surfaceUnder(layout: Layout, item: FloorItem): FloorItem | null {
+  if (!isSmall(item.id)) return null;
+  return (
+    layout.floor.find((o) => {
+      if (!isSurface(o.id)) return false;
+      const f = footOf(o.id, o.rot);
+      return item.x >= o.x && item.x < o.x + f.w && item.y >= o.y && item.y < o.y + f.d;
+    }) ?? null
+  );
 }
 
 /** Whether a floor thing fits here, among the others (not counting itself). */
@@ -187,6 +209,17 @@ export function autoPlace(layout: Layout, id: string, size: { w: number; d: numb
         if (fitsWall(rest, item, size)) return { ...rest, wall: [...rest.wall, item] };
       }
     return layout;
+  }
+  // A small thing: on a table if there's room on one.
+  if (isSmall(id)) {
+    for (const t of rest.floor.filter((o) => isSurface(o.id))) {
+      const f = footOf(t.id, t.rot);
+      for (let i = 0; i < f.w; i++)
+        for (let j = 0; j < f.d; j++) {
+          const item = { id, x: t.x + i, y: t.y + j, rot: 0 as const };
+          if (fitsFloor(rest, item, size)) return { ...rest, floor: [...rest.floor, item] };
+        }
+    }
   }
   // Spread out: first a spot with a free tile all around it (rugs toward the middle, the rest
   // against the back walls), then anywhere it fits.
