@@ -2,6 +2,8 @@
  * Cryptid Hunt money: your Bounty Bucks and film (in the bag), and selling a
  * catch's photo (in the photo viewer). Prices and rules: src/lib/photo-market.ts.
  */
+import { Exchange } from "@/components/hunt-exchange";
+import type { HuntBag } from "@/lib/hunt";
 import { useEffect, useState } from "react";
 import type { PhotoOffers } from "@/lib/bounty";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
@@ -42,7 +44,7 @@ function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?:
 }
 
 /** The bag's Money tab: cash, film, and the film market. */
-export function MoneyPanel() {
+export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?: (bag: HuntBag) => void } = {}) {
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,6 +91,7 @@ export function MoneyPanel() {
         </div>
       </div>
       <Credibility />
+      <Exchange bag={bag} onBag={onBag} />
       <CryptidIndex />
       <WantedBoard />
       <HoaxWorkshop />
@@ -980,6 +983,7 @@ const REASONS: Record<string, string> = {
   decor: "Furniture",
   "pet-style": "Pet coat or accessory",
   "item-sell": "Sold pet supplies back",
+  "goods-sell": "Sold on the Exchange",
 };
 
 function lineText(l: LedgerLine) {

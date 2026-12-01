@@ -1154,6 +1154,7 @@ export function CryptidHunt({
           hardware={supplyHere && isHardware(supplyHere.sup) ? supplyHere.sup : null}
           level={level.level}
           onBuildCam={(sup) => void buildCam(sup)}
+          onBag={setBag}
           onClose={() => setBagOpen(false)}
         />
       ) : null}
@@ -1406,6 +1407,7 @@ function BagSheet({
   hardware,
   level,
   onBuildCam,
+  onBag,
   onClose,
 }: {
   bag: HuntBag | null;
@@ -1419,6 +1421,8 @@ function BagSheet({
   /** Your level: what you can carry and how long things last. */
   level: number;
   onBuildCam: (sup: Supply) => void;
+  /** After selling on the Exchange: the bag as it is now. */
+  onBag: (bag: HuntBag) => void;
   onClose: () => void;
 }) {
   useBackClose(onClose);
@@ -1471,7 +1475,7 @@ function BagSheet({
         {tab === "station" ? (
           <StationTab />
         ) : tab === "money" ? (
-          <MoneyPanel />
+          <MoneyPanel bag={bag} onBag={onBag} />
         ) : tab === "craft" ? (
           <section className="mt-4">
             <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Workshop</h3>

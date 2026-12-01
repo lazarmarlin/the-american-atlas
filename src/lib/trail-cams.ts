@@ -328,3 +328,17 @@ export async function drawSighting(cam: TrailCam, s: Sighting): Promise<string> 
   ctx.fillText(stamp, W - ctx.measureText(stamp).width - W * 0.03, H - W * 0.025);
   return out.toDataURL("image/jpeg", 0.8);
 }
+
+/** Take a ready trail cam rig (built, not out) to sell it; false if there's none. */
+export async function takeReadyCam(): Promise<boolean> {
+  const state = await loadCams();
+  if (state.ready <= 0) return false;
+  await saveCams({ ...state, ready: state.ready - 1 });
+  return true;
+}
+
+/** Put one back (a sale that didn't go through). */
+export async function returnReadyCam() {
+  const state = await loadCams();
+  await saveCams({ ...state, ready: state.ready + 1 });
+}
