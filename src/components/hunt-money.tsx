@@ -21,7 +21,7 @@ import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
-import { BREED_PERK, BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
+import { variantById, BREED_PERK, BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -697,7 +697,10 @@ function FriendsMarket() {
         <span className="block truncate text-[15px] font-medium">
           {l.pet.name} · level {l.pet.level}
         </span>
-        <span className="block text-xs text-muted">{petLabel(l.pet.species as Species, l.pet.breed)}</span>
+        <span className="block text-xs text-muted">
+          {petLabel(l.pet.species as Species, l.pet.breed)}
+          {l.pet.variant && variantById.get(l.pet.variant) ? <b className="ml-1 text-[#c9a54a]">✨ {variantById.get(l.pet.variant)!.name} (rare)</b> : null}
+        </span>
       </>
     ) : l.what === "item" ? (
       <>
@@ -724,7 +727,7 @@ function FriendsMarket() {
       <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
     ) : (
       <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">
-        {l.what === "pet" && l.pet ? <PetPortrait pet={{ species: l.pet.species as Species, breed: l.pet.breed, coat: "natural", accessory: "none" }} size={44} /> : l.what === "item" ? (styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}
+        {l.what === "pet" && l.pet ? <PetPortrait pet={{ species: l.pet.species as Species, breed: l.pet.breed, coat: "natural", accessory: "none", variant: l.pet.variant }} size={44} /> : l.what === "item" ? (styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}
       </span>
     );
   return (

@@ -21,6 +21,12 @@ import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { money, STATIONS } from "@/lib/photo-market";
 import {
   ACCESSORIES,
+  BOND_START,
+  moodOf,
+  PAIRS,
+  pairsOn,
+  PLAY_MS,
+  variantById,
   BREED_PERK,
   BREEDS,
   COATS,
@@ -55,13 +61,16 @@ import {
 const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "Small, for a corner or a desk" };
 
 /** A pet's picture: its glyph (or emoji) in its coat, with its accessory. */
-export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory"> & { breed?: string | null }; size: number }) {
+export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory"> & { breed?: string | null; variant?: string | null }; size: number }) {
   const kind = PETS[pet.species];
   const breed = breedOf(pet.species, pet.breed);
   const acc = ACCESSORIES.find((a) => a.id === pet.accessory);
+  // A rare look it was born with, under whatever coat it's wearing.
+  const rare = pet.variant ? variantById.get(pet.variant)?.filter : undefined;
+  const filter = [rare, coatFilter(pet.coat)].filter((f) => f && f !== "none").join(" ") || "none";
   return (
     <span className="relative inline-grid place-items-center" style={{ width: size, height: size }}>
-      <span style={{ filter: coatFilter(pet.coat) }} className="inline-grid place-items-center">
+      <span style={{ filter }} className="inline-grid place-items-center">
         <Glyph name={petGlyph(pet.species, pet.breed)} emoji={breed?.emoji ?? kind?.emoji ?? "🐾"} size={size} paper />
       </span>
       {acc?.emoji ? (
@@ -70,6 +79,68 @@ export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" |
         </span>
       ) : null}
     </span>
+  );
+}
+
+const PLAY_LINES: Partial<Record<string, string>> = {
+  hound: "Fetch, twice, then a nap.",
+  cat: "It batted the string exactly four times and walked off. A triumph.",
+  raven: "It hid your keys. You found them. It seemed pleased.",
+  owl: "It swiveled its head at you for a full minute. That's affection.",
+  ferret: "It did the weasel war dance across the whole room.",
+  bat: "It hung upside down from your finger. Delightful.",
+  tortoise: "You raced. It won, somehow.",
+  possum: "It played dead. Then it played alive. Then dead again.",
+  raccoon: "It washed a grape for you. Don't ask where it got the grape.",
+  skunk: "Tail up, a little hop, no incident. Close call.",
+  goat: "It headbutted the couch, then you, gently.",
+  pig: "Belly rubs. Many belly rubs.",
+  jackalope: "It sang a cowboy song. Badly. You clapped anyway.",
+  parrot: "It told you a joke. You're pretty sure it was about Bigfoot.",
+};
+
+/** A pet's mood and how close you are. */
+function PetMood({ pet }: { pet: Pet }) {
+  const mood = moodOf(pet.bond);
+  const bond = pet.bond ?? BOND_START;
+  const tint = mood.id === "devoted" ? "#e2554f" : mood.id === "happy" ? "#4caf6e" : mood.id === "lonely" ? "#c9a54a" : "#8a8f98";
+  return (
+    <div className="mt-1" aria-label={`${mood.name}, bond ${bond} of 100`}>
+      <p className="text-xs">
+        <b style={{ color: tint }}>{mood.id === "devoted" ? "❤️ " : mood.id === "sulking" ? "💢 " : ""}{mood.name}</b> <span className="text-muted">· {mood.line}</span>
+      </p>
+      <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-elevated">
+        <div className="h-full" style={{ width: `${bond}%`, background: tint }} />
+      </div>
+    </div>
+  );
+}
+
+/** Pets at home together pick up knacks: the pairs that are on, and ones you could make. */
+function PairsCard({ pets }: { pets: Pet[] }) {
+  const on = pairsOn(pets);
+  const have = new Set(pets.filter((p) => !p.listed).map((p) => p.species));
+  const close = PAIRS.filter((x) => !on.includes(x) && (have.has(x.a) || have.has(x.b))).slice(0, 3);
+  if (!on.length && !close.length) return null;
+  return (
+    <div className="rounded-card border border-line bg-surface p-3" role="region" aria-label="Pairs">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Pairs at home</p>
+      <p className="text-xs text-muted">Two pets together, both fed and neither sulking, pick up a knack, whoever comes hunting.</p>
+      <ul className="mt-2 grid gap-1.5 text-[13px]">
+        {on.map((x) => (
+          <li key={x.name} className="flex items-start gap-2">
+            <span className="text-[#4caf6e]">●</span>
+            <span><b>{x.name}</b> ({PETS[x.a].name} + {PETS[x.b].name}): {x.perk}</span>
+          </li>
+        ))}
+        {close.map((x) => (
+          <li key={x.name} className="flex items-start gap-2 text-muted">
+            <span>○</span>
+            <span><b>{x.name}</b>: {have.has(x.a) ? `add a ${PETS[x.b].name.toLowerCase()}` : `add a ${PETS[x.a].name.toLowerCase()}`} for {x.perk.charAt(0).toLowerCase() + x.perk.slice(1)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -207,6 +278,8 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
           <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-elevated" aria-label={lv >= PET_MAX_LEVEL ? "Top level" : `${pet.xp - from} of ${to - from} XP to level ${lv + 1}`}>
             <div className="h-full bg-accent" style={{ width: `${lv >= PET_MAX_LEVEL ? 100 : Math.round(((pet.xp - from) / (to - from)) * 100)}%` }} />
           </div>
+          {pet.variant && variantById.get(pet.variant) ? <p className="text-xs font-medium text-[#c9a54a]">✨ {variantById.get(pet.variant)!.name} (rare): boost +10%</p> : null}
+          <PetMood pet={pet} />
           <p className="mt-1 text-sm">{kind.boost}</p>
           {BREED_PERK[breedOf(pet.species, pet.breed)?.id ?? ""] && BREEDS[pet.species] ? <p className="mt-0.5 text-sm text-accent">{petLabel(pet.species, pet.breed)}: {BREED_PERK[breedOf(pet.species, pet.breed)!.id]!.perk}</p> : null}
           <p className={"mt-1 text-xs " + (s ? "text-accent" : "text-muted")}>{s ? `Fed: boost on ×${s.toFixed(2)} for ${hungryIn} more ${hungryIn === 1 ? "hour" : "hours"}` : "Hungry: no boost until it's fed"}</p>
@@ -215,6 +288,14 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" onClick={() => void act((b) => b.feedPet({ data: { id: pet.id } }), setNote, `${pet.name} happily ate the treats.`)} className="h-10 rounded-full border border-ink px-3 text-sm font-semibold">
           Feed · {money(TREAT_PRICE)}
+        </button>
+        <button
+          type="button"
+          disabled={Boolean(pet.playedAt && Date.now() - pet.playedAt < PLAY_MS)}
+          onClick={() => void act((b) => b.playPet({ data: { id: pet.id } }), setNote, `You played with ${pet.name}. ${PLAY_LINES[pet.species] ?? "They loved it."}`)}
+          className="h-10 rounded-full border border-line px-3 text-sm disabled:text-faint"
+        >
+          {pet.playedAt && Date.now() - pet.playedAt < PLAY_MS ? `Played · again in ${Math.ceil((pet.playedAt + PLAY_MS - Date.now()) / 3_600_000)}h` : "Play"}
         </button>
         <button type="button" onClick={onEdit} className="h-10 rounded-full border border-line px-3 text-sm">
           Customize
@@ -285,6 +366,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
           )}
         </div>
       </div>
+      <PairsCard pets={pets} />
       <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
         New pets are at the <b>Pet shop</b> on the market (Money tab). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
       </p>

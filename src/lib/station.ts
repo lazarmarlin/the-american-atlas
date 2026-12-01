@@ -388,9 +388,12 @@ export const BREED_PERK: Record<string, { like: Species; share: number; perk: st
 };
 
 /** How strong a kind of boost is from the pet along: its own kind's, plus its breed's talent. */
-export function boostOf(pet: { species: string | null; breed?: string | null; strength: number } | null | undefined, kind: Species): number {
-  if (!pet?.species || !pet.strength) return 0;
-  let s = pet.species === kind ? pet.strength : 0;
+export function boostOf(pet: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>> } | null | undefined, kind: Species): number {
+  if (!pet) return 0;
+  // Pairs at home count whichever pet's along (or none).
+  let s = pet.extra?.[kind] ?? 0;
+  if (!pet.species || !pet.strength) return s;
+  if (pet.species === kind) s += pet.strength;
   const talent = pet.breed ? BREED_PERK[breedOf(pet.species as Species, pet.breed)?.id ?? ""] : undefined;
   if (talent?.like === kind) s += pet.strength * talent.share;
   return s;
@@ -448,7 +451,83 @@ export const wearing = (pets: Pick<Pet, "coat" | "accessory">[], item: string) =
 export const TREAT_PRICE = 2;
 export const FED_MS = 24 * 3_600_000;
 
-export type Pet = { id: string; species: Species; breed: string | null; name: string; coat: string; accessory: string; fedAt: number; active: boolean; xp: number; listed: boolean };
+export type Pet = {
+  id: string; species: Species; breed: string | null; name: string; coat: string; accessory: string; fedAt: number; active: boolean; xp: number; listed: boolean;
+  /** How close you two are (0-100, as of now: it slips when they're left alone). Sets their mood. */
+  bond?: number;
+  /** When you last played with them (ms), or 0. */
+  playedAt?: number;
+  /** A rare look it was born with (strays and deliveries only): it keeps it for life, even sold on. */
+  variant?: string | null;
+};
+
+// --- Moods and bonding: play with a pet (once every PLAY_MS), feed it and take it hunting and the
+// bond grows; leave it alone more than BOND_GRACE_DAYS and it slips BOND_SLIP a day. The bond
+// sets its mood, and its mood its boost.
+export const PLAY_MS = 12 * 3_600_000;
+export const BOND_START = 50;
+export const BOND_PLAY = 6;
+export const BOND_FEED = 3;
+export const BOND_HUNT = 1;
+export const BOND_GRACE_DAYS = 2;
+export const BOND_SLIP = 4;
+export type Mood = { id: "devoted" | "happy" | "lonely" | "sulking"; name: string; x: number; line: string };
+export const MOODS: Mood[] = [
+  { id: "devoted", name: "Devoted", x: 1.15, line: "Would follow you anywhere. Boost +15%." },
+  { id: "happy", name: "Happy", x: 1, line: "Content and ready to go." },
+  { id: "lonely", name: "Lonely", x: 0.85, line: "Misses you. Boost −15% until you spend some time together." },
+  { id: "sulking", name: "Sulking", x: 0.6, line: "Won't look at you. Boost −40%, and no gifts, until you make it up to them." },
+];
+export const moodOf = (bond: number | undefined): Mood => {
+  const b = bond ?? BOND_START;
+  return b >= 75 ? MOODS[0]! : b >= 40 ? MOODS[1]! : b >= 15 ? MOODS[2]! : MOODS[3]!;
+};
+/** The bond as of now: what was kept, less the slip for days without attention. */
+export function bondNow(kept: number, lastAttention: number, now = Date.now()) {
+  const days = Math.floor((now - lastAttention) / 86_400_000) - BOND_GRACE_DAYS;
+  return Math.max(0, Math.min(100, kept - Math.max(0, days) * BOND_SLIP));
+}
+
+// --- Rare variants: one stray or delivery in RARE_ODDS is born with a rare look. It keeps it for
+// life (sold on, it's still rare), and it's a little stronger: RARE_X.
+export const RARE_ODDS = 12;
+export const RARE_X = 1.1;
+export const VARIANTS: { id: string; name: string; filter: string }[] = [
+  { id: "albino", name: "Albino", filter: "grayscale(1) brightness(1.55) contrast(0.85) sepia(0.15) hue-rotate(-30deg)" },
+  { id: "melanistic", name: "Melanistic", filter: "brightness(0.38) contrast(1.25)" },
+  { id: "moonlit", name: "Moonlit", filter: "grayscale(1) sepia(0.7) hue-rotate(175deg) saturate(2.6) brightness(1.1)" },
+  { id: "aurora", name: "Aurora", filter: "hue-rotate(95deg) saturate(1.7) brightness(1.05)" },
+  { id: "ember", name: "Ember", filter: "sepia(0.7) saturate(3) hue-rotate(-25deg) brightness(0.95)" },
+];
+export const variantById = new Map(VARIANTS.map((v) => [v.id, v]));
+
+// --- Pairs: two pets at home together, both fed and neither sulking, pick up a knack between them
+// (PAIR_SHARE of another pet's boost), whichever pet you take hunting.
+export const PAIR_SHARE = 0.3;
+export const PAIRS: { a: Species; b: Species; name: string; like: Species; perk: string }[] = [
+  { a: "cat", b: "owl", name: "Night shift", like: "cat", perk: "Clearer photos after dark." },
+  { a: "hound", b: "cat", name: "Cats and dogs", like: "hound", perk: "Specimen jars turn up more often." },
+  { a: "hound", b: "goat", name: "Farm hands", like: "pig", perk: "Second helpings at places to eat." },
+  { a: "raven", b: "bat", name: "Night flyers", like: "bat", perk: "Tracks show from farther away." },
+  { a: "raccoon", b: "possum", name: "Trash pandas", like: "raccoon", perk: "Now and then a shot doesn't use film." },
+  { a: "ferret", b: "parrot", name: "Smooth talkers", like: "ferret", perk: "Buyers pay you a little more." },
+  { a: "tortoise", b: "pig", name: "Slow and steady", like: "tortoise", perk: "The moment for a clear shot never gets as bad." },
+  { a: "skunk", b: "jackalope", name: "Tall tales", like: "skunk", perk: "Your hoaxes get caught less." },
+  { a: "owl", b: "raven", name: "Wise birds", like: "raven", perk: "Your gear breaks less." },
+  { a: "goat", b: "pig", name: "Barnyard", like: "goat", perk: "Bait cooks faster." },
+];
+/** The pairs that are on now, among your pets. */
+export function pairsOn(pets: Pet[], now = Date.now()) {
+  const ok = pets.filter((p) => !p.listed && now - p.fedAt < FED_MS && moodOf(p.bond).id !== "sulking");
+  const has = (sp: Species) => ok.some((p) => p.species === sp);
+  return PAIRS.filter((x) => has(x.a) && has(x.b) && (x.a !== x.b));
+}
+/** What the pairs add to each kind of boost. */
+export function pairExtras(pets: Pet[], now = Date.now()): Partial<Record<Species, number>> {
+  const out: Partial<Record<Species, number>> = {};
+  for (const x of pairsOn(pets, now)) out[x.like] = (out[x.like] ?? 0) + PAIR_SHARE;
+  return out;
+}
 
 // --- Pet levels: a pet that's along (and fed) earns XP when you hunt: catches, clear photos,
 // specimen jars, night recordings, group hunts. Each level makes its boost a little stronger.
@@ -467,8 +546,8 @@ export const PET_XP = { catch: 8, legendary: 25, group: 20, clear: 5, jar: 12, r
 export const levelX = (level: number) => 1 + 0.06 * (level - 1);
 
 /** A pet's boost strength now: 0 (hungry, or up for sale) or more by your station's comfort and its level. */
-export const petStrength = (pet: Pick<Pet, "fedAt"> & Partial<Pick<Pet, "xp" | "listed">> | null | undefined, comfort: number, now = Date.now()) =>
-  pet && !pet.listed && now - pet.fedAt < FED_MS ? comfortX(comfort) * levelX(petLevel(pet.xp ?? 0)) : 0;
+export const petStrength = (pet: Pick<Pet, "fedAt"> & Partial<Pick<Pet, "xp" | "listed" | "bond" | "variant">> | null | undefined, comfort: number, now = Date.now()) =>
+  pet && !pet.listed && now - pet.fedAt < FED_MS ? comfortX(comfort) * levelX(petLevel(pet.xp ?? 0)) * moodOf(pet.bond).x * (pet.variant && variantById.has(pet.variant) ? RARE_X : 1) : 0;
 
 // The boosts, by strength s (0 off, 1 to 1.5):
 /** Bloodhound: specimen jars found this much more often. */
