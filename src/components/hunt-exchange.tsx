@@ -1,0 +1,423 @@
+/**
+ * The Exchange (Basecamp → Money): the hunt's stock market. Every price comes from the clock
+ * (exchange.ts), so it moves through the day and is the same on every phone. Your gear, food and
+ * the things you build sell here at the live price.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import {
+  fieldIndexAt,
+  fieldIndexPrev,
+  fieldIntraday,
+  fiveDay,
+  goodOf,
+  headlines,
+  history,
+  intraday,
+  marketMinute,
+  marketOpen,
+  OPEN_MIN,
+  quote,
+  SECTOR_NAMES,
+  sellValue,
+  tickerBySym,
+  TICKERS,
+  yearRange,
+  type Crafted,
+  type Quote,
+  type Sector,
+} from "@/lib/exchange";
+import { GEAR_GLYPHS, GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
+import { INGREDIENT_GLYPHS, INGREDIENT_NAMES, type Ingredient } from "@/lib/hunt-recipes";
+import { useWallet } from "@/lib/hunt-wallet";
+import { useGadgets } from "@/lib/hunt-gadgets";
+import { useTrailCams } from "@/lib/trail-cams";
+import { useBackClose } from "@/lib/sheet-back";
+import type { HuntBag } from "@/lib/hunt";
+
+const UP = "#4caf6e";
+const DOWN = "#e2553f";
+const usd = (n: number) => `$${n.toFixed(2)}`;
+const pctText = (p: number) => `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(2)}%`;
+const big = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n)));
+const CRAFT_NAMES: Record<Crafted, [string, string]> = { lens: ["Clear lens", "🔍"], radar: ["Cryptid radar", "📡"], rig: ["Trail cam rig", "📹"] };
+
+/** A re-render every few seconds, so prices move while you watch. */
+function useNow(ms = 10_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), ms);
+    return () => window.clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+function clockText(now: number) {
+  const m = marketMinute(now);
+  const h = Math.floor(m / 60);
+  return `${((h + 11) % 12) + 1}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"} ET`;
+}
+
+function Spark({ values, up, w = 64, h = 22, base }: { values: number[]; up: boolean; w?: number; h?: number; base?: number }) {
+  if (values.length < 2) return <svg width={w} height={h} aria-hidden className="shrink-0" />;
+  const lo = Math.min(...values, base ?? Infinity);
+  const hi = Math.max(...values, base ?? -Infinity);
+  const y = (v: number) => h - 2 - ((v - lo) / Math.max(1e-9, hi - lo)) * (h - 4);
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden className="shrink-0">
+      {base != null ? <line x1="0" x2={w} y1={y(base)} y2={y(base)} stroke="currentColor" strokeDasharray="2 2" className="text-faint" strokeWidth="1" /> : null}
+      <polyline points={pts} fill="none" stroke={up ? UP : DOWN} strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Change({ q, solid }: { q: Pick<Quote, "pct">; solid?: boolean }) {
+  const up = q.pct >= 0;
+  return solid ? (
+    <span className="inline-block min-w-[4.5rem] rounded-md px-1.5 py-0.5 text-right text-[13px] font-semibold text-white tabular-nums" style={{ background: up ? UP : DOWN }}>
+      {pctText(q.pct)}
+    </span>
+  ) : (
+    <span className="tabular-nums" style={{ color: up ? UP : DOWN }}>
+      {up ? "▲" : "▼"} {pctText(q.pct)}
+    </span>
+  );
+}
+
+// --- What you hold: bag gear and food, and the things you've built.
+
+type Holding = { item: string; name: string; emoji: string; n: number; sym: string; each: number };
+
+function useHoldings(bag: HuntBag | null, now: number): Holding[] {
+  const gadgets = useGadgets();
+  const cams = useTrailCams();
+  return useMemo(() => {
+    const out: Holding[] = [];
+    const add = (item: string, name: string, emoji: string, n: number) => {
+      const g = goodOf(item);
+      const each = sellValue(item, now);
+      if (g && each != null && n > 0) out.push({ item, name, emoji, n, sym: g.sym, each });
+    };
+    for (const [k, n] of Object.entries(bag?.gear ?? {})) add(`gear:${k}`, GEAR_NAMES[k as GearKind], GEAR_GLYPHS[k as GearKind], n ?? 0);
+    for (const [k, n] of Object.entries(bag?.ingredients ?? {})) add(`ing:${k}`, INGREDIENT_NAMES[k as Ingredient], INGREDIENT_GLYPHS[k as Ingredient], n ?? 0);
+    for (const [k, n] of Object.entries(bag?.specials ?? {})) add(`spec:${k}`, k, "⭐", n);
+    for (const [k, n] of Object.entries(bag?.bait ?? {})) add(`bait:${k}`, `${k} (cooked)`, "🍲", n);
+    add("craft:lens", CRAFT_NAMES.lens[0], CRAFT_NAMES.lens[1], gadgets?.lens.ready ?? 0);
+    add("craft:radar", CRAFT_NAMES.radar[0], CRAFT_NAMES.radar[1], gadgets?.radar.ready ?? 0);
+    add("craft:rig", CRAFT_NAMES.rig[0], CRAFT_NAMES.rig[1], cams?.ready ?? 0);
+    return out.sort((a, b) => b.each * b.n - a.each * a.n);
+  }, [bag, gadgets, cams, now]);
+}
+
+async function sell(h: Holding, n: number): Promise<{ paid: number; bag?: HuntBag }> {
+  const bounty = await import("@/lib/bounty");
+  if (h.item.startsWith("craft:")) {
+    const kind = h.item.slice(6) as Crafted;
+    const g = await import("@/lib/hunt-gadgets");
+    const c = await import("@/lib/trail-cams");
+    let paid = 0;
+    for (let i = 0; i < n; i++) {
+      const took = kind === "rig" ? await c.takeReadyCam() : await g.takeGadget(kind);
+      if (!took) break;
+      try {
+        const res = await bounty.sellCrafted({ data: { kind } });
+        useWallet.getState().set(res.wallet);
+        paid += res.paid;
+      } catch (err) {
+        if (kind === "rig") await c.returnReadyCam();
+        else await g.returnGadget(kind);
+        if (!paid) throw err;
+        break;
+      }
+    }
+    return { paid };
+  }
+  const res = await bounty.sellGoods({ data: { item: h.item, n } });
+  useWallet.getState().set(res.wallet);
+  const { huntBag } = await import("@/lib/hunt");
+  return { paid: res.paid, bag: await huntBag() };
+}
+
+function SellRow({ h, onSold, busy, setBusy }: { h: Holding; onSold: (msg: string, bag?: HuntBag) => void; busy: boolean; setBusy: (b: boolean) => void }) {
+  const go = async (n: number) => {
+    setBusy(true);
+    try {
+      const res = await sell(h, n);
+      onSold(`Sold ${n > 1 ? `${n} × ` : ""}${h.name} for $${res.paid}.`, res.bag);
+    } catch (err) {
+      onSold(err instanceof Error ? err.message : "The Exchange didn't take it.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="flex min-w-0 items-center gap-2 py-1.5">
+      <span className="w-6 shrink-0 text-center text-lg" aria-hidden>
+        {h.emoji}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px]">
+          {h.name} <span className="text-muted">× {h.n}</span>
+        </span>
+        <span className="block text-xs text-muted">
+          ${h.each} each · {h.sym}
+        </span>
+      </span>
+      <button type="button" disabled={busy} onClick={() => void go(1)} className="h-9 shrink-0 rounded-full border border-line px-3 text-[13px] disabled:opacity-50">
+        Sell ${h.each}
+      </button>
+      {h.n > 1 ? (
+        <button type="button" disabled={busy} onClick={() => void go(Math.min(50, h.n))} className="h-9 shrink-0 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-ink disabled:opacity-50">
+          All ${h.each * Math.min(50, h.n)}
+        </button>
+      ) : null}
+    </li>
+  );
+}
+
+// --- The board.
+
+export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBag) => void }) {
+  const now = useNow();
+  const [sector, setSector] = useState<Sector | "all" | "yours">("all");
+  const [open, setOpen] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const holdings = useHoldings(bag, now);
+  const worth = holdings.reduce((a, h) => a + h.each * h.n, 0);
+  const fld = fieldIndexAt(now);
+  const fldPrev = fieldIndexPrev(now);
+  const news = headlines(now);
+  const isOpen = marketOpen(now);
+  const quotes = TICKERS.filter((t) => sector === "all" || sector === "yours" || t.sector === sector).map((t) => quote(t, now));
+  const heldSyms = new Set(holdings.map((h) => h.sym));
+  const rows = sector === "yours" ? quotes.filter((q) => heldSyms.has(q.t.sym)) : quotes;
+  const onSold = (msg: string, next?: HuntBag) => {
+    setNote(msg);
+    if (next) onBag?.(next);
+  };
+  return (
+    <div className="min-w-0 rounded-card border border-line bg-surface p-3">
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">The Exchange · Field Index</p>
+          <p className="mt-1 font-serif text-2xl tabular-nums">
+            {fld.toFixed(2)} <span className="font-sans text-sm"><Change q={{ pct: (fld / fldPrev - 1) * 100 }} /></span>
+          </p>
+          <p className="text-xs text-muted">
+            <span className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: isOpen ? UP : "#888" }} />
+            {isOpen ? `Open · ${clockText(now)}` : `Closed · opens ${OPEN_MIN / 60} AM ET`}
+          </p>
+        </div>
+        <Spark values={fieldIntraday(now)} up={fld >= fldPrev} base={fldPrev} w={92} h={40} />
+      </div>
+      {news.length ? <NewsTape news={news.slice(0, 4)} /> : null}
+      <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Sector">
+        {(["all", "gear", "food", "film", "pets", "yours"] as const).map((s) => (
+          <button key={s} type="button" role="tab" aria-selected={sector === s} onClick={() => setSector(s)} className={"h-8 shrink-0 rounded-full px-3 text-[13px] " + (sector === s ? "bg-ink font-medium text-bg" : "border border-line text-muted")}>
+            {s === "all" ? "All" : s === "yours" ? `Yours${holdings.length ? ` · ${holdings.length}` : ""}` : SECTOR_NAMES[s]}
+          </button>
+        ))}
+      </div>
+      {sector === "yours" ? (
+        <div className="mt-2">
+          {holdings.length ? (
+            <>
+              <p className="text-sm">
+                Your goods are worth <b>${worth}</b> at the bid.
+              </p>
+              <ul className="mt-1 divide-y divide-line">
+                {holdings.map((h) => (
+                  <SellRow key={h.item} h={h} onSold={onSold} busy={busy} setBusy={setBusy} />
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-sm text-muted">Nothing to sell yet. Gear and food you pick up, bait you cook and things you build all trade here.</p>
+          )}
+        </div>
+      ) : null}
+      {note ? <p className="mt-2 text-xs text-muted">{note}</p> : null}
+      <ul className="mt-2 divide-y divide-line" aria-label="Tickers">
+        {rows.map((q) => (
+          <li key={q.t.sym}>
+            <button type="button" onClick={() => setOpen(q.t.sym)} className="flex w-full min-w-0 items-center gap-2 py-2 text-left">
+              <span className="min-w-0 flex-1">
+                <span className="block font-mono text-[14px] font-semibold">{q.t.sym}</span>
+                <span className="block truncate text-xs text-muted">{q.t.name}</span>
+              </span>
+              <Spark values={intraday(q.t, now, 20)} up={q.pct >= 0} base={q.prevClose} />
+              <span className="w-[4.5rem] shrink-0 text-right text-[14px] tabular-nums">{usd(q.price)}</span>
+              <Change q={q} solid />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] leading-snug text-faint">Prices move all day and are the same for everyone. Goods sell at the bid, a little under the price. Film here is the film counter's price.</p>
+      {open ? <TickerSheet sym={open} holdings={holdings} onSold={onSold} onClose={() => setOpen(null)} /> : null}
+    </div>
+  );
+}
+
+function NewsTape({ news }: { news: ReturnType<typeof headlines> }) {
+  const line = news.map((n) => `${n.up ? "▲" : "▼"} ${n.sym}: ${n.text}`).join("     •     ");
+  return (
+    <div className="mt-3 overflow-hidden rounded-md bg-elevated py-1.5 text-[12px]" aria-label="Market news">
+      <style>{`@keyframes ex-tape{from{transform:translateX(0)}to{transform:translateX(-50%)}}@media (prefers-reduced-motion: reduce){.ex-tape{animation:none!important}}`}</style>
+      <div className="ex-tape flex w-max whitespace-nowrap" style={{ animation: `ex-tape ${Math.max(20, line.length / 5)}s linear infinite` }}>
+        <span className="px-3">{line}</span>
+        <span className="px-3" aria-hidden>
+          {line}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// --- One ticker, up close.
+
+const RANGES = [
+  ["1D", 0],
+  ["5D", 5],
+  ["1M", 30],
+  ["6M", 182],
+  ["1Y", 365],
+] as const;
+
+function Chart({ values, base, up }: { values: number[]; base?: number; up: boolean }) {
+  const w = 340;
+  const h = 170;
+  if (values.length < 2) return <div className="grid h-[170px] place-items-center text-sm text-muted">Pre-market: trading opens at 6 AM ET.</div>;
+  const lo = Math.min(...values, base ?? Infinity);
+  const hi = Math.max(...values, base ?? -Infinity);
+  const pad = (hi - lo) * 0.08 || 1;
+  const y = (v: number) => h - 4 - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * (h - 8);
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${y(v).toFixed(1)}`);
+  const color = up ? UP : DOWN;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-[170px] w-full" role="img" aria-label={`Chart, ${usd(values[0]!)} to ${usd(values.at(-1)!)}`}>
+      <defs>
+        <linearGradient id="ex-fill" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.28" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75].map((f) => (
+        <line key={f} x1="0" x2={w} y1={h * f} y2={h * f} stroke="currentColor" className="text-line" strokeWidth="0.5" />
+      ))}
+      {base != null ? <line x1="0" x2={w} y1={y(base)} y2={y(base)} stroke="currentColor" strokeDasharray="3 3" className="text-faint" strokeWidth="1" /> : null}
+      <polygon points={`0,${h} ${pts.join(" ")} ${w},${h}`} fill="url(#ex-fill)" />
+      <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+      <circle cx={w} cy={y(values.at(-1)!)} r="3.5" fill={color} />
+    </svg>
+  );
+}
+
+function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; holdings: Holding[]; onSold: (msg: string, bag?: HuntBag) => void; onClose: () => void }) {
+  useBackClose(onClose);
+  const now = useNow(5_000);
+  const t = tickerBySym.get(sym)!;
+  const [range, setRange] = useState<(typeof RANGES)[number][0]>("1D");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const q = quote(t, now);
+  const days = RANGES.find((r) => r[0] === range)![1];
+  const values = range === "1D" ? intraday(t, now, 5) : range === "5D" ? fiveDay(t, now) : history(t, days, now);
+  const first = range === "1D" ? q.prevClose : values[0]!;
+  const rangeUp = q.price >= first;
+  const yr = yearRange(t, now);
+  const mine = holdings.filter((h) => h.sym === sym);
+  const news = headlines(now).filter((n) => n.sym === sym);
+  const stats: [string, string][] = [
+    ["Open", q.open != null ? usd(q.open) : "—"],
+    ["Prev close", usd(q.prevClose)],
+    ["Day high", usd(q.high)],
+    ["Day low", usd(q.low)],
+    ["Volume", big(q.volume)],
+    ["Mkt cap", `$${big(q.price * t.shares * 1e6)}`],
+    ["52-wk high", usd(yr.high)],
+    ["52-wk low", usd(yr.low)],
+    ["Beta", t.beta.toFixed(2)],
+    ["Sector", SECTOR_NAMES[t.sector]],
+  ];
+  return createPortal(
+    <div role="dialog" aria-label={`${t.sym} ${t.name}`} className="fixed inset-0 z-[82] flex flex-col overflow-x-hidden overflow-y-auto bg-bg">
+      <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-mono text-xl font-semibold">{t.sym}</h2>
+          <p className="truncate text-sm text-muted">{t.name}</p>
+        </div>
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="mx-auto w-full max-w-md px-4 pb-10">
+        <p className="mt-4 font-serif text-4xl tabular-nums">{usd(q.price)}</p>
+        <p className="mt-1 text-sm">
+          <span style={{ color: q.pct >= 0 ? UP : DOWN }} className="tabular-nums">
+            {q.change >= 0 ? "+" : "−"}${Math.abs(q.change).toFixed(2)} ({pctText(q.pct)})
+          </span>{" "}
+          <span className="text-muted">today · {q.open_ ? clockText(now) : "at the close"}</span>
+        </p>
+        <div className="mt-3">
+          <Chart values={values} base={range === "1D" ? q.prevClose : undefined} up={rangeUp} />
+        </div>
+        <div className="mt-1 flex gap-1" role="tablist" aria-label="Range">
+          {RANGES.map(([r]) => (
+            <button key={r} type="button" role="tab" aria-selected={range === r} onClick={() => setRange(r)} className={"h-8 flex-1 rounded-full text-[13px] " + (range === r ? "bg-ink font-medium text-bg" : "text-muted")}>
+              {r}
+            </button>
+          ))}
+        </div>
+        {mine.length ? (
+          <section className="mt-5 rounded-card border border-line bg-surface p-3">
+            <p className="text-xs font-semibold tracking-wide text-muted uppercase">You hold</p>
+            <ul className="mt-1 divide-y divide-line">
+              {mine.map((h) => (
+                <SellRow
+                  key={h.item}
+                  h={h}
+                  busy={busy}
+                  setBusy={setBusy}
+                  onSold={(msg, bag) => {
+                    setNote(msg);
+                    onSold(msg, bag);
+                  }}
+                />
+              ))}
+            </ul>
+            {note ? <p className="mt-1 text-xs text-muted">{note}</p> : null}
+          </section>
+        ) : null}
+        <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+          {stats.map(([k, v]) => (
+            <div key={k} className="flex min-w-0 justify-between gap-2 border-b border-line pb-1.5">
+              <dt className="text-muted">{k}</dt>
+              <dd className="truncate tabular-nums">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <section className="mt-5">
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">About</p>
+          <p className="mt-1 text-sm">{t.about}</p>
+        </section>
+        {news.length ? (
+          <section className="mt-5">
+            <p className="text-xs font-semibold tracking-wide text-muted uppercase">News today</p>
+            <ul className="mt-1 grid gap-2">
+              {news.map((n) => (
+                <li key={n.at} className="text-sm">
+                  <span className="text-xs text-muted">{clockText(n.at)} · </span>
+                  {n.text}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}

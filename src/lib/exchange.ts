@@ -1,0 +1,348 @@
+/**
+ * The Exchange: a stock market for hunt goods (gear, food, film and pets), worked out from the clock
+ * alone, so every phone (and the server) sees the same prices at the same minute without asking.
+ *
+ * - Each ticker has a close for every market day (marketDay, Eastern), a seeded random walk that
+ *   drifts back toward its base (so prices wander but stay sane): a market-wide shock, a sector
+ *   shock, its own shock, and now and then a jump with a headline.
+ * - During the session (6 AM–10 PM Eastern) the price walks minute by minute from yesterday's
+ *   close (plus an opening gap) to today's close: a seeded Brownian bridge, part shared by the whole
+ *   market. Before the open it sits at yesterday's close; after the close, at today's.
+ * - Film's closes are the film counter's price (filmPrice), so the ticker and the counter agree.
+ *
+ * Goods sell at the bid (a little under the price): gear and food you carry, local specialties, and
+ * cooked bait, which is worth more than what went into it (COOKED_X).
+ */
+import { filmPrice, marketDay } from "@/lib/photo-market";
+import { RECIPES, INGREDIENTS, type Ingredient } from "@/lib/hunt-recipes";
+import type { GearKind } from "@/lib/hunt-supplies";
+
+export type Sector = "gear" | "food" | "film" | "pets";
+export type Ticker = {
+  sym: string;
+  name: string;
+  sector: Sector;
+  /** Its long-run price, $. */
+  base: number;
+  /** Daily volatility (log). */
+  vol: number;
+  /** How much it moves with the market. */
+  beta: number;
+  /** Shares out, millions (for the market cap). */
+  shares: number;
+  about: string;
+};
+
+export const TICKERS: Ticker[] = [
+  { sym: "BINO", name: "Farsight Optical", sector: "gear", base: 42, vol: 0.018, beta: 0.9, shares: 120, about: "Binoculars for birders, hunters and people who are definitely just birders." },
+  { sym: "NITE", name: "Owl-Eye Night Systems", sector: "gear", base: 88, vol: 0.026, beta: 1.2, shares: 64, about: "Night vision. Sales spike every full moon and nobody at the company will say why." },
+  { sym: "THRM", name: "Heatseeker Thermal", sector: "gear", base: 131, vol: 0.031, beta: 1.4, shares: 40, about: "Thermal cameras. Its quarterly reports are mostly photos of warm raccoons." },
+  { sym: "TCAM", name: "Stakeout Camera Corp", sector: "gear", base: 57, vol: 0.022, beta: 1.0, shares: 90, about: "Trail cameras that catch deer, raccoons and, allegedly, other things." },
+  { sym: "PLST", name: "Cast & Co. Plaster", sector: "gear", base: 23, vol: 0.015, beta: 0.7, shares: 210, about: "Plaster of Paris, by the bag. A steady dividend and a lot of footprint casts." },
+  { sym: "NEWS", name: "Yesterday's News Inc.", sector: "gear", base: 6, vol: 0.035, beta: 0.5, shares: 800, about: "Old newspapers. A penny stock with a loyal following among people who line drawers." },
+  { sym: "LENS", name: "Clearview Lensworks", sector: "gear", base: 64, vol: 0.024, beta: 1.1, shares: 75, about: "Hand-ground clear lenses, built one at a time at hardware stores across the country." },
+  { sym: "RDAR", name: "Pingback Radar", sector: "gear", base: 39, vol: 0.033, beta: 1.3, shares: 110, about: "Cryptid radar. Has never found a cryptid. Has never been sued for it either." },
+  { sym: "RIGS", name: "Backwoods Rigging", sector: "gear", base: 71, vol: 0.021, beta: 1.0, shares: 70, about: "Homemade trail cam rigs: bungee cords, a camera and optimism." },
+  { sym: "FLOR", name: "Prairie Mills Flour", sector: "food", base: 18, vol: 0.012, beta: 0.4, shares: 400, about: "Flour from the plains. As boring as stocks get, which is the point." },
+  { sym: "MEAT", name: "Butcher's Block Holdings", sector: "food", base: 47, vol: 0.017, beta: 0.6, shares: 150, about: "Meat for diners, delis and bait. Rumored to be Bigfoot's favorite supplier." },
+  { sym: "FISH", name: "Great Lakes Fish Co.", sector: "food", base: 34, vol: 0.019, beta: 0.6, shares: 180, about: "Fish from five lakes, one of which may contain a monster." },
+  { sym: "PROD", name: "Roadside Produce Partners", sector: "food", base: 15, vol: 0.016, beta: 0.5, shares: 300, about: "Fruit stands and farm stands, rolled up into one company with a lot of tables." },
+  { sym: "SUGR", name: "Sweet Tooth Refining", sector: "food", base: 21, vol: 0.014, beta: 0.5, shares: 260, about: "Sugar. Every bait recipe in America seems to need it." },
+  { sym: "SPEC", name: "Local Specialties Trust", sector: "food", base: 52, vol: 0.02, beta: 0.7, shares: 95, about: "A trust that owns a little of every regional food you can't get anywhere else." },
+  { sym: "BAIT", name: "American Bait & Supper", sector: "food", base: 76, vol: 0.023, beta: 0.9, shares: 85, about: "Cooked bait: worth more than what went into it, especially on a foggy weekend." },
+  { sym: "FILM", name: "Silver Halide Film Co.", sector: "film", base: 10, vol: 0.05, beta: 0.6, shares: 500, about: "35mm film, still. Its price is the film counter's price, every day." },
+  { sym: "DOGS", name: "Good Boy Kennels", sector: "pets", base: 61, vol: 0.016, beta: 0.6, shares: 140, about: "Dogs of every breed. Has never had a down year in public opinion." },
+  { sym: "CATS", name: "Nine Lives Cattery", sector: "pets", base: 55, vol: 0.021, beta: 0.7, shares: 150, about: "Cats. The board meets whenever it feels like it." },
+  { sym: "BIRD", name: "Feather & Talon", sector: "pets", base: 44, vol: 0.024, beta: 0.8, shares: 100, about: "Ravens and owls for the discerning cryptid hunter." },
+  { sym: "CRTR", name: "Critter Rescue Group", sector: "pets", base: 29, vol: 0.027, beta: 0.9, shares: 160, about: "Ferrets, possums, raccoons (reformed), skunks, bats and one very slow tortoise." },
+  { sym: "FARM", name: "Hobby Farm Holdings", sector: "pets", base: 37, vol: 0.02, beta: 0.6, shares: 120, about: "Pygmy goats and truffle pigs, mostly for people with a big backyard." },
+  { sym: "JACK", name: "Jackalope Ventures", sector: "pets", base: 120, vol: 0.06, beta: 1.8, shares: 20, about: "Jackalopes. A meme stock. Analysts are divided on whether the product exists." },
+];
+export const tickerBySym = new Map(TICKERS.map((t) => [t.sym, t]));
+export const SECTOR_NAMES: Record<Sector, string> = { gear: "Gear", food: "Food", film: "Film", pets: "Pets" };
+
+export const OPEN_MIN = 6 * 60;
+export const CLOSE_MIN = 22 * 60;
+const SESSION = CLOSE_MIN - OPEN_MIN;
+/** Day one of the market's history (2024-01-01, Eastern: years of charts before the game). */
+const EPOCH = marketDay(Date.UTC(2024, 0, 1, 17));
+const REVERT = 0.04;
+
+function hash01(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995);
+  return (((h ^ (h >>> 15)) >>> 0) + 0.5) / 4294967297;
+}
+/** A seeded standard normal. */
+function normal(s: string) {
+  return Math.sqrt(-2 * Math.log(hash01(`${s}|a`))) * Math.cos(2 * Math.PI * hash01(`${s}|b`));
+}
+
+/** Minutes into the market day (Eastern, the same clock as marketDay). */
+export function marketMinute(at = Date.now()) {
+  return Math.floor((((at - 5 * 3_600_000) % 86_400_000) + 86_400_000) % 86_400_000 / 60_000);
+}
+export function marketOpen(at = Date.now()) {
+  const m = marketMinute(at);
+  return m >= OPEN_MIN && m < CLOSE_MIN;
+}
+
+/** A day's jump for a ticker (rare), as a log move, or 0. */
+function jumpOf(sym: string, day: number) {
+  if (hash01(`jump|${sym}|${day}`) >= 0.015) return 0;
+  return normal(`jumpsize|${sym}|${day}`) * 0.1 + (hash01(`jumpsign|${sym}|${day}`) < 0.5 ? -0.06 : 0.06);
+}
+
+// Log-closes from EPOCH, kept per ticker as they're worked out.
+const closes = new Map<string, number[]>();
+function logClose(t: Ticker, day: number): number {
+  if (t.sym === "FILM") return Math.log(filmPrice(day) / t.base);
+  const d = Math.max(0, day - EPOCH);
+  let list = closes.get(t.sym);
+  if (!list) closes.set(t.sym, (list = [0]));
+  for (let i = list.length; i <= d; i++) {
+    const at = EPOCH + i;
+    const shock = t.vol * (0.45 * t.beta * normal(`mkt|${at}`) + 0.45 * normal(`sector|${t.sector}|${at}`) + 0.8 * normal(`own|${t.sym}|${at}`));
+    list.push(list[i - 1]! * (1 - REVERT) + shock + jumpOf(t.sym, at));
+  }
+  return list[d]!;
+}
+export function closeOn(t: Ticker, day: number) {
+  return t.base * Math.exp(logClose(t, day));
+}
+
+// A day's session, minute by minute (log prices), kept for the last few days.
+type Session = { path: Float64Array; volume: Float64Array };
+const sessions = new Map<string, Session>();
+function sessionOf(t: Ticker, day: number): Session {
+  const key = `${t.sym}|${day}`;
+  const hit = sessions.get(key);
+  if (hit) return hit;
+  const from = logClose(t, day - 1);
+  const to = logClose(t, day);
+  const open = from + normal(`gap|${t.sym}|${day}`) * t.vol * 0.3;
+  const sMin = (t.vol * 0.7) / Math.sqrt(SESSION);
+  const walk = new Float64Array(SESSION + 1);
+  const volume = new Float64Array(SESSION + 1);
+  for (let j = 1; j <= SESSION; j++) {
+    const n = 0.5 * t.beta * normal(`mmin|${day}|${j}`) + 0.85 * normal(`min|${t.sym}|${day}|${j}`);
+    walk[j] = walk[j - 1]! + sMin * n;
+    // Busy at the open and the close, quiet at midday (the usual U), more on a big move.
+    const x = j / SESSION;
+    const u = 0.6 + 2.2 * (x - 0.5) * (x - 0.5) * 4;
+    volume[j] = volume[j - 1]! + t.shares * 1000 * 0.004 * u * (0.6 + Math.abs(n)) / SESSION * 60;
+  }
+  const path = new Float64Array(SESSION + 1);
+  for (let k = 0; k <= SESSION; k++) path[k] = open + (to - open) * (k / SESSION) + (walk[k]! - (k / SESSION) * walk[SESSION]!);
+  path[SESSION] = to;
+  const s = { path, volume };
+  sessions.set(key, s);
+  if (sessions.size > TICKERS.length * 8) sessions.delete(sessions.keys().next().value!);
+  return s;
+}
+
+export type Quote = {
+  t: Ticker;
+  price: number;
+  prevClose: number;
+  change: number;
+  pct: number;
+  open: number | null;
+  high: number;
+  low: number;
+  /** Shares traded today so far. */
+  volume: number;
+  open_: boolean;
+};
+
+/** A ticker's price at a moment. */
+export function priceAt(t: Ticker, at = Date.now()) {
+  const day = marketDay(at);
+  const m = marketMinute(at);
+  if (m < OPEN_MIN) return closeOn(t, day - 1);
+  if (m >= CLOSE_MIN) return closeOn(t, day);
+  return t.base * Math.exp(sessionOf(t, day).path[m - OPEN_MIN]!);
+}
+
+export function quote(t: Ticker, at = Date.now()): Quote {
+  const day = marketDay(at);
+  const m = marketMinute(at);
+  const prevClose = closeOn(t, day - 1);
+  const price = priceAt(t, at);
+  const upto = m < OPEN_MIN ? -1 : Math.min(SESSION, m - OPEN_MIN);
+  let high = price;
+  let low = price;
+  let volume = 0;
+  let open: number | null = null;
+  if (upto >= 0) {
+    const s = sessionOf(t, day);
+    open = t.base * Math.exp(s.path[0]!);
+    for (let k = 0; k <= upto; k++) {
+      const p = t.base * Math.exp(s.path[k]!);
+      if (p > high) high = p;
+      if (p < low) low = p;
+    }
+    volume = Math.round(s.volume[upto]!);
+  }
+  const change = price - prevClose;
+  return { t, price, prevClose, change, pct: (change / prevClose) * 100, open, high, low, volume, open_: m >= OPEN_MIN && m < CLOSE_MIN };
+}
+
+/** Today's session so far, every `step` minutes (for the 1D chart). */
+export function intraday(t: Ticker, at = Date.now(), step = 5): number[] {
+  const day = marketDay(at);
+  const m = marketMinute(at);
+  if (m < OPEN_MIN) return [closeOn(t, day - 1)];
+  const s = sessionOf(t, day);
+  const upto = Math.min(SESSION, m - OPEN_MIN);
+  const out: number[] = [];
+  for (let k = 0; k <= upto; k += step) out.push(t.base * Math.exp(s.path[k]!));
+  out.push(priceAt(t, at));
+  return out;
+}
+
+/** The last `days` closes up to yesterday, then the price now. */
+export function history(t: Ticker, days: number, at = Date.now()): number[] {
+  const day = marketDay(at);
+  const out: number[] = [];
+  for (let d = day - days; d < day; d++) out.push(closeOn(t, d));
+  out.push(priceAt(t, at));
+  return out;
+}
+
+/** Five days at hourly steps (for the 5D chart). */
+export function fiveDay(t: Ticker, at = Date.now()): number[] {
+  const day = marketDay(at);
+  const out: number[] = [];
+  for (let d = day - 4; d < day; d++) {
+    const s = sessionOf(t, d);
+    for (let k = 0; k <= SESSION; k += 60) out.push(t.base * Math.exp(s.path[k]!));
+  }
+  return [...out, ...intraday(t, at, 60)];
+}
+
+export function yearRange(t: Ticker, at = Date.now()) {
+  const h = history(t, 365, at);
+  return { low: Math.min(...h), high: Math.max(...h) };
+}
+
+/** The Field Index (FLD): every ticker, each weighted to its base, scaled to 1,000. */
+export function fieldIndexAt(at = Date.now()) {
+  return (TICKERS.reduce((a, t) => a + priceAt(t, at) / t.base, 0) / TICKERS.length) * 1000;
+}
+export function fieldIndexPrev(at = Date.now()) {
+  const day = marketDay(at);
+  return (TICKERS.reduce((a, t) => a + closeOn(t, day - 1) / t.base, 0) / TICKERS.length) * 1000;
+}
+export function fieldIntraday(at = Date.now(), step = 10) {
+  const day = marketDay(at);
+  const m = marketMinute(at);
+  if (m < OPEN_MIN) return [fieldIndexPrev(at)];
+  const upto = Math.min(SESSION, m - OPEN_MIN);
+  const out: number[] = [];
+  for (let k = 0; k <= upto; k += step) out.push((TICKERS.reduce((a, t) => a + Math.exp(sessionOf(t, day).path[k]!), 0) / TICKERS.length) * 1000);
+  out.push(fieldIndexAt(at));
+  return out;
+}
+
+// --- News: the day's big movers and jumps, each at a seeded minute (shown once it's past).
+
+const UP: Record<Sector, string[]> = {
+  gear: ["{name} jumps after a blurry video from {state} goes viral", "{name} rallies on rumors the Bureau is re-equipping", "Hunters stock up: {name} climbs", "{name} beats expectations; CEO credits 'a feeling in the woods'"],
+  food: ["{name} rises as bait season heats up", "Foggy forecast lifts {name}", "{name} up after a celebrity chef mentions it on a podcast", "Diners report record pie sales; {name} gains"],
+  film: ["Film rallies as everyone suddenly wants a clear photo", "{name} up: a big order from 'a guy in Ohio'"],
+  pets: ["{name} climbs as Delivery System sightings rise", "Adoptions surge; {name} up", "{name} gains after a pet wins a county fair"],
+};
+const DOWN: Record<Sector, string[]> = {
+  gear: ["{name} slides after a product recall (it was upside down)", "{name} falls as a sunny week leaves nobody believing anything", "Profit-taking by a guy named Doug weighs on {name}", "{name} drops: shipment lost in a swamp"],
+  food: ["{name} slips on a glut at farm stands", "{name} falls after a health inspector visits", "Sunny skies, fewer hunters: {name} down"],
+  film: ["Film slips as everyone checks their old photos instead", "{name} down after a warehouse leak (it was the roof)"],
+  pets: ["{name} slips as the Delivery System goes quiet", "{name} down after a stray shortage", "{name} falls: 'nobody wants a goat this week,' says analyst"],
+};
+const STATES = ["West Virginia", "Oregon", "New Jersey", "Michigan", "Texas", "Ohio", "Maine", "Montana"];
+
+export type Headline = { at: number; sym: string; text: string; up: boolean };
+
+/** Today's headlines that have happened by now, newest first. */
+export function headlines(at = Date.now()): Headline[] {
+  const day = marketDay(at);
+  const dayStart = Math.floor(at / 60_000) * 60_000 - marketMinute(at) * 60_000;
+  const moves = TICKERS.map((t) => {
+    const r = logClose(t, day) - logClose(t, day - 1);
+    return { t, r, z: Math.abs(r) / t.vol, jump: jumpOf(t.sym, day) !== 0 };
+  });
+  const picked = moves.filter((m) => m.jump || m.z > 1.4).sort((a, b) => b.z - a.z).slice(0, 6);
+  const out: Headline[] = [];
+  for (const m of picked) {
+    const list = (m.r >= 0 ? UP : DOWN)[m.t.sector];
+    const text = list[Math.floor(hash01(`news|${m.t.sym}|${day}`) * list.length)]!
+      .replace("{name}", m.t.name)
+      .replace("{state}", STATES[Math.floor(hash01(`newsstate|${m.t.sym}|${day}`) * STATES.length)]!);
+    const minute = OPEN_MIN + Math.floor(hash01(`newsmin|${m.t.sym}|${day}`) * (SESSION - 60));
+    const when = dayStart + minute * 60_000;
+    if (when <= at) out.push({ at: when, sym: m.t.sym, text, up: m.r >= 0 });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+// --- Goods: what your things are worth at the market price.
+
+/** Cooked bait is worth this much more than what went into it. */
+export const COOKED_X = 1.6;
+/** Sold at the bid: a little under the price. */
+export const BID_X = 0.97;
+const GEAR_VALUE: Record<GearKind, [string, number]> = {
+  binoculars: ["BINO", 6],
+  "night-vision": ["NITE", 9],
+  thermal: ["THRM", 12],
+  "trail-cam": ["TCAM", 8],
+  "plaster-kit": ["PLST", 5],
+  newspaper: ["NEWS", 2],
+};
+const FOOD_VALUE: Record<Ingredient, [string, number]> = {
+  flour: ["FLOR", 1.5],
+  meat: ["MEAT", 2.5],
+  fish: ["FISH", 3],
+  produce: ["PROD", 1.5],
+  sugar: ["SUGR", 1.2],
+};
+const SPECIAL_VALUE = 3;
+/** Things you build on the phone: a clear lens, a radar, a trail cam rig (ready, not out). */
+export const CRAFTED = { lens: ["LENS", 10], radar: ["RDAR", 7], rig: ["RIGS", 14] } as const;
+export type Crafted = keyof typeof CRAFTED;
+
+/** The ticker and list value of a bag item ("gear:binoculars", "ing:fish", "spec:…", "bait:Pasty", "craft:lens"). */
+export function goodOf(item: string): { sym: string; value: number } | null {
+  const [kind, ...rest] = item.split(":");
+  const name = rest.join(":");
+  if (kind === "gear" && name in GEAR_VALUE) {
+    const [sym, value] = GEAR_VALUE[name as GearKind];
+    return { sym, value };
+  }
+  if (kind === "ing" && (INGREDIENTS as string[]).includes(name)) {
+    const [sym, value] = FOOD_VALUE[name as Ingredient];
+    return { sym, value };
+  }
+  if (kind === "spec" && name) return { sym: "SPEC", value: SPECIAL_VALUE };
+  if (kind === "bait") {
+    const recipe = RECIPES[name];
+    if (!recipe) return null;
+    const parts = Object.entries(recipe.needs).reduce((a, [ing, n]) => a + FOOD_VALUE[ing as Ingredient][1] * (n ?? 0), 0) + (recipe.special ? SPECIAL_VALUE : 0);
+    return { sym: "BAIT", value: parts * COOKED_X };
+  }
+  if (kind === "craft" && name in CRAFTED) {
+    const [sym, value] = CRAFTED[name as Crafted];
+    return { sym, value };
+  }
+  return null;
+}
+
+/** What one sells for now (whole Bounty Bucks, at least $1). */
+export function sellValue(item: string, at = Date.now()): number | null {
+  const g = goodOf(item);
+  const t = g && tickerBySym.get(g.sym);
+  if (!g || !t) return null;
+  return Math.max(1, Math.round(g.value * (priceAt(t, at) / t.base) * BID_X));
+}

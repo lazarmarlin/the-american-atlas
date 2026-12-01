@@ -102,6 +102,7 @@ export type Wallet = {
 
 /** How many of each action a player may do in a window (seconds). Generous for real play; stops scripts. */
 const LIMITS: Record<string, [number, number]> = {
+  goods: [60, 600],
   shot: [40, 60],
   hoax: [10, 3600],
   file: [60, 600],
@@ -1589,4 +1590,78 @@ export const listPet = createServerFn({ method: "POST" })
       values (${id}, ${context.userId}, 'pet', ${data.price}, ${JSON.stringify({ petId: data.id, species: p.species, breed: p.breed, name: p.name, xp: Number(p.xp) })}::jsonb)
     `;
     return { id };
+  });
+
+// --- The Exchange (exchange.ts): sell gear and food from your bag at the market price, right now.
+
+const GOOD_RE = /^(gear|ing|spec|bait):[\p{L}\p{N} &'.,()-]{1,60}$/u;
+/** A day's most of each phone-built thing sold: about what a busy day of building could make. */
+const CRAFTED_DAY: Record<string, number> = { lens: 8, radar: 6, rig: 6 };
+
+export type GoodsSale = { wallet: Wallet; paid: number; each: number; n: number };
+
+export const sellGoods = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const item = String(row.item ?? "");
+    const n = Math.floor(Number(row.n ?? 1));
+    if (!GOOD_RE.test(item)) throw new Error("Unknown item");
+    if (!(n >= 1 && n <= 50)) throw new Error("Sell 1 to 50 at a time.");
+    return { item, n };
+  })
+  .handler(async ({ context, data }): Promise<GoodsSale> => {
+    const { sellValue } = await import("@/lib/exchange");
+    const each = sellValue(data.item);
+    if (each == null) throw new Error("The Exchange doesn't trade that.");
+    const sql = await openSql();
+    await guard(sql, context.userId, "goods");
+    await walletRow(sql, context.userId);
+    const paid = each * data.n;
+    const rows = await sql<{ cash: number }>`
+      with gone as (
+        update cryptid_bag set n = n - ${data.n} where user_id = ${context.userId} and item = ${data.item} and n >= ${data.n} returning n
+      ), paid as (
+        update hunt_wallet set cash = cash + ${paid} where user_id = ${context.userId} and exists (select 1 from gone) returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${paid}, 'goods-sell', ${`${data.item} x${data.n}`} from gone
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error(data.n > 1 ? `You don't have ${data.n} of those.` : "You don't have one.");
+    return { wallet: await walletFor(sql, context.userId), paid, each, n: data.n };
+  });
+
+/**
+ * Sell something you built on the phone (a lens, a radar, a ready trail cam rig). The phone takes
+ * it out of your kit; the server can't see it, so it only checks the day's count stays believable.
+ */
+export const sellCrafted = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const kind = String((input as { kind?: unknown })?.kind ?? "");
+    if (!(kind in CRAFTED_DAY)) throw new Error("Unknown item");
+    return { kind };
+  })
+  .handler(async ({ context, data }): Promise<GoodsSale> => {
+    const { sellValue } = await import("@/lib/exchange");
+    const each = sellValue(`craft:${data.kind}`)!;
+    const sql = await openSql();
+    await guard(sql, context.userId, "goods");
+    await walletRow(sql, context.userId);
+    const cap = CRAFTED_DAY[data.kind]!;
+    const rows = await sql<{ cash: number }>`
+      with counted as (
+        insert into hunt_crafted_sales (user_id, day, kind, n) values (${context.userId}, ${marketDay()}, ${data.kind}, 1)
+        on conflict (user_id, day, kind) do update set n = hunt_crafted_sales.n + 1 where hunt_crafted_sales.n < ${cap}
+        returning n
+      ), paid as (
+        update hunt_wallet set cash = cash + ${each} where user_id = ${context.userId} and exists (select 1 from counted) returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${each}, 'goods-sell', ${`craft:${data.kind}`} from counted
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error(`The Exchange takes ${cap} of those a day from one person. Try again tomorrow.`);
+    return { wallet: await walletFor(sql, context.userId), paid: each, each, n: 1 };
   });

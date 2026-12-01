@@ -168,3 +168,17 @@ export async function radarFix(fix: { lat: number; lon: number; t: number; speed
     checking = false;
   }
 }
+
+/** Take a ready lens or radar out of your kit (to sell it); false if there's none. */
+export async function takeGadget(kind: "lens" | "radar"): Promise<boolean> {
+  const g = await loadGadgets();
+  if (g[kind].ready <= 0) return false;
+  await saveGadgets({ ...g, [kind]: { ...g[kind], ready: g[kind].ready - 1 } });
+  return true;
+}
+
+/** Put one back (a sale that didn't go through). */
+export async function returnGadget(kind: "lens" | "radar") {
+  const g = await loadGadgets();
+  await saveGadgets({ ...g, [kind]: { ...g[kind], ready: g[kind].ready + 1 } });
+}
