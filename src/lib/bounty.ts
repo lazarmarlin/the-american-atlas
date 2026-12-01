@@ -190,7 +190,9 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   const cheap = (n: number) => Math.max(1, Math.round(n * lucky));
   // Shareholders in gear stocks get a discount at the outfitters.
   const off = (await import("@/lib/exchange")).outfitterOff(await (await import("@/lib/stocks")).sharesOf(sql, userId));
-  const cheapGear = (n: number) => Math.max(1, Math.round(n * lucky * (1 - off)));
+  // Haggling (research) doesn't stack with the others: the best discount applies.
+  const haggle = (await sql<{ n: number }>`select 1 as n from hunt_research where user_id = ${userId} and node = 'haggle'`.catch(() => []))[0] ? 1 - (await import("@/lib/research")).HAGGLE_OFF : 1;
+  const cheapGear = (n: number) => Math.max(1, Math.round(n * Math.min(lucky * (1 - off), haggle)));
   const prices: Record<string, number> = {};
   for (const k of KIT_KINDS) prices[`kit:${k}`] = cheapGear(storePrice(KIT[k].price, k, day));
   for (const g of GEAR_KINDS) prices[`gear:${g}`] = cheapGear(storePrice(GEAR_PRICE[g] ?? 5, g, day));
@@ -485,7 +487,10 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   const paid = posters.length
     ? await sql<{ bounty_id: string }>`select bounty_id from bounty_claims where user_id = ${userId} and bounty_id = any(${posters.map((b) => b.id)})`
     : [];
-  const bounties = posters.filter((b) => !paid.some((p) => p.bounty_id === b.id)).map((b) => ({ id: b.id, title: b.title, reward: b.reward, from: b.from }));
+  // Bureau connections (research): posters pay 15% more.
+  const connected = (await sql<{ n: number }>`select 1 as n from hunt_research where user_id = ${userId} and node = 'connections'`.catch(() => []))[0];
+  const rx = connected ? (await import("@/lib/research")).CONNECTIONS_X : 1;
+  const bounties = posters.filter((b) => !paid.some((p) => p.bounty_id === b.id)).map((b) => ({ id: b.id, title: b.title, reward: Math.round(b.reward * rx), from: b.from }));
   return { ...base, sold: null, bureau, paper: paperNote ? null : paperPrice(bureau), paperNote, notForSale: null, bounties };
 }
 

@@ -52,7 +52,8 @@ import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/compon
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
-import { petAlong } from "@/lib/hunt-kit";
+import { knows, petAlong } from "@/lib/hunt-kit";
+import { MASTERY_TRACKS_X } from "@/lib/research";
 import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
 import { CLUE_MILES, setLocal, type LocalSpot } from "@/lib/hunt-local";
 import { setHuntFix } from "@/lib/hunt-fix";
@@ -542,7 +543,7 @@ export function CryptidHunt({
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       // A little brown bat along (fed): tracks from farther.
       // Snow on the ground: tracks show farther.
-      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (snowOnGround(skyHere) ? SNOW_TRACKS_X : 1) * (onTurf ? TURF_TRACKS_X : 1))
+      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (snowOnGround(skyHere) ? SNOW_TRACKS_X : 1) * (onTurf ? TURF_TRACKS_X : 1) * (knows("mastery") ? MASTERY_TRACKS_X : 1))
       .sort((a, b) => a.feet - b.feet);
   }, [spawns, fix, caughtHere, skyHere, onTurf]);
 

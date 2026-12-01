@@ -4,8 +4,9 @@
  */
 import type { Creature } from "@/lib/cryptids";
 import { wornEffects } from "@/lib/hunt-charms";
-import { hasKit, petAlong } from "@/lib/hunt-kit";
+import { hasKit, knows, petAlong } from "@/lib/hunt-kit";
 import { catX, tortoiseMin } from "@/lib/station";
+import { MASTER_CLEAR_X } from "@/lib/research";
 import { clearMultiplier, type FilterId, type FrameId } from "@/lib/hunt-level";
 
 /** Shots before it's gone. */
@@ -131,7 +132,7 @@ export const TELEPHOTO_BOOST = 1.3;
 export function rollOdds(creature: Creature, lens = false, clarity = 1) {
   // Higher levels: a little likelier.
   // Keen eyes (a charm): likelier still.
-  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * (hasKit("telephoto") ? TELEPHOTO_BOOST : 1) * nightEyes() * clearMultiplier() * (1 + wornEffects().keen));
+  const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * (hasKit("telephoto") ? TELEPHOTO_BOOST : 1) * nightEyes() * clearMultiplier() * (1 + wornEffects().keen) * (knows("master") ? MASTER_CLEAR_X : 1));
   const odds = Math.max(2, Math.round(1 / chance));
   return { odds, clear: Math.random() < 1 / odds };
 }

@@ -388,15 +388,20 @@ export const BREED_PERK: Record<string, { like: Species; share: number; perk: st
 };
 
 /** How strong a kind of boost is from the pet along: its own kind's, plus its breed's talent. */
-export function boostOf(pet: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>> } | null | undefined, kind: Species): number {
+export function boostOf(
+  pet: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>>; research?: Partial<Record<Species, number>> } | null | undefined,
+  kind: Species,
+): number {
   if (!pet) return 0;
   // Pairs at home count whichever pet's along (or none).
   let s = pet.extra?.[kind] ?? 0;
-  if (!pet.species || !pet.strength) return s;
-  if (pet.species === kind) s += pet.strength;
-  const talent = pet.breed ? BREED_PERK[breedOf(pet.species as Species, pet.breed)?.id ?? ""] : undefined;
-  if (talent?.like === kind) s += pet.strength * talent.share;
-  return s;
+  if (pet.species && pet.strength) {
+    if (pet.species === kind) s += pet.strength;
+    const talent = pet.breed ? BREED_PERK[breedOf(pet.species as Species, pet.breed)?.id ?? ""] : undefined;
+    if (talent?.like === kind) s += pet.strength * talent.share;
+  }
+  // Research (research.ts) doesn't stack with pets: whichever is stronger.
+  return Math.max(s, pet.research?.[kind] ?? 0);
 }
 
 /** A pet's breed (dogs and cats), or null. */
