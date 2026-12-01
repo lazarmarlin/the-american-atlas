@@ -318,7 +318,7 @@ export function hoaxDebate(buzz: { id: string; kind: string; at: number }[], now
 
 // --- Near you: clues about what's really out there this window, and some that aren't.
 
-export const BUREAU_DESK: Account = { handle: "CABAdvisories", name: "Bureau Field Advisories", emoji: "🛰️", bio: "Official sighting advisories from the Cryptozoological Authentication Bureau. Accuracy not guaranteed.", badge: "bureau", kinds: [] };
+export const BUREAU_DESK: Account = { handle: "CABAdvisories", name: "Bureau Field Advisories", emoji: "🛰️", glyph: "critter-bureau-desk", bio: "Official sighting advisories from the Cryptozoological Authentication Bureau. Accuracy not guaranteed.", badge: "bureau", kinds: [] };
 const CLUE_AT_MIN = [12, 47, 83];
 /** About a third of near-you clues are wrong: somebody saw a bear, or wants the spot to themselves. */
 export const CLUE_TRUE = 0.65;

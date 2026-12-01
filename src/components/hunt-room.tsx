@@ -437,7 +437,8 @@ export function IsoRoom({
           style={{ left: cx - w / 2, top: cy + th * 0.4 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
         >
           <span className="block" style={{ transform: s.flip ? "scaleX(-1)" : undefined, filter: flier ? "drop-shadow(0 14px 4px rgba(0,0,0,0.35))" : "drop-shadow(0 3px 2px rgba(0,0,0,0.5))", animation: flier ? "parrot-bob 1.4s ease-in-out infinite" : undefined }}>
-            <PetPortrait pet={p} size={w} />
+            {/* The parrot: wings out in flight, its trench coat on while it tells your story. */}
+            {flier ? <Glyph name={squawkOn ? "pet-parrot-hoax" : "pet-parrot-fly"} emoji="🦜" size={w} /> : <PetPortrait pet={p} size={w} />}
           </span>
           {flier && squawkOn ? (
             <span role="status" className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-xl bg-white px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-black shadow">
