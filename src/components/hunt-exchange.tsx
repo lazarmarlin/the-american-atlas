@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { bureauNotice, loadDemand, loadPortfolio, loadSales, loadTax, useExchange } from "@/lib/exchange-store";
-import { BUY_X, MAX_SHARES, SELL_X, TAX_OFFICIAL, TAX_TERM_DAYS } from "@/lib/stocks";
+import { askCents, bidCents, MAX_SHARES, TAX_OFFICIAL, TAX_TERM_DAYS } from "@/lib/stocks";
 import { createPortal } from "react-dom";
 import { Minus, Plus, X } from "lucide-react";
 import {
@@ -612,7 +612,8 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
 function TradePanel({ sym, price, open }: { sym: string; price: number; open: boolean }) {
   const portfolio = useExchange((s) => s.portfolio);
   const tax = useExchange((s) => s.tax);
-  const cash = useWallet((s) => s.wallet?.cash ?? portfolio?.cash ?? 0);
+  // To the cent: whole dollars plus pennies from trading.
+  const cash = useWallet((s) => (s.wallet ? s.wallet.cash + (s.wallet.cents ?? 0) / 100 : null)) ?? portfolio?.cash ?? 0;
   const [n, setN] = useState(1);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -624,9 +625,12 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
   const mine = portfolio?.holdings.find((h) => h.sym === sym);
   const owned = mine?.shares ?? 0;
   const frozen = tax?.state === "waiting" && tax.until ? `${TAX_OFFICIAL.title} ${TAX_OFFICIAL.name} is in office until ${new Date(tax.until).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}. Your trading's frozen till then.` : null;
-  const buyCost = Math.max(1, Math.round(price * n * BUY_X));
-  const sellGet = Math.round(price * Math.min(n, Math.max(owned, 1)) * SELL_X);
-  const canAfford = Math.floor(cash / (price * BUY_X));
+  // Penny prices: buying costs the ask, selling pays the bid (a little under).
+  const ask = askCents(price);
+  const bid = bidCents(price);
+  const buyCost = (ask * n) / 100;
+  const sellGet = (bid * Math.min(n, Math.max(owned, 1))) / 100;
+  const canAfford = Math.floor(Math.round(cash * 100) / ask);
   const value = owned * price;
   const gain = mine ? value - mine.spent : 0;
   const trade = async (side: "buy" | "sell") => {
@@ -639,7 +643,7 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
       if (r.tax) useExchange.setState({ tax: r.tax });
       const { loadWallet } = await import("@/lib/hunt-wallet");
       void loadWallet();
-      setNote(side === "buy" ? `Bought ${r.n} share${r.n > 1 ? "s" : ""} at ${usd(r.price)}: $${r.total}.` : `Sold ${r.n} share${r.n > 1 ? "s" : ""} at ${usd(r.price)}: $${r.total}.`);
+      setNote(side === "buy" ? `Bought ${r.n} share${r.n > 1 ? "s" : ""} for ${usd(r.total)}.` : `Sold ${r.n} share${r.n > 1 ? "s" : ""} for ${usd(r.total)}.`);
       setN(1);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "The trade didn't go through.");
@@ -651,7 +655,7 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
     <section className="mt-5 rounded-card border border-line bg-surface p-3" aria-label="Trade">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">Trade</p>
-        <p className="text-xs text-muted">Cash ${cash}</p>
+        <p className="text-xs text-muted">Cash {usd(cash)} · buy {usd(ask / 100)} · sell {usd(bid / 100)}</p>
       </div>
       {owned ? (
         <p className="mt-1 text-sm">
@@ -700,10 +704,10 @@ function TradePanel({ sym, price, open }: { sym: string; price: number; open: bo
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <button type="button" disabled={!open || busy || buyCost > cash || Boolean(frozen)} onClick={() => void trade("buy")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: UP }}>
-          Buy {n} · ${buyCost}
+          Buy {n} · {usd(buyCost)}
         </button>
         <button type="button" disabled={!open || busy || owned < 1 || Boolean(frozen)} onClick={() => void trade("sell")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: DOWN }}>
-          Sell {Math.min(n, Math.max(owned, 1))} · ${sellGet}
+          Sell {Math.min(n, Math.max(owned, 1))} · {usd(sellGet)}
         </button>
       </div>
       {perkText(sym, 1) ? (

@@ -111,7 +111,7 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{CASH}</p>
           <p className="mt-1 flex min-w-0 items-center gap-1.5 font-serif text-3xl">
             <Glyph name="bounty-bucks" size={28} />
-            <span className="min-w-0 truncate">{money(wallet.cash)}</span>
+            <span className="min-w-0 truncate">{wallet.cents ? `$${(wallet.cash + wallet.cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : money(wallet.cash)}</span>
           </p>
         </div>
         <div className="min-w-0 rounded-card border border-line bg-surface p-3">
