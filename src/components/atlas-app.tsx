@@ -20,6 +20,7 @@ import {
 import { useAtlas } from "@/lib/atlas-store";
 import { badgeViewsFromMarks, listBadgeProgress, type BadgeView } from "@/lib/badges";
 import { type Mark } from "@/lib/marks";
+import { useAtlasPerks } from "@/lib/atlas-hunt";
 import type { Thread } from "@/lib/messages";
 import { sendToThread } from "@/lib/messages";
 import { type Trip, type TripStop } from "@/lib/trips";
@@ -324,6 +325,10 @@ function AtlasShell() {
   const user = useCurrentUser();
   const [meta, setMeta] = useState<AtlasMeta | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
+  // The hunt's Atlas perks (road-trip corridors, home turf) follow your saved places.
+  useEffect(() => {
+    useAtlasPerks.getState().set(marks);
+  }, [marks]);
   const [badges, setBadges] = useState<BadgeView[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [activeTrip, setActiveTrip] = useState<string | null>(null);
@@ -571,6 +576,22 @@ function AtlasShell() {
   const setTrackTravel = useSettings((s) => s.setTrackTravel);
   const fastAdd = useSettings((s) => s.fastAdd);
   const showParks = useSettings((s) => s.showParks);
+  const showBestiary = useSettings((s) => s.showBestiary);
+  const [bestiary, setBestiary] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (!showBestiary) {
+      setBestiary(null);
+      return;
+    }
+    let live = true;
+    void import("@/lib/atlas-bestiary")
+      .then(({ myBestiary }) => myBestiary())
+      .then((rows) => live && setBestiary(Object.fromEntries(rows.map((r) => [r.state, r.have / r.total]))))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [showBestiary]);
   const showTowns = useSettings((s) => s.showTowns);
   const showReservations = useSettings((s) => s.showReservations);
   const followState = useSettings((s) => s.followState);
@@ -2977,6 +2998,7 @@ function AtlasShell() {
               stateBorder={stateBorder}
               countyColor={countyColor}
               showParks={showParks}
+              bestiary={bestiary}
               showTowns={showTowns}
               showReservations={showReservations}
               followState={followState}

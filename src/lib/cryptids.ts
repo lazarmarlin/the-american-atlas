@@ -209,6 +209,11 @@ export function spawnsFor(
    * passes its own. `false`: the rules from before weather and sky events (the server, for older apps).
    */
   weather?: ((spot: HuntSpot) => SkyNow | null) | false,
+  /**
+   * Your Atlas road trips (atlas-hunt.ts): for a spot's state, the other states your routes link it
+   * to. Their regionals can turn up there now and then, like ones passing through.
+   */
+  corridors?: Record<string, string[]>,
 ): Spawn[] {
   const legacy = weather === false;
   const weatherAt = weather === false ? () => null : (weather ?? ((spot: HuntSpot) => tileWeatherFor(huntTile(spot[3], spot[4]), window)));
@@ -268,6 +273,12 @@ export function spawnsFor(
       // Passing through on its way, or straying over the line from a state next door: only now and then
       // (one window in PASSING_EVERY at a spot), and even then a long shot.
       if (level >= PASSING_LEVEL && r.extra.has(state) && hash(`${spot[0]}|${window}|${c.id}|passing`) % PASSING_EVERY === 0) {
+        passing.add(c.id);
+        return true;
+      }
+      // Along a route you've driven from its home state: a road-trip traveler, just as rare.
+      const linked = corridors?.[state];
+      if (level >= PASSING_LEVEL && linked && c.tier === "regional" && r.where.some((w) => linked.includes(w)) && hash(`${spot[0]}|${window}|${c.id}|road`) % PASSING_EVERY === 0) {
         passing.add(c.id);
         return true;
       }

@@ -333,7 +333,7 @@ const SECTIONS: Section[] = [
         <p>Every level makes clear photos a little more likely and building and cooking a little quicker. Levels also open things up:</p>
         <ul>
           <li>
-            Creatures passing through or wandering over turn up from level {PASSING_LEVEL}. Legendaries turn up from level {LEGEND_LEVEL}.
+            Creatures passing through or wandering over turn up from level {PASSING_LEVEL}. <b>Road trips:</b> every Interstate or US route in your Atlas is a corridor. Once you've added the same route in two or more states, regional legends from any of them can turn up now and then in the others, like ones passing through (also from level {PASSING_LEVEL}). <b>Home turf:</b> put every county in a state in your Atlas and that state is yours: tracks reach half again as far there, and you can catch half again as many of each kind a day. The hunt card says when you're on home turf. <b>The bestiary:</b> in Settings, Map, switch on <b>Cryptid bestiary</b> to shade each state on the Atlas map by how many of its own creatures (its regional legends and its legendary) you've caught. Legendaries turn up from level {LEGEND_LEVEL}.
           </li>
           <li>
             More of everything: more trail cams out (up to {maxCamsOut(20)}), more lenses ({lensCap(1)} → {lensCap(20)}), more gear ({gearCap(1)} → {gearCap(20)} of each), and a longer radar battery.
