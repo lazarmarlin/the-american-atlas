@@ -6,6 +6,7 @@
 import { IsoRoom } from "@/components/hunt-room";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackClose } from "@/lib/sheet-back";
 import { X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationView } from "@/components/hunt-money";
@@ -241,6 +242,7 @@ export function StationTab() {
   const [note, setNote] = useState<string | null>(null);
   const [edit, setEdit] = useState<Pet | null>(null);
   const [ar, setAr] = useState<Pet | null>(null);
+  const [petOpen, setPetOpen] = useState<string | null>(null);
 
   useEffect(() => {
     void loadDen();
@@ -267,6 +269,7 @@ export function StationTab() {
       </p>
       {den ? (
         <IsoRoom
+          onPet={(p) => setPetOpen(p.id)}
           layout={den.layout}
           station={den.station}
           owned={den.owned}
@@ -285,6 +288,14 @@ export function StationTab() {
       ) : null}
       <FurnitureShop owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} />
       <TrophyCase owned={den?.owned ?? []} />
+      {petOpen && den?.pets.find((p) => p.id === petOpen) ? (
+        <PetSheet note={note} onClose={() => setPetOpen(null)}>
+          {(() => {
+            const p = den.pets.find((x) => x.id === petOpen)!;
+            return <PetCard pet={p} comfort={den.comfort + (petFurnitureOut(den.layout, p.species) ? PET_FURNITURE_COMFORT : 0)} onEdit={() => setEdit(p)} onAr={() => setAr(p)} setNote={setNote} />;
+          })()}
+        </PetSheet>
+      ) : null}
       {edit ? <PetEditor pet={edit} onClose={() => setEdit(null)} /> : null}
       {ar ? <PetAr pet={ar} onClose={() => setAr(null)} /> : null}
     </section>
@@ -403,5 +414,20 @@ function TrophyCase({ owned }: { owned: string[] }) {
         })}
       </ul>
     </div>
+  );
+}
+
+/** A pet's page, opened by tapping it in the room. */
+function PetSheet({ note, onClose, children }: { note: string | null; onClose: () => void; children: React.ReactNode }) {
+  useBackClose(onClose);
+  return createPortal(
+    <div role="dialog" aria-label="Your pet" className="fixed inset-0 z-[79] flex items-end bg-black/50" onClick={onClose}>
+      <div className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)]" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" aria-hidden />
+        {children}
+        {note ? <p className="mt-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      </div>
+    </div>,
+    document.body,
   );
 }

@@ -37,6 +37,7 @@ export function IsoRoom({
   pets = [],
   editable = false,
   onSave,
+  onPet,
 }: {
   layout: Layout;
   station: string;
@@ -45,6 +46,8 @@ export function IsoRoom({
   editable?: boolean;
   /** Save the arrangement; resolves to an error message, or null. */
   onSave?: (layout: Layout) => Promise<string | null>;
+  /** Tapping a pet opens its page (your own room); without it, a name tag shows. */
+  onPet?: (pet: Pet) => void;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -320,7 +323,7 @@ export function IsoRoom({
         <button
           type="button"
           aria-label={`${p.name}, level ${petLevel(p.xp)}`}
-          onClick={() => setPetTap(petTap === p.id ? null : p.id)}
+          onClick={() => (onPet ? onPet(p) : setPetTap(petTap === p.id ? null : p.id))}
           className={"absolute select-none " + (editing ? "pointer-events-none opacity-60" : "")}
           style={{ left: cx - w / 2, top: cy + th * 0.4 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
         >
