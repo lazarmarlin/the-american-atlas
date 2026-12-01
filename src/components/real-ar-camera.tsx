@@ -398,7 +398,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
   async function shoot() {
     if (developing || shots <= 0 || stage === "starting") return;
     if (!(await takeShot())) {
-      setNote("Out of film. Buy a roll in your bag.");
+      setNote("Out of film. Buy a roll in Basecamp, Money.");
       return;
     }
     setFlash(true);

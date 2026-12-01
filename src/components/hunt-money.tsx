@@ -34,7 +34,7 @@ function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?:
   const pts = prices.map((p, i) => `${((i / (prices.length - 1)) * w).toFixed(1)},${(h - 3 - ((p - lo) / Math.max(1, hi - lo)) * (h - 6)).toFixed(1)}`).join(" ");
   const last = pts.split(" ").at(-1)!.split(",");
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}, last ${prices.length} days: ${lo} to ${hi}`}>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}, last ${prices.length} days: ${lo} to ${hi}`} className="shrink-0">
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted" />
       <circle cx={last[0]} cy={last[1]} r="3" className="fill-accent" />
     </svg>
@@ -70,20 +70,20 @@ export function MoneyPanel() {
   const move = wallet.filmBuy - yesterday;
   const low = Math.min(...prices);
   return (
-    <section className="mt-4 grid gap-3">
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-card border border-line bg-surface p-3">
+    <section className="mt-4 grid min-w-0 max-w-full grid-cols-1 gap-3">
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+        <div className="min-w-0 rounded-card border border-line bg-surface p-3">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{CASH}</p>
-          <p className="mt-1 flex items-center gap-1.5 font-serif text-3xl">
+          <p className="mt-1 flex min-w-0 items-center gap-1.5 font-serif text-3xl">
             <Glyph name="bounty-bucks" size={28} />
-            {money(wallet.cash)}
+            <span className="min-w-0 truncate">{money(wallet.cash)}</span>
           </p>
         </div>
-        <div className="rounded-card border border-line bg-surface p-3">
+        <div className="min-w-0 rounded-card border border-line bg-surface p-3">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">Film</p>
-          <p className="mt-1 flex items-center gap-1.5 font-serif text-xl leading-tight">
+          <p className="mt-1 flex min-w-0 items-center gap-1.5 font-serif text-xl leading-tight">
             <Glyph name="film-roll" size={24} />
-            {filmText(wallet.film)}
+            <span className="min-w-0 truncate">{filmText(wallet.film)}</span>
           </p>
           <p className="text-xs text-muted">{wallet.film} shots · a roll is {ROLL}</p>
         </div>
@@ -93,8 +93,8 @@ export function MoneyPanel() {
       <WantedBoard />
       <HoaxWorkshop />
       <div className="rounded-card border border-line bg-surface p-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold tracking-wide text-muted uppercase">Film market</p>
             <p className="mt-1 text-[15px]">
               A roll today: <b>{money(wallet.filmBuy)}</b>{" "}
@@ -808,7 +808,7 @@ function CollectionViewer({ owned, onClose }: { owned: OwnedPhoto; onClose: () =
   const [panel, setPanel] = useState<"grade" | "sell" | "list" | null>(null);
   const name = nameOfKind(owned.kind);
   return createPortal(
-    <div role="dialog" aria-label={`${name} photo (bought)`} className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-black text-white">
+    <div role="dialog" aria-label={`${name} photo (bought)`} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-black text-white">
       <div className="safe-top flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-sm text-white/70">{photo?.bought ? `Bought from ${photo.bought.from}${photo.bought.price ? ` for ${money(photo.bought.price)}` : ""}` : "Your collection"}</p>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
@@ -855,8 +855,8 @@ function CryptidIndex() {
   const m = movers(day);
   return (
     <div className="rounded-card border border-line bg-surface p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div>
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">Cryptid Index · CRYX</p>
           <p className="mt-1 font-serif text-2xl">
             {now.toFixed(1)}{" "}
@@ -867,15 +867,15 @@ function CryptidIndex() {
         </div>
         <FilmChart prices={hist} label="Cryptid Index" />
       </div>
-      <p className="mt-2 text-xs">
+      <p className="mt-2 break-words text-xs">
         <span className="text-accent">▲</span> {m.up.map((x) => `${x.name} ${x.pct}%`).join(" · ")}
       </p>
-      <p className="text-xs">
+      <p className="break-words text-xs">
         <span className="text-muted">▼</span> {m.down.map((x) => `${x.name} ${Math.abs(x.pct)}%`).join(" · ")}
       </p>
-      <p className="mt-2 flex items-start gap-2 text-xs text-muted italic">
-        <Glyph name="analyst-doug" size={36} className="rounded-full" />
-        <span>{analystLine(day)}</span>
+      <p className="mt-2 flex min-w-0 items-start gap-2 text-xs text-muted italic">
+        <Glyph name="analyst-doug" size={36} className="shrink-0 rounded-full" />
+        <span className="min-w-0 break-words">{analystLine(day)}</span>
       </p>
     </div>
   );
@@ -1125,19 +1125,19 @@ function WantedBoard() {
   const days = 7 - ((marketDay() + 3) % 7);
   return (
     <div className="rounded-card border border-line bg-surface p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">Wanted this week</p>
         <p className="text-xs text-faint">new posters in {days} {days === 1 ? "day" : "days"}</p>
       </div>
-      <ul className="mt-2 grid gap-2">
+      <ul className="mt-2 grid min-w-0 gap-2">
         {posters.map((b) => (
-          <li key={b.id} className={"flex items-center gap-3 rounded-lg border-2 border-dashed px-3 py-2 " + (b.paid ? "border-line opacity-60" : "border-[#c9a54a]")}>
-            {b.from === "bureau" ? <Glyph name="bureau-seal" emoji="🔏" size={32} /> : <Glyph name="newspaper" emoji="📰" size={32} />}
+          <li key={b.id} className={"flex min-w-0 items-center gap-3 rounded-lg border-2 border-dashed px-3 py-2 " + (b.paid ? "border-line opacity-60" : "border-[#c9a54a]")}>
+            <span className="shrink-0">{b.from === "bureau" ? <Glyph name="bureau-seal" emoji="🔏" size={32} /> : <Glyph name="newspaper" emoji="📰" size={32} />}</span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-medium">{b.title}</span>
-              <span className="block text-xs text-muted">{b.from === "bureau" ? "The Bureau" : where.paper || "Your local paper"}{b.paid ? " · paid you" : " · turn one in from a photo's Sell"}</span>
+              <span className="block break-words text-[15px] font-medium leading-tight">{b.title}</span>
+              <span className="block break-words text-xs text-muted">{b.from === "bureau" ? "The Bureau" : where.paper || "Your local paper"}{b.paid ? " · paid you" : " · turn one in from a photo's Sell"}</span>
             </span>
-            <span className="font-serif text-lg">{b.paid ? "✓" : money(b.reward)}</span>
+            <span className="shrink-0 font-serif text-lg">{b.paid ? "✓" : money(b.reward)}</span>
           </li>
         ))}
       </ul>
@@ -1159,7 +1159,7 @@ function Credibility() {
         </p>
         <p className="text-xs text-muted">Buyers pay you ×{x}. Honest sales build it; a hoax that's caught costs you.</p>
       </div>
-      <div className="h-2 w-20 overflow-hidden rounded-full bg-elevated" aria-hidden>
+      <div className="h-2 w-20 shrink-0 overflow-hidden rounded-full bg-elevated" aria-hidden>
         <div className="h-full bg-accent" style={{ width: `${wallet.cred}%` }} />
       </div>
     </div>
@@ -1446,7 +1446,7 @@ export function StationView({ friendId }: { friendId: string }) {
 /** Visiting a friend's field station: their station, pet and room. */
 export function FieldStation({ friendId, name, onClose }: { friendId: string; name: string; onClose: () => void }) {
   return createPortal(
-    <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-y-auto bg-[#141814] text-white">
+    <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-x-hidden overflow-y-auto bg-[#141814] text-white">
       <div className="safe-top flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-sm text-white/70">Visiting</p>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">

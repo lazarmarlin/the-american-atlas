@@ -521,7 +521,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   async function shoot() {
     if (developing || shots <= 0) return;
     if (!(await takeShot())) {
-      setNote("Out of film. Buy a roll in your bag.");
+      setNote("Out of film. Buy a roll in Basecamp, Money.");
       return;
     }
     setFlash(true);
