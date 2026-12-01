@@ -430,3 +430,5 @@ export const STATIONS: Record<StationLook, { name: string; emoji: string; price:
   lighthouse: { name: "Lighthouse", emoji: "🏠", price: 300, bg: "linear-gradient(180deg,#24364a,#0d1620)" },
 };
 export const STATION_KINDS = Object.keys(STATIONS) as StationLook[];
+/** The bigger station looks need a hunter level too, not just cash: they're earned in the field. */
+export const STATION_LEVEL: Record<StationLook, number> = { tent: 1, cabin: 3, airstream: 6, lookout: 10, lighthouse: 15 };

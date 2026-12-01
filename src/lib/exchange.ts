@@ -365,3 +365,61 @@ export function sellValue(item: string, at = Date.now()): number | null {
   if (!g || !t) return null;
   return Math.max(1, Math.round(g.value * (priceAt(t, at) / t.base) * BID_X));
 }
+
+// --- How much of a thing one player can sell in a day (the Federal Bureau of Resale Oversight).
+// About SALE_DOLLARS' worth at today's price (cheap things more, dear things fewer), fewer when
+// its ticker is down (a glut: nobody's buying), and halved if you sold your whole limit yesterday.
+
+export const SALE_DOLLARS = 40;
+/** A day's limit before yesterday's selling is counted. */
+function baseLimit(item: string, at: number): number {
+  const g = goodOf(item);
+  const t = g && tickerBySym.get(g.sym);
+  const each = sellValue(item, at);
+  if (!g || !t || !each) return 0;
+  const base = Math.max(2, Math.min(20, Math.floor(SALE_DOLLARS / each)));
+  const glut = Math.max(0.4, Math.min(1.2, (priceAt(t, at) / t.base) ** 2));
+  return Math.max(1, Math.floor(base * glut));
+}
+/** How many of this item you can sell today, given how many you sold yesterday. */
+export function saleLimit(item: string, soldYesterday = 0, at = Date.now()): number {
+  const today = baseLimit(item, at);
+  const yesterday = Math.max(1, baseLimit(item, at - 86_400_000));
+  const tired = 1 - 0.5 * Math.min(1, soldYesterday / yesterday);
+  return Math.max(1, Math.floor(today * tired));
+}
+/** Things built at home flood the market: each one sold counts this much toward tomorrow's price. */
+export const CRAFTED_WEIGHT = 3;
+
+// --- Shareholder perks: own enough of a ticker and it helps in the field (10, 25, 50 shares).
+export const PERK_TIERS = [10, 25, 50];
+export const tierOf = (shares: number) => PERK_TIERS.filter((t) => shares >= t).length;
+export const GEAR_SYMS = ["BINO", "NITE", "THRM", "TCAM", "PLST"];
+export const FOOD_PERK: Record<string, string> = { FLOR: "flour", MEAT: "meat", FISH: "fish", PROD: "produce", SUGR: "sugar" };
+export const PET_PERK: Record<string, string[]> = {
+  DOGS: ["hound"],
+  CATS: ["cat"],
+  BIRD: ["raven", "owl", "bat"],
+  CRTR: ["ferret", "possum", "raccoon", "skunk", "tortoise"],
+  FARM: ["goat", "pig"],
+  JACK: ["jackalope"],
+};
+type Shares = Record<string, number>;
+/** Off the outfitters' gear and kit: 5% a tier, from your best gear stock. */
+export const outfitterOff = (shares: Shares) => 0.05 * Math.max(0, ...GEAR_SYMS.map((s) => tierOf(shares[s] ?? 0)));
+/** Cooking time with BAIT shares: 5% faster a tier. */
+export const cookX = (shares: Shares) => 1 - 0.05 * tierOf(shares.BAIT ?? 0);
+/** Pet XP with shares in that kind of pet: +10% a tier. */
+export const petXpX = (shares: Shares, species: string) => 1 + 0.1 * Math.max(0, ...Object.entries(PET_PERK).filter(([, sp]) => sp.includes(species)).map(([sym]) => tierOf(shares[sym] ?? 0)));
+/** A second helping of an ingredient at pickups: 5% a tier with that food's shares. */
+export const helpingChance = (shares: Shares, ingredient: string) => 0.05 * Math.max(0, ...Object.entries(FOOD_PERK).filter(([, ing]) => ing === ingredient).map(([sym]) => tierOf(shares[sym] ?? 0)));
+
+/** What a ticker's shares do for you, at a tier (1–3), in words; null if nothing. */
+export function perkText(sym: string, tier: number): string | null {
+  const t = Math.max(1, tier);
+  if (GEAR_SYMS.includes(sym)) return `${5 * t}% off gear and kit at the outfitters`;
+  if (sym === "BAIT") return `Bait cooks ${5 * t}% faster`;
+  if (FOOD_PERK[sym]) return `${5 * t}% chance of a second helping of ${FOOD_PERK[sym]} at pickups`;
+  if (PET_PERK[sym]) return `+${10 * t}% XP for your ${sym === "DOGS" ? "dog" : sym === "CATS" ? "cat" : sym === "BIRD" ? "raven, owl or bat" : sym === "FARM" ? "goat or pig" : sym === "JACK" ? "jackalope" : "critter"}`;
+  return null;
+}
