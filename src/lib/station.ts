@@ -78,6 +78,12 @@ export const DECOR: Decor[] = [
   { id: "graded-frame", name: "Framed graded photo", emoji: "🖼️", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "Get a photo graded 8 or better." },
   { id: "case-plaque", name: "Case Closed plaque", emoji: "🏅", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Close a case file." },
   { id: "chip-bobblehead", name: "Chip Hollister bobblehead", emoji: "📣", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Earn $1,000 in all." },
+  // Gifts your pets bring home overnight (room-life.ts): keepsakes, never for sale.
+  { id: "feather-jar", name: "Jar of feathers", emoji: "🪶", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "A pet brings you a feather." },
+  { id: "old-compass", name: "Antique compass", emoji: "🧭", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  { id: "arrowhead-box", name: "Arrowhead shadow box", emoji: "🪨", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  { id: "driftwood", name: "Driftwood sculpture", emoji: "🪵", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  { id: "brass-lantern", name: "Old brass lantern", emoji: "🏮", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
   // One with each station look.
   { id: "camp-stove", name: "Camp stove", emoji: "🏕️", slot: "floor", price: 0, comfort: 1, how: "station", earn: "tent" },
   { id: "fireplace", name: "Stone fireplace", emoji: "🔥", slot: "floor", price: 0, comfort: 3, how: "station", earn: "cabin" },

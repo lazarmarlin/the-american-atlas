@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
+import { RoomWindow, type Quad } from "@/components/hunt-window";
 import { PetPortrait } from "@/components/hunt-station";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
 import { isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
@@ -42,6 +43,7 @@ export function IsoRoom({
   finish,
   finishes = [],
   onBuyFinish,
+  onPeek,
 }: {
   layout: Layout;
   station: string;
@@ -58,6 +60,8 @@ export function IsoRoom({
   finish?: Finish;
   finishes?: string[];
   onBuyFinish?: (kind: FinishKind, id: string) => Promise<string | null>;
+  /** Your own room: the window shows what's outside, and tapping what peeks in photographs it. */
+  onPeek?: (slot: number, kind: string) => void;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -319,6 +323,22 @@ export function IsoRoom({
     const uy = (th / 2) * (1 - 2 * inset);
     return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - wallH * 0.72})`;
   };
+  // The window (your own room): the first free wall spot from the far left; it moves if you hang something there.
+  const windowAt = (() => {
+    if (!onPeek) return null;
+    const free = (wall: "l" | "r", at: number) => !shown.wall.some((w) => w.wall === wall && w.at === at);
+    for (let at = size.d - 1; at >= 0; at--) if (free("l", at)) return { wall: "l" as const, at };
+    for (let at = size.w - 1; at >= 0; at--) if (free("r", at)) return { wall: "r" as const, at };
+    return null;
+  })();
+  const windowQuad = (w: { wall: "l" | "r"; at: number }): Quad => {
+    const inset = 0.08;
+    const h = wallH * 0.62;
+    const [x0, y0] = w.wall === "r" ? iso(w.at + inset, 0) : iso(0, w.at + inset);
+    const ux = (w.wall === "r" ? 1 : -1) * (tw / 2) * (1 - 2 * inset);
+    const uy = (th / 2) * (1 - 2 * inset);
+    return [ux, uy, 0, h, x0, y0 - wallH * 0.84];
+  };
   const slotCenter = (wall: "l" | "r", at: number): [number, number] => {
     const p = wall === "r" ? iso(at + 0.5, 0) : iso(0, at + 0.5);
     return [p[0], p[1] - wallH * 0.48];
@@ -435,6 +455,7 @@ export function IsoRoom({
           {wallTex ? <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.2" /> : null}
           <polyline points={[up(left, wallH), up(corner, wallH), up(right, wallH)].map(pt).join(" ")} fill="none" stroke={look.trim} strokeWidth="3" />
           <line x1={corner[0]} y1={corner[1]} x2={corner[0]} y2={corner[1] - wallH} stroke={look.trim} strokeWidth="2" opacity="0.7" />
+          {windowAt ? <RoomWindow m={windowQuad(windowAt)} uid={`${station}-${windowAt.wall}${windowAt.at}`} trim={look.trim} onPeek={editing ? undefined : onPeek} /> : null}
           {/* Things on the walls */}
           {shown.wall.map((w) => {
             const art = artOf(w.id);
