@@ -1321,3 +1321,14 @@ export const sellRecording = createServerFn({ method: "POST" })
     if (!rows[0]) throw new Error("That didn't go through.");
     return { amount, to };
   });
+
+/** Development only (browser tests): give yourself XP. */
+export const devXp = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { xp: number }) => d)
+  .handler(async ({ data, context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`insert into cryptid_xp (user_id, source, ref, xp) values (${context.userId}, 'dev', ${crypto.randomUUID()}, ${Math.floor(data.xp)})`;
+    return userLevel(sql, context.userId);
+  });

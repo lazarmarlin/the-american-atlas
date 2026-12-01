@@ -445,6 +445,8 @@ export const buyDecor = createServerFn({ method: "POST" })
     const sql = await openSql();
     const den = await denFor(sql, context.userId);
     if (den.owned.includes(id)) throw new Error("You have one already.");
+    const need = decorById.get(id)!.level ?? 0;
+    if (need && (await (await import("@/lib/hunt")).userLevel(sql, context.userId)).level < need) throw new Error(`That's for hunters at level ${need} and up.`);
     await pay(sql, context.userId, decorById.get(id)!.price, "decor", id);
     await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
     // Home's full: it goes to the storage unit. Else into the first spot it fits.
@@ -522,10 +524,11 @@ export const buyFinish = createServerFn({ method: "POST" })
     const kind = row.kind === "wall" ? "wall" : "floor";
     const f = finishById(kind, String(row.id ?? ""));
     if (!f || !f.price) throw new Error("They don't sell that.");
-    return { kind, id: f.id, price: f.price } as const;
+    return { kind, id: f.id, price: f.price, level: f.level ?? 0 } as const;
   })
   .handler(async ({ context, data }): Promise<Den> => {
     const sql = await openSql();
+    if (data.level && (await (await import("@/lib/hunt")).userLevel(sql, context.userId)).level < data.level) throw new Error(`That's for hunters at level ${data.level} and up.`);
     const item = `finish:${data.kind}:${data.id}`;
     const rows = await sql<{ cash: number }>`
       with paid as (

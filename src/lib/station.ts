@@ -32,6 +32,8 @@ export type Decor = {
   forWho?: string;
   /** A chest: how many things it holds. */
   chest?: number;
+  /** Luxury: only for hunters at this level and up. */
+  level?: number;
 };
 export type SetId = "night" | "kitchen";
 export const SETS: Record<SetId, { name: string; bonus: string }> = {
@@ -84,6 +86,16 @@ export const DECOR: Decor[] = [
   { id: "arrowhead-box", name: "Arrowhead shadow box", emoji: "🪨", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
   { id: "driftwood", name: "Driftwood sculpture", emoji: "🪵", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
   { id: "brass-lantern", name: "Old brass lantern", emoji: "🏮", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  // Luxury (for the well-off, at higher levels): mostly for show. Comfort still tops out at 10,
+  // so they don't make your pets any stronger than ordinary furniture can.
+  { id: "oil-portrait", name: "Oil portrait of you", emoji: "🖼️", slot: "wall", price: 1800, comfort: 2, level: 10 },
+  { id: "grand-piano", name: "Grand piano", emoji: "🎹", slot: "floor", price: 2500, comfort: 3, level: 10 },
+  { id: "gilded-telescope", name: "Gilded telescope", emoji: "🔭", slot: "floor", price: 2200, comfort: 2, level: 12 },
+  { id: "crystal-chandelier", name: "Crystal chandelier", emoji: "💎", slot: "wall", price: 3000, comfort: 2, level: 12 },
+  { id: "jukebox", name: "Vintage jukebox", emoji: "📻", slot: "floor", price: 3500, comfort: 2, level: 14 },
+  { id: "bigfoot-statue", name: "Life-size Bigfoot statue", emoji: "🗿", slot: "floor", price: 6000, comfort: 3, level: 15 },
+  { id: "lake-aquarium", name: "Lake-monster-sized aquarium", emoji: "🐠", slot: "floor", price: 8000, comfort: 3, level: 18 },
+  { id: "antler-throne", name: "Antler throne", emoji: "🪑", slot: "floor", price: 12000, comfort: 3, level: 20 },
   // Bureau contracts (contracts.ts): each one's own trophy.
   { id: "deputy-flashlight", name: "Deputy's flashlight", emoji: "🔦", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Finish the Night Shift contract." },
   { id: "survey-buoy", name: "Fish & Game survey buoy", emoji: "🛟", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "Finish the Lake Survey contract." },
@@ -423,14 +435,23 @@ export const COATS: { id: string; name: string; filter: string; price: number }[
 ];
 export const coatFilter = (id: string | null | undefined) => COATS.find((c) => c.id === id)?.filter ?? "none";
 
-export const ACCESSORIES: { id: string; name: string; emoji: string; price: number }[] = [
+export const ACCESSORIES: { id: string; name: string; emoji: string; price: number; level?: number }[] = [
   { id: "none", name: "None", emoji: "", price: 0 },
   { id: "bandana", name: "Red bandana", emoji: "🧣", price: 10 },
   { id: "collar", name: "Collar and tag", emoji: "🏷️", price: 12 },
   { id: "badge", name: "Bureau badge", emoji: "🎖️", price: 20 },
   { id: "goggles", name: "Aviator goggles", emoji: "🥽", price: 25 },
   { id: "tophat", name: "Tiny top hat", emoji: "🎩", price: 35 },
+  // Luxury, for hunters at higher levels.
+  { id: "diamond-collar", name: "Diamond collar", emoji: "💎", price: 1200, level: 10 },
+  { id: "crown", name: "Little gold crown", emoji: "👑", price: 2500, level: 14 },
+  { id: "monocle", name: "Gold monocle", emoji: "🧐", price: 900, level: 10 },
 ];
+/** Luxury things: the level each needs (decor, finishes, accessories), or 0. */
+export const LUXURY_LEVEL = (item: string): number => {
+  if (item.startsWith("petacc:")) return ACCESSORIES.find((a) => a.id === item.slice(7))?.level ?? 0;
+  return 0;
+};
 
 /** A coat or accessory's bag item ("petcoat:gold", "petacc:tophat"). The free ones need none. */
 export const styleItem = (kind: "coat" | "acc", id: string) => `${kind === "coat" ? "petcoat" : "petacc"}:${id}`;
@@ -660,7 +681,7 @@ export function strayAt(placeId: string, win: number): { species: Species; breed
 // Your own station looks' finishes are free; the rest are bought once (bag "finish:floor:cabin").
 
 export type FinishKind = "floor" | "wall";
-export const FINISHES: Record<FinishKind, { id: string; name: string; price: number }[]> = {
+export const FINISHES: Record<FinishKind, { id: string; name: string; price: number; level?: number }[]> = {
   floor: [
     { id: "tent", name: "Canvas groundsheet", price: 0 },
     { id: "cabin", name: "Pine floorboards", price: 25 },
@@ -677,6 +698,9 @@ export const FINISHES: Record<FinishKind, { id: string; name: string; price: num
     { id: "moss", name: "Forest moss", price: 45 },
     { id: "hide", name: "Patchwork hides", price: 45 },
     { id: "star", name: "Starry night", price: 50 },
+    // Luxury floors, for hunters at higher levels.
+    { id: "marble", name: "Polished marble", price: 2500, level: 12 },
+    { id: "gold-parquet", name: "Gilded parquet", price: 5000, level: 16 },
   ],
   wall: [
     { id: "tent", name: "Tent canvas", price: 0 },
@@ -694,6 +718,9 @@ export const FINISHES: Record<FinishKind, { id: string; name: string; price: num
     { id: "birch", name: "Birch bark", price: 35 },
     { id: "forest", name: "Forest mural", price: 50 },
     { id: "tin", name: "Pressed tin", price: 45 },
+    // Luxury walls.
+    { id: "velvet", name: "Crimson velvet", price: 2500, level: 12 },
+    { id: "gold-leaf", name: "Gold leaf", price: 6000, level: 18 },
   ],
 };
 export const finishById = (kind: FinishKind, id: string) => FINISHES[kind].find((f) => f.id === id);
