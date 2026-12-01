@@ -84,6 +84,15 @@ export const DECOR: Decor[] = [
   { id: "arrowhead-box", name: "Arrowhead shadow box", emoji: "🪨", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
   { id: "driftwood", name: "Driftwood sculpture", emoji: "🪵", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
   { id: "brass-lantern", name: "Old brass lantern", emoji: "🏮", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "A rare gift from a pet." },
+  // Bureau contracts (contracts.ts): each one's own trophy.
+  { id: "deputy-flashlight", name: "Deputy's flashlight", emoji: "🔦", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Finish the Night Shift contract." },
+  { id: "survey-buoy", name: "Fish & Game survey buoy", emoji: "🛟", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "Finish the Lake Survey contract." },
+  { id: "museum-letter", name: "Letter from the Hollingsworth Museum", emoji: "📜", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Finish the Specimen Request contract." },
+  { id: "mile-marker", name: "Mile marker", emoji: "🪧", slot: "floor", price: 0, comfort: 1, how: "trophy", earn: "Finish the Road Survey contract." },
+  { id: "lookout-bell", name: "Fire lookout bell", emoji: "🔔", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "Finish the High Ground contract." },
+  { id: "pie-tin", name: "Luann's pie tin", emoji: "🥧", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Finish the Pie Problem contract." },
+  { id: "bureau-seal", name: "Bureau seal", emoji: "🏛️", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "Finish the Regional Report contract." },
+  { id: "gilded-cast", name: "Gilded legend cast", emoji: "🏆", slot: "floor", price: 0, comfort: 3, how: "trophy", earn: "Finish the Big One contract." },
   // One with each station look.
   { id: "camp-stove", name: "Camp stove", emoji: "🏕️", slot: "floor", price: 0, comfort: 1, how: "station", earn: "tent" },
   { id: "fireplace", name: "Stone fireplace", emoji: "🔥", slot: "floor", price: 0, comfort: 3, how: "station", earn: "cabin" },

@@ -12,7 +12,27 @@ import type { Body, Creature } from "@/lib/cryptids";
 
 export type SkyWeather = "clear" | "cloud" | "fog" | "rain" | "storm" | "snow" | "ice";
 /** The weather over a tile: its kind, and whether it's windy (over about 20 mph). */
-export type SkyNow = { kind: SkyWeather; windy: boolean };
+export type SkyNow = {
+  kind: SkyWeather;
+  windy: boolean;
+  /** Winter: an inch or more of snow on the ground (tracks show farther and last into the next window). */
+  snowCover?: boolean;
+  /** Winter: highs at or below FREEZE_F for FREEZE_DAYS days running: the lakes are frozen (lake monsters under the ice). */
+  frozen?: boolean;
+};
+
+export const FREEZE_DAYS = 3;
+export const FREEZE_F = 32;
+/** Snow on the ground (or falling): tracks show this much farther… */
+export const SNOW_TRACKS_X = 1.5;
+/** …and last this long into the next window (the server takes a catch from the window before, too). */
+export const SNOW_GRACE_MIN = 40;
+/** Frozen water: this many more spots in a thousand have something, and lake monsters are this much likelier. */
+export const ICE_RATE = 120;
+export const ICE_SERPENT_X = 4;
+export const snowOnGround = (now: SkyNow | null | undefined) => Boolean(now && (now.snowCover || now.kind === "snow"));
+/** A lake monster: a serpent that lives in the water. */
+export const isLakeMonster = (c: Creature) => c.body === "serpent" && c.habitats.includes("water");
 
 export type SkyEvent = { id: "full-moon" | "meteors" | "friday13"; name: string; line: string; night: boolean };
 
@@ -82,8 +102,10 @@ function fits(like: string, now: SkyNow | null, ms: number, hour: number): boole
 }
 
 /** A creature's weight multiplier from the weather at the spot and the sky. */
-export function skyWeight(c: Creature, now: SkyNow | null | undefined, ms: number, hour: number) {
+export function skyWeight(c: Creature, now: SkyNow | null | undefined, ms: number, hour: number, spotKind?: string) {
   let x = 1;
+  // Frozen lakes: the ones under the ice come up at the fishing holes.
+  if (now?.frozen && spotKind === "water") x *= isLakeMonster(c) ? ICE_SERPENT_X : 0.7;
   if (c.weather?.length) {
     const said = c.weather.map((w) => fits(w.toLowerCase(), now ?? null, ms, hour)).filter((v) => v !== null);
     if (said.length) x *= said.some(Boolean) ? 4 : 0.4;

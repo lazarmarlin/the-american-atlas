@@ -295,7 +295,11 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const now = Date.now();
     const { huntStateOf } = await import("@/lib/hunt-states");
     const win = windowOf(now);
-    const candidates = [win, ...(now - win * WINDOW_MS < 10 * 60_000 ? [win - 1] : [])];
+    const into = now - win * WINDOW_MS;
+    // Snow on the ground keeps tracks around: the window before counts for longer.
+    const { snowOnGround, SNOW_GRACE_MIN } = await import("@/lib/hunt-sky");
+    const snowy = into < SNOW_GRACE_MIN * 60_000 && into >= 10 * 60_000 && snowOnGround(await (await import("@/lib/hunt-weather")).weatherOver(sql, data.tile, win).catch(() => null));
+    const candidates = [win, ...(into < 10 * 60_000 || snowy ? [win - 1] : [])];
     // What turns up for you goes by your level.
     const hunter = await userLevel(sql, context.userId);
     let found: { kind: string; win: number } | null = null;
