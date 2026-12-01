@@ -4,7 +4,7 @@
  * slow enough, under the daily cap, with the gear it takes), gear and bait
  * pickups, bait set out, and your specimens.
  */
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   type Creature,
@@ -196,7 +196,7 @@ export const huntSpots = createServerFn({ method: "POST" })
 /** Areas' spots read back from R2 on the server (to check catches), kept a while per server instance. */
 const tileCache = new Map<string, { at: number; looked: number; tile: HuntTile }>();
 
-export async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
+async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
   const row = await tileRow(sql, tile);
   if (!row?.file_key) return null;
   const hit = tileCache.get(tile);
@@ -209,6 +209,8 @@ export async function serverTile(sql: Sql, tile: string): Promise<HuntTile | nul
   if (tileCache.size > 200) tileCache.delete(tileCache.keys().next().value!);
   return read;
 }
+/** The same, for other server modules (pets.ts strays); never shipped to the phone. */
+export const readServerTile = createServerOnlyFn((sql: Sql, tile: string) => serverTile(sql, tile));
 
 async function serverSpots(sql: Sql, tile: string): Promise<HuntSpot[] | null> {
   return (await serverTile(sql, tile))?.spots ?? null;

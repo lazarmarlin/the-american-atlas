@@ -300,10 +300,10 @@ export const befriendStray = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<Den & { pet: Pet }> => {
     if (data.mocked) throw new Error("This phone is reporting a made-up location.");
     const sql = await openSql();
-    const { serverTile } = await import("@/lib/hunt");
+    const { readServerTile } = await import("@/lib/hunt");
     const { feetBetween, windowOf } = await import("@/lib/cryptids");
     const { isIngredient } = await import("@/lib/hunt-supplies");
-    const tile = await serverTile(sql, data.tile);
+    const tile = await readServerTile(sql, data.tile);
     const sup = tile?.supplies.find((p) => p[0] === data.place);
     if (!sup || !isIngredient(sup[1])) throw new Error("That place isn't on the map anymore.");
     if (feetBetween(data.lat, data.lon, sup[3], sup[4]) > 150 + Math.min(50, Math.max(0, (data.accuracy ?? 0) * 3.28 - 30))) throw new Error("Get closer: it's shy.");
