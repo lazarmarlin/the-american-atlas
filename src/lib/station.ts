@@ -256,6 +256,12 @@ const DELIVERY_HOW = [
 ];
 export const deliveryHow = (roll: number) => DELIVERY_HOW[Math.floor(roll * DELIVERY_HOW.length)]!;
 /** "The Cat Delivery System", "The Truffle Pig Delivery System"… */
+/** "a german shepherd" reads wrong: lowercase a pet's kind for a sentence, but keep place names capitalized. */
+export function petKindWords(species: Species, breed: string | null): string {
+  const name = (breedOf(species, breed)?.name ?? PETS[species].name).replace(/\s*\(.*\)$/, "");
+  return /^(German|Siamese|Maine|Chihuahua)\b/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+}
+
 export const deliverySystem = (species: Species, breed: string | null) =>
   `The ${(breedOf(species, breed)?.name ?? PETS[species].name).replace(/\s*\(.*\)$/, "").replace(/\b\w/g, (c) => c.toUpperCase())} Delivery System`;
 

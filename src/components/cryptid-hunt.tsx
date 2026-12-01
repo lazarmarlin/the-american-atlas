@@ -52,7 +52,7 @@ import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { petAlong } from "@/lib/hunt-kit";
-import { batX, breedOf, petGlyph, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
+import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
@@ -984,7 +984,7 @@ export function CryptidHunt({
             <div className="mt-2 flex items-center gap-3 rounded-2xl border border-line p-3">
               <PetPortrait pet={{ species: strayHere.species, breed: strayHere.breed, coat: "natural", accessory: "none" }} size={48} />
               <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium">A stray {breedOf(strayHere.species, strayHere.breed)?.name.toLowerCase() ?? PETS[strayHere.species].name.toLowerCase()}</p>
+                <p className="text-[15px] font-medium">A stray {petKindWords(strayHere.species, strayHere.breed)}</p>
                 <p className="text-[13px] text-muted">Hanging around {strayHere.name}. Give it a treat and it might follow you home.</p>
               </div>
               <button type="button" disabled={busy} onClick={() => void befriend(strayHere)} className="h-10 shrink-0 rounded-full bg-accent px-4 text-[14px] font-medium text-accent-ink disabled:opacity-50">
@@ -2551,14 +2551,15 @@ function MishapArt({ text }: { text: string }) {
 /** "You've been given a corgi by the Corgi Delivery System!" Nobody knows who runs it. */
 function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; onClose: () => void }) {
   const got = "pet" in arrival ? arrival.pet : null;
-  const kind = got ? (breedOf(got.species, got.breed)?.name ?? PETS[got.species].name).toLowerCase() : null;
+  const kind = got ? petKindWords(got.species, got.breed) : null;
   return createPortal(
     <div role="dialog" aria-label={arrival.system} className="fixed inset-0 z-[70] grid place-items-center bg-black/50 p-6" onClick={onClose}>
       <div className="w-full max-w-sm rounded-card border border-line bg-surface p-5 text-center shadow-lg" onClick={(e) => e.stopPropagation()}>
         <p className="text-[12px] font-semibold tracking-[0.18em] text-muted uppercase">{arrival.system}</p>
         {got ? (
           <>
-            <div className="mt-3 flex justify-center">
+            <div className="mt-3 flex items-end justify-center gap-1">
+              <Glyph name="delivery-crate" emoji="📦" size={64} paper />
               <PetPortrait pet={got} size={120} />
             </div>
             <h2 className="mt-3 font-serif text-2xl leading-tight">
@@ -2571,7 +2572,9 @@ function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; on
           </>
         ) : (
           <>
-            <div className="mt-3 text-5xl" aria-hidden>📦</div>
+            <div className="mt-3 flex justify-center">
+              <Glyph name="delivery-crate" emoji="📦" size={120} paper />
+            </div>
             <h2 className="mt-3 font-serif text-2xl leading-tight">{arrival.system} tried to drop something off.</h2>
             <p className="mt-2 text-[14px] text-muted">Your field station is full (six pets), so they took it back. Make some room and maybe they'll come again.</p>
           </>

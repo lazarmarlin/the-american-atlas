@@ -22,6 +22,7 @@ export const GLYPH_NAMES = new Set([
   "decor-topo-map",
   "decor-typewriter",
   "decor-woodstove",
+  "delivery-crate",
   "drugstore-coupon",
   "feather",
   "film-roll",
