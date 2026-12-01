@@ -95,6 +95,36 @@ function jumpOf(sym: string, day: number) {
   return normal(`jumpsize|${sym}|${day}`) * 0.1 + (hash01(`jumpsign|${sym}|${day}`) < 0.5 ? -0.06 : 0.06);
 }
 
+// --- Bureau report days: the first Thursday of each month, the Bureau's Monthly Cryptid Economy
+// Report comes out and every sector swings hard (REPORT_SWING or so, either way), each ticker
+// a little differently. From REPORT_START on (earlier prices stay as they were).
+
+export const REPORT_START = marketDay(Date.UTC(2026, 11, 1, 17));
+export const REPORT_SWING = 0.09;
+/** The report comes out at 10 AM Eastern. */
+export const REPORT_MIN = 10 * 60;
+/** Is this market day a report day (the first Thursday of its month)? */
+export function isReportDay(day: number) {
+  if (day < REPORT_START) return false;
+  const d = new Date(day * 86_400_000 + 12 * 3_600_000);
+  return d.getUTCDay() === 4 && d.getUTCDate() <= 7;
+}
+/** The next report day on or after a market day. */
+export function nextReportDay(day: number) {
+  let d = Math.max(day, REPORT_START);
+  while (!isReportDay(d)) d++;
+  return d;
+}
+/** A sector's report: up or down, and how hard (log move). */
+export function reportOf(sector: Sector, day: number) {
+  const sign = hash01(`report|${sector}|${day}`) < 0.5 ? -1 : 1;
+  return sign * REPORT_SWING * (0.7 + 0.6 * hash01(`reportsize|${sector}|${day}`));
+}
+function reportShock(t: Ticker, day: number) {
+  if (t.sym === "FILM" || !isReportDay(day)) return 0;
+  return reportOf(t.sector, day) * (0.75 + 0.5 * hash01(`reportown|${t.sym}|${day}`));
+}
+
 // --- Players move the market (a little): the server counts each day's net buying and selling per
 // ticker (goods sold, shares bought and sold; each player's say capped) and turns it into a push on
 // the next day's close, at most DEMAND_MAX either way. Phones fetch those pushes once a day
@@ -124,7 +154,7 @@ function logClose(t: Ticker, day: number): number {
   for (let i = list.length; i <= d; i++) {
     const at = EPOCH + i;
     const shock = t.vol * (0.45 * t.beta * normal(`mkt|${at}`) + 0.45 * normal(`sector|${t.sector}|${at}`) + 0.8 * normal(`own|${t.sym}|${at}`));
-    list.push(list[i - 1]! * (1 - REVERT) + shock + jumpOf(t.sym, at) + demandOn(t.sym, at));
+    list.push(list[i - 1]! * (1 - REVERT) + shock + jumpOf(t.sym, at) + demandOn(t.sym, at) + reportShock(t, at));
   }
   return list[d]!;
 }
@@ -153,8 +183,12 @@ function sessionOf(t: Ticker, day: number): Session {
     const u = 0.6 + 2.2 * (x - 0.5) * (x - 0.5) * 4;
     volume[j] = volume[j - 1]! + t.shares * 1000 * 0.004 * u * (0.6 + Math.abs(n)) / SESSION * 60;
   }
+  // Report day: the report's move lands all at once at 10 AM (and the volume with it).
+  const report = reportShock(t, day);
+  const at10 = REPORT_MIN - OPEN_MIN;
+  if (report) for (let j = at10; j <= SESSION; j++) volume[j] = volume[j]! + t.shares * 1000 * 0.08 * Math.min(1, (j - at10 + 1) / 30);
   const path = new Float64Array(SESSION + 1);
-  for (let k = 0; k <= SESSION; k++) path[k] = open + (to - open) * (k / SESSION) + (walk[k]! - (k / SESSION) * walk[SESSION]!);
+  for (let k = 0; k <= SESSION; k++) path[k] = open + (to - report - open) * (k / SESSION) + (walk[k]! - (k / SESSION) * walk[SESSION]!) + (k >= at10 ? report : 0);
   path[SESSION] = to;
   const s = { path, volume };
   sessions.set(key, s);
@@ -302,6 +336,13 @@ export function headlines(at = Date.now()): Headline[] {
     const minute = OPEN_MIN + Math.floor(hash01(`newsmin|${m.t.sym}|${day}`) * (SESSION - 60));
     const when = dayStart + minute * 60_000;
     if (when <= at) out.push({ at: when, sym: m.t.sym, text, up: m.r >= 0 });
+  }
+  if (isReportDay(day) && marketMinute(at) >= REPORT_MIN) {
+    for (const sector of ["gear", "food", "pets"] as Sector[]) {
+      const r = reportOf(sector, day);
+      const sym = TICKERS.find((t) => t.sector === sector)!.sym;
+      out.push({ at: dayStart + REPORT_MIN * 60_000, sym, text: `Bureau report: ${SECTOR_NAMES[sector]} outlook ${r > 0 ? "raised" : "cut"}; sector ${r > 0 ? "soars" : "tumbles"}`, up: r > 0 });
+    }
   }
   return out.sort((a, b) => b.at - a.at);
 }

@@ -17,7 +17,7 @@ import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
-import { CLOSE_MIN, demandOn, headlines, marketMinute, OPEN_MIN, priceAt, quote, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
+import { CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
 export const POST_MS = 7 * 60_000;
 export const CHIP_MS = 75 * 60_000;
@@ -237,10 +237,18 @@ function judgedAt(sym: string, at: number) {
   return (marketDay(at) + 1) * 86_400_000 + 5 * 3_600_000 + 12 * 3_600_000;
 }
 
+/** Report day: Chip's special, a call every SPECIAL_MS from 10 AM to noon Eastern. */
+export const SPECIAL_MS = 20 * 60_000;
+const SPECIAL_OPEN = [
+  "🚨 BUCKS WILD! REPORT DAY SPECIAL 🚨 ",
+  "🚨 SPECIAL EDITION 🚨 The report's out and I've read it (the cover). ",
+  "🚨 LIVE FROM THE BUREAU STEPS 🚨 ",
+];
+
 /** Chip's call at a moment: a ticker, and the opposite of what it really does next. */
-export function chipCall(slot: number): Post {
-  const at = slot * CHIP_MS + 5 * 60_000;
-  const seed = `chip|${slot}`;
+export function chipCall(slot: number, every = CHIP_MS, special = false): Post {
+  const at = slot * every + (special ? 0 : 5 * 60_000);
+  const seed = special ? `chipsp|${slot}` : `chip|${slot}`;
   // Of a few tickers, the one that'll move most (so he's clearly wrong).
   const pool = [0, 1, 2, 3].map((i) => pick(TICKERS, `${seed}|t${i}`));
   const move = (t: Ticker) => priceAt(t, judgedAt(t.sym, at)) / priceAt(t, at) - 1;
@@ -252,7 +260,8 @@ export function chipCall(slot: number): Post {
     t.sym === "FILM"
       ? pick(call === "down" ? CHIP_FILM_DOWN : CHIP_FILM_UP, `${seed}|f`)
       : pick(call === "up" ? CHIP_UP : CHIP_DOWN, `${seed}|x`).replaceAll("$SYM", `$${t.sym}`).replaceAll("{name}", t.name);
-  return { id: `c${slot}`, at, who: CHIP, text, sym: t.sym, call, kind: "chip", ...engagement(`c${slot}`, 30) };
+  const lead = special ? pick(SPECIAL_OPEN, `${seed}|lead`) : "";
+  return { id: special ? `cs${slot}` : `c${slot}`, at, who: CHIP, text: lead + text, sym: t.sym, call, kind: "chip", ...engagement(special ? `cs${slot}` : `c${slot}`, special ? 60 : 30) };
 }
 
 /** Whether a Chip call is during the session (he's only on air then). */
@@ -422,6 +431,25 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
         const gist = (t: string) => t.replace(/[\d.,%+−-]+/g, "#");
         if (m && !out.some((o) => o.kind === "market" && gist(o.text) === gist(m.text))) out.push(m);
       }
+    }
+  }
+  // Report day: the Bureau's report, the desk's take, and Chip's special.
+  for (const day of new Set([marketDay(from), marketDay(now), marketDay(now) + 1])) {
+    const dayStart = day * 86_400_000 + 5 * 3_600_000;
+    if (isReportDay(day + 1)) {
+      const at = dayStart + 18 * 3_600_000;
+      if (at >= from && at <= now) out.push({ id: `rp-pre${day}`, at, who: ANALYSTS[1]!, text: "Reminder: the Bureau's Monthly Cryptid Economy Report drops tomorrow at 10 AM Eastern. Expect big moves in gear, food and pets. Chip will be live. Brace yourselves.", kind: "market", ...engagement(`rp-pre${day}`, 20) });
+    }
+    if (!isReportDay(day)) continue;
+    const at = dayStart + REPORT_MIN * 60_000 + 60_000;
+    if (at >= from && at <= now) {
+      const words = (["gear", "food", "pets"] as const).map((sec) => `${SECTOR_NAMES[sec]} ${reportOf(sec, day) > 0 ? "▲ raised" : "▼ cut"}`).join(", ");
+      out.push({ id: `rp${day}`, at, who: ANALYSTS[1]!, text: `THE MONTHLY REPORT IS OUT. ${words}. Film unaffected. Positions accordingly, everyone. Not financial advice. Somewhat financial advice.`, kind: "market", ...engagement(`rp${day}`, 40) });
+    }
+    for (let k = 0; k < 6; k++) {
+      const s0 = Math.floor((dayStart + REPORT_MIN * 60_000) / SPECIAL_MS) + k;
+      const p = chipCall(s0, SPECIAL_MS, true);
+      if (p.at >= from && p.at <= now) out.push(p);
     }
   }
   for (let s = Math.floor(from / ROAM_SLOT_MS); s <= Math.floor(now / ROAM_SLOT_MS); s++) {

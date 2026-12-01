@@ -657,11 +657,22 @@ export const breakItem = createServerFn({ method: "POST" })
     const row = (input ?? {}) as Record<string, unknown>;
     const item = String(row.item ?? "");
     if (!KIT_RE.test(item) && !GEAR_RE.test(item)) throw new Error("Unknown item");
-    return { item, why: String(row.why ?? "").slice(0, 160) };
+    return { item, why: String(row.why ?? "").slice(0, 160), weather: row.weather === true };
   })
-  .handler(async ({ context, data }): Promise<Wallet> => {
+  .handler(async ({ context, data }): Promise<Wallet & { replaced?: boolean }> => {
     const sql = await openSql();
     await guard(sql, context.userId, "break");
+    // Insured, and it was the weather: Sasquatch Mutual replaces it (a claim on the policy).
+    if (data.weather) {
+      const { CLAIMS } = await import("@/lib/insurance");
+      const claim = await sql<{ claims: number }>`
+        update hunt_insurance set claims = claims + 1 where user_id = ${context.userId} and until > now() and claims < ${CLAIMS} returning claims
+      `.catch(() => []);
+      if (claim[0]) {
+        await sql`insert into hunt_ledger (id, user_id, amount, reason, ref) values (${ledgerId()}, ${context.userId}, 0, 'insured', ${`${data.item}|${data.why}`})`;
+        return { ...(await walletFor(sql, context.userId)), replaced: true };
+      }
+    }
     await sql`
       with gone as (
         update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${data.item} and n > 0 returning n
@@ -1710,6 +1721,67 @@ export const sellCrafted = createServerFn({ method: "POST" })
 export async function guardTrade(sql: Sql, userId: string) {
   await guard(sql, userId, "trade");
 }
+
+// --- Gear insurance (insurance.ts)
+
+async function forecastDays(lat: number, lon: number) {
+  const { kindOfCode } = await import("@/lib/weather-ahead");
+  const url = new URL(process.env.OPEN_METEO_URL || "https://api.open-meteo.com/v1/forecast");
+  url.searchParams.set("latitude", lat.toFixed(1));
+  url.searchParams.set("longitude", lon.toFixed(1));
+  url.searchParams.set("daily", "weather_code");
+  url.searchParams.set("forecast_days", "4");
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const json = (await res.json()) as { daily?: { weather_code?: (number | null)[] } };
+    return (json.daily?.weather_code ?? []).filter((c): c is number => typeof c === "number").map(kindOfCode);
+  } catch {
+    return [];
+  }
+}
+
+const where = (input: unknown) => {
+  const row = (input ?? {}) as { lat?: unknown; lon?: unknown };
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : { lat: 39.8, lon: -98.6 };
+};
+
+/** Your policy, and what a week would cost now (by the forecast where you are). */
+export const insuranceQuote = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(where)
+  .handler(async ({ data, context }) => {
+    const sql = await openSql();
+    const { premiumFor } = await import("@/lib/insurance");
+    const days = await forecastDays(data.lat, data.lon);
+    const row = (await sql<{ until: unknown; claims: number; premium: number }>`select until, claims, premium from hunt_insurance where user_id = ${context.userId}`)[0];
+    return { premium: premiumFor(days), forecast: days, policy: row ? { until: ms(row.until) ?? 0, claims: Number(row.claims), premium: Number(row.premium) } : null };
+  });
+
+/** Buy (or renew) a week's policy at today's premium. */
+export const buyInsurance = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(where)
+  .handler(async ({ data, context }) => {
+    const sql = await openSql();
+    const { premiumFor, POLICY_DAYS, CLAIMS } = await import("@/lib/insurance");
+    const premium = premiumFor(await forecastDays(data.lat, data.lon));
+    const live = (await sql<{ until: unknown; claims: number }>`select until, claims from hunt_insurance where user_id = ${context.userId}`)[0];
+    if (live && (ms(live.until) ?? 0) > Date.now() && Number(live.claims) < CLAIMS) throw new Error("You're already covered. Renew when this policy runs out or its claims are used up.");
+    const paid = await sql<{ cash: number }>`
+      with paid as (update hunt_wallet set cash = cash - ${premium} where user_id = ${context.userId} and cash >= ${premium} returning cash),
+      led as (insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${-premium}, 'insurance', ${String(POLICY_DAYS)} from paid)
+      select cash from paid
+    `;
+    if (!paid[0]) throw new Error("Not enough Bounty Bucks for the premium.");
+    const until = new Date(Date.now() + POLICY_DAYS * 86_400_000).toISOString();
+    await sql`
+      insert into hunt_insurance (user_id, until, claims, premium) values (${context.userId}, ${until}, 0, ${premium})
+      on conflict (user_id) do update set until = excluded.until, claims = 0, premium = excluded.premium
+    `;
+    return { premium, cash: Number(paid[0].cash), policy: { until: Date.parse(until), claims: 0, premium } };
+  });
 
 /** Hoaxes you've sold in the last couple of hours that nobody caught (Critter argues about them). */
 export const myHoaxBuzz = createServerFn({ method: "GET" })
