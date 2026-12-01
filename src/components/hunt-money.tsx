@@ -13,7 +13,7 @@ import { Glyph } from "@/components/glyph";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
-import type { CaseSlab } from "@/lib/bounty";
+import type { CaseSlab, EconomyReport, LedgerLine } from "@/lib/bounty";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
@@ -121,6 +121,8 @@ export function MoneyPanel() {
       <FriendsMarket />
       <Outfitters />
       <BadLuck />
+      <MoneyHistory />
+      <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </section>
   );
@@ -889,5 +891,146 @@ export function DisplayCase({ friendId, name }: { friendId: string; name: string
         ))}
       </ul>
     </section>
+  );
+}
+
+// --- Money history, and the admin view
+
+const REASONS: Record<string, string> = {
+  "film-buy": "Bought film",
+  "film-sell": "Sold film back",
+  coupon: "Drugstore coupon",
+  paper: "Photo to the paper",
+  bureau: "Photo to the Bureau",
+  buy: "Outfitters",
+  broke: "Bad luck",
+  grading: "Grading",
+  counter: "Photo counter",
+  "market-buy": "Bought from a friend",
+  "market-sell": "Sold to a friend",
+};
+
+function lineText(l: LedgerLine) {
+  if (l.reason === "broke") return (l.ref ?? "").split("|")[1] || "Something broke";
+  if (l.reason === "buy" && l.ref) {
+    const [kind, id] = l.ref.split(":");
+    return `Bought: ${kind === "kit" ? (KIT[id as keyof typeof KIT]?.name ?? id) : kind === "look" ? `${SLAB_LOOKS[id as keyof typeof SLAB_LOOKS]?.name ?? id} label` : (GEAR_NAMES[id as keyof typeof GEAR_NAMES] ?? id)}`;
+  }
+  return REASONS[l.reason] ?? l.reason;
+}
+
+function LedgerList({ lines }: { lines: LedgerLine[] }) {
+  return (
+    <ul className="mt-1 divide-y divide-line text-sm">
+      {lines.map((l, i) => (
+        <li key={`${l.at}-${i}`} className="flex items-center gap-2 py-1.5">
+          <span className="w-14 shrink-0 text-xs text-faint">{new Date(l.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+          <span className="min-w-0 flex-1 truncate">{lineText(l)}</span>
+          {l.film ? <span className="shrink-0 text-xs text-muted">{l.film > 0 ? "+" : ""}{l.film} shots</span> : null}
+          {l.amount ? <span className={"w-14 shrink-0 text-right font-medium " + (l.amount > 0 ? "text-accent" : "")}>{l.amount > 0 ? "+" : "−"}{money(Math.abs(l.amount))}</span> : <span className="w-14 shrink-0" />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Your last money moves. */
+function MoneyHistory() {
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<LedgerLine[] | null>(null);
+  useEffect(() => {
+    if (!open || lines) return;
+    void import("@/lib/bounty")
+      .then(({ myLedger }) => myLedger())
+      .then(setLines)
+      .catch(() => setLines([]));
+  }, [open, lines]);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between text-left">
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase">Money history</span>
+        <span className="text-sm text-muted">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open ? lines === null ? <p className="mt-2 text-sm text-muted">Loading…</p> : lines.length ? <LedgerList lines={lines} /> : <p className="mt-2 text-sm text-muted">Nothing yet.</p> : null}
+    </div>
+  );
+}
+
+/** Admins only (ADMIN_EMAILS on the server): money in the game, where it came from, top earners, speed-limit hits, a player's history. */
+function EconomyAdmin() {
+  const [report, setReport] = useState<EconomyReport | null>(null);
+  const [email, setEmail] = useState("");
+  const [who, setWho] = useState<{ cash: number; film: number; lines: LedgerLine[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    void import("@/lib/bounty")
+      .then(({ economyReport }) => economyReport())
+      .then(setReport)
+      .catch(() => {});
+  }, []);
+  if (!report?.admin) return null;
+  async function look() {
+    setErr(null);
+    setWho(null);
+    try {
+      const { adminLedger } = await import("@/lib/bounty");
+      setWho(await adminLedger({ data: { email } }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't look that up.");
+    }
+  }
+  return (
+    <div className="rounded-card border border-dashed border-accent bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-accent uppercase">Economy · admin</p>
+      <p className="mt-1 text-sm">
+        {money(report.cash ?? 0)} in {report.wallets} wallets · {Math.round((report.film ?? 0) / ROLL)} rolls of film out there
+      </p>
+      <p className="mt-3 text-xs font-semibold text-muted uppercase">Last 7 days</p>
+      <ul className="mt-1 grid gap-0.5 text-sm">
+        {(report.week ?? []).map((r) => (
+          <li key={r.reason} className="flex justify-between gap-2">
+            <span>{REASONS[r.reason] ?? r.reason} · {r.n}</span>
+            <span className={r.amount > 0 ? "text-accent" : ""}>{r.amount > 0 ? "+" : r.amount < 0 ? "−" : ""}{money(Math.abs(r.amount))}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs font-semibold text-muted uppercase">Top earners · 7 days</p>
+      <ul className="mt-1 grid gap-0.5 text-sm">
+        {(report.earners ?? []).map((r) => (
+          <li key={r.email} className="flex justify-between gap-2">
+            <button type="button" onClick={() => setEmail(r.email)} className="min-w-0 truncate text-left underline-offset-2 hover:underline">{r.name || r.email}</button>
+            <span>+{money(r.earned)} · has {money(r.cash)}</span>
+          </li>
+        ))}
+      </ul>
+      {report.blocked?.length ? (
+        <>
+          <p className="mt-3 text-xs font-semibold text-muted uppercase">Hit the speed limits</p>
+          <ul className="mt-1 grid gap-0.5 text-sm">
+            {report.blocked.map((r) => (
+              <li key={r.email + r.action} className="flex justify-between gap-2">
+                <button type="button" onClick={() => setEmail(r.email)} className="min-w-0 truncate text-left">{r.email}</button>
+                <span>{r.action} ×{r.tries}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <div className="mt-3 flex gap-2">
+        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="player's email" aria-label="Player's email" className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 text-sm" />
+        <button type="button" disabled={!email.trim()} onClick={() => void look()} className="h-10 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+          Look up
+        </button>
+      </div>
+      {err ? <p className="mt-2 text-sm text-accent">{err}</p> : null}
+      {who ? (
+        <>
+          <p className="mt-2 text-sm">
+            Has {money(who.cash)} · {filmText(who.film)}
+          </p>
+          <LedgerList lines={who.lines} />
+        </>
+      ) : null}
+    </div>
   );
 }
