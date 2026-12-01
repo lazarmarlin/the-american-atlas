@@ -5,7 +5,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BadgeCheck, Heart, MessageCircle, Repeat2, Tv } from "lucide-react";
 import { Glyph } from "@/components/glyph";
-import { ago, chipResult, DEBATE_MIN, feed, hoaxDebate, localClues, type Post } from "@/lib/critter";
+import { CritterThread } from "@/components/hunt-critter-thread";
+import { accountByHandle, ago, chipResult, DEBATE_MIN, feed, hoaxDebate, localClues, type Post } from "@/lib/critter";
 import { useDen } from "@/lib/hunt-den";
 import { WINDOW_MS } from "@/lib/cryptids";
 import { localNow } from "@/lib/hunt-local";
@@ -44,7 +45,7 @@ function Badge({ kind }: { kind?: Post["who"]["badge"] }) {
   return <BadgeCheck className={"size-3.5 shrink-0 " + (kind === "bureau" ? "text-[#c9a54a]" : "text-[#4c8fd6]")} aria-label={kind === "bureau" ? "Bureau" : "Certified analyst"} />;
 }
 
-function PostRow({ p, now, onSym }: { p: Post; now: number; onSym: (sym: string) => void }) {
+function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym: string) => void; onOpen?: (p: Post) => void }) {
   const result = chipResult(p, now);
   return (
     <li className="flex min-w-0 gap-3 py-3">
@@ -74,9 +75,15 @@ function PostRow({ p, now, onSym }: { p: Post; now: number; onSym: (sym: string)
           </p>
         ) : null}
         <p className="mt-1.5 flex max-w-[16rem] justify-between text-xs text-muted" aria-label={`${p.replies} replies, ${p.reposts} rehowls, ${p.likes} likes`}>
-          <span className="flex items-center gap-1">
-            <MessageCircle className="size-3.5" aria-hidden /> {count(p.replies)}
-          </span>
+          {onOpen ? (
+            <button type="button" onClick={() => onOpen(p)} aria-label="Comments" className="-m-1 flex items-center gap-1 p-1">
+              <MessageCircle className="size-3.5" aria-hidden /> {count(p.replies)}
+            </button>
+          ) : (
+            <span className="flex items-center gap-1">
+              <MessageCircle className="size-3.5" aria-hidden /> {count(p.replies)}
+            </span>
+          )}
           <span className="flex items-center gap-1">
             <Repeat2 className="size-3.5" aria-hidden /> {count(p.reposts)}
           </span>
@@ -111,7 +118,29 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
   const parrot = useDen((s) => s.den?.pets.find((p) => p.species === "parrot" && !p.listed)?.name ?? null);
   const debate = hoaxDebate(buzz, now, parrot);
   const near = localClues(localNow(Math.floor(now / WINDOW_MS)), now);
-  const posts = (filter === "near" ? near : [...near, ...debate, ...feed(now)].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
+  // The day's posts the AI wrote (critter-ai.ts), if it's set up: in the same feed.
+  const [aiPosts, setAiPosts] = useState<Post[]>([]);
+  const aiTick = Math.floor(now / 600_000);
+  useEffect(() => {
+    let live = true;
+    void import("@/lib/critter-ai")
+      .then(({ dailyPosts }) => dailyPosts())
+      .then((rows) => {
+        if (!live) return;
+        const out: Post[] = [];
+        for (const r of rows) {
+          const who = accountByHandle(r.handle);
+          if (who) out.push({ id: r.id, at: r.at, who, text: r.text, kind: who.badge === "analyst" || who.badge === "bureau" ? "market" : who.badge === "tv" ? "chip" : "sighting", replies: 3 + (r.text.length % 17), reposts: r.text.length % 23, likes: 10 + (r.text.length % 90) });
+        }
+        setAiPosts(out);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [aiTick]);
+  const [thread, setThread] = useState<Post | null>(null);
+  const posts = (filter === "near" ? near : [...near, ...debate, ...aiPosts.filter((p) => p.at <= now), ...feed(now)].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
   return (
     <section className="mt-4 min-w-0" aria-label="Critter">
       <div className="flex items-center gap-2">
@@ -131,12 +160,13 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
       {posts.length ? (
         <ul className="divide-y divide-line">
           {posts.map((p) => (
-            <PostRow key={p.id} p={p} now={now} onSym={setSym} />
+            <PostRow key={p.id} p={p} now={now} onSym={setSym} onOpen={setThread} />
           ))}
         </ul>
       ) : (
         <p className="mt-6 text-center text-sm text-muted">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : filter === "near" ? "Nobody near you is posting yet. Open the hunt map so Critter knows where you are, and check back: new tips come in through every two-hour window." : "Quiet out there. Check back in a few minutes."}</p>
       )}
+      {thread ? <CritterThread post={thread} onClose={() => setThread(null)} /> : null}
       {sym ? <TickerSheet sym={sym} holdings={holdings} onSold={(_, next) => next && onBag?.(next)} onClose={() => setSym(null)} /> : null}
     </section>
   );
