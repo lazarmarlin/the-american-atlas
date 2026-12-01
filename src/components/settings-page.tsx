@@ -18,6 +18,7 @@ import { loadMeta, type StateInfo } from "@/lib/atlas-model";
 import { type Profile } from "@/lib/profile";
 import { vaultSaveMarker, vaultSaveProfile } from "@/lib/vault";
 import { YouMarkerFace } from "@/components/you-marker-face";
+import { HomeCard } from "@/components/home-card";
 import { GhostColors, GhostHours } from "@/components/ghost-panel";
 import { PhotoFinder } from "@/components/photos-panel";
 import type { RecordingTrip } from "@/lib/photo-file";
@@ -34,6 +35,7 @@ import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
 
 export function SettingsPage({
+  onPickHome,
   profile,
   email,
   page,
@@ -48,6 +50,8 @@ export function SettingsPage({
   onPhotoRemoved,
   meId,
 }: {
+  /** Close settings and drop your home pin on the map. */
+  onPickHome: () => void;
   profile: Profile;
   email: string | null;
   page: SettingsPageId;
@@ -488,6 +492,12 @@ export function SettingsPage({
 
       {page === "atlas" ? (
       <>
+      <section className="mt-8">
+        <h2 className="font-serif text-2xl">Your home</h2>
+        <p className="mt-1 text-sm text-muted">Mark where you live. It stays private: friends never see it.</p>
+        <HomeCard onPickOnMap={onPickHome} className="mt-3" />
+      </section>
+
       {nativeApp ? null : (
       <section className="mt-8">
         <h2 className="font-serif text-2xl">Offline atlas</h2>

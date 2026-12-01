@@ -76,6 +76,9 @@ import { deviceId, flushDriveLog, localDay, logDrive, switchDriveLog, todayMiles
 import { clearTrackNote, noteTitle, onTrackNote, postNextFix, setTrackNote, stoppedFromNotification } from "@/lib/track-note";
 import { saveMapsAhead } from "@/lib/maps-ahead";
 import { acceptFriend, listFriends } from "@/lib/friends";
+import { HomeCard } from "@/components/home-card";
+import { loadHome, useHome } from "@/lib/home-store";
+import { HOME_FEET } from "@/lib/home";
 import { useSettingsRoute } from "@/lib/settings-route";
 import { Tour } from "@/components/tour";
 import { BadgeIcon } from "@/components/badge-icon";
@@ -376,6 +379,21 @@ function AtlasShell() {
   const [gameMap, setGameMap] = useState(false);
   // Cryptid Hunt: open (watching your location closely) and its tracks on the map.
   const [hunting, setHunting] = useState(false);
+  // Your home: its pin on your map (only yours), and dropping it where the crosshair is.
+  const homeAt = useHome((st) => st.home?.at ?? null);
+  const homeShown = useHome((st) => st.show);
+  const [pickingHome, setPickingHome] = useState(false);
+  const [homeSaving, setHomeSaving] = useState<string | null>(null);
+  const mapCenter = useRef<(() => { lat: number; lon: number }) | null>(null);
+  const homePin = useMemo(() => (homeAt && (homeShown || hunting) ? { lat: homeAt.lat, lon: homeAt.lon, range: hunting ? HOME_FEET : undefined } : null), [homeAt, homeShown, hunting]);
+  useEffect(() => {
+    if (user?.id) void loadHome(true);
+  }, [user?.id]);
+  const pickHomeOnMap = () => {
+    settingsRoute.close();
+    setPickingHome(true);
+    setSheet(8);
+  };
   // A trail cam or newspaper notification tapped: open the hunt on it.
   useEffect(() => {
     void import("@/lib/hunt-notify").then(({ watchHuntNotes }) =>
@@ -2898,6 +2916,7 @@ function AtlasShell() {
         onPhotosSaved={(rows) => setPhotos((prev) => [...rows, ...prev])}
         onPhotoRemoved={(id) => setPhotos((prev) => prev.filter((photo) => photo.id !== id))}
         meId={user?.id ?? ""}
+        onPickHome={pickHomeOnMap}
       />
     );
   }
@@ -3048,6 +3067,8 @@ function AtlasShell() {
               topInset={topInset}
               groupSpots={groupDots}
               huntMarks={hunting ? huntMarks : undefined}
+              home={homePin}
+              centerOut={mapCenter}
               onGroupStop={(id) => setGroupPick(group?.spots.find((s) => s.id === id) ?? null)}
               onAway={setMapAway}
               onView={(zoom, base) => {
@@ -3059,6 +3080,54 @@ function AtlasShell() {
         ) : (
           <div className="grid h-full place-items-center px-6 text-center text-muted">{error ?? "Unfolding the atlas…"}</div>
         )}
+        {pickingHome ? (
+          <>
+            <div className="pointer-events-none absolute inset-0 z-[30]" aria-hidden>
+              {/* The dot at the bottom of the pin sits on the map's center: that's where home goes. */}
+              <div className="absolute top-1/2 left-1/2 flex -translate-x-1/2 translate-y-[calc(-100%+4px)] flex-col items-center">
+                <span className="grid size-11 place-items-center rounded-full border-[3px] border-[#2f5d3a] bg-[#fffaf0] text-xl shadow-md">🏠</span>
+                <span className="h-4 w-[3px] bg-[#2f5d3a]" />
+                <span data-home-dot className="size-2 rounded-full bg-[#2f5d3a]" />
+              </div>
+            </div>
+            <div className="absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[31] mx-auto max-w-md rounded-card border border-line bg-surface/95 p-3 shadow-md backdrop-blur-sm" role="dialog" aria-label="Pick your home">
+              <p className="text-[15px] font-medium">Move the map until the pin is on your home</p>
+              <p className="text-xs text-muted">Zoom in close. Only you will see it.</p>
+              {homeSaving ? <p className="mt-1 text-xs text-accent">{homeSaving}</p> : null}
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => { setPickingHome(false); setHomeSaving(null); }} className="h-11 shrink-0 rounded-full border border-line px-4 text-sm">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={homeSaving === "Saving…"}
+                  onClick={async () => {
+                    const c = mapCenter.current?.();
+                    if (!c) return;
+                    if (viewZoom < 14) {
+                      setHomeSaving("Zoom in closer first, so the pin lands on your house.");
+                      return;
+                    }
+                    setHomeSaving("Saving…");
+                    try {
+                      const { setHome } = await import("@/lib/home");
+                      useHome.getState().set(await setHome({ data: { lat: c.lat, lon: c.lon, how: "map" } }));
+                      setHomeSaving(null);
+                      setPickingHome(false);
+                      setSheet(50);
+                      setTab("yours");
+                    } catch (err) {
+                      setHomeSaving(err instanceof Error ? err.message : "Couldn't save your home.");
+                    }
+                  }}
+                  className="h-11 min-w-0 flex-1 rounded-full bg-accent text-sm font-medium text-accent-ink disabled:opacity-50"
+                >
+                  Set home here
+                </button>
+              </div>
+            </div>
+          </>
+        ) : null}
         {hunting ? (
           <Suspense fallback={null}>
             <CryptidHunt onMarks={setHuntMarks} onFirstFix={huntCenter} onShow={huntShow} onClose={() => setHunting(false)} />
@@ -3940,6 +4009,7 @@ function AtlasShell() {
           {error ? <p className="px-2 pb-2 text-sm text-accent">{error}</p> : null}
           {tab === "yours" ? (
             <Yours
+              onPickHome={pickHomeOnMap}
               marks={yours}
               gpsStops={gpsStops}
               onShowOnMap={showGroup}
@@ -4264,6 +4334,7 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 function Yours({
+  onPickHome,
   marks,
   gpsStops,
   stateAbbr,
@@ -4278,6 +4349,8 @@ function Yours({
   importSaid,
   onDismissImport,
 }: {
+  /** Drop your home pin where the map's crosshair is. */
+  onPickHome: () => void;
   marks: Mark[];
   gpsStops: GpsStop[];
   /** Bring back an exported travel log; resolves to what happened, in words. */
@@ -4325,6 +4398,7 @@ function Yours({
             All states
           </button>
         ) : null}
+        <HomeCard onPickOnMap={onPickHome} className="mb-5" />
         <p className="font-serif text-xl">The map is clear.</p>
         <p className="mt-2 text-sm text-muted">
           Add places from the Add tab.
@@ -4352,6 +4426,7 @@ function Yours({
           </span>
         </div>
       ) : null}
+      {!stateAbbr ? <HomeCard onPickOnMap={onPickHome} className="mx-1 mb-3" /> : null}
       {/* Places: one row per place. Stops: every visit, by day, week, month or state. */}
       <div className="mb-2 flex items-center gap-1 px-1" role="tablist" aria-label="Show">
         {(["places", "stops"] as const).map((id) => (

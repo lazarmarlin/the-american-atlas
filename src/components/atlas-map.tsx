@@ -165,6 +165,10 @@ type Props = {
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
   huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string }[];
+  /** Your home (only you see it): a house pin, with its range (feet) drawn faintly when `range` is set. */
+  home?: { lat: number; lon: number; range?: number } | null;
+  /** Filled with a function that reads the map's center (for dropping a pin where the crosshair is). */
+  centerOut?: { current: (() => { lat: number; lon: number }) | null };
   onGroupStop?: (id: string) => void;
   /** One place on its own: everything else hidden, zoomed all the way in on it. */
   spotlight?: { id: string; lon: number; lat: number } | null;
@@ -413,6 +417,8 @@ export function AtlasMap({
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
   huntMarks = EMPTY_HUNT,
+  home = null,
+  centerOut,
   onGroupStop,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -1876,6 +1882,71 @@ export function AtlasMap({
     lastHuntData.current = { type: "FeatureCollection", features };
     (map.getSource("hunt-marks") as GeoJSONSource).setData(lastHuntData.current);
   }, [huntMarks, ready]);
+
+  // Where the crosshair is (the center), for dropping your home pin there.
+  useEffect(() => {
+    if (!centerOut) return;
+    // The spot under the middle of the map on screen (what the crosshair sits on), whatever the padding.
+    centerOut.current = () => {
+      const map = mapRef.current;
+      if (!map) return { lat: 0, lon: 0 };
+      const box = map.getCanvas().getBoundingClientRect();
+      const c = map.unproject([box.width / 2, box.height / 2]);
+      return { lat: c.lat, lon: c.lng };
+    };
+    return () => {
+      centerOut.current = null;
+    };
+  }, [centerOut, ready]);
+
+  // Your home: a house pin (and, in the hunt, a faint ring for how close counts as home).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const data: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: home
+        ? [{ type: "Feature", properties: { r10: ((home.range ?? 0) * 0.3048 * 1024) / (78271.5 * Math.cos((home.lat * Math.PI) / 180)), ring: Boolean(home.range) }, geometry: { type: "Point", coordinates: [home.lon, home.lat] } }]
+        : [],
+    };
+    const src = map.getSource("home-pin") as GeoJSONSource | undefined;
+    if (src) {
+      src.setData(data);
+      return;
+    }
+    if (!home) return;
+    if (!map.hasImage("home-badge")) {
+      const img = supplyBadge(null, "🏠", "#2f5d3a");
+      if (img) map.addImage("home-badge", img, { pixelRatio: 2 });
+    }
+    map.addSource("home-pin", { type: "geojson", data });
+    map.addLayer({
+      id: "home-range",
+      type: "circle",
+      source: "home-pin",
+      paint: {
+        "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, ["get", "r10"], 20, ["*", ["get", "r10"], 1024]],
+        "circle-color": "#2f5d3a",
+        "circle-opacity": 0.08,
+        "circle-stroke-color": "#2f5d3a",
+        "circle-stroke-width": 1.5,
+        "circle-stroke-opacity": 0.5,
+        "circle-pitch-alignment": "map",
+      },
+      filter: ["==", ["get", "ring"], true],
+    });
+    map.addLayer({
+      id: "home-icon",
+      type: "symbol",
+      source: "home-pin",
+      layout: {
+        "icon-image": "home-badge",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.45, 12, 0.75, 17, 1.05],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+    });
+  }, [home, ready]);
 
   // Driving: place icons and dots about twice the size, so they're easy to hit with a finger.
   const sizeBase = useRef(new Map<string, unknown>());
