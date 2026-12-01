@@ -1217,7 +1217,7 @@ function LevelSheet({ info, onManual, onClose }: { info: LevelInfo; onManual: ()
   const p = info.parts;
   return createPortal(
     <div role="dialog" aria-label="Your level" className="fixed inset-0 z-[66] grid place-items-end bg-black/50" onClick={onClose}>
-      <div className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
+      <div className="max-h-[88dvh] w-full overflow-x-hidden overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-serif text-2xl leading-tight">Level {info.level}</h2>
@@ -1295,7 +1295,7 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
           <X className="size-5" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-10">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {error ? <p className="mt-6 text-sm text-muted">{error}</p> : null}
         {!rows && !error ? <p className="mt-6 text-sm text-muted">Counting catches…</p> : null}
         {rows && rows.length <= 1 ? <p className="mt-4 text-sm text-muted">Add friends to see how you stack up.</p> : null}
@@ -1465,7 +1465,7 @@ function BagSheet({
           </button>
         ))}
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-10">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {!bag && tab !== "money" && tab !== "station" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
         {tab === "station" ? (
           <StationTab />
@@ -1867,7 +1867,7 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
           </button>
         ) : null}
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-10">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {filtering && !groups.length ? <p className="mt-6 text-center text-sm text-muted">Nothing matches. Unknown creatures only show their name once you've caught one.</p> : null}
         {areaStates ? <p className="mt-3 text-xs text-muted">Creatures from &ldquo;Everywhere&rdquo; turn up in every state.</p> : null}
         {groups.map(([title, list]) => (
@@ -2087,7 +2087,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
           <X className="size-5" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-10">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         <div className="mx-auto mt-4 grid size-44 place-items-center rounded-2xl" style={{ background: seen ? `${creature.color}22` : undefined }}>
           <CreatureArt creature={creature} size={150} hidden={!seen} />
         </div>

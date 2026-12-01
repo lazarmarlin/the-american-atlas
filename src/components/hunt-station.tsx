@@ -76,7 +76,7 @@ function RoomView({ room, owned, comfort, editable, setNote }: { room: Room; own
   const [pick, setPick] = useState<{ slot: DecorSlot; index: number } | null>(null);
   return (
     <div className="rounded-card border border-line bg-surface p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">The room</p>
         <p className="text-xs text-muted">
           Comfort {comfort} · pet boost ×{comfortX(comfort).toFixed(2)}
@@ -145,7 +145,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
   const tag = (kind: "coat" | "acc", id: string, price: number) => (price === 0 ? "Free" : free(kind, id, price) ? "Yours" : owned(kind, id) ? "On another pet" : "On the market");
   const ok = free("coat", coat, COATS.find((c) => c.id === coat)!.price) && free("acc", acc, ACCESSORIES.find((a) => a.id === acc)!.price);
   return createPortal(
-    <div role="dialog" aria-label={`Customize ${pet.name}`} className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-bg">
+    <div role="dialog" aria-label={`Customize ${pet.name}`} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl">Customize</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
