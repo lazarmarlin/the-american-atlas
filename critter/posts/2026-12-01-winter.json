@@ -1,0 +1,602 @@
+[
+ {
+  "kind": "sighting",
+  "text": "Fresh tracks in the snow at {place} this morning. Five toes, way too long, and they stop dead at the tree line. No drag marks. Just stop. {town} is quiet about it."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} cross the frozen lake near {place} at {time}. No shadow on the ice. {weather} all night and I still heard the boards creak."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} knocked over the inflatable snowman on Maple. Again. The snowman is face-down in the yard and the lights are still blinking. {town}, {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the tracks from last night at {place} filled in by noon. Whatever made them is heavier than a deer and lighter than a truck. {weather} the whole time."
+ },
+ {
+  "kind": "sighting",
+  "text": "Okay so about last night. Power went out at {time} and I heard something walk the porch at {place}. Footprints in the snow this morning that aren't mine. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} standing at the edge of the ice at {place}, just watching the shanties. Didn't move for twenty minutes. Then it was gone. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw eyes in the tree line past {place} at {time}. Two of them, too high for a deer, too still for a person. {weather} and the snow was coming sideways."
+ },
+ {
+  "kind": "sighting",
+  "text": "Something big crossed County Road 12 near {place} and the plow driver swears it didn't leave tracks. {town}, {state}. He won't put it in the report."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} on the roof of the old bait shop at {place}. Snow on the roof is undisturbed except where it sat. How."
+ },
+ {
+  "kind": "sighting",
+  "text": "Heard a knock on the ice at {place} at {time}. Not a fish. Not a branch. Three knocks, then nothing. {weather}. {town} is pretending it was the wind."
+ },
+ {
+  "kind": "sighting",
+  "text": "Trail cam at {place} caught {creature} at {time}. Battery died two minutes later. Of course it did. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} walking the shoulder past {place} in the snow. Didn't look at the car. Didn't look at anything. Just walked. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the inflatable reindeer on Oak is also down. Same night as the snowman. {creature} has a type. {place} is three blocks away."
+ },
+ {
+  "kind": "sighting",
+  "text": "Something howled at {place} at {time} and the dogs in {town} all shut up at once. {weather}. I have never heard them do that."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} left a handprint in the frost on the window at {place}. Too high. Too wide. The glass is still cold. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw tracks leading onto the ice at {place} and not coming back. Ice is thick enough. Whatever it was is still out there. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Okay so about last night. Lights flickered at {time} and I saw {creature} in the yard. {weather} all night. It looked at the house like it was counting windows."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} crossed the bridge at {place} and the planks didn't make a sound. I was close enough to hear. {town}, {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Fresh snow at {place} this morning and one set of tracks that start in the middle of the field. No start. Just middle. {weather}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} standing in the road at {place} at {time}. Headlights didn't bother it. It moved when I slowed down. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Something dragged a trash can from the curb to the woods past {place}. Tracks in the snow are wrong. Too long. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} at the edge of the frozen pond at {place}. Didn't break the ice. Didn't leave a mark. {weather} and still as a post."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the trail cam at {place} has three frames of {creature} and then black. Battery was full yesterday. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Heard branches snap past {place} at {time}. Too high for a deer. {weather} all night. {town} is already making jokes and I am not."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} knocked the star off the top of the tree at the square. The star is in the snow. The tree is fine. {place} is two blocks over. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw eyes reflecting in the snow at {place} at {time}. Too many. Too low. {weather}. I turned the car around."
+ },
+ {
+  "kind": "sighting",
+  "text": "Okay so about last night. Power outage from {time} to morning. Heard something walk the roof at {place}. Snow on the roof is packed flat in a circle. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} standing in the parking lot at {place} under the lot lights. Snow falling. It didn't have a shadow. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Tracks from the woods to the back door at {place} and back. Whatever it was stood there a while. Snow is melted in two spots. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} on the ice at {place} at {time}. It walked like the ice was a suggestion. {weather}. The shanty guys are quiet about it."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the handprint on the window at {place} is still there. Frost melted around it and froze again. {creature} has long fingers. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Something big crossed the field past {place} and the snow is pushed up in ridges. Not a plow. Not a deer. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} at the end of the driveway at {place} at {time}. Just standing. {weather} all night. It left when the porch light came on."
+ },
+ {
+  "kind": "sighting",
+  "text": "Heard a low call from the frozen lake at {place}. Not a loon. Not a person. {town}, {state}. The ice answered."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} climb the old water tower past {place}. Snow on the rungs is gone in a line. It didn't use the ladder. {weather}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Okay so about last night. Cabin fever got me and I walked to {place}. Saw eyes in the trees. Turned around. Tracks followed me halfway home. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} left a tuft of hair on the fence at {place}. Dark. Coarse. Not a deer. Not a dog. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw something move between the holiday lights at {place} at {time}. Too tall for the decorations. {weather}. {town} is still arguing about it."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the tracks at {place} that started in the middle of the field? They end at the tree line. Same as last week. {creature}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Something knocked on the shanty door at {place} at {time}. Three knocks. Nobody outside. {weather} all night. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} crossed the road in front of the plow near {place}. Plow driver says it looked at him. He is not a man who says things. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} drinking from the creek at {place}. Creek is half frozen. It didn't break the ice. {weather}. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Okay so about last night. Heard a scream past {place} at {time}. Not a fox. Not a person. The dogs didn't bark. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} standing in the snow at {place} under the moon. {weather}. It was counting something. I don't know what."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the inflatable snowman is back up. {creature} knocked it over again by morning. {place} is getting a reputation. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw tracks on the ice at {place} that go in a circle and stop. No exit. {weather}. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} at the edge of the woods past {place} at {time}. Snow falling so hard I could barely see it. It was still there when I looked again."
+ },
+ {
+  "kind": "sighting",
+  "text": "Heard something heavy walk the porch at {place} at {time}. Footprints in the snow this morning are not boots. {town}, {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Okay so about last night. Power came back at {time} and the trail cam at {place} had one frame of {creature}. Battery dead. Classic."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} left a line of tracks from the lake to the road at {place}. They get smaller as they go. I don't like that. {weather}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw {creature} in the beam of the plow near {place}. It stepped aside. It knew what a plow was. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Update: the handprint at {place} is gone. Melted. The frost around it is still there. {creature} doesn't leave evidence that lasts. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Something howled at {place} and the power flickered. Coincidence. Sure. {weather}. {town}."
+ },
+ {
+  "kind": "sighting",
+  "text": "{creature} standing on the frozen pond at {place} at {time}. Ice held. It shouldn't have. {state}."
+ },
+ {
+  "kind": "sighting",
+  "text": "Saw eyes in the snow at {place}. Two. High. Still. {weather}. I went home. {town}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The tracks at {place} are a deer with a bad gait and a worse photographer. {town} will believe anything after dark. {state}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Okay so about last night. The 'knock' at {place} was ice settling. I have lived here forty years. Ice settles. {creature} does not."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The inflatable snowman fell over because the stake came out. {weather} all night. Not {creature}. Not everything is a sighting. {town}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Those tracks at {place} have claw marks. That's a dog. A big dog. {state} has big dogs. We don't need {creature} for this."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The trail cam at {place} died because it's ten degrees and the battery is cheap. Not because {creature} ate the charge. {town}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Update: I walked {place} this morning. The 'handprint' is a smudge from a glove. People see what they want. {weather}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The plow driver saw a deer. In the dark. In the snow. Near {place}. That's a deer. {town} needs a hobby. {state}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Heard the 'howl' at {place}. It was a train. The tracks run two miles south. {creature} is not a train. {town}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Okay so about last night. Power outage was the line crew, not {creature}. The tracks at {place} are from the crew. Boots. {state}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The eyes at {place} were a reflector on a mailbox. I checked. {weather}. {town} can calm down."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Update: the circle of tracks at {place} is kids on snowshoes. I asked. They said yes. {creature} is off the hook. {state}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The hair on the fence at {place} is from a horse blanket. I know the horse. {town}. Not {creature}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Ice creaks. That's what ice does at {place}. It is not {creature} knocking. {weather}. {state}."
+ },
+ {
+  "kind": "skeptic",
+  "text": "Okay so about last night. The 'shadow with no shadow' at {place} was a streetlight and a bad angle. {town} needs better streetlights."
+ },
+ {
+  "kind": "skeptic",
+  "text": "The star on the tree fell because the wire was loose. I fixed it. {place} is fine. {creature} is not involved. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Snowplow buried the mailbox at {place} again. Third time. {town}, {state}. If {creature} wants mail it can dig."
+ },
+ {
+  "kind": "local",
+  "text": "Holiday lights contest in {town} is down to two houses and a grudge. The one near {place} has a moving reindeer. The other has more bulbs. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Power outage from {time} to morning. Cocoa is gone. The diner at {place} is open on a generator. {town}."
+ },
+ {
+  "kind": "local",
+  "text": "Ice fishing shanties are out on the lake past {place}. Somebody left a cooler. It is not mine. {state}. {weather}."
+ },
+ {
+  "kind": "local",
+  "text": "Update: the inflatable snowman at {place} is back up and the lights are brighter. {town} does not quit. {creature} can try again."
+ },
+ {
+  "kind": "local",
+  "text": "Cabin fever is real. I reorganized the pantry twice and walked to {place} for no reason. {town}, {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Snowplow came through {town} at {time} and took out the curb at {place}. Again. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "The holiday lights on Main are up. The ones near {place} blink in a pattern that is not a pattern. {town}."
+ },
+ {
+  "kind": "local",
+  "text": "Okay so about last night. Power was out and the whole block near {place} sat on the porch with cocoa. {weather}. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Ice is thick enough at {place} for the shanties. Thin enough that I am not driving on it. {town}."
+ },
+ {
+  "kind": "local",
+  "text": "Somebody put a wreath on the old sign at {place}. It is crooked. {town}, {state}. I am not fixing it."
+ },
+ {
+  "kind": "local",
+  "text": "Update: the diner at {place} ran out of cocoa by noon. They are serving coffee and calling it the same. {town}."
+ },
+ {
+  "kind": "local",
+  "text": "{weather} all day and the plow is two hours behind. {place} is a drift. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Holiday lights competition update: the house near {place} added a second reindeer. {town} is taking sides. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Cabin fever sent me to {place} at {time}. Nothing there. Snow. Quiet. I feel better. {town}."
+ },
+ {
+  "kind": "local",
+  "text": "The old quarry at {place} is frozen solid. Kids are not on it. I checked. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Okay so about last night. Power came back and half the holiday lights in {town} are out of sync. {place} looks like a rave. {weather}."
+ },
+ {
+  "kind": "local",
+  "text": "Snowplow driver waved at me near {place}. He does not wave. {town}, {state}. Something is up."
+ },
+ {
+  "kind": "local",
+  "text": "Ice fishing report from {place}: nothing biting, cocoa gone, one guy singing. {town}."
+ },
+ {
+  "kind": "local",
+  "text": "Update: the wreath at {place} is still crooked. I am still not fixing it. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Early dark and the streetlights near {place} are half out. {town} looks like a movie. {weather}."
+ },
+ {
+  "kind": "local",
+  "text": "Somebody shovelled a path from the road to {place} and stopped halfway. {state}. Commitment issues."
+ },
+ {
+  "kind": "local",
+  "text": "Okay so about last night. The power outage was county-wide. {place} had a generator. The rest of {town} had flashlights. {state}."
+ },
+ {
+  "kind": "local",
+  "text": "Holiday lights near {place} are so bright the snow looks blue. {town} is either proud or annoyed. Both."
+ },
+ {
+  "kind": "local",
+  "text": "Update: the shanties at {place} are still out. Ice is holding. Cocoa is not. {town}."
+ },
+ {
+  "kind": "hoax",
+  "text": "OFFICIAL NOTICE: {creature} has been scheduled to appear at {place} at {time} for a photo opportunity. Bring cocoa. {town}, {state}."
+ },
+ {
+  "kind": "hoax",
+  "text": "Update: the 'sighting' at {place} was me in a coat. I am sorry. The tracks were also me. {weather}. {town}."
+ },
+ {
+  "kind": "hoax",
+  "text": "Okay so about last night. I put the inflatable snowman face-down and blamed {creature}. {place} is two blocks away. {state}. It was funny at the time."
+ },
+ {
+  "kind": "hoax",
+  "text": "The trail cam at {place} 'caught' {creature} because I taped a cutout to a stick. Battery died for real though. {town}."
+ },
+ {
+  "kind": "hoax",
+  "text": "OFFICIAL NOTICE: all reports of {creature} at {place} are to be filed in triplicate and ignored. {state}."
+ },
+ {
+  "kind": "hoax",
+  "text": "Update: the handprint at {place} was my glove. I am a menace. {town}. {weather}."
+ },
+ {
+  "kind": "hoax",
+  "text": "Okay so about last night. I howled at {place} to see if anyone would post. They did. {state}. I am not proud."
+ },
+ {
+  "kind": "hoax",
+  "text": "The tracks that start in the middle of the field at {place} are from me jumping out of a truck. {creature} is innocent. {town}."
+ },
+ {
+  "kind": "hoax",
+  "text": "OFFICIAL NOTICE: {creature} will not be knocking over holiday decorations this season. Please secure your snowmen. {place}, {state}."
+ },
+ {
+  "kind": "hoax",
+  "text": "Update: the 'eyes' at {place} were a reflector I hung for a joke. {town} did not find it funny. {weather}."
+ },
+ {
+  "kind": "gear",
+  "text": "Trail cam at {place} died at {time}. Battery was new. Temperature was not. {creature} did not eat it. The cold did. {town}."
+ },
+ {
+  "kind": "gear",
+  "text": "Night vision fogged up the second I stepped outside at {place}. {weather}. Useless. {state}."
+ },
+ {
+  "kind": "gear",
+  "text": "Okay so about last night. Plaster kit froze solid in the car at {place}. Tracks were perfect. Kit was a brick. {town}."
+ },
+ {
+  "kind": "gear",
+  "text": "Update: the trail cam battery at {place} lasted four hours. Four. It is not that cold. {creature} walked by in hour five. Of course."
+ },
+ {
+  "kind": "gear",
+  "text": "Binoculars fogged, gloves too thick, phone dead. {place} at {time}. I saw something. I have no proof. {state}."
+ },
+ {
+  "kind": "gear",
+  "text": "The parabolic mic at {place} picked up the plow and nothing else. {weather}. {town}. Gear is a suggestion."
+ },
+ {
+  "kind": "gear",
+  "text": "Okay so about last night. Rain cover froze to the camera at {place}. I peeled it off and took the focus ring with it. {creature} is laughing."
+ },
+ {
+  "kind": "gear",
+  "text": "Update: bought hand warmers. Trail cam at {place} still died. The warmers are in my pockets. {town}, {state}."
+ },
+ {
+  "kind": "gear",
+  "text": "Tripod legs stuck in the snow at {place} and would not come out. I left it. {weather}. {state}."
+ },
+ {
+  "kind": "gear",
+  "text": "The lens cap at {place} is somewhere in a drift. I have been looking for twenty minutes. {town}."
+ },
+ {
+  "kind": "gear",
+  "text": "Okay so about last night. Thermal died at {place} right when I needed it. Screen went black. {creature} did not. {state}."
+ },
+ {
+  "kind": "gear",
+  "text": "Update: the trail cam at {place} is on its third battery this week. Cold is winning. {town}."
+ },
+ {
+  "kind": "gear",
+  "text": "Gloves are too thick to work the camera and too thin to stay outside at {place}. {weather}. {state}."
+ },
+ {
+  "kind": "gear",
+  "text": "The plaster at {place} cracked before it set. Cold. {town}. Tracks are gone. {creature} wins."
+ },
+ {
+  "kind": "gear",
+  "text": "Okay so about last night. I forgot the rain cover. Snow got in the mic at {place}. It crackles now. {state}."
+ },
+ {
+  "kind": "bait",
+  "text": "Set cocoa and a donut at {place} at {time}. Gone by morning. Tracks are wrong. {creature} or a very bold raccoon. {town}."
+ },
+ {
+  "kind": "bait",
+  "text": "Update: the bait at {place} froze solid. {creature} did not want a popsicle. {state}. {weather}."
+ },
+ {
+  "kind": "bait",
+  "text": "Okay so about last night. Left scraps at {place}. Something took them and left a tuft. Not a dog. {town}."
+ },
+ {
+  "kind": "bait",
+  "text": "Fish guts on the ice at {place}. Shanty guys say it draws things. I say it draws complaints. {state}."
+ },
+ {
+  "kind": "bait",
+  "text": "Update: the donut at {place} is gone and the snow around it is packed flat. {creature} sat down to eat. {town}."
+ },
+ {
+  "kind": "bait",
+  "text": "Tried apple slices at {place}. Frozen. Untouched. {weather}. {state}. {creature} has standards."
+ },
+ {
+  "kind": "bait",
+  "text": "Okay so about last night. Bait at {place} was gone and the container was licked clean. Tracks lead to the woods. {town}."
+ },
+ {
+  "kind": "bait",
+  "text": "Update: cocoa bait at {place} attracted a dog, a raccoon, and possibly {creature}. The dog was definite. {state}."
+ },
+ {
+  "kind": "bait",
+  "text": "Left a pie at {place} as a joke. It is gone. I am not joking anymore. {town}. {weather}."
+ },
+ {
+  "kind": "bait",
+  "text": "Okay so about last night. The bait station at {place} was knocked over. Contents gone. Tracks are not a raccoon. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Does anyone else check {place} every morning now or is it just {town}? {state}. Asking for a friend who is me."
+ },
+ {
+  "kind": "meta",
+  "text": "Update: I have posted about {creature} four times this week. My friends have stopped replying. {place} is still weird."
+ },
+ {
+  "kind": "meta",
+  "text": "Okay so about last night. I almost didn't post the tracks at {place}. Then I remembered this is the whole point. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "The group chat is 90 percent {creature} and 10 percent who is bringing cocoa to {place}. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Is it a sighting if you only heard it? Asking for {place} at {time}. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "Update: I am muting the holiday lights thread. I am not muting {place}. Priorities. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Okay so about last night. I drove to {place} at {time} for no reason and saw nothing. Still worth it. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "Somebody explain why {creature} only shows up when the battery is dead. {place}. {state}. I am listening."
+ },
+ {
+  "kind": "meta",
+  "text": "The skeptic thread is longer than the sighting thread. {place} is either quiet or we are bad at this. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "Update: I am keeping a notebook. {place}, {time}, {weather}, what I saw. {creature} gets a page. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Okay so about last night. I posted the tracks and three people said deer. One person said {creature}. I trust the one. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "Do we have a group name yet or are we just 'the people who go to {place}'? {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Update: cabin fever is making me post more. {place} has not changed. I have. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "Okay so about last night. I almost called it in. Then I remembered {place} is public land and {creature} is not a crime. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "The best posts this week are the ones that start with 'okay so about last night' and end at {place}. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "Update: I am bringing a thermos to {place} tomorrow. If {creature} wants cocoa it can ask. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Is anyone else refreshing this at {time} or is {town} asleep? {place} is not."
+ },
+ {
+  "kind": "meta",
+  "text": "Okay so about last night. I deleted the post about {place} and then put it back. {creature} deserves the record. {state}."
+ },
+ {
+  "kind": "meta",
+  "text": "Update: the group is meeting at {place} Saturday if the snow holds. Cocoa provided. {creature} optional. {town}."
+ },
+ {
+  "kind": "meta",
+  "text": "I have read every post about {place} this week. I still don't know what {creature} wants. {state}."
+ }
+]
