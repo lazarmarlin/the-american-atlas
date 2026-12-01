@@ -4,8 +4,10 @@
  * the things you build sell here at the live price.
  */
 import { useEffect, useMemo, useState } from "react";
+import { loadDemand, loadPortfolio, useExchange } from "@/lib/exchange-store";
+import { BUY_X, MAX_SHARES, SELL_X } from "@/lib/stocks";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import {
   fieldIndexAt,
   fieldIndexPrev,
@@ -18,6 +20,7 @@ import {
   marketMinute,
   marketOpen,
   OPEN_MIN,
+  priceAt,
   quote,
   SECTOR_NAMES,
   sellValue,
@@ -46,6 +49,14 @@ const CRAFT_NAMES: Record<Crafted, [string, string]> = { lens: ["Clear lens", "�
 /** A re-render every few seconds, so prices move while you watch. */
 export function useNow(ms = 10_000) {
   const [now, setNow] = useState(() => Date.now());
+  // The players' pushes on prices: fetched once a day; prices redraw when they arrive.
+  const version = useExchange((s) => s.version);
+  useEffect(() => {
+    void loadDemand();
+  }, []);
+  useEffect(() => {
+    setNow(Date.now());
+  }, [version]);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), ms);
     return () => window.clearInterval(t);
@@ -187,12 +198,18 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
   const [busy, setBusy] = useState(false);
   const holdings = useHoldings(bag, now);
   const worth = holdings.reduce((a, h) => a + h.each * h.n, 0);
+  const portfolio = useExchange((s) => s.portfolio);
+  useEffect(() => {
+    void loadPortfolio();
+  }, []);
+  const stocks = (portfolio?.holdings ?? []).filter((h) => tickerBySym.has(h.sym));
+  const stockWorth = stocks.reduce((a, h) => a + priceAt(tickerBySym.get(h.sym)!, now) * h.shares, 0);
   const fld = fieldIndexAt(now);
   const fldPrev = fieldIndexPrev(now);
   const news = headlines(now);
   const isOpen = marketOpen(now);
   const quotes = TICKERS.filter((t) => sector === "all" || sector === "yours" || t.sector === sector).map((t) => quote(t, now));
-  const heldSyms = new Set(holdings.map((h) => h.sym));
+  const heldSyms = new Set([...holdings.map((h) => h.sym), ...stocks.map((h) => h.sym)]);
   const rows = sector === "yours" ? quotes.filter((q) => heldSyms.has(q.t.sym)) : quotes;
   const onSold = (msg: string, next?: HuntBag) => {
     setNote(msg);
@@ -217,10 +234,51 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
       <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Sector">
         {(["all", "gear", "food", "film", "pets", "yours"] as const).map((s) => (
           <button key={s} type="button" role="tab" aria-selected={sector === s} onClick={() => setSector(s)} className={"h-8 shrink-0 rounded-full px-3 text-[13px] " + (sector === s ? "bg-ink font-medium text-bg" : "border border-line text-muted")}>
-            {s === "all" ? "All" : s === "yours" ? `Yours${holdings.length ? ` · ${holdings.length}` : ""}` : SECTOR_NAMES[s]}
+            {s === "all" ? "All" : s === "yours" ? `Yours${holdings.length + stocks.length ? ` · ${holdings.length + stocks.length}` : ""}` : SECTOR_NAMES[s]}
           </button>
         ))}
       </div>
+      {sector === "yours" && stocks.length ? (
+        <div className="mt-2">
+          <p className="text-sm">
+            Your stocks are worth <b>{usd(stockWorth)}</b>
+            {(() => {
+              const spent = stocks.reduce((a, h) => a + h.spent, 0);
+              const gain = stockWorth - spent;
+              return spent ? (
+                <span style={{ color: gain >= 0 ? UP : DOWN }}>
+                  {" "}
+                  ({gain >= 0 ? "+" : "−"}${Math.abs(gain).toFixed(2)})
+                </span>
+              ) : null;
+            })()}
+            .
+          </p>
+          <ul className="mt-1 divide-y divide-line">
+            {stocks.map((h) => {
+              const t = tickerBySym.get(h.sym)!;
+              const value = priceAt(t, now) * h.shares;
+              const gain = value - h.spent;
+              return (
+                <li key={h.sym}>
+                  <button type="button" onClick={() => setOpen(h.sym)} className="flex w-full min-w-0 items-center gap-2 py-1.5 text-left">
+                    <span className="w-12 shrink-0 font-mono text-[14px] font-semibold">{h.sym}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-muted">
+                      {h.shares} share{h.shares > 1 ? "s" : ""}
+                    </span>
+                    <span className="shrink-0 text-right text-[13px] tabular-nums">
+                      {usd(value)}
+                      <span className="block text-[11px]" style={{ color: gain >= 0 ? UP : DOWN }}>
+                        {gain >= 0 ? "+" : "−"}${Math.abs(gain).toFixed(2)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       {sector === "yours" ? (
         <div className="mt-2">
           {holdings.length ? (
@@ -235,7 +293,7 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
               </ul>
             </>
           ) : (
-            <p className="text-sm text-muted">Nothing to sell yet. Gear and food you pick up, bait you cook and things you build all trade here.</p>
+            <p className="text-sm text-muted">{stocks.length ? "No goods to sell right now." : "Nothing here yet. Buy shares from any ticker's page; gear and food you pick up, bait you cook and things you build sell here too."}</p>
           )}
         </div>
       ) : null}
@@ -371,6 +429,7 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
             </button>
           ))}
         </div>
+        <TradePanel sym={sym} price={q.price} open={q.open_} />
         {mine.length ? (
           <section className="mt-5 rounded-card border border-line bg-surface p-3">
             <p className="text-xs font-semibold tracking-wide text-muted uppercase">You hold</p>
@@ -419,5 +478,106 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Buy and sell shares, right on the ticker's page. */
+function TradePanel({ sym, price, open }: { sym: string; price: number; open: boolean }) {
+  const portfolio = useExchange((s) => s.portfolio);
+  const cash = useWallet((s) => s.wallet?.cash ?? portfolio?.cash ?? 0);
+  const [n, setN] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void loadPortfolio();
+  }, []);
+  if (sym === "FILM")
+    return <p className="mt-5 rounded-card border border-line bg-surface p-3 text-sm text-muted">Film isn't traded as shares: buy and sell rolls at the film counter (Money & markets).</p>;
+  const mine = portfolio?.holdings.find((h) => h.sym === sym);
+  const owned = mine?.shares ?? 0;
+  const buyCost = Math.max(1, Math.round(price * n * BUY_X));
+  const sellGet = Math.round(price * Math.min(n, Math.max(owned, 1)) * SELL_X);
+  const canAfford = Math.floor(cash / (price * BUY_X));
+  const value = owned * price;
+  const gain = mine ? value - mine.spent : 0;
+  const trade = async (side: "buy" | "sell") => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const st = await import("@/lib/stocks");
+      const r = side === "buy" ? await st.buyShares({ data: { sym, n } }) : await st.sellShares({ data: { sym, n: Math.min(n, owned) } });
+      useExchange.getState().setPortfolio(r.portfolio);
+      const { loadWallet } = await import("@/lib/hunt-wallet");
+      void loadWallet();
+      setNote(side === "buy" ? `Bought ${r.n} share${r.n > 1 ? "s" : ""} at ${usd(r.price)}: $${r.total}.` : `Sold ${r.n} share${r.n > 1 ? "s" : ""} at ${usd(r.price)}: $${r.total}.`);
+      setN(1);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "The trade didn't go through.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="mt-5 rounded-card border border-line bg-surface p-3" aria-label="Trade">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Trade</p>
+        <p className="text-xs text-muted">Cash ${cash}</p>
+      </div>
+      {owned ? (
+        <p className="mt-1 text-sm">
+          You own <b>{owned}</b> share{owned > 1 ? "s" : ""}, worth {usd(value)}{" "}
+          <span style={{ color: gain >= 0 ? UP : DOWN }}>
+            ({gain >= 0 ? "+" : "−"}${Math.abs(gain).toFixed(2)})
+          </span>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-muted">You don't own any {sym} yet.</p>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        <button type="button" aria-label="Fewer" disabled={n <= 1} onClick={() => setN((v) => Math.max(1, v - 1))} className="grid size-10 place-items-center rounded-full border border-line disabled:opacity-40">
+          <Minus className="size-4" />
+        </button>
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Shares</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_SHARES}
+            value={n}
+            onChange={(e) => setN(Math.max(1, Math.min(MAX_SHARES, Math.floor(Number(e.target.value) || 1))))}
+            className="h-10 w-full rounded-lg border border-line bg-bg text-center text-base tabular-nums outline-none"
+          />
+        </label>
+        <button type="button" aria-label="More" disabled={n >= MAX_SHARES} onClick={() => setN((v) => Math.min(MAX_SHARES, v + 1))} className="grid size-10 place-items-center rounded-full border border-line disabled:opacity-40">
+          <Plus className="size-4" />
+        </button>
+      </div>
+      <div className="mt-2 flex gap-1.5">
+        {[5, 10, 25].map((k) => (
+          <button key={k} type="button" onClick={() => setN(k)} className="h-7 flex-1 rounded-full border border-line text-xs">
+            {k}
+          </button>
+        ))}
+        <button type="button" disabled={canAfford < 1} onClick={() => setN(Math.max(1, Math.min(MAX_SHARES, canAfford)))} className="h-7 flex-1 rounded-full border border-line text-xs disabled:opacity-40">
+          Max
+        </button>
+        {owned ? (
+          <button type="button" onClick={() => setN(Math.min(MAX_SHARES, owned))} className="h-7 flex-1 rounded-full border border-line text-xs">
+            All mine
+          </button>
+        ) : null}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button type="button" disabled={!open || busy || buyCost > cash} onClick={() => void trade("buy")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: UP }}>
+          Buy {n} · ${buyCost}
+        </button>
+        <button type="button" disabled={!open || busy || owned < 1} onClick={() => void trade("sell")} className="h-11 rounded-full text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: DOWN }}>
+          Sell {Math.min(n, Math.max(owned, 1))} · ${sellGet}
+        </button>
+      </div>
+      <p className="mt-2 text-[11px] text-faint">{open ? "Buys pay a hair over the price and sells a hair under, to the nearest dollar. What players buy and sell today nudges tomorrow's price." : "The market's closed. Trading opens at 6 AM Eastern."}</p>
+      {note ? <p className="mt-1 text-xs">{note}</p> : null}
+    </section>
   );
 }

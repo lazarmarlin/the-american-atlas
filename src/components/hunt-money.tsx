@@ -1015,6 +1015,8 @@ const REASONS: Record<string, string> = {
   "pet-style": "Pet coat or accessory",
   "item-sell": "Sold pet supplies back",
   "goods-sell": "Sold on the Exchange",
+  "stock-buy": "Bought shares",
+  "stock-sell": "Sold shares",
 };
 
 function lineText(l: LedgerLine) {
