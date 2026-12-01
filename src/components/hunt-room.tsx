@@ -352,21 +352,29 @@ export function IsoRoom({
       <div ref={host} className="relative mt-2 w-full overflow-hidden" style={{ height }} aria-label={`Your room: ${placedIds(shown).length} things out${home.length ? `, ${home.length} pet${home.length > 1 ? "s" : ""}` : ""}`}>
         <svg width={width} height={height} className="absolute inset-0" aria-hidden={!editing}>
           <defs>
+            {/* Textures laid on the slant: one floor texture per 2×2 tiles, one wall texture per tile across. */}
             {floorTex ? (
-              <pattern id={`floor-${station}`} patternUnits="userSpaceOnUse" width={tw} height={th}>
-                <image href={floorTex} width={tw} height={th} preserveAspectRatio="none" />
+              <pattern id={`floor-${station}`} patternUnits="userSpaceOnUse" width={2} height={2} patternTransform={`matrix(${tw / 2} ${th / 2} ${-tw / 2} ${th / 2} ${corner[0]} ${corner[1]})`}>
+                <image href={floorTex} width={2} height={2} preserveAspectRatio="none" />
               </pattern>
             ) : null}
             {wallTex ? (
-              <pattern id={`wall-${station}`} patternUnits="userSpaceOnUse" width={tw} height={wallH}>
-                <image href={wallTex} width={tw} height={wallH} preserveAspectRatio="none" />
-              </pattern>
+              <>
+                <pattern id={`wallr-${station}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                  <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
+                </pattern>
+                <pattern id={`walll-${station}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${-tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                  <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
+                </pattern>
+              </>
             ) : null}
           </defs>
           {/* The back walls */}
-          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wall-${station})` : look.wallL} />
-          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wall-${station})` : look.wallR} />
-          {wallTex ? <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#000" opacity="0.18" /> : null}
+          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#walll-${station})` : look.wallL} />
+          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wallr-${station})` : look.wallR} />
+          {/* Lamplight: the left wall in a little shadow, the room a touch dimmer than the page's art. */}
+          {wallTex ? <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.38" /> : null}
+          {wallTex ? <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.2" /> : null}
           <polyline points={[up(left, wallH), up(corner, wallH), up(right, wallH)].map(pt).join(" ")} fill="none" stroke={look.trim} strokeWidth="3" />
           <line x1={corner[0]} y1={corner[1]} x2={corner[0]} y2={corner[1] - wallH} stroke={look.trim} strokeWidth="2" opacity="0.7" />
           {/* Things on the walls */}
@@ -394,7 +402,12 @@ export function IsoRoom({
             );
           })}
           {/* The floor, then rugs on it */}
-          {floorTex ? <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${station})`} /> : null}
+          {floorTex ? (
+            <>
+              <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${station})`} />
+              <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill="#1a120a" opacity="0.28" />
+            </>
+          ) : null}
           {tiles}
           {shown.floor
             .filter((f) => footOf(f.id, f.rot).flat)
@@ -406,7 +419,12 @@ export function IsoRoom({
               const m = `matrix(${(fp.w * tw) / 2} ${(fp.w * th) / 2} ${(-fp.d * tw) / 2} ${(fp.d * th) / 2} ${ex} ${ey})`;
               return (
                 <g key={f.id} onPointerDown={(e) => onItemDown(e as unknown as ReactPointerEvent, f.id)} onPointerMove={(e) => onItemMove(e as unknown as ReactPointerEvent)} onPointerUp={onItemUp} style={editing ? { cursor: "grab", touchAction: "none" } : { pointerEvents: "none" }}>
-                  {art ? <image href={art} width="1" height="1" preserveAspectRatio="none" transform={m} opacity="0.95" /> : <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="#8a3b2e" opacity="0.8" />}
+                  {glyphUrl(`iso-${f.id}`) ? (
+                    // Slanted art already: fit it to the footprint's diamond.
+                    <image href={glyphUrl(`iso-${f.id}`)!} x={iso(at.x, at.y + fp.d)[0]} y={iso(at.x, at.y)[1]} width={iso(at.x + fp.w, at.y)[0] - iso(at.x, at.y + fp.d)[0]} height={iso(at.x + fp.w, at.y + fp.d)[1] - iso(at.x, at.y)[1]} preserveAspectRatio="xMidYMid meet" style={{ filter: "brightness(1.2)" }} />
+                  ) : art ? (
+                    <image href={art} width="1" height="1" preserveAspectRatio="none" transform={m} opacity="0.95" />
+                  ) : <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="#8a3b2e" opacity="0.8" />}
                   {sel?.id === f.id ? <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="none" stroke="#e2b15a" strokeWidth="2" /> : null}
                 </g>
               );
