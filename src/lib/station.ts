@@ -13,7 +13,29 @@
 export type DecorSlot = "wall" | "floor" | "desk";
 export const SLOTS: Record<DecorSlot, number> = { wall: 2, floor: 2, desk: 1 };
 
-export type Decor = { id: string; name: string; emoji: string; slot: DecorSlot; price: number; comfort: number };
+export type Decor = {
+  id: string;
+  name: string;
+  emoji: string;
+  slot: DecorSlot;
+  price: number;
+  comfort: number;
+  /** Not for sale: a trophy you earn, or the piece that comes with a station look. */
+  how?: "trophy" | "station";
+  /** How to earn it (trophies), or the look it comes with (station pieces). */
+  earn?: string;
+  /** Part of a set: all of it out in the room gives the set's bonus. */
+  set?: SetId;
+  /** Furniture for these pets: they use it, and it makes them a little stronger. */
+  pets?: string[];
+  /** Who it's for, in words ("For cats"). */
+  forWho?: string;
+};
+export type SetId = "night" | "kitchen";
+export const SETS: Record<SetId, { name: string; bonus: string }> = {
+  night: { name: "Night Watch", bonus: "Night recordings pick up more (something nearby, more often)." },
+  kitchen: { name: "Kitchen", bonus: "Bait cooks 15% faster." },
+};
 
 export const DECOR: Decor[] = [
   { id: "topo-map", name: "Topo map", emoji: "🗺️", slot: "wall", price: 20, comfort: 1 },
@@ -32,6 +54,30 @@ export const DECOR: Decor[] = [
   { id: "cot", name: "Camp cot", emoji: "🛏️", slot: "floor", price: 45, comfort: 2 },
   { id: "bookshelf", name: "Bookshelf of field guides", emoji: "📚", slot: "floor", price: 55, comfort: 2 },
   { id: "pet-bed", name: "Pet bed", emoji: "🧺", slot: "floor", price: 30, comfort: 1 },
+  // Sets: all of one out in the room gives its bonus.
+  { id: "telescope", name: "Brass telescope", emoji: "🔭", slot: "floor", price: 60, comfort: 2, set: "night" },
+  { id: "star-chart", name: "Star chart", emoji: "🌌", slot: "wall", price: 25, comfort: 1, set: "night" },
+  { id: "thermos", name: "Thermos of coffee", emoji: "☕", slot: "desk", price: 10, comfort: 1, set: "night" },
+  { id: "icebox", name: "Icebox", emoji: "🧊", slot: "floor", price: 55, comfort: 2, set: "kitchen" },
+  { id: "spice-rack", name: "Spice rack", emoji: "🧂", slot: "wall", price: 20, comfort: 1, set: "kitchen" },
+  { id: "cast-iron", name: "Cast-iron skillet", emoji: "🍳", slot: "desk", price: 25, comfort: 1, set: "kitchen" },
+  // For pets.
+  { id: "scratching-post", name: "Scratching post", emoji: "🐾", slot: "floor", price: 25, comfort: 1, pets: ["cat"], forWho: "For cats" },
+  { id: "perch", name: "Bird perch", emoji: "🪶", slot: "floor", price: 30, comfort: 1, pets: ["raven", "owl", "bat"], forWho: "For ravens, owls and bats" },
+  { id: "dog-house", name: "Dog house", emoji: "🛖", slot: "floor", price: 45, comfort: 2, pets: ["hound"], forWho: "For dogs" },
+  { id: "terrarium", name: "Terrarium", emoji: "🪴", slot: "floor", price: 40, comfort: 1, pets: ["tortoise"], forWho: "For tortoises" },
+  { id: "hay-bale", name: "Hay bale", emoji: "🌾", slot: "floor", price: 20, comfort: 1, pets: ["goat", "pig"], forWho: "For goats and pigs" },
+  // Trophies: earned, never bought.
+  { id: "legend-cast", name: "Plaster cast of a legend", emoji: "🦶", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "Catch a legendary." },
+  { id: "graded-frame", name: "Framed graded photo", emoji: "🖼️", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "Get a photo graded 8 or better." },
+  { id: "case-plaque", name: "Case Closed plaque", emoji: "🏅", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Close a case file." },
+  { id: "chip-bobblehead", name: "Chip Hollister bobblehead", emoji: "📣", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Earn $1,000 in all." },
+  // One with each station look.
+  { id: "camp-stove", name: "Camp stove", emoji: "🏕️", slot: "floor", price: 0, comfort: 1, how: "station", earn: "tent" },
+  { id: "fireplace", name: "Stone fireplace", emoji: "🔥", slot: "floor", price: 0, comfort: 3, how: "station", earn: "cabin" },
+  { id: "dinette", name: "Chrome dinette", emoji: "🍽️", slot: "floor", price: 0, comfort: 2, how: "station", earn: "airstream" },
+  { id: "fire-finder", name: "Fire finder", emoji: "🧭", slot: "floor", price: 0, comfort: 2, how: "station", earn: "lookout" },
+  { id: "great-lens", name: "Fresnel lens", emoji: "💡", slot: "floor", price: 0, comfort: 3, how: "station", earn: "lighthouse" },
 ];
 export const decorById = new Map(DECOR.map((d) => [d.id, d]));
 
@@ -80,9 +126,21 @@ const FOOT: Record<string, { w: number; d: number; flat?: boolean }> = {
   rug: { w: 2, d: 2, flat: true },
   desk: { w: 2, d: 1 },
   cot: { w: 2, d: 1 },
+  fireplace: { w: 2, d: 1 },
+  dinette: { w: 2, d: 1 },
 };
-/** Where pets like to settle (they nap on these). */
-export const COZY = new Set(["rug", "pet-bed"]);
+/** Where pets like to settle (they nap on these, and sit on their own furniture). */
+export const COZY = new Set(["rug", "pet-bed", "scratching-post", "perch", "dog-house", "terrarium", "hay-bale"]);
+
+/** The sets that are all out in the room. */
+export function setsOut(layout: Layout): SetId[] {
+  const out = new Set(placedIds(layout));
+  return (Object.keys(SETS) as SetId[]).filter((id) => DECOR.filter((d) => d.set === id).every((d) => out.has(d.id)));
+}
+/** Pet furniture out for this kind of pet (its own scratching post, perch…). */
+export const petFurnitureOut = (layout: Layout, species: string) => placedIds(layout).some((id) => decorById.get(id)?.pets?.includes(species));
+/** Its own furniture in the room counts as a little more comfort for that pet. */
+export const PET_FURNITURE_COMFORT = 2;
 export function footOf(id: string, rot: 0 | 1 = 0) {
   const f = FOOT[id] ?? { w: 1, d: 1 };
   return { w: rot ? f.d : f.w, d: rot ? f.w : f.d, flat: Boolean(f.flat) };

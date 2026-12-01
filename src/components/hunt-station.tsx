@@ -12,7 +12,7 @@ import { StationView } from "@/components/hunt-money";
 import { PetAr } from "@/components/pet-ar";
 import { loadDen, useDen } from "@/lib/hunt-den";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { money } from "@/lib/photo-market";
+import { money, STATIONS } from "@/lib/photo-market";
 import type { Den } from "@/lib/pets";
 import {
   ACCESSORIES,
@@ -35,6 +35,11 @@ import {
   type Pet,
   type Room,
   type Layout,
+  type SetId,
+  SETS,
+  setsOut,
+  petFurnitureOut,
+  PET_FURNITURE_COMFORT,
 } from "@/lib/station";
 
 const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "Small, for a corner or a desk" };
@@ -251,7 +256,7 @@ export function StationTab() {
         <p className="text-xs text-muted">One comes along on hunts. Fed, it gives you a boost; a comfortable station makes it stronger.</p>
         <div className="mt-2 grid gap-2">
           {pets.length ? (
-            [...pets].sort((a, b) => Number(b.active) - Number(a.active)).map((p) => <PetCard key={p.id} pet={p} comfort={den?.comfort ?? 0} onEdit={() => setEdit(p)} onAr={() => setAr(p)} setNote={setNote} />)
+            [...pets].sort((a, b) => Number(b.active) - Number(a.active)).map((p) => <PetCard key={p.id} pet={p} comfort={(den?.comfort ?? 0) + (den && petFurnitureOut(den.layout, p.species) ? PET_FURNITURE_COMFORT : 0)} onEdit={() => setEdit(p)} onAr={() => setAr(p)} setNote={setNote} />)
           ) : (
             <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">No pets yet. Adopt one below.</p>
           )}
@@ -278,33 +283,8 @@ export function StationTab() {
           }}
         />
       ) : null}
-      <div className="rounded-card border border-line bg-surface">
-        <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Furniture and decorations</p>
-        <ul className="mt-1 divide-y divide-line">
-          {DECOR.map((d) => {
-            const owned = den?.owned.includes(d.id) ?? false;
-            return (
-              <li key={d.id} className="flex items-center gap-3 px-3 py-2.5">
-                <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={36} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-medium">{d.name}</span>
-                  <span className="block text-xs text-muted">
-                    {SLOT_NAMES[d.slot]} · comfort +{d.comfort}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  disabled={owned || (wallet?.cash ?? 0) < d.price}
-                  onClick={() => void act((b) => b.buyDecor({ data: { id: d.id } }), setNote, `${d.name}: it's in your station.`)}
-                  className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
-                >
-                  {owned ? "Owned" : money(d.price)}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <FurnitureShop owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} />
+      <TrophyCase owned={den?.owned ?? []} />
       {edit ? <PetEditor pet={edit} onClose={() => setEdit(null)} /> : null}
       {ar ? <PetAr pet={ar} onClose={() => setAr(null)} /> : null}
     </section>
@@ -342,6 +322,86 @@ export function FriendDen({ friendId, name }: { friendId: string; name: string }
       ) : null}
       {den.layout ? <IsoRoom layout={den.layout} station={den.station ?? "tent"} pets={den.pets ?? (den.pet ? [den.pet] : [])} /> : null}
       {ar && den.pet ? <PetAr pet={den.pet} onClose={() => setAr(false)} /> : null}
+    </div>
+  );
+}
+
+const GROUPS: { title: string; note?: string; pick: (d: (typeof DECOR)[number]) => boolean }[] = [
+  { title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets },
+  { title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) },
+  { title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) },
+];
+
+/** Buying furniture: plain pieces, the sets (and whether yours is complete), and pet furniture. */
+function FurnitureShop({ owned, cash, sets, setNote }: { owned: string[]; cash: number; sets: SetId[]; setNote: (s: string | null) => void }) {
+  return (
+    <>
+      {GROUPS.map((g) => (
+        <div key={g.title} className="rounded-card border border-line bg-surface">
+          <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">{g.title}</p>
+          {g.note ? <p className="px-3 text-xs text-muted">{g.note}</p> : null}
+          {g.title === "Sets"
+            ? (Object.keys(SETS) as SetId[]).map((id) => (
+                <p key={id} className={"mx-3 mt-2 rounded-lg px-2 py-1.5 text-xs " + (sets.includes(id) ? "bg-[#4caf6e]/15 text-[#4caf6e]" : "bg-elevated text-muted")}>
+                  <b>{SETS[id].name}</b>
+                  {sets.includes(id) ? " · on: " : ": "}
+                  {SETS[id].bonus}
+                </p>
+              ))
+            : null}
+          <ul className="mt-1 divide-y divide-line">
+            {DECOR.filter(g.pick).map((d) => {
+              const mine = owned.includes(d.id);
+              return (
+                <li key={d.id} className="flex items-center gap-3 px-3 py-2.5">
+                  <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={36} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium">{d.name}</span>
+                    <span className="block text-xs text-muted">
+                      {d.set ? `${SETS[d.set].name} · ` : ""}
+                      {d.forWho ? `${d.forWho} · ` : ""}
+                      {SLOT_NAMES[d.slot]} · comfort +{d.comfort}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={mine || cash < d.price}
+                    onClick={() => void act((b) => b.buyDecor({ data: { id: d.id } }), setNote, `${d.name}: it's in your station.`)}
+                    className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
+                  >
+                    {mine ? "Owned" : money(d.price)}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Trophies (earned) and the piece that comes with each station look. */
+function TrophyCase({ owned }: { owned: string[] }) {
+  const earned = DECOR.filter((d) => d.how);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Trophies and keepsakes</p>
+      <p className="text-xs text-muted">Earned, never bought. They go straight into your room.</p>
+      <ul className="mt-2 grid grid-cols-3 gap-2">
+        {earned.map((d) => {
+          const mine = owned.includes(d.id);
+          return (
+            <li key={d.id} className={"grid justify-items-center gap-1 rounded-lg border p-2 text-center " + (mine ? "border-[#c9a54a]" : "border-dashed border-line")}>
+              <span style={mine ? undefined : { filter: "grayscale(1) brightness(0.5)" }}>
+                <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={34} />
+              </span>
+              <span className="text-[11px] leading-tight font-medium">{d.name}</span>
+              <span className="text-[10px] leading-tight text-muted">{mine ? "Earned" : d.how === "station" ? `Comes with the ${STATIONS[d.earn as keyof typeof STATIONS]?.name ?? d.earn}` : d.earn}</span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

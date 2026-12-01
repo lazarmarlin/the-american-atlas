@@ -3,7 +3,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { autoPlace, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
+import { autoPlace, DECOR, PET_FURNITURE_COMFORT, petFurnitureOut, setsOut, type SetId, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
 import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, decorById, FED_MS, PETS, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -56,12 +56,65 @@ async function denFor(sql: Sql, userId: string): Promise<Den> {
 export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; strength: number }> {
   const den = await denFor(sql, userId).catch(() => null);
   const pet = den?.pets.find((p) => p.active) ?? null;
-  return { species: pet?.species ?? null, strength: pet ? petStrength(pet, den!.comfort) : 0 };
+  // Its own furniture in the room (a scratching post for a cat…) counts as a little more comfort.
+  const comfort = pet && den ? den.comfort + (petFurnitureOut(den.layout, pet.species) ? PET_FURNITURE_COMFORT : 0) : 0;
+  return { species: pet?.species ?? null, strength: pet ? petStrength(pet, comfort) : 0 };
+}
+
+/** The sets that are all out in your room (their bonuses are on). For the server's own checks. */
+export async function roomSets(sql: Sql, userId: string): Promise<SetId[]> {
+  const den = await denFor(sql, userId).catch(() => null);
+  return den ? setsOut(den.layout) : [];
+}
+
+/**
+ * Trophies you've earned and the pieces that come with your station looks: given (once) and put
+ * out in the room where they fit.
+ */
+async function grantEarned(sql: Sql, userId: string) {
+  const { CREATURES } = await import("@/lib/cryptids");
+  const legends = CREATURES.filter((c) => c.tier === "legendary").map((c) => c.id);
+  const [have, legend, graded, cases, earned] = await Promise.all([
+    sql<{ item: string }>`select item from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'station:%') and n > 0`,
+    sql<{ ok: number }>`select 1 as ok from cryptid_specimens where user_id = ${userId} and not test and kind = any(${legends}) limit 1`,
+    sql<{ ok: number }>`select 1 as ok from cryptid_photos where user_id = ${userId} and grade >= 8 limit 1`,
+    sql<{ ok: number }>`select 1 as ok from case_files where user_id = ${userId} limit 1`,
+    sql<{ total: number }>`select coalesce(sum(amount), 0)::int as total from hunt_ledger where user_id = ${userId} and amount > 0`,
+  ]);
+  const items = new Set(have.map((h) => h.item));
+  const looks = new Set(["tent", ...[...items].filter((i) => i.startsWith("station:")).map((i) => i.slice(8))]);
+  const due: string[] = [];
+  for (const d of DECOR) {
+    if (!d.how || items.has(`decor:${d.id}`)) continue;
+    const ok =
+      d.how === "station"
+        ? looks.has(d.earn ?? "")
+        : d.id === "legend-cast"
+          ? Boolean(legend[0])
+          : d.id === "graded-frame"
+            ? Boolean(graded[0])
+            : d.id === "case-plaque"
+              ? Boolean(cases[0])
+              : d.id === "chip-bobblehead"
+                ? Number(earned[0]?.total ?? 0) >= 1000
+                : false;
+    if (ok) due.push(d.id);
+  }
+  if (!due.length) return;
+  for (const id of due) await sql`insert into cryptid_bag (user_id, item, n) values (${userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
+  const den = await denFor(sql, userId);
+  let layout = den.layout;
+  for (const id of due) layout = autoPlace(layout, id, roomSize(den.station));
+  await saveLayout(sql, userId, layout);
 }
 
 export const myDen = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => denFor(await openSql(), context.userId));
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    await grantEarned(sql, context.userId).catch(() => {});
+    return denFor(sql, context.userId);
+  });
 
 /** A friend's station room and pet (for visiting). */
 export const friendDen = createServerFn({ method: "POST" })
@@ -179,7 +232,10 @@ export const buyDecor = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const id = String((input as { id?: unknown } | null)?.id ?? "");
-    if (!decorById.has(id)) throw new Error("They don't sell that.");
+    const d = decorById.get(id);
+    if (!d) throw new Error("They don't sell that.");
+    if (d.how === "trophy") throw new Error(`That one's earned, not bought: ${d.earn}`);
+    if (d.how === "station") throw new Error("That one comes with its station look.");
     return id;
   })
   .handler(async ({ context, data: id }): Promise<Den> => {

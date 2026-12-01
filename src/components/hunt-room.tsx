@@ -213,7 +213,11 @@ export function IsoRoom({
           }
           const free = open.filter((o) => !taken.has(`${o.x},${o.y}`));
           const rugs = free.filter((o) => cozy.has(`${o.x},${o.y}`));
-          const to = (rugs.length && Math.random() < 0.35 ? rugs : free)[Math.floor(Math.random() * (rugs.length && Math.random() < 0.35 ? rugs : free).length)] ?? free[0]!;
+          // Its own furniture (a cat's scratching post, a dog's house) is where it most likes to be.
+          const own = free.filter((o) => shown.floor.some((f) => f.x === o.x && f.y === o.y && decorById.get(f.id)?.pets?.includes(p.species)));
+          const roll = Math.random();
+          const from = own.length && roll < 0.45 ? own : rugs.length && roll < 0.7 ? rugs : free;
+          const to = from[Math.floor(Math.random() * from.length)] ?? free[0]!;
           taken.add(`${to.x},${to.y}`);
           const flip = was ? to.x - to.y < was.x - was.y : Math.random() < 0.5;
           next[p.id] = { ...to, flip };
