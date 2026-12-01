@@ -1451,7 +1451,7 @@ function BagSheet({
     .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food));
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
-    <div role="dialog" aria-label="Your bag" className="fixed inset-0 z-[65] flex flex-col bg-bg">
+    <div role="dialog" aria-label="Your bag" className="fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Your bag</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
