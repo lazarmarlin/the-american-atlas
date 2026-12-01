@@ -95,6 +95,25 @@ function jumpOf(sym: string, day: number) {
   return normal(`jumpsize|${sym}|${day}`) * 0.1 + (hash01(`jumpsign|${sym}|${day}`) < 0.5 ? -0.06 : 0.06);
 }
 
+// --- Players move the market (a little): the server counts each day's net buying and selling per
+// ticker (goods sold, shares bought and sold; each player's say capped) and turns it into a push on
+// the next day's close, at most DEMAND_MAX either way. Phones fetch those pushes once a day
+// (marketDemand); everything else still comes from the clock, so everyone sees the same prices.
+
+export const DEMAND_MAX = 0.03;
+/** A day's pushes: day → ticker → log move. */
+export type Demand = Record<string, Record<string, number>>;
+let demand: Demand = {};
+export function setDemand(next: Demand) {
+  if (JSON.stringify(next) === JSON.stringify(demand)) return;
+  demand = next;
+  closes.clear();
+  sessions.clear();
+}
+export const demandOn = (sym: string, day: number) => demand[String(day)]?.[sym] ?? 0;
+/** From a day's net units (summed, each player capped) to the push on the next day's close. */
+export const pushFrom = (net: number) => DEMAND_MAX * Math.tanh(net / 60);
+
 // Log-closes from EPOCH, kept per ticker as they're worked out.
 const closes = new Map<string, number[]>();
 function logClose(t: Ticker, day: number): number {
@@ -105,7 +124,7 @@ function logClose(t: Ticker, day: number): number {
   for (let i = list.length; i <= d; i++) {
     const at = EPOCH + i;
     const shock = t.vol * (0.45 * t.beta * normal(`mkt|${at}`) + 0.45 * normal(`sector|${t.sector}|${at}`) + 0.8 * normal(`own|${t.sym}|${at}`));
-    list.push(list[i - 1]! * (1 - REVERT) + shock + jumpOf(t.sym, at));
+    list.push(list[i - 1]! * (1 - REVERT) + shock + jumpOf(t.sym, at) + demandOn(t.sym, at));
   }
   return list[d]!;
 }

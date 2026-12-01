@@ -103,6 +103,7 @@ export type Wallet = {
 /** How many of each action a player may do in a window (seconds). Generous for real play; stops scripts. */
 const LIMITS: Record<string, [number, number]> = {
   goods: [60, 600],
+  trade: [80, 600],
   shot: [40, 60],
   hoax: [10, 3600],
   file: [60, 600],
@@ -1611,10 +1612,12 @@ export const sellGoods = createServerFn({ method: "POST" })
     return { item, n };
   })
   .handler(async ({ context, data }): Promise<GoodsSale> => {
-    const { sellValue } = await import("@/lib/exchange");
+    const sql = await openSql();
+    const { applyServerDemand, addDemand } = await import("@/lib/stocks");
+    await applyServerDemand(sql);
+    const { sellValue, goodOf } = await import("@/lib/exchange");
     const each = sellValue(data.item);
     if (each == null) throw new Error("The Exchange doesn't trade that.");
-    const sql = await openSql();
     await guard(sql, context.userId, "goods");
     await walletRow(sql, context.userId);
     const paid = each * data.n;
@@ -1629,6 +1632,7 @@ export const sellGoods = createServerFn({ method: "POST" })
       select cash from paid
     `;
     if (!rows[0]) throw new Error(data.n > 1 ? `You don't have ${data.n} of those.` : "You don't have one.");
+    await addDemand(sql, context.userId, goodOf(data.item)!.sym, -data.n);
     return { wallet: await walletFor(sql, context.userId), paid, each, n: data.n };
   });
 
@@ -1644,9 +1648,11 @@ export const sellCrafted = createServerFn({ method: "POST" })
     return { kind };
   })
   .handler(async ({ context, data }): Promise<GoodsSale> => {
-    const { sellValue } = await import("@/lib/exchange");
-    const each = sellValue(`craft:${data.kind}`)!;
     const sql = await openSql();
+    const { applyServerDemand, addDemand } = await import("@/lib/stocks");
+    await applyServerDemand(sql);
+    const { sellValue, goodOf } = await import("@/lib/exchange");
+    const each = sellValue(`craft:${data.kind}`)!;
     await guard(sql, context.userId, "goods");
     await walletRow(sql, context.userId);
     const cap = CRAFTED_DAY[data.kind]!;
@@ -1663,5 +1669,11 @@ export const sellCrafted = createServerFn({ method: "POST" })
       select cash from paid
     `;
     if (!rows[0]) throw new Error(`The Exchange takes ${cap} of those a day from one person. Try again tomorrow.`);
+    await addDemand(sql, context.userId, goodOf(`craft:${data.kind}`)!.sym, -1);
     return { wallet: await walletFor(sql, context.userId), paid: each, each, n: 1 };
   });
+
+/** The speed limit for stock trades (stocks.ts). */
+export async function guardTrade(sql: Sql, userId: string) {
+  await guard(sql, userId, "trade");
+}

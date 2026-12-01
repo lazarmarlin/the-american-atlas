@@ -15,7 +15,7 @@ import { CREATURES, type Creature } from "@/lib/cryptids";
 import { STATE_NAMES } from "@/lib/state-names";
 import { MORE_POSTS } from "@/lib/critter-posts";
 import { marketDay } from "@/lib/photo-market";
-import { CLOSE_MIN, headlines, marketMinute, OPEN_MIN, priceAt, quote, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
+import { CLOSE_MIN, demandOn, headlines, marketMinute, OPEN_MIN, priceAt, quote, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
 export const POST_MS = 7 * 60_000;
 export const CHIP_MS = 75 * 60_000;
@@ -218,6 +218,21 @@ function marketPost(slot: number, at: number): Post | null {
   const news = headlines(at)[0];
   if (news && who.handle !== "QuantSquatch") options.push({ text: `Re: "${news.text}". Priced in? Partly. $${news.sym} is ${pct(quote(TICKERS.find((t) => t.sym === news.sym)!, at).pct)} on the day.`, sym: news.sym });
   if (who.handle === "QuantSquatch") options.push({ text: `SIGNAL REPORT ${new Date(at).toISOString().slice(11, 16)}Z. Advancers ${qs.filter((q) => q.pct > 0).length}, decliners ${qs.filter((q) => q.pct < 0).length}. Volatility: ${Math.abs(fldPct) > 1.5 ? "elevated" : "nominal"}. Bigfoot probability: unchanged.` });
+  // What players did yesterday, pushing today's prices.
+  const day = marketDay(at);
+  const flows = TICKERS.map((t) => ({ t, push: demandOn(t.sym, day) })).filter((f) => f.push).sort((a, b) => Math.abs(b.push) - Math.abs(a.push));
+  if (flows[0]) {
+    const f = flows[0];
+    options.push({
+      text:
+        who.handle === "QuantSquatch"
+          ? `PLAYER FLOWS: net ${f.push > 0 ? "buying" : "selling"} in $${f.t.sym} yesterday. Impact at today's open: ${pct(f.push * 100)}. Humans remain predictable.`
+          : f.push > 0
+            ? `Hunters piled into $${f.t.sym} yesterday and it shows: ${pct(f.push * 100)} of today's move is them. Don't chase it.`
+            : `Everyone dumped their ${f.t.sector === "food" ? "pantry" : "kit"} into $${f.t.sym} yesterday. That's ${pct(f.push * 100)} off today's price. Bargain hunters, take note.`,
+      sym: f.t.sym,
+    });
+  }
   const o = pick(options, `${seed}|o`);
   return { id: `m${slot}`, at, who, text: o.text, sym: o.sym, kind: "market", ...engagement(`m${slot}`, 6) };
 }
