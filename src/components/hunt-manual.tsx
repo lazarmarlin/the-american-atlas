@@ -89,7 +89,7 @@ const SECTIONS: Section[] = [
             <b>Season:</b> some only show up in certain months.
           </li>
           <li>
-            <b>Where:</b> commons live everywhere. Regional legends keep to their own states. Legendaries keep to one real place.
+            <b>Where:</b> commons live everywhere. Regional legends keep to their own states. Legendaries keep to one real place, except <b>the Wanderer</b>: each month one legendary leaves home and roams the country, three days near each of ten cities, holed up a few miles outside town. It keeps its hours but not its seasons, and shows itself less often than at home. Critter tracks it: a Bureau advisory when it arrives, sightings while it's there (which side of town, how far out), and on its way out, which state it's heading for.
           </li>
         </ul>
         <p>
@@ -404,7 +404,7 @@ const SECTIONS: Section[] = [
           <b>Selling goods.</b> Gear you pick up, ingredients, local specialties and bait you've cooked all sell on the Exchange at the live price (a little under it: the bid), under <b>Yours</b>. Cooked bait is worth more than what went into it, so cook before you sell. Lenses, radars and trail cam rigs you've built sell too. Every item has a <b>daily limit</b>, set by the Federal Bureau of Resale Oversight: about $40 worth at today's price (more of cheap things, fewer of dear ones), fewer when its stock is down, and half as many if you sold your whole limit yesterday. Things you build at home count triple toward tomorrow's price, so flooding the market with radars sinks RDAR.
         </p>
         <p>
-          <b>Critter.</b> Switch Money to <b>Critter</b> for the feed: sightings from all over the country, the analysts' desk, and Chip Hollister of <i>Bucks Wild!</i>, who's very sure about where prices are going. He's wrong about two times in three. Doing the opposite of Chip mostly works. Mostly.
+          <b>Critter.</b> Switch Money to <b>Critter</b> for the feed: sightings from all over the country, the analysts' desk, and Chip Hollister of <i>Bucks Wild!</i>, who's very sure about where prices are going. He's wrong about two times in three. Doing the opposite of Chip mostly works. Mostly. <b>Near you:</b> once you've opened the hunt map, locals post tips about spots within 2 miles of you, a few each two-hour window, marked 📍 with how far away they are. About two in three are real (something's there now and you haven't caught it); the rest are bears, owls and people who want the spot to themselves. Even a legendary tip can be a dud. Check the Near you tab before you head out.
         </p>
       </>
     ),
