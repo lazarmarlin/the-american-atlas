@@ -136,6 +136,16 @@ async function grantEarned(sql: Sql, userId: string) {
   await saveLayout(sql, userId, layout);
 }
 
+/** Give an earned trophy (a Bureau contract's) and set it out in the room. Trophies never take a furniture spot. */
+export async function giveTrophy(sql: Sql, userId: string, id: string): Promise<"room" | "had"> {
+  const had = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = ${`decor:${id}`} and n > 0`;
+  if (had[0]) return "had";
+  await sql`insert into cryptid_bag (user_id, item, n) values (${userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
+  const den = await denFor(sql, userId);
+  await saveLayout(sql, userId, autoPlace(den.layout, id, roomSize(den.station)));
+  return "room";
+}
+
 export const myDen = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
