@@ -186,7 +186,7 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   const cap = await gearCapFor(sql, userId);
   // A jackalope kit along (fed): film and the outfitters cost less.
   const luck = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
-  const lucky = luck.species === "jackalope" ? (await import("@/lib/station")).jackalopeX(luck.strength) : 1;
+  const lucky = (await import("@/lib/station")).jackalopeX((await import("@/lib/station")).boostOf(luck, "jackalope"));
   const cheap = (n: number) => Math.max(1, Math.round(n * lucky));
   // Shareholders in gear stocks get a discount at the outfitters.
   const off = (await import("@/lib/exchange")).outfitterOff(await (await import("@/lib/stocks")).sharesOf(sql, userId));
@@ -477,7 +477,7 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   const raw = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
   // Your credibility: what buyers think of your photos (and a ferret along, fed, charms them a little).
   const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
-  const charm = pet.species === "ferret" ? (await import("@/lib/station")).ferretX(pet.strength) : 1;
+  const charm = (await import("@/lib/station")).ferretX((await import("@/lib/station")).boostOf(pet, "ferret"));
   const cx = Math.round(credX(w.cred) * charm * 100) / 100;
   const bureau = cx === 1 ? raw : { amount: Math.max(1, Math.round(raw.amount * cx)), parts: [...raw.parts, charm > 1 ? `Your credibility and ferret ×${cx}` : `Your credibility ×${cx}`] };
   const paperNote = !photo.clear ? "The paper only prints clear photos." : w.paperAt ? "The paper already bought a photo today." : null;
@@ -522,7 +522,7 @@ export const sellPhoto = createServerFn({ method: "POST" })
     // A staged photo: the buyer might notice.
     // A skunk along (fed): nobody looks too close.
     const stink = offers.hoax ? await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 })) : null;
-    const nose = stink?.species === "skunk" ? (await import("@/lib/station")).skunkX(stink.strength) : 1;
+    const nose = stink ? (await import("@/lib/station")).skunkX((await import("@/lib/station")).boostOf(stink, "skunk")) : 1;
     const caughtBy = async (who: string, chance: number) => {
       if (!offers.hoax || Math.random() >= chance * nose) return null;
       await sql`
@@ -760,7 +760,7 @@ export const sendForGrading = createServerFn({ method: "POST" })
     const q = await sql<{ quality: number; enhanced: number; hoax: boolean }>`select quality, enhanced, hoax from cryptid_photos where specimen_id = ${data.id}`;
     // A staged photo: graders usually spot it (grade 0: it comes back stamped HOAX).
     const stink = q[0]!.hoax ? await (await import("@/lib/pets")).petBoost(sql, context.userId).catch(() => ({ species: null, strength: 0 })) : null;
-    const nose = stink?.species === "skunk" ? (await import("@/lib/station")).skunkX(stink.strength) : 1;
+    const nose = stink ? (await import("@/lib/station")).skunkX((await import("@/lib/station")).boostOf(stink, "skunk")) : 1;
     const grade = q[0]!.hoax && Math.random() < HOAX_CATCH.grading * nose ? 0 : gradeFrom(Number(q[0]!.quality), Number(q[0]!.enhanced), Math.random);
     const until = new Date(Date.now() + (data.express ? EXPRESS_MS : GRADE_MS));
     const rows = await sql<{ cash: number }>`

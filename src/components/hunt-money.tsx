@@ -21,7 +21,7 @@ import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
-import { BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
+import { BREED_PERK, BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -1696,6 +1696,7 @@ function PetShop() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15px] font-medium">{label}</span>
                   <span className="block text-xs text-muted">{PETS[sp].boost}</span>
+                  {breed && BREED_PERK[breed.id] ? <span className="mt-0.5 block text-xs text-accent">{breed.name}: {BREED_PERK[breed.id]!.perk}</span> : null}
                 </span>
                 <button type="button" disabled={busy || wallet.cash < price} onClick={() => void adopt(sp, breed?.id ?? null, label)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
                   {money(price)}

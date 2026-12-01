@@ -86,12 +86,12 @@ async function denFor(sql: Sql, userId: string): Promise<Den> {
 }
 
 /** The pet that came along, and how strong its boost is (0: hungry, or none). For the server's own checks. */
-export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; strength: number }> {
+export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; strength: number }> {
   const den = await denFor(sql, userId).catch(() => null);
   const pet = den?.pets.find((p) => p.active) ?? null;
   // Its own furniture in the room (a scratching post for a cat…) counts as a little more comfort.
   const comfort = pet && den ? den.comfort + (petFurnitureOut(den.layout, pet.species) ? PET_FURNITURE_COMFORT : 0) : 0;
-  return { species: pet?.species ?? null, strength: pet ? petStrength(pet, comfort) : 0 };
+  return { species: pet?.species ?? null, breed: pet?.breed ?? null, strength: pet ? petStrength(pet, comfort) : 0 };
 }
 
 /** The sets that are all out in your room (their bonuses are on). For the server's own checks. */
