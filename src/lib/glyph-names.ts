@@ -10,6 +10,8 @@ export const GLYPH_NAMES = new Set([
   "cam-housing",
   "claw",
   "costume",
+  "critter-chip",
+  "critter-logo",
   "decor-antlers",
   "decor-certificate",
   "decor-evidence-board",

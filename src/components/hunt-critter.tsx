@@ -1,0 +1,114 @@
+/**
+ * Critter (Basecamp → Money → Critter): the hunt's social feed. Sightings from across the country,
+ * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
+ */
+import { useState, type ReactNode } from "react";
+import { BadgeCheck, Heart, MessageCircle, Repeat2, Tv } from "lucide-react";
+import { Glyph } from "@/components/glyph";
+import { ago, chipResult, feed, type Post } from "@/lib/critter";
+import { tickerBySym } from "@/lib/exchange";
+import { TickerSheet, useHoldings, useNow } from "@/components/hunt-exchange";
+import type { HuntBag } from "@/lib/hunt";
+
+const FILTERS = [
+  ["all", "For you"],
+  ["sighting", "Sightings"],
+  ["market", "Markets"],
+  ["chip", "Bucks Wild!"],
+] as const;
+
+const count = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
+
+/** Post text with $TICKERS you can tap. */
+function Text({ text, onSym }: { text: string; onSym: (sym: string) => void }): ReactNode {
+  const parts = text.split(/(\$[A-Z]{3,4}\b)/g);
+  return parts.map((part, i) => {
+    const sym = part.startsWith("$") ? part.slice(1) : null;
+    return sym && tickerBySym.has(sym) ? (
+      <button key={i} type="button" onClick={() => onSym(sym)} className="font-semibold text-accent">
+        {part}
+      </button>
+    ) : (
+      <span key={i}>{part}</span>
+    );
+  });
+}
+
+function Badge({ kind }: { kind?: Post["who"]["badge"] }) {
+  if (!kind) return null;
+  if (kind === "tv") return <Tv className="size-3.5 shrink-0 text-accent" aria-label="On TV" />;
+  return <BadgeCheck className={"size-3.5 shrink-0 " + (kind === "bureau" ? "text-[#c9a54a]" : "text-[#4c8fd6]")} aria-label={kind === "bureau" ? "Bureau" : "Certified analyst"} />;
+}
+
+function PostRow({ p, now, onSym }: { p: Post; now: number; onSym: (sym: string) => void }) {
+  const result = chipResult(p, now);
+  return (
+    <li className="flex min-w-0 gap-3 py-3">
+      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">
+        {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" /> : p.who.emoji}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex min-w-0 items-center gap-1 text-[14px]">
+          <span className="truncate font-semibold">{p.who.name}</span>
+          <Badge kind={p.who.badge} />
+          <span className="truncate text-muted">@{p.who.handle} · {ago(p.at, now)}</span>
+        </p>
+        <p className="mt-0.5 break-words text-[15px] leading-snug">
+          <Text text={p.text} onSym={onSym} />
+        </p>
+        {result ? (
+          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium " + (result === "wrong" ? "bg-[#e2553f]/15 text-[#e2553f]" : "bg-[#4caf6e]/15 text-[#4caf6e]")}>
+            {result === "wrong" ? `Readers added context: $${p.sym} went ${p.call === "up" ? "down" : "up"}.` : "Readers added context: he was right. Huh."}
+          </p>
+        ) : null}
+        <p className="mt-1.5 flex max-w-[16rem] justify-between text-xs text-muted" aria-label={`${p.replies} replies, ${p.reposts} rehowls, ${p.likes} likes`}>
+          <span className="flex items-center gap-1">
+            <MessageCircle className="size-3.5" aria-hidden /> {count(p.replies)}
+          </span>
+          <span className="flex items-center gap-1">
+            <Repeat2 className="size-3.5" aria-hidden /> {count(p.reposts)}
+          </span>
+          <span className="flex items-center gap-1">
+            <Heart className="size-3.5" aria-hidden /> {count(p.likes)}
+          </span>
+        </p>
+      </div>
+    </li>
+  );
+}
+
+export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBag) => void }) {
+  const now = useNow(20_000);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("all");
+  const [sym, setSym] = useState<string | null>(null);
+  const holdings = useHoldings(bag, now);
+  const posts = feed(now).filter((p) => filter === "all" || p.kind === filter);
+  return (
+    <section className="mt-4 min-w-0" aria-label="Critter">
+      <div className="flex items-center gap-2">
+        <Glyph name="critter-logo" emoji="🦗" size={34} />
+        <div className="min-w-0 flex-1">
+          <p className="font-serif text-2xl leading-none">Critter</p>
+          <p className="text-xs text-muted">What the country's seeing, and what the market's doing.</p>
+        </div>
+      </div>
+      <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Feed">
+        {FILTERS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={filter === id} onClick={() => setFilter(id)} className={"h-8 shrink-0 rounded-full px-3 text-[13px] " + (filter === id ? "bg-ink font-medium text-bg" : "border border-line text-muted")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {posts.length ? (
+        <ul className="divide-y divide-line">
+          {posts.map((p) => (
+            <PostRow key={p.id} p={p} now={now} onSym={setSym} />
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-6 text-center text-sm text-muted">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : "Quiet out there. Check back in a few minutes."}</p>
+      )}
+      {sym ? <TickerSheet sym={sym} holdings={holdings} onSold={(_, next) => next && onBag?.(next)} onClose={() => setSym(null)} /> : null}
+    </section>
+  );
+}

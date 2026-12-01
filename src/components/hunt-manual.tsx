@@ -397,6 +397,15 @@ const SECTIONS: Section[] = [
         <p>
           <b>Display case and the Cryptid Index.</b> Put graded photos in your display case for friends to see, with the slab label you've chosen, plus plaques for closed cases. The Cryptid Index follows the whole market day to day, with an analyst who always has a theory.
         </p>
+        <p>
+          <b>The Exchange.</b> The hunt's stock market, at the top of Money: tickers for gear (BINO, THRM, TCAM…), food (FLOR, FISH, BAIT…), film and pets, and the Field Index. Prices move all day while the market's open (6 AM to 10 PM Eastern) and are the same for everyone. Tap a ticker for its charts, its day and its news.
+        </p>
+        <p>
+          <b>Selling goods.</b> Gear you pick up, ingredients, local specialties and bait you've cooked all sell on the Exchange at the live price (a little under it: the bid), under <b>Yours</b>. Cooked bait is worth more than what went into it, so cook before you sell. Lenses, radars and trail cam rigs you've built sell too, a few a day.
+        </p>
+        <p>
+          <b>Critter.</b> Switch Money to <b>Critter</b> for the feed: sightings from all over the country, the analysts' desk, and Chip Hollister of <i>Bucks Wild!</i>, who's very sure about where prices are going. Some say the smart money does the opposite of whatever Chip says.
+        </p>
       </>
     ),
   },
