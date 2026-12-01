@@ -1,0 +1,508 @@
+/**
+ * Your field station's room, isometric: the floor grid and two back walls (sized and colored by
+ * your station look), your furniture where you put it, and your pets wandering about.
+ *
+ * Arrange: tap a piece (or drag it) and put it where it goes; turn it, or put it away. Things you
+ * own that aren't out wait in the tray. Saved with arrangeRoom (pets.ts), which checks it all fits.
+ */
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { RotateCw, Undo2 } from "lucide-react";
+import { Glyph } from "@/components/glyph";
+import { PetPortrait } from "@/components/hunt-station";
+import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { comfortX, COZY, decorById, DECOR, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+
+type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
+const LOOKS: Record<string, Look> = {
+  tent: { floor: ["#5b4e36", "#544830"], line: "#3f3524", wallL: "#7d6c4a", wallR: "#8f7d58", trim: "#4a3e29" },
+  cabin: { floor: ["#6b4a2c", "#634428"], line: "#45301c", wallL: "#5a3a22", wallR: "#6a4528", trim: "#3a2616" },
+  airstream: { floor: ["#cfc8b8", "#2f2f2f"], line: "#1d1d1d", wallL: "#8d959e", wallR: "#a3abb3", trim: "#5d646b" },
+  lookout: { floor: ["#77705f", "#6f6858"], line: "#4f4a3e", wallL: "#3f5162", wallR: "#4b6073", trim: "#2b3946" },
+  lighthouse: { floor: ["#85827a", "#7c7972"], line: "#5d5b55", wallL: "#cbc6ba", wallR: "#d8d4ca", trim: "#8f8a7e" },
+};
+const glyphUrl = (name: string) => (GLYPH_NAMES.has(name) ? `/hunt-glyphs/${name}.webp` : null);
+/** The floor and wall textures, once their art is in (floor-cabin, wall-cabin…). */
+const texture = (kind: "floor" | "wall", station: string) => glyphUrl(`${kind}-${station}`);
+/** A thing's picture: its slanted room art when there is some (iso-rocker), else its icon. */
+/** Small things (a lamp, a radio) draw smaller than furniture. */
+const scaleOf = (id: string) => (decorById.get(id)?.slot === "desk" ? 0.6 : id === "jackalope-mount" ? 0.8 : 1);
+const artOf = (id: string) => (onWall(id) ? glyphUrl(`wall-${id}`) : glyphUrl(`iso-${id}`)) ?? glyphUrl(`decor-${id}`);
+
+type Sel = { id: string } | null;
+
+export function IsoRoom({
+  layout,
+  station,
+  owned = [],
+  pets = [],
+  editable = false,
+  onSave,
+}: {
+  layout: Layout;
+  station: string;
+  owned?: string[];
+  pets?: Pet[];
+  editable?: boolean;
+  /** Save the arrangement; resolves to an error message, or null. */
+  onSave?: (layout: Layout) => Promise<string | null>;
+}) {
+  const size = roomSize(station);
+  const look = LOOKS[station] ?? LOOKS.tent!;
+  const host = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(340);
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(240, Math.floor(e!.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Layout>(layout);
+  const [sel, setSel] = useState<Sel>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!editing) setDraft(layout);
+  }, [layout, editing]);
+  const shown = editing ? draft : layout;
+
+  // Geometry: tiles twice as wide as tall, the back corner at the top.
+  const tw = Math.min(110, (width * 2) / (size.w + size.d));
+  const th = tw / 2;
+  const wallH = tw * 1.35;
+  const ox = (size.d * tw) / 2;
+  const oy = wallH + 6;
+  const iso = (x: number, y: number): [number, number] => [ox + ((x - y) * tw) / 2, oy + ((x + y) * th) / 2];
+  const height = oy + ((size.w + size.d) * th) / 2 + 8;
+  const pt = (p: [number, number]) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+  const tileAt = (sx: number, sy: number) => {
+    const u = (sx - ox) / (tw / 2);
+    const v = (sy - oy) / (th / 2);
+    return { x: Math.floor((u + v) / 2), y: Math.floor((v - u) / 2) };
+  };
+
+  // --- Arranging
+
+  const stored = DECOR.filter((d) => owned.includes(d.id) && !placedIds(shown).includes(d.id));
+  const selFloor = sel ? shown.floor.find((f) => f.id === sel.id) : undefined;
+  const selWall = sel ? shown.wall.find((w) => w.id === sel.id) : undefined;
+  const selIsWall = sel ? onWall(sel.id) : false;
+
+  const putFloor = (item: FloorItem) => {
+    const f = footOf(item.id, item.rot);
+    const clamped = { ...item, x: Math.max(0, Math.min(size.w - f.w, item.x)), y: Math.max(0, Math.min(size.d - f.d, item.y)) };
+    if (!fitsFloor(draft, clamped, size)) {
+      setNote("Something's in the way there.");
+      return false;
+    }
+    setDraft((d) => ({ ...d, floor: [...d.floor.filter((o) => o.id !== item.id), clamped] }));
+    setNote(null);
+    return true;
+  };
+  const putWall = (item: WallItem) => {
+    if (!fitsWall(draft, item, size)) {
+      setNote("Something's already hanging there.");
+      return;
+    }
+    setDraft((d) => ({ ...d, wall: [...d.wall.filter((o) => o.id !== item.id), item] }));
+    setNote(null);
+  };
+  const putAway = (id: string) => {
+    setDraft((d) => ({ floor: d.floor.filter((f) => f.id !== id), wall: d.wall.filter((w) => w.id !== id) }));
+    setSel(null);
+  };
+  const turn = () => {
+    if (!selFloor) return;
+    if (!putFloor({ ...selFloor, rot: selFloor.rot ? 0 : 1 })) setNote("No room to turn it there.");
+  };
+  const tapTile = (x: number, y: number) => {
+    if (!editing || !sel || selIsWall) return;
+    putFloor({ id: sel.id, x, y, rot: selFloor?.rot ?? 0 });
+  };
+  const save = async () => {
+    if (!onSave) return;
+    setSaving(true);
+    const err = await onSave(draft);
+    setSaving(false);
+    if (err) setNote(err);
+    else {
+      setEditing(false);
+      setSel(null);
+      setNote(null);
+    }
+  };
+
+  // Dragging a floor piece: it follows your finger, tile by tile, and lands where you let go.
+  const drag = useRef<{ id: string; moved: boolean } | null>(null);
+  const [ghost, setGhost] = useState<FloorItem | null>(null);
+  const local = (e: ReactPointerEvent) => {
+    const r = host.current!.getBoundingClientRect();
+    return { sx: e.clientX - r.left, sy: e.clientY - r.top };
+  };
+  const onItemDown = (e: ReactPointerEvent, id: string) => {
+    if (!editing) return;
+    e.stopPropagation();
+    setSel({ id });
+    if (onWall(id)) return;
+    try {
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    } catch {
+      /* no live pointer (a synthetic event): dragging still works without capture */
+    }
+    drag.current = { id, moved: false };
+  };
+  const onItemMove = (e: ReactPointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const item = draft.floor.find((f) => f.id === d.id);
+    if (!item) return;
+    const { sx, sy } = local(e);
+    const f = footOf(item.id, item.rot);
+    const t = tileAt(sx, sy + (th * (f.w + f.d)) / 4);
+    const x = Math.max(0, Math.min(size.w - f.w, t.x - Math.floor((f.w - 1) / 2)));
+    const y = Math.max(0, Math.min(size.d - f.d, t.y - Math.floor((f.d - 1) / 2)));
+    if (x !== item.x || y !== item.y) d.moved = true;
+    setGhost({ ...item, x, y });
+  };
+  const onItemUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.moved && ghost) putFloor(ghost);
+    setGhost(null);
+  };
+
+  // --- Pets: they wander between open tiles, now and then settling on the rug.
+
+  const standing = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of shown.floor) {
+      const fp = footOf(f.id, f.rot);
+      if (fp.flat || COZY.has(f.id)) continue;
+      for (let i = 0; i < fp.w; i++) for (let j = 0; j < fp.d; j++) set.add(`${f.x + i},${f.y + j}`);
+    }
+    return set;
+  }, [shown]);
+  const cozy = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of shown.floor) {
+      const fp = footOf(f.id, f.rot);
+      if (!COZY.has(f.id)) continue;
+      for (let i = 0; i < fp.w; i++) for (let j = 0; j < fp.d; j++) set.add(`${f.x + i},${f.y + j}`);
+    }
+    return set;
+  }, [shown]);
+  const home = pets.filter((p) => !p.listed).slice(0, 6);
+  const [spots, setSpots] = useState<Record<string, { x: number; y: number; flip: boolean }>>({});
+  const [petTap, setPetTap] = useState<string | null>(null);
+  useEffect(() => {
+    const open: { x: number; y: number }[] = [];
+    for (let x = 0; x < size.w; x++) for (let y = 0; y < size.d; y++) if (!standing.has(`${x},${y}`)) open.push({ x, y });
+    if (!open.length) return;
+    const step = () =>
+      setSpots((prev) => {
+        const next = { ...prev };
+        const taken = new Set<string>();
+        for (const p of home) {
+          const was = prev[p.id];
+          // Mostly stay put; sometimes wander, and the rug is a favorite.
+          if (was && !standing.has(`${was.x},${was.y}`) && Math.random() < 0.55) {
+            taken.add(`${was.x},${was.y}`);
+            continue;
+          }
+          const free = open.filter((o) => !taken.has(`${o.x},${o.y}`));
+          const rugs = free.filter((o) => cozy.has(`${o.x},${o.y}`));
+          const to = (rugs.length && Math.random() < 0.35 ? rugs : free)[Math.floor(Math.random() * (rugs.length && Math.random() < 0.35 ? rugs : free).length)] ?? free[0]!;
+          taken.add(`${to.x},${to.y}`);
+          const flip = was ? to.x - to.y < was.x - was.y : Math.random() < 0.5;
+          next[p.id] = { ...to, flip };
+        }
+        return next;
+      });
+    step();
+    const t = window.setInterval(step, 3800);
+    return () => window.clearInterval(t);
+    // home's ids are what matter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [home.map((p) => p.id).join(","), standing, cozy, size.w, size.d]);
+
+  // --- Drawing
+
+  const floorTex = texture("floor", station);
+  const wallTex = texture("wall", station);
+  const tiles: React.ReactElement[] = [];
+  for (let x = 0; x < size.w; x++)
+    for (let y = 0; y < size.d; y++) {
+      const ghostOn = ghost && x >= ghost.x && y >= ghost.y && x < ghost.x + footOf(ghost.id, ghost.rot).w && y < ghost.y + footOf(ghost.id, ghost.rot).d;
+      const selOn = !ghost && selFloor && x >= selFloor.x && y >= selFloor.y && x < selFloor.x + footOf(selFloor.id, selFloor.rot).w && y < selFloor.y + footOf(selFloor.id, selFloor.rot).d;
+      tiles.push(
+        <polygon
+          key={`${x},${y}`}
+          points={[iso(x, y), iso(x + 1, y), iso(x + 1, y + 1), iso(x, y + 1)].map(pt).join(" ")}
+          fill={ghostOn ? (ghost && fitsFloor(draft, ghost, size) ? "#4caf6e88" : "#e2553f88") : selOn ? "#e2b15a66" : floorTex ? "transparent" : look.floor[(x + y) % 2]}
+          stroke={look.line}
+          strokeWidth={editing ? 1 : 0.5}
+          strokeOpacity={editing ? 0.7 : 0.35}
+          onClick={() => tapTile(x, y)}
+          style={editing && sel && !selIsWall ? { cursor: "pointer" } : undefined}
+        />,
+      );
+    }
+  const corner = iso(0, 0);
+  const right = iso(size.w, 0);
+  const left = iso(0, size.d);
+  const up = (p: [number, number], h: number): [number, number] => [p[0], p[1] - h];
+  // A wall slot's picture: a quad on the wall plane (unit square → slot).
+  const wallMatrix = (w: WallItem) => {
+    const inset = 0.14;
+    const h = wallH * 0.48;
+    if (w.wall === "r") {
+      const [x0, y0] = iso(w.at + inset, 0);
+      const ux = (tw / 2) * (1 - 2 * inset);
+      const uy = (th / 2) * (1 - 2 * inset);
+      return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - wallH * 0.72})`;
+    }
+    const [x0, y0] = iso(0, w.at + inset);
+    const ux = -(tw / 2) * (1 - 2 * inset);
+    const uy = (th / 2) * (1 - 2 * inset);
+    return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - wallH * 0.72})`;
+  };
+  const slotCenter = (wall: "l" | "r", at: number): [number, number] => {
+    const p = wall === "r" ? iso(at + 0.5, 0) : iso(0, at + 0.5);
+    return [p[0], p[1] - wallH * 0.48];
+  };
+
+  const sprites: { key: string; z: number; el: React.ReactElement }[] = [];
+  for (const f of shown.floor) {
+    const fp = footOf(f.id, f.rot);
+    if (fp.flat) continue;
+    const at = ghost?.id === f.id ? ghost : f;
+    const [cx, cy] = iso(at.x + fp.w / 2, at.y + fp.d / 2);
+    const w = ((fp.w + fp.d) / 2) * tw * 0.95 * scaleOf(f.id);
+    const art = artOf(f.id);
+    const d = decorById.get(f.id)!;
+    const chosen = sel?.id === f.id;
+    sprites.push({
+      key: f.id,
+      z: (at.x + fp.w + at.y + fp.d) * 10,
+      el: (
+        <button
+          type="button"
+          aria-label={d.name}
+          disabled={!editing}
+          onPointerDown={(e) => onItemDown(e, f.id)}
+          onPointerMove={onItemMove}
+          onPointerUp={onItemUp}
+          onPointerCancel={onItemUp}
+          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : "pointer-events-none")}
+          style={{ left: cx - w / 2, top: cy + (th * (fp.w + fp.d)) / 4 - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.75 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 4px #e2b15a) drop-shadow(0 0 2px #e2b15a)" : "drop-shadow(0 3px 2px rgba(0,0,0,0.45))" }}
+        >
+          {art ? <img src={art} alt="" draggable={false} className="h-full w-full object-contain object-bottom" style={{ filter: "brightness(1.4) contrast(1.05)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}
+        </button>
+      ),
+    });
+  }
+  for (const p of home) {
+    const s = spots[p.id];
+    if (!s) continue;
+    const [cx, cy] = iso(s.x + 0.5, s.y + 0.5);
+    const w = tw * 0.82;
+    const resting = cozy.has(`${s.x},${s.y}`);
+    sprites.push({
+      key: `pet-${p.id}`,
+      z: (s.x + s.y + 2) * 10 + 5,
+      el: (
+        <button
+          type="button"
+          aria-label={`${p.name}, level ${petLevel(p.xp)}`}
+          onClick={() => setPetTap(petTap === p.id ? null : p.id)}
+          className={"absolute select-none " + (editing ? "pointer-events-none opacity-60" : "")}
+          style={{ left: cx - w / 2, top: cy + th * 0.4 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
+        >
+          <span className="block" style={{ transform: s.flip ? "scaleX(-1)" : undefined, filter: "drop-shadow(0 3px 2px rgba(0,0,0,0.5))" }}>
+            <PetPortrait pet={p} size={w} />
+          </span>
+          {resting ? <span className="absolute -top-1 right-0 text-[11px] text-white/80">z</span> : null}
+          {petTap === p.id ? (
+            <span className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-full bg-ink px-2 py-0.5 text-[11px] whitespace-nowrap text-bg">
+              {p.name} · Lv {petLevel(p.xp)}
+              {p.active ? " · comes hunting" : ""}
+            </span>
+          ) : null}
+        </button>
+      ),
+    });
+  }
+  sprites.sort((a, b) => a.z - b.z);
+
+  const comfort = layoutComfort(shown);
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">The room</p>
+        <p className="text-xs text-muted">
+          Comfort {comfort} · pet boost ×{comfortX(comfort).toFixed(2)}
+        </p>
+      </div>
+      <div ref={host} className="relative mt-2 w-full overflow-hidden" style={{ height }} aria-label={`Your room: ${placedIds(shown).length} things out${home.length ? `, ${home.length} pet${home.length > 1 ? "s" : ""}` : ""}`}>
+        <svg width={width} height={height} className="absolute inset-0" aria-hidden={!editing}>
+          <defs>
+            {floorTex ? (
+              <pattern id={`floor-${station}`} patternUnits="userSpaceOnUse" width={tw} height={th}>
+                <image href={floorTex} width={tw} height={th} preserveAspectRatio="none" />
+              </pattern>
+            ) : null}
+            {wallTex ? (
+              <pattern id={`wall-${station}`} patternUnits="userSpaceOnUse" width={tw} height={wallH}>
+                <image href={wallTex} width={tw} height={wallH} preserveAspectRatio="none" />
+              </pattern>
+            ) : null}
+          </defs>
+          {/* The back walls */}
+          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wall-${station})` : look.wallL} />
+          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wall-${station})` : look.wallR} />
+          {wallTex ? <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#000" opacity="0.18" /> : null}
+          <polyline points={[up(left, wallH), up(corner, wallH), up(right, wallH)].map(pt).join(" ")} fill="none" stroke={look.trim} strokeWidth="3" />
+          <line x1={corner[0]} y1={corner[1]} x2={corner[0]} y2={corner[1] - wallH} stroke={look.trim} strokeWidth="2" opacity="0.7" />
+          {/* Things on the walls */}
+          {shown.wall.map((w) => {
+            const art = artOf(w.id);
+            const d = decorById.get(w.id)!;
+            const [cx, cy] = slotCenter(w.wall, w.at);
+            return (
+              <g
+                key={w.id}
+                onPointerDown={(e) => {
+                  if (!editing) return;
+                  e.stopPropagation();
+                  setSel({ id: w.id });
+                }} style={editing ? { cursor: "pointer" } : undefined}>
+                {art ? (
+                  <image href={art} width="1" height="1" preserveAspectRatio="xMidYMid meet" transform={wallMatrix(w)} style={{ filter: "brightness(1.35)" }} />
+                ) : (
+                  <text x={cx} y={cy + tw * 0.12} fontSize={tw * 0.36} textAnchor="middle">
+                    {d.emoji}
+                  </text>
+                )}
+                {editing && sel?.id === w.id ? <circle cx={cx} cy={cy} r={tw * 0.32} fill="none" stroke="#e2b15a" strokeWidth="2" /> : null}
+              </g>
+            );
+          })}
+          {/* The floor, then rugs on it */}
+          {floorTex ? <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${station})`} /> : null}
+          {tiles}
+          {shown.floor
+            .filter((f) => footOf(f.id, f.rot).flat)
+            .map((f) => {
+              const at = ghost?.id === f.id ? ghost : f;
+              const fp = footOf(f.id, f.rot);
+              const [ex, ey] = iso(at.x, at.y);
+              const art = artOf(f.id);
+              const m = `matrix(${(fp.w * tw) / 2} ${(fp.w * th) / 2} ${(-fp.d * tw) / 2} ${(fp.d * th) / 2} ${ex} ${ey})`;
+              return (
+                <g key={f.id} onPointerDown={(e) => onItemDown(e as unknown as ReactPointerEvent, f.id)} onPointerMove={(e) => onItemMove(e as unknown as ReactPointerEvent)} onPointerUp={onItemUp} style={editing ? { cursor: "grab", touchAction: "none" } : { pointerEvents: "none" }}>
+                  {art ? <image href={art} width="1" height="1" preserveAspectRatio="none" transform={m} opacity="0.95" /> : <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="#8a3b2e" opacity="0.8" />}
+                  {sel?.id === f.id ? <polygon points={[iso(at.x, at.y), iso(at.x + fp.w, at.y), iso(at.x + fp.w, at.y + fp.d), iso(at.x, at.y + fp.d)].map(pt).join(" ")} fill="none" stroke="#e2b15a" strokeWidth="2" /> : null}
+                </g>
+              );
+            })}
+          {/* Where a wall piece can hang */}
+          {editing && selIsWall
+            ? (["r", "l"] as const).flatMap((wall) =>
+                Array.from({ length: wall === "r" ? size.w : size.d }, (_, at) => {
+                  const taken = shown.wall.some((w) => w.wall === wall && w.at === at && w.id !== sel!.id);
+                  const [cx, cy] = slotCenter(wall, at);
+                  return taken ? null : (
+                    <circle key={`${wall}${at}`} cx={cx} cy={cy} r={tw * 0.16} fill="#e2b15a55" stroke="#e2b15a" strokeWidth="1.5" style={{ cursor: "pointer" }} onClick={() => putWall({ id: sel!.id, wall, at })} aria-label={`Hang it on the ${wall === "r" ? "right" : "left"} wall, spot ${at + 1}`} role="button" />
+                  );
+                }),
+              )
+            : null}
+        </svg>
+        {sprites.map((s) => (
+          <div key={s.key} className="contents">
+            {s.el}
+          </div>
+        ))}
+      </div>
+
+      {editable && !editing ? (
+        <button
+          type="button"
+          onClick={() => {
+            setDraft(layout);
+            setEditing(true);
+          }} className="mt-2 h-10 w-full rounded-lg border border-line text-sm font-medium">
+          Arrange the room
+        </button>
+      ) : null}
+      {editing ? (
+        <div className="mt-2 grid gap-2">
+          <p className="text-xs text-muted">{sel ? (selIsWall ? "Tap a glowing spot on a wall to hang it." : "Drag it, or tap a tile to move it there.") : "Tap a piece to move it. Things in storage are below."}</p>
+          {sel ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{decorById.get(sel.id)?.name}</span>
+              {selFloor && footOf(selFloor.id).w !== footOf(selFloor.id).d ? (
+                <button type="button" onClick={turn} className="flex h-9 items-center gap-1 rounded-full border border-line px-3 text-sm">
+                  <RotateCw className="size-4" aria-hidden /> Turn
+                </button>
+              ) : null}
+              {selFloor || selWall ? (
+                <button type="button" onClick={() => putAway(sel.id)} className="h-9 rounded-full border border-line px-3 text-sm">
+                  Put away
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {stored.length ? (
+            <div>
+              <p className="text-[11px] text-faint">In storage</p>
+              <div className="-mx-1 mt-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                {stored.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      // Out of storage: into the first spot it fits, then move it where you like.
+                      const placed = onWall(d.id) ? null : (() => {
+                        for (let y = 0; y < size.d; y++) for (let x = 0; x < size.w; x++) if (fitsFloor(draft, { id: d.id, x, y, rot: 0 }, size)) return { id: d.id, x, y, rot: 0 as const };
+                        return null;
+                      })();
+                      if (onWall(d.id)) setSel({ id: d.id });
+                      else if (placed) {
+                        setDraft((dr) => ({ ...dr, floor: [...dr.floor, placed] }));
+                        setSel({ id: d.id });
+                        setNote(null);
+                      } else setNote("No room on the floor. Put something away first.");
+                    }}
+                    className={"flex h-14 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs " + (sel?.id === d.id ? "border-[#e2b15a]" : "border-line")}
+                  >
+                    <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={30} />
+                    <span className="max-w-[6rem] text-left leading-tight">{d.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setSel(null);
+                setNote(null);
+                setDraft(layout);
+              }} className="flex h-10 items-center gap-1 rounded-lg border border-line px-3 text-sm">
+              <Undo2 className="size-4" aria-hidden /> Cancel
+            </button>
+            <button type="button" disabled={saving} onClick={() => void save()} className="h-10 min-w-0 flex-1 rounded-lg bg-accent text-sm font-medium text-accent-ink disabled:opacity-50">
+              {saving ? "Saving…" : "Done"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {note ? <p className="mt-2 text-xs text-accent">{note}</p> : null}
+    </div>
+  );
+}

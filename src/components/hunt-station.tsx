@@ -3,6 +3,7 @@
  * make your pet's boost stronger), and your pets: adopt, name, dress, feed, bring one along, and
  * see it in the app or in AR. Friends see your room and pet when they visit.
  */
+import { IsoRoom } from "@/components/hunt-room";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -16,12 +17,9 @@ import type { Den } from "@/lib/pets";
 import {
   ACCESSORIES,
   COATS,
-  comfortX,
   DECOR,
-  decorById,
   FED_MS,
   PETS,
-  SLOTS,
   TREAT_PRICE,
   coatFilter,
   petStrength,
@@ -36,9 +34,10 @@ import {
   type DecorSlot,
   type Pet,
   type Room,
+  type Layout,
 } from "@/lib/station";
 
-const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "On the desk" };
+const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "Small, for a corner or a desk" };
 
 /** A pet's picture: its glyph (or emoji) in its coat, with its accessory. */
 export function PetPortrait({ pet, size }: { pet: Pick<Pet, "species" | "coat" | "accessory"> & { breed?: string | null }; size: number }) {
@@ -69,66 +68,6 @@ async function act(run: (b: typeof import("@/lib/pets")) => Promise<Den>, setNot
   } catch (e) {
     setNote(e instanceof Error ? e.message : "That didn't work.");
   }
-}
-
-/** The room: three rows of slots, a picker for each, and the comfort it adds up to. */
-function RoomView({ room, owned, comfort, editable, setNote }: { room: Room; owned: string[]; comfort: number; editable: boolean; setNote: (s: string | null) => void }) {
-  const [pick, setPick] = useState<{ slot: DecorSlot; index: number } | null>(null);
-  return (
-    <div className="rounded-card border border-line bg-surface p-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">The room</p>
-        <p className="text-xs text-muted">
-          Comfort {comfort} · pet boost ×{comfortX(comfort).toFixed(2)}
-        </p>
-      </div>
-      {(Object.keys(SLOTS) as DecorSlot[]).map((slot) => (
-        <div key={slot} className="mt-2">
-          <p className="text-[11px] text-faint">{SLOT_NAMES[slot]}</p>
-          <div className="mt-1 flex gap-2">
-            {room[slot].map((id, i) => {
-              const d = id ? decorById.get(id) : null;
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  disabled={!editable}
-                  aria-label={d ? `${d.name} (${SLOT_NAMES[slot].toLowerCase()})` : `Empty spot ${SLOT_NAMES[slot].toLowerCase()}`}
-                  onClick={() => setPick({ slot, index: i })}
-                  className={"grid h-20 flex-1 place-items-center rounded-lg border text-center " + (d ? "border-line bg-elevated" : "border-dashed border-line")}
-                >
-                  {d ? (
-                    <span className="grid justify-items-center gap-0.5">
-                      <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={40} />
-                      <span className="max-w-[9rem] truncate text-[11px]">{d.name}</span>
-                    </span>
-                  ) : (
-                    <span className="text-xs text-faint">{editable ? "Empty · tap" : "Empty"}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-      {pick ? (
-        <div className="mt-3 rounded-lg border border-line p-2">
-          <p className="text-sm">{SLOT_NAMES[pick.slot]}:</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => (void act((b) => b.placeDecor({ data: { ...pick, id: null } }), setNote), setPick(null))} className="rounded-full border border-line px-3 py-1.5 text-sm">
-              Empty
-            </button>
-            {DECOR.filter((d) => d.slot === pick.slot && owned.includes(d.id)).map((d) => (
-              <button key={d.id} type="button" onClick={() => (void act((b) => b.placeDecor({ data: { ...pick, id: d.id } }), setNote), setPick(null))} className="rounded-full border border-line px-3 py-1.5 text-sm">
-                {d.emoji} {d.name}
-              </button>
-            ))}
-          </div>
-          {!DECOR.some((d) => d.slot === pick.slot && owned.includes(d.id)) ? <p className="mt-2 text-xs text-muted">Nothing for here yet: see the furniture below.</p> : null}
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 /** Customizing a pet: name, coat, accessory. Coats and accessories come from the market (Money tab). */
@@ -321,7 +260,24 @@ export function StationTab() {
       <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
         New pets are at the <b>Pet shop</b> on the market (Money tab). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
       </p>
-      {den ? <RoomView room={den.room} owned={den.owned} comfort={den.comfort} editable setNote={setNote} /> : null}
+      {den ? (
+        <IsoRoom
+          layout={den.layout}
+          station={den.station}
+          owned={den.owned}
+          pets={pets}
+          editable
+          onSave={async (layout) => {
+            try {
+              const { arrangeRoom } = await import("@/lib/pets");
+              useDen.getState().set(await arrangeRoom({ data: layout }));
+              return null;
+            } catch (e) {
+              return e instanceof Error ? e.message : "Couldn't save the room.";
+            }
+          }}
+        />
+      ) : null}
       <div className="rounded-card border border-line bg-surface">
         <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Furniture and decorations</p>
         <ul className="mt-1 divide-y divide-line">
@@ -357,7 +313,7 @@ export function StationTab() {
 
 /** A friend's room and pet, for visiting. */
 export function FriendDen({ friendId, name }: { friendId: string; name: string }) {
-  const [den, setDen] = useState<{ room: Room; comfort: number; pet: Pet | null } | null>(null);
+  const [den, setDen] = useState<{ room: Room; layout?: Layout; station?: string; comfort: number; pet: Pet | null; pets?: Pet[] } | null>(null);
   const [ar, setAr] = useState(false);
   useEffect(() => {
     let live = true;
@@ -384,7 +340,7 @@ export function FriendDen({ friendId, name }: { friendId: string; name: string }
           </button>
         </div>
       ) : null}
-      <RoomView room={den.room} owned={[]} comfort={den.comfort} editable={false} setNote={() => {}} />
+      {den.layout ? <IsoRoom layout={den.layout} station={den.station ?? "tent"} pets={den.pets ?? (den.pet ? [den.pet] : [])} /> : null}
       {ar && den.pet ? <PetAr pet={den.pet} onClose={() => setAr(false)} /> : null}
     </div>
   );
