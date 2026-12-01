@@ -6,6 +6,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { marketDay } from "@/lib/photo-market";
 import { FINISHES, finishById, readFinish, homeHolds, takesRoom, resaleOf, storageFeePer, STORAGE_DAYS, type Finish, autoPlace, DECOR, PET_FURNITURE_COMFORT, petFurnitureOut, setsOut, type SetId, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
 import { giftFor, GIFT_FED_MS, GIFT_KEEP_DAYS, peekAt, peekSlot, PEEK_PAY, PEEK_PAY_NEW, type Gift } from "@/lib/room-life";
+import { BOND_FEED, BOND_HUNT, BOND_PLAY, BOND_START, bondNow, moodOf, pairExtras, PLAY_MS, RARE_ODDS, VARIANTS, variantById } from "@/lib/station";
 import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, decorById, FED_MS, PETS, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -28,8 +29,32 @@ async function ensureWallet(sql: Sql, userId: string) {
   await sql`insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, 36) on conflict (user_id) do nothing`;
 }
 
-type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean; xp: number; listed: boolean };
-const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, breed: breedOf(r.species as Species, r.breed)?.id ?? null, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active), xp: Number(r.xp ?? 0), listed: Boolean(r.listed) });
+type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean; xp: number; listed: boolean; bond?: number; played_at?: unknown; variant?: string | null };
+const toPet = (r: PetRow): Pet => ({
+  id: r.id,
+  species: r.species as Species,
+  breed: breedOf(r.species as Species, r.breed)?.id ?? null,
+  name: r.name,
+  coat: r.coat,
+  accessory: r.accessory,
+  fedAt: ms(r.fed_at),
+  active: Boolean(r.active),
+  xp: Number(r.xp ?? 0),
+  listed: Boolean(r.listed),
+  // The bond as of now: it slips while they're left alone (station.ts bondNow).
+  bond: bondNow(Number(r.bond ?? BOND_START), Math.max(ms(r.fed_at), ms(r.played_at))),
+  playedAt: ms(r.played_at),
+  variant: r.variant && variantById.has(r.variant) ? r.variant : null,
+});
+
+/** Some attention for a pet: settle the bond as of now, then add to it. */
+async function bondUp(sql: Sql, userId: string, id: string, by: number, play = false) {
+  const r = (await sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed, bond, played_at, variant from hunt_pets where id = ${id} and user_id = ${userId}`)[0];
+  if (!r) return;
+  const next = Math.min(100, (toPet(r).bond ?? BOND_START) + by);
+  if (play) await sql`update hunt_pets set bond = ${next}, played_at = now() where id = ${id} and user_id = ${userId}`;
+  else await sql`update hunt_pets set bond = ${next} where id = ${id} and user_id = ${userId}`;
+}
 
 export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isometric room), and the station look that sets its size. */ layout: Layout; station: string; comfort: number; owned: string[]; cash: number;
   /** Walls and floor (and their tints), and the finishes you can use. */
@@ -49,7 +74,7 @@ export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isomet
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
   const [pets, w, bag] = await Promise.all([
-    sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed from hunt_pets where user_id = ${userId} order by adopted_at`,
+    sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed, bond, played_at, variant from hunt_pets where user_id = ${userId} order by adopted_at`,
     sql<{ room: unknown; cash: number; station: string | null }>`select room, cash, station from hunt_wallet where user_id = ${userId}`,
     sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%' or item like 'finish:%' or item like 'station:%') and n > 0`,
   ]);
@@ -86,12 +111,13 @@ async function denFor(sql: Sql, userId: string): Promise<Den> {
 }
 
 /** The pet that came along, and how strong its boost is (0: hungry, or none). For the server's own checks. */
-export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; strength: number }> {
+export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; strength: number; extra: Partial<Record<Species, number>> }> {
   const den = await denFor(sql, userId).catch(() => null);
   const pet = den?.pets.find((p) => p.active) ?? null;
   // Its own furniture in the room (a scratching post for a cat…) counts as a little more comfort.
   const comfort = pet && den ? den.comfort + (petFurnitureOut(den.layout, pet.species) ? PET_FURNITURE_COMFORT : 0) : 0;
-  return { species: pet?.species ?? null, breed: pet?.breed ?? null, strength: pet ? petStrength(pet, comfort) : 0 };
+  // Pairs at home add their knacks, whichever pet's along.
+  return { species: pet?.species ?? null, breed: pet?.breed ?? null, strength: pet ? petStrength(pet, comfort) : 0, extra: den ? pairExtras(den.pets) : {} };
 }
 
 /** The sets that are all out in your room (their bonuses are on). For the server's own checks. */
@@ -172,7 +198,8 @@ async function roomLife(sql: Sql, userId: string, pets: Pet[]) {
     const morning = day * 86_400_000 + 5 * 3_600_000 + 6 * 3_600_000;
     if (now < morning) continue;
     for (const p of pets) {
-      if (p.listed || (since.get(p.id) ?? now) > morning - 12 * 3_600_000) continue;
+      // A sulking pet brings you nothing.
+      if (p.listed || moodOf(p.bond).id === "sulking" || (since.get(p.id) ?? now) > morning - 12 * 3_600_000) continue;
       if (!p.fedAt || p.fedAt > morning || morning - p.fedAt > GIFT_FED_MS) continue;
       const gift = giftFor(p.id, p.species, day);
       if (gift) await sql`insert into hunt_pet_gifts (user_id, pet_id, day, gift) values (${userId}, ${p.id}, ${day}, ${JSON.stringify(gift)}::jsonb) on conflict do nothing`;
@@ -347,7 +374,28 @@ export const feedPet = createServerFn({ method: "POST" })
     if (pet[0].listed) throw new Error("It's up for sale on the friends market.");
     if (Date.now() - ms(pet[0].fed_at) < FED_MS / 2) throw new Error("It's not hungry yet.");
     await pay(sql, context.userId, TREAT_PRICE, "treats", id);
+    // Treats: a little closer (settled before fed_at moves, so the slip is counted first).
+    await bondUp(sql, context.userId, id, BOND_FEED);
     await sql`update hunt_pets set fed_at = now() where id = ${id} and user_id = ${context.userId}`;
+    return denFor(sql, context.userId);
+  });
+
+/** Play with a pet (in your room): closer each time, once every PLAY_MS. */
+export const playPet = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!PET_RE.test(id)) throw new Error("Unknown pet");
+    return id;
+  })
+  .handler(async ({ context, data: id }): Promise<Den> => {
+    const sql = await openSql();
+    const pet = await sql<{ played_at: unknown; listed: boolean }>`select played_at, listed from hunt_pets where id = ${id} and user_id = ${context.userId}`;
+    if (!pet[0]) throw new Error("Unknown pet");
+    if (pet[0].listed) throw new Error("It's up for sale on the friends market.");
+    const wait = ms(pet[0].played_at) + PLAY_MS - Date.now();
+    if (wait > 0) throw new Error(`It's worn out. Play again in ${Math.ceil(wait / 3_600_000)} hour${Math.ceil(wait / 3_600_000) === 1 ? "" : "s"}.`);
+    await bondUp(sql, context.userId, id, BOND_PLAY, true);
     return denFor(sql, context.userId);
   });
 
@@ -603,7 +651,7 @@ export async function petXp(sql: Sql, userId: string, amount: number): Promise<{
   const along = await sql<{ species: string }>`select species from hunt_pets where user_id = ${userId} and active limit 1`.catch(() => []);
   if (along[0]) amount *= (await import("@/lib/exchange")).petXpX(await (await import("@/lib/stocks")).sharesOf(sql, userId), along[0].species);
   const rows = await sql<{ name: string; xp: number }>`
-    update hunt_pets set xp = xp + ${Math.round(amount)}
+    update hunt_pets set xp = xp + ${Math.round(amount)}, bond = least(100, bond + ${BOND_HUNT})
     where user_id = ${userId} and active and not listed and fed_at > ${new Date(Date.now() - FED_MS)}
     returning name, xp
   `.catch(() => []);
@@ -617,13 +665,16 @@ export async function petXp(sql: Sql, userId: string, amount: number): Promise<{
 
 export type Arrival = { pet: Pet; system: string; how: string } | { full: true; system: string } | null;
 
+/** One stray or delivery in RARE_ODDS is born with a rare look. */
+const rareBirth = () => (Math.random() * RARE_ODDS < 1 ? VARIANTS[Math.floor(Math.random() * VARIANTS.length)]!.id : null);
+
 async function newPet(sql: Sql, userId: string, species: Species, breed: string | null, name: string, origin: string): Promise<string | null> {
   const have = await sql<{ n: number; active: number }>`select count(*)::int as n, count(*) filter (where active)::int as active from hunt_pets where user_id = ${userId}`;
   if (Number(have[0]?.n ?? 0) >= 6) return null;
   const id = `pt-${crypto.randomUUID()}`;
   await sql`
-    insert into hunt_pets (id, user_id, species, breed, name, fed_at, active, origin)
-    values (${id}, ${userId}, ${species}, ${breed}, ${name}, now(), ${Number(have[0]?.active ?? 0) === 0}, ${origin})
+    insert into hunt_pets (id, user_id, species, breed, name, fed_at, active, origin, variant)
+    values (${id}, ${userId}, ${species}, ${breed}, ${name}, now(), ${Number(have[0]?.active ?? 0) === 0}, ${origin}, ${rareBirth()})
   `;
   return id;
 }
@@ -738,4 +789,18 @@ export const devGift = createServerFn({ method: "POST" })
     if (!pet) throw new Error("No pet.");
     await sql`insert into hunt_pet_gifts (user_id, pet_id, day, gift) values (${context.userId}, ${pet.id}, ${marketDay()}, ${JSON.stringify(data.gift)}::jsonb) on conflict (user_id, pet_id, day) do update set gift = excluded.gift, taken_at = null`;
     return { ok: true };
+  });
+
+/** Development only (browser tests): set a pet's bond, rare look, or when it was last fed or played with. */
+export const devPetState = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { id: string; bond?: number; variant?: string | null; fedHoursAgo?: number; playedHoursAgo?: number | null }) => d)
+  .handler(async ({ data, context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    if (data.bond != null) await sql`update hunt_pets set bond = ${data.bond} where id = ${data.id} and user_id = ${context.userId}`;
+    if (data.variant !== undefined) await sql`update hunt_pets set variant = ${data.variant} where id = ${data.id} and user_id = ${context.userId}`;
+    if (data.fedHoursAgo != null) await sql`update hunt_pets set fed_at = ${new Date(Date.now() - data.fedHoursAgo * 3_600_000).toISOString()} where id = ${data.id} and user_id = ${context.userId}`;
+    if (data.playedHoursAgo !== undefined) await sql`update hunt_pets set played_at = ${data.playedHoursAgo == null ? null : new Date(Date.now() - data.playedHoursAgo * 3_600_000).toISOString()} where id = ${data.id} and user_id = ${context.userId}`;
+    return denFor(sql, context.userId);
   });

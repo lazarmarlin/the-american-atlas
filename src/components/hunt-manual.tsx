@@ -485,6 +485,15 @@ const SECTIONS: Section[] = [
           ) : null)))}
         </ul>
         <p>
+          <b>Moods.</b> Every pet has a bond with you (it starts at 50 of 100). Play with it in the Station tab (once every 12 hours), feed it and take it hunting and the bond grows; leave a pet alone for more than two days and it slips a little each day. <b>Devoted</b> pets (75+) are 15% stronger and wear a heart in your room; <b>happy</b> ones are just themselves; <b>lonely</b> ones (under 40) are 15% weaker; and a <b>sulking</b> pet (under 15) is 40% weaker, brings no overnight gifts and breaks up its pair until you make it up to them. A pet you buy from a friend starts over with you at 50.
+        </p>
+        <p>
+          <b>Pairs.</b> Two pets kept at home together, both fed and neither sulking, pick up a knack between them, whichever pet you take hunting: a cat and an owl make a <i>Night shift</i> (clearer photos after dark), a dog and a cat find more specimen jars, a raven and a bat pick up tracks from farther, a raccoon and a possum save film, a ferret and a parrot charm buyers, and more. The Station tab shows the pairs you have and the ones you're one pet away from.
+        </p>
+        <p>
+          <b>Rare looks.</b> About one stray or Delivery System pet in twelve is born rare: albino, melanistic, moonlit, aurora or ember. A rare pet keeps its look for life, even sold on, and is 10% stronger. The pet shop never has them, so they're worth a lot on the friends market.
+        </p>
+        <p>
           <b>Levels.</b> The pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. A hungry pet's boost is off, and so is one that's listed for sale.
         </p>
         <p>

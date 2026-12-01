@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import type { Den } from "@/lib/pets";
 import { setPetAlong } from "@/lib/hunt-kit";
-import { petStrength } from "@/lib/station";
+import { pairExtras, petStrength } from "@/lib/station";
 
 type DenState = { den: Den | null; set: (den: Den) => void };
 
@@ -10,7 +10,8 @@ export const useDen = create<DenState>((set, get) => ({
   den: null,
   set: (den) => {
     const pet = den.pets.find((p) => p.active) ?? null;
-    setPetAlong(pet ? { species: pet.species, breed: pet.breed, strength: petStrength(pet, den.comfort) } : null);
+    // Pairs at home count too, with or without a pet along.
+    setPetAlong({ species: pet?.species ?? null, breed: pet?.breed, strength: pet ? petStrength(pet, den.comfort) : 0, extra: pairExtras(den.pets) });
     // Most changes send back the den without the room's goings-on (gifts, feathers): keep what we had.
     const was = get().den;
     set({ den: { ...den, gifts: den.gifts ?? was?.gifts, feathers: den.feathers ?? was?.feathers, peeked: den.peeked ?? was?.peeked } });

@@ -936,7 +936,7 @@ export type Listing = {
   seller: string;
   what: "photo" | "film" | "item" | "pet";
   /** A pet for sale: what it is, its name and level. */
-  pet?: { id: string; species: string; breed: string | null; name: string; level: number } | null;
+  pet?: { id: string; species: string; breed: string | null; name: string; level: number; variant?: string | null } | null;
   /** A market good (a pet coat or accessory): which. */
   item?: string | null;
   price: number;
@@ -1077,7 +1077,7 @@ function toListing(row: Record<string, unknown>, seller: string): Listing {
     seller,
     what: row.what === "film" ? "film" : row.what === "item" ? "item" : row.what === "pet" ? "pet" : "photo",
     item: row.what === "item" && info ? String(info.item ?? "") : null,
-    pet: row.what === "pet" && info ? { id: String(info.petId ?? ""), species: String(info.species ?? ""), breed: info.breed ? String(info.breed) : null, name: String(info.name ?? "A pet"), level: petLevel(Number(info.xp ?? 0)) } : null,
+    pet: row.what === "pet" && info ? { id: String(info.petId ?? ""), species: String(info.species ?? ""), breed: info.breed ? String(info.breed) : null, name: String(info.name ?? "A pet"), level: petLevel(Number(info.xp ?? 0)), variant: info.variant ? String(info.variant) : null } : null,
     price: Number(row.price),
     at: ms(row.created_at) ?? 0,
     rolls: row.rolls == null ? null : Number(row.rolls),
@@ -1164,7 +1164,7 @@ export const buyListing = createServerFn({ method: "POST" })
         insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', 1 from l where l.what = 'item'
         on conflict (user_id, item) do update set n = cryptid_bag.n + 1
       ), pt as (
-        update hunt_pets set user_id = ${me}, listed = false,
+        update hunt_pets set user_id = ${me}, listed = false, bond = 50, played_at = null,
           active = not exists (select 1 from hunt_pets h where h.user_id = ${me} and h.active)
         from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId'
       ), led as (
@@ -1606,17 +1606,17 @@ export const listPet = createServerFn({ method: "POST" })
     const sql = await openSql();
     await guard(sql, context.userId, "list");
     await walletRow(sql, context.userId);
-    const rows = await sql<{ species: string; breed: string | null; name: string; xp: number }>`
+    const rows = await sql<{ species: string; breed: string | null; name: string; xp: number; variant: string | null }>`
       update hunt_pets set listed = true, active = false, coat = 'natural', accessory = 'none'
       where id = ${data.id} and user_id = ${context.userId} and not listed
-      returning species, breed, name, xp
+      returning species, breed, name, xp, variant
     `;
     const p = rows[0];
     if (!p || !PETS[p.species as keyof typeof PETS]) throw new Error("That pet can't be listed right now.");
     const id = `ml-${crypto.randomUUID()}`;
     await sql`
       insert into market_listings (id, seller_id, what, price, info)
-      values (${id}, ${context.userId}, 'pet', ${data.price}, ${JSON.stringify({ petId: data.id, species: p.species, breed: p.breed, name: p.name, xp: Number(p.xp) })}::jsonb)
+      values (${id}, ${context.userId}, 'pet', ${data.price}, ${JSON.stringify({ petId: data.id, species: p.species, breed: p.breed, name: p.name, xp: Number(p.xp), variant: p.variant ?? null })}::jsonb)
     `;
     return { id };
   });

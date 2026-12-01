@@ -11,7 +11,7 @@ import { Glyph } from "@/components/glyph";
 import { RoomWindow, type Quad } from "@/components/hunt-window";
 import { PetPortrait } from "@/components/hunt-station";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
-import { isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { moodOf, isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -446,6 +446,9 @@ export function IsoRoom({
             </span>
           ) : null}
           {resting ? <span className="absolute -top-1 right-0 text-[11px] text-white/80">z</span> : null}
+          {/* Its mood, at a glance: hearts when devoted, a scowl when sulking. */}
+          {!flier && moodOf(p.bond).id === "devoted" ? <span className="absolute -top-1 left-0 text-[11px]" aria-hidden>❤️</span> : null}
+          {!flier && moodOf(p.bond).id === "sulking" ? <span className="absolute -top-1 left-0 text-[11px]" aria-hidden>💢</span> : null}
           {petTap === p.id ? (
             <span className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-full bg-ink px-2 py-0.5 text-[11px] whitespace-nowrap text-bg">
               {p.name} · Lv {petLevel(p.xp)}

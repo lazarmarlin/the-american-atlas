@@ -9,9 +9,9 @@ export function setOwnedKit(kit: string[]) {
 export const hasKit = (kind: string) => owned.has(kind);
 
 /** The pet along on hunts and its boost strength (station.ts petStrength: 0 when hungry). */
-let pet: { species: string; breed?: string | null; strength: number } | null = null;
+let pet: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>> } | null = null;
 
-export function setPetAlong(next: { species: string; breed?: string | null; strength: number } | null) {
+export function setPetAlong(next: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>> } | null) {
   pet = next;
 }
 
