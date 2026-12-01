@@ -24,12 +24,31 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
     void import("@/lib/critter-ai")
       .then(({ openThread }) => openThread({ data }))
       .then((t) => live && setThread(t))
-      .catch(() => live && setThread({ comments: [], left: 0, ai: false }));
+      .catch(() => live && setThread({ comments: [], left: 0, ai: false, pending: [] }));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post.id]);
+  // While it's open, look again now and then: a reply may have turned up.
+  useEffect(() => {
+    if (!thread?.pending.length) return;
+    const t = window.setInterval(() => {
+      void import("@/lib/critter-ai")
+        .then(({ openThread }) => openThread({ data }))
+        .then(setThread)
+        .catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thread?.pending.length, post.id]);
+  // A notification when each reply arrives (the phone app), so you needn't sit and wait.
+  useEffect(() => {
+    if (!thread?.pending.length) return;
+    void import("@/lib/hunt-notify").then(({ scheduleHuntNotes }) =>
+      scheduleHuntNotes(thread.pending.map((r) => ({ key: `critter:${r.id}`, at: r.at, title: `${r.name} replied on Critter`, body: `@${r.who} answered you. Open Critter to see what they said.`, open: { open: "hunt" as const } }))),
+    );
+  }, [thread?.pending]);
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
@@ -124,7 +143,7 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
             </button>
           </div>
           <p className="mt-1 text-[11px] text-faint">
-            {busy ? "Waiting for a reply…" : note ?? `Only you see your comments. ${thread.left} replies left today.`}
+            {busy ? "Sending…" : note ?? (thread.pending.length ? `${thread.pending.map((r) => `@${r.who}`).join(", ")} will get back to you. We'll let you know.` : `Only you see your comments. ${thread.left} replies left today.`)}
           </p>
         </div>
       ) : null}

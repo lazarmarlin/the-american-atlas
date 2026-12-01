@@ -5,7 +5,8 @@
  * - Fresh posts: once a day the server asks for a batch of posts in the accounts' voices, about
  *   that day's real market moves and the Wanderer. Kept, so everyone sees the same ones.
  * - Comments: open a post's thread and the accounts weigh in (a few comments, in character).
- * - Replies: comment on a post or reply to a comment, and the account you answered replies back.
+ * - Replies: comment on a post or reply to a comment, and the account you answered replies back,
+ *   after a while (a minute to an hour, like a real person).
  *
  * Threads are yours alone (nobody else sees them). Each reply the AI writes for you counts
  * against DAILY_REPLIES; opening a new thread counts as one. Whatever a player writes goes to the
@@ -160,9 +161,17 @@ async function spend(sql: Sql, userId: string) {
   return Boolean(r[0]);
 }
 
+/** Replies take a while, like real people: somewhere between a minute and an hour. */
+export const REPLY_DELAY_MIN = 1;
+export const REPLY_DELAY_MAX = 60;
+const replyDelay = () => (REPLY_DELAY_MIN + Math.random() * (REPLY_DELAY_MAX - REPLY_DELAY_MIN)) * 60_000;
+
 async function threadOf(sql: Sql, userId: string, postId: string): Promise<Comment[]> {
+  // A reply that hasn't "arrived" yet stays hidden until its time.
   const rows = await sql<{ id: string; parent_id: string | null; who: string; text: string; at: unknown }>`
-    select id, parent_id, who, text, at from critter_comments where user_id = ${userId} and post_id = ${postId} order by at, id
+    select id, parent_id, who, text, at from critter_comments
+    where user_id = ${userId} and post_id = ${postId} and (who = 'me' or at <= now())
+    order by at, id
   `;
   const out: Comment[] = [];
   for (const r of rows) {
@@ -182,7 +191,22 @@ const readPost = (d: unknown): PostIn => {
 const threadText = (post: PostIn, thread: Comment[]) =>
   [`@${post.handle}: ${post.text}`, ...thread.map((c) => (c.mine ? `<player>${c.text}</player>` : `@${c.who}: ${c.text}`))].join("\n");
 
-export type Thread = { comments: Comment[]; left: number; ai: boolean };
+export type Thread = {
+  comments: Comment[];
+  left: number;
+  ai: boolean;
+  /** Replies on their way (who, and when they'll show up), so the phone can let you know. */
+  pending: { id: string; who: string; name: string; at: number }[];
+};
+
+async function pendingOf(sql: Sql, userId: string, postId: string): Promise<Thread["pending"]> {
+  const rows = await sql<{ id: string; who: string; at: unknown }>`
+    select id, who, at from critter_comments where user_id = ${userId} and post_id = ${postId} and who <> 'me' and at > now() order by at
+  `;
+  const out: Thread["pending"] = [];
+  for (const r of rows) out.push({ id: r.id, who: r.who, name: (await accountOf(r.who))?.name ?? r.who, at: ms(r.at) });
+  return out;
+}
 
 /** Your thread on a post. The first time you open it, a few accounts weigh in (counts as one). */
 export const openThread = createServerFn({ method: "POST" })
@@ -213,7 +237,7 @@ export const openThread = createServerFn({ method: "POST" })
       }
       comments = await threadOf(sql, context.userId, data.postId);
     }
-    return { comments, left: Math.max(0, DAILY_REPLIES - (await usedToday(sql, context.userId))), ai };
+    return { comments, left: Math.max(0, DAILY_REPLIES - (await usedToday(sql, context.userId))), ai, pending: await pendingOf(sql, context.userId, data.postId) };
   });
 
 /** Comment on the post (or reply to a comment): the account you answered replies back. */
@@ -248,7 +272,18 @@ export const replyCritter = createServerFn({ method: "POST" })
         ),
         280,
       ).replace(/^@?\w+:\s*/, "");
-      if (answer) await sql`insert into critter_comments (id, user_id, post_id, parent_id, who, text) values (${`cm-${crypto.randomUUID()}`}, ${context.userId}, ${data.postId}, ${mineId}, ${who.handle}, ${answer})`;
+      // Written now, shown later: it turns up after a minute to an hour.
+      if (answer) await sql`insert into critter_comments (id, user_id, post_id, parent_id, who, text, at) values (${`cm-${crypto.randomUUID()}`}, ${context.userId}, ${data.postId}, ${mineId}, ${who.handle}, ${answer}, ${new Date(Date.now() + replyDelay()).toISOString()})`;
     }
-    return { comments: await threadOf(sql, context.userId, data.postId), left: Math.max(0, DAILY_REPLIES - (await usedToday(sql, context.userId))), ai: true };
+    return { comments: await threadOf(sql, context.userId, data.postId), left: Math.max(0, DAILY_REPLIES - (await usedToday(sql, context.userId))), ai: true, pending: await pendingOf(sql, context.userId, data.postId) };
+  });
+
+/** Development only (browser tests): have every reply on its way arrive now. */
+export const devCritterArrive = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`update critter_comments set at = now() where user_id = ${context.userId} and at > now()`;
+    return { ok: true };
   });
