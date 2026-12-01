@@ -419,6 +419,9 @@ const SECTIONS: Section[] = [
         <p>
           The real weather where you are changes what turns up. Creatures that like fog, rain, storms, snow, wind or clear skies come out far more in it, and less without it. The guide says what each one likes. The hunt card mentions it when the weather's doing something.
         </p>
+        <p>
+          <b>Winter.</b> It comes with the real forecast, not the calendar. With an inch or more of <b>snow on the ground</b> (or snow falling), tracks show half again as far, and they last: for 40 minutes after a two-hour window turns over, you can still follow last window's tracks and catch what made them. After three days in a row below freezing, <b>the lakes freeze</b>: water's-edge spots have something more often, and lake monsters (the serpents that live in the water) are about four times likelier there. The hunt card says when either is happening where you are.
+        </p>
         <p>The sky matters too: a full moon brings out the hounds and beasts after dark, the big meteor showers bring glowing and winged things, and Friday the 13th brings more of everything.</p>
         <p>
           The <b>daily heads-up</b> (switch it off in the Money tab) is one notification in the early evening when there's something worth knowing: the sky, the forecast and who likes it, cheap film, new posters.

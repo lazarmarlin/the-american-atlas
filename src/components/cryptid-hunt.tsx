@@ -16,6 +16,7 @@ import {
   creatureById,
   feetBetween,
   huntTile,
+  WINDOW_MS,
   huntTilesNear,
   specimenRank,
   spawnsFor,
@@ -46,7 +47,7 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
+import { setTileWeather, skyEvents, SNOW_GRACE_MIN, SNOW_TRACKS_X, snowOnGround, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
 import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
@@ -514,9 +515,16 @@ export function CryptidHunt({
       // Day and night go by the window's middle, as on the server: what's at a spot holds all window.
       for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, level.level)) out.push({ ...s, tile });
     }
+    // Snow on the ground: last window's tracks are still there for a while (the server agrees).
+    if (snowOnGround(skyHere) && Date.now() - win * WINDOW_MS < SNOW_GRACE_MIN * 60_000) {
+      for (const [tile, data] of Object.entries(tiles)) {
+        if (!data) continue;
+        for (const s of spawnsFor(data.spots, win - 1, huntStateOf, undefined, TEST_APP, level.level, (spot) => tileWeatherFor(huntTile(spot[3], spot[4]), win - 1) ?? tileWeatherFor(huntTile(spot[3], spot[4]), win))) out.push({ ...s, tile });
+      }
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level, skyTick]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick, skyHere]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -525,9 +533,10 @@ export function CryptidHunt({
       .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       // A little brown bat along (fed): tracks from farther.
-      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1))
+      // Snow on the ground: tracks show farther.
+      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (snowOnGround(skyHere) ? SNOW_TRACKS_X : 1))
       .sort((a, b) => a.feet - b.feet);
-  }, [spawns, fix, caughtHere]);
+  }, [spawns, fix, caughtHere, skyHere]);
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
@@ -1058,12 +1067,14 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
-          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy ? (
+          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy || skyHere?.snowCover || skyHere?.frozen ? (
             <p className="mt-2 text-xs text-muted">
               {[
                 ...sky.map((e) => e.line),
                 ...(skyHere && !["clear", "cloud"].includes(skyHere.kind) ? [`${WEATHER_WORDS[skyHere.kind]} here: the ones that like it are about.`] : []),
                 ...(skyHere?.windy ? ["Windy: the wind-lovers are out."] : []),
+                ...(snowOnGround(skyHere) ? ["Snow on the ground: tracks show farther, and last a while into the next window."] : []),
+                ...(skyHere?.frozen ? ["The lakes are frozen: lake monsters are coming up at the water's edge."] : []),
               ].join(" ")}
             </p>
           ) : null}
