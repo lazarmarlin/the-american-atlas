@@ -14,6 +14,7 @@ import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
 import { skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
 import { STATE_NEIGHBORS } from "@/lib/state-neighbors";
+import { LAIR_MILES, LAIR_PER_MILLE, roamAt, type Roam } from "@/lib/roamer";
 
 export type HuntKind = "woods" | "high" | "water" | "park" | "graves" | "ruins" | "bridge" | "library";
 
@@ -181,6 +182,14 @@ const LEGEND_PER_MILLE = 600;
 
 export type Spawn = { creature: Creature; spot: HuntSpot; window: number };
 
+/** Legendaries that can go wandering: released, with a home point, and not sacred figures. */
+export const WANDERERS: string[] = CREATURES.filter((c) => c.tier === "legendary" && c.point && !c.preview && !c.sacred).map((c) => c.id);
+
+/** Where this month's wandering legendary is (roamer.ts). */
+export function wandererAt(at: number): Roam | null {
+  return roamAt(at, WANDERERS);
+}
+
 /**
  * What's at each spot in a window. `stateOf` says which state a spot is in
  * (regionals only show up in theirs). Legendaries take the spot nearest
@@ -206,11 +215,14 @@ export function spawnsFor(
   const pool = preview ? CREATURES : CREATURES.filter((c) => !c.preview);
   const out: Spawn[] = [];
   const legendAt = new Map<string, Creature>();
+  const roam = legacy ? null : wandererAt(now);
   for (const creature of pool) {
     if (creature.tier !== "legendary" || !creature.point || level < LEGEND_LEVEL) continue;
-    const [plat, plon] = creature.point;
+    // This month's Wanderer has left home: it turns up near its lair instead.
+    const roaming = roam?.id === creature.id;
+    const [plat, plon] = roaming ? roam.lair : creature.point;
     let best: HuntSpot | null = null;
-    let bestFeet = LEGEND_MILES * 5280;
+    let bestFeet = (roaming ? LAIR_MILES : LEGEND_MILES) * 5280;
     for (const spot of spots) {
       const feet = feetBetween(plat, plon, spot[3], spot[4]);
       if (feet < bestFeet) {
@@ -219,8 +231,14 @@ export function spawnsFor(
       }
     }
     if (!best) continue;
-    if (!whenOk(creature.when, sunHour(now, best[4])) || !monthOk(creature.months, now)) continue;
-    if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
+    if (roaming) {
+      // On the road it keeps its hours but not its months, and shows itself less.
+      if (!whenOk(creature.when, sunHour(now, best[4]))) continue;
+      if (hash(`${creature.id}|${window}|roam`) % 1000 >= LAIR_PER_MILLE) continue;
+    } else {
+      if (!whenOk(creature.when, sunHour(now, best[4])) || !monthOk(creature.months, now)) continue;
+      if (hash(`${creature.id}|${window}`) % 1000 >= LEGEND_PER_MILLE) continue;
+    }
     legendAt.set(best[0], creature);
   }
   // Where each creature is this window: its states (migrated or home), and where it strays or passes through.

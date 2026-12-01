@@ -52,6 +52,7 @@ import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { petAlong } from "@/lib/hunt-kit";
+import { CLUE_MILES, setLocal, type LocalSpot } from "@/lib/hunt-local";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
@@ -528,6 +529,22 @@ export function CryptidHunt({
       .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1))
       .sort((a, b) => a.feet - b.feet);
   }, [spawns, fix, caughtHere]);
+
+  // Critter's "near you" clues: the spots around you and what's at them (hunt-local.ts).
+  useEffect(() => {
+    if (!fix) return;
+    const at = new Map(spawns.map((s) => [s.spot[0], s]));
+    const spots: LocalSpot[] = [];
+    for (const data of Object.values(tiles)) {
+      for (const spot of data?.spots ?? []) {
+        const miles = feetBetween(fix.lat, fix.lon, spot[3], spot[4]) / 5280;
+        if (miles > CLUE_MILES) continue;
+        const spawn = at.get(spot[0]) ?? null;
+        spots.push({ spot, miles, spawn, caught: !!spawn && caughtHere.has(`${spot[0]}|${spawn.window}`) });
+      }
+    }
+    setLocal({ window: win, spots, at: Date.now(), level: level.level });
+  }, [spawns, tiles, fix, caughtHere, win, level.level]);
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
