@@ -28,6 +28,10 @@ export const DECOR: Decor[] = [
   { id: "typewriter", name: "Typewriter", emoji: "⌨️", slot: "desk", price: 40, comfort: 1 },
   { id: "ham-radio", name: "Ham radio", emoji: "📻", slot: "desk", price: 70, comfort: 2 },
   { id: "evidence-board", name: "Evidence board", emoji: "🧷", slot: "desk", price: 100, comfort: 3 },
+  { id: "desk", name: "Writing desk", emoji: "🗃️", slot: "floor", price: 60, comfort: 2 },
+  { id: "cot", name: "Camp cot", emoji: "🛏️", slot: "floor", price: 45, comfort: 2 },
+  { id: "bookshelf", name: "Bookshelf of field guides", emoji: "📚", slot: "floor", price: 55, comfort: 2 },
+  { id: "pet-bed", name: "Pet bed", emoji: "🧺", slot: "floor", price: 30, comfort: 1 },
 ];
 export const decorById = new Map(DECOR.map((d) => [d.id, d]));
 
@@ -49,6 +53,143 @@ export function readRoom(raw: unknown): Room {
 
 export function comfortOf(room: Room) {
   return (Object.values(room).flat().filter(Boolean) as string[]).reduce((n, id) => n + (decorById.get(id)?.comfort ?? 0), 0);
+}
+
+// --- The room, laid out: an isometric floor grid (its size set by your station look) and two back
+// walls. Floor things have a footprint (w × d tiles, turned with rot); flat ones (a rug) lie
+// under the rest. Wall things hang in one slot on the left or right wall. One of each thing.
+// Saved in hunt_wallet.room as { v: 2, floor, wall }; the old slots ({ wall, floor, desk } lists)
+// are read as a starting layout.
+
+export type FloorItem = { id: string; x: number; y: number; rot: 0 | 1 };
+export type WallItem = { id: string; wall: "l" | "r"; at: number };
+export type Layout = { floor: FloorItem[]; wall: WallItem[] };
+
+/** Floor size (w along the right wall, d along the left) for each station look. */
+export const ROOM_SIZE: Record<string, { w: number; d: number }> = {
+  tent: { w: 4, d: 4 },
+  cabin: { w: 6, d: 6 },
+  airstream: { w: 4, d: 7 },
+  lookout: { w: 6, d: 6 },
+  lighthouse: { w: 7, d: 7 },
+};
+export const roomSize = (station: string | null | undefined) => ROOM_SIZE[station ?? "tent"] ?? ROOM_SIZE.tent!;
+
+/** Footprints (tiles). Anything not listed is 1×1. */
+const FOOT: Record<string, { w: number; d: number; flat?: boolean }> = {
+  rug: { w: 2, d: 2, flat: true },
+  desk: { w: 2, d: 1 },
+  cot: { w: 2, d: 1 },
+};
+/** Where pets like to settle (they nap on these). */
+export const COZY = new Set(["rug", "pet-bed"]);
+export function footOf(id: string, rot: 0 | 1 = 0) {
+  const f = FOOT[id] ?? { w: 1, d: 1 };
+  return { w: rot ? f.d : f.w, d: rot ? f.w : f.d, flat: Boolean(f.flat) };
+}
+export const onWall = (id: string) => decorById.get(id)?.slot === "wall";
+
+function overlaps(a: FloorItem, b: FloorItem) {
+  const fa = footOf(a.id, a.rot);
+  const fb = footOf(b.id, b.rot);
+  // A rug lies under things: only two flat things (or two standing things) can't share a tile.
+  if (fa.flat !== fb.flat) return false;
+  return a.x < b.x + fb.w && b.x < a.x + fa.w && a.y < b.y + fb.d && b.y < a.y + fa.d;
+}
+
+/** Whether a floor thing fits here, among the others (not counting itself). */
+export function fitsFloor(layout: Layout, item: FloorItem, size: { w: number; d: number }) {
+  const f = footOf(item.id, item.rot);
+  if (item.x < 0 || item.y < 0 || item.x + f.w > size.w || item.y + f.d > size.d) return false;
+  return !layout.floor.some((o) => o.id !== item.id && overlaps(o, item));
+}
+export function fitsWall(layout: Layout, item: WallItem, size: { w: number; d: number }) {
+  const n = item.wall === "r" ? size.w : size.d;
+  if (item.at < 0 || item.at >= n) return false;
+  return !layout.wall.some((o) => o.id !== item.id && o.wall === item.wall && o.at === item.at);
+}
+
+/** Put a thing in the first spot it fits (or leave the layout as it is if there's none). */
+export function autoPlace(layout: Layout, id: string, size: { w: number; d: number }): Layout {
+  const rest = { floor: layout.floor.filter((f) => f.id !== id), wall: layout.wall.filter((w) => w.id !== id) };
+  if (onWall(id)) {
+    for (const wall of ["r", "l"] as const)
+      for (let at = 0; at < (wall === "r" ? size.w : size.d); at++) {
+        const item = { id, wall, at };
+        if (fitsWall(rest, item, size)) return { ...rest, wall: [...rest.wall, item] };
+      }
+    return layout;
+  }
+  // Spread out: first a spot with a free tile all around it (rugs toward the middle, the rest
+  // against the back walls), then anywhere it fits.
+  const flat = footOf(id).flat;
+  const spots: FloorItem[] = [];
+  for (let y = 0; y < size.d; y++) for (let x = 0; x < size.w; x++) for (const rot of [0, 1] as const) spots.push({ id, x, y, rot });
+  const mid = (it: FloorItem) => Math.abs(it.x + footOf(id, it.rot).w / 2 - size.w / 2) + Math.abs(it.y + footOf(id, it.rot).d / 2 - size.d / 2);
+  const back = (it: FloorItem) => Math.min(it.x, it.y) * 10 + it.x + it.y;
+  spots.sort((a, b) => (flat ? mid(a) - mid(b) : back(a) - back(b)));
+  const roomy = (it: FloorItem) => {
+    const f = footOf(id, it.rot);
+    const pad = { id, x: it.x - 1, y: it.y - 1, rot: it.rot };
+    return rest.floor.every((o) => {
+      if (footOf(o.id, o.rot).flat !== flat) return true;
+      const of = footOf(o.id, o.rot);
+      return !(pad.x < o.x + of.w && o.x < pad.x + f.w + 2 && pad.y < o.y + of.d && o.y < pad.y + f.d + 2);
+    });
+  };
+  const pick = spots.find((it) => fitsFloor(rest, it, size) && roomy(it)) ?? spots.find((it) => fitsFloor(rest, it, size));
+  return pick ? { ...rest, floor: [...rest.floor, pick] } : layout;
+}
+
+/**
+ * A saved room as a layout that fits this station: unknown things, repeats, and anything that
+ * doesn't fit (a smaller station) are left out of the room (still yours, in storage).
+ */
+export function readLayout(raw: unknown, station: string | null | undefined): Layout {
+  const r = (typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, unknown> | null;
+  const size = roomSize(station);
+  let out: Layout = { floor: [], wall: [] };
+  const seen = new Set<string>();
+  if (r && r.v === 2) {
+    for (const w of Array.isArray(r.wall) ? (r.wall as Record<string, unknown>[]) : []) {
+      const id = String(w?.id ?? "");
+      const item: WallItem = { id, wall: w?.wall === "l" ? "l" : "r", at: Math.floor(Number(w?.at)) };
+      if (!onWall(id) || seen.has(id) || !fitsWall(out, item, size)) continue;
+      seen.add(id);
+      out.wall.push(item);
+    }
+    for (const f of Array.isArray(r.floor) ? (r.floor as Record<string, unknown>[]) : []) {
+      const id = String(f?.id ?? "");
+      const item: FloorItem = { id, x: Math.floor(Number(f?.x)), y: Math.floor(Number(f?.y)), rot: f?.rot ? 1 : 0 };
+      if (!decorById.has(id) || onWall(id) || seen.has(id) || !fitsFloor(out, item, size)) continue;
+      seen.add(id);
+      out.floor.push(item);
+    }
+    return out;
+  }
+  // The old slots: lay them out in order.
+  const old = readRoom(r);
+  for (const id of [...old.wall, ...old.floor, ...old.desk]) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out = autoPlace(out, id, size);
+  }
+  return out;
+}
+
+export const placedIds = (layout: Layout) => [...layout.floor.map((f) => f.id), ...layout.wall.map((w) => w.id)];
+export const layoutComfort = (layout: Layout) => placedIds(layout).reduce((n, id) => n + (decorById.get(id)?.comfort ?? 0), 0);
+
+/** The old slots, for older versions of the app (the first of each kind that's out). */
+export function layoutToRoom(layout: Layout): Room {
+  const room: Room = { wall: [null, null], floor: [null, null], desk: [null] };
+  for (const id of placedIds(layout)) {
+    const slot = decorById.get(id)?.slot;
+    if (!slot) continue;
+    const i = room[slot].indexOf(null);
+    if (i >= 0) room[slot][i] = id;
+  }
+  return room;
 }
 
 /** How much stronger a comfortable station makes your pet's boost: 1x to 1.5x (at 10 comfort). */

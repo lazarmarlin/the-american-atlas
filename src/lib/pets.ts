@@ -3,7 +3,8 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, comfortOf, decorById, FED_MS, PETS, readRoom, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
+import { autoPlace, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
+import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, decorById, FED_MS, PETS, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -28,20 +29,23 @@ async function ensureWallet(sql: Sql, userId: string) {
 type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean; xp: number; listed: boolean };
 const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, breed: breedOf(r.species as Species, r.breed)?.id ?? null, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active), xp: Number(r.xp ?? 0), listed: Boolean(r.listed) });
 
-export type Den = { pets: Pet[]; room: Room; comfort: number; owned: string[]; cash: number; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number> };
+export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isometric room), and the station look that sets its size. */ layout: Layout; station: string; comfort: number; owned: string[]; cash: number; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number> };
 
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
   const [pets, w, bag] = await Promise.all([
     sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed from hunt_pets where user_id = ${userId} order by adopted_at`,
-    sql<{ room: unknown; cash: number }>`select room, cash from hunt_wallet where user_id = ${userId}`,
+    sql<{ room: unknown; cash: number; station: string | null }>`select room, cash, station from hunt_wallet where user_id = ${userId}`,
     sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%') and n > 0`,
   ]);
-  const room = readRoom(w[0]?.room ?? null);
+  const station = w[0]?.station ?? "tent";
+  const layout = readLayout(w[0]?.room ?? null, station);
   return {
     pets: pets.map(toPet),
-    room,
-    comfort: comfortOf(room),
+    room: layoutToRoom(layout),
+    layout,
+    station,
+    comfort: layoutComfort(layout),
     owned: bag.filter((b) => b.item.startsWith("decor:")).map((b) => b.item.slice(6)),
     styles: Object.fromEntries(bag.filter((b) => !b.item.startsWith("decor:")).map((b) => [b.item, Number(b.n)])),
     cash: Number(w[0]?.cash ?? 0),
@@ -67,12 +71,12 @@ export const friendDen = createServerFn({ method: "POST" })
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error("Unknown friend");
     return id;
   })
-  .handler(async ({ context, data: friendId }): Promise<{ room: Room; comfort: number; pet: Pet | null }> => {
+  .handler(async ({ context, data: friendId }): Promise<{ room: Room; layout: Layout; station: string; comfort: number; pet: Pet | null; pets: Pet[] }> => {
     const sql = await openSql();
     const ok = await sql<{ ok: boolean }>`select true as ok from friendships where user_id = ${context.userId} and friend_id = ${friendId}`;
     if (!ok[0]) throw new Error("Unknown friend");
     const den = await denFor(sql, friendId);
-    return { room: den.room, comfort: den.comfort, pet: den.pets.find((p) => p.active) ?? null };
+    return { room: den.room, layout: den.layout, station: den.station, comfort: den.comfort, pet: den.pets.find((p) => p.active) ?? null, pets: den.pets.filter((p) => !p.listed) };
   });
 
 async function pay(sql: Sql, userId: string, amount: number, reason: string, ref: string) {
@@ -184,14 +188,8 @@ export const buyDecor = createServerFn({ method: "POST" })
     if (den.owned.includes(id)) throw new Error("You have one already.");
     await pay(sql, context.userId, decorById.get(id)!.price, "decor", id);
     await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
-    // Into the first empty slot that fits.
-    const room = den.room;
-    const d = decorById.get(id)!;
-    const free = room[d.slot].indexOf(null);
-    if (free >= 0) {
-      room[d.slot][free] = id;
-      await sql`update hunt_wallet set room = ${JSON.stringify(room)}::jsonb where user_id = ${context.userId}`;
-    }
+    // Into the first spot it fits (else it waits in storage).
+    await saveLayout(sql, context.userId, autoPlace(den.layout, id, roomSize(den.station)));
     return denFor(sql, context.userId);
   });
 
@@ -211,11 +209,36 @@ export const placeDecor = createServerFn({ method: "POST" })
     const sql = await openSql();
     const den = await denFor(sql, context.userId);
     if (data.id && !den.owned.includes(data.id)) throw new Error("Buy it first.");
-    const room = den.room;
-    // One of each: moving it here takes it from where it was.
-    if (data.id) for (const s of Object.keys(room) as DecorSlot[]) room[s] = room[s].map((x) => (x === data.id ? null : x));
-    room[data.slot][data.index] = data.id;
-    await sql`update hunt_wallet set room = ${JSON.stringify(room)}::jsonb where user_id = ${context.userId}`;
+    // Older versions of the app: taking a slot's thing out, or putting a thing in (wherever it fits).
+    const was = den.room[data.slot][data.index];
+    let layout = den.layout;
+    if (was) layout = { floor: layout.floor.filter((f) => f.id !== was), wall: layout.wall.filter((w) => w.id !== was) };
+    if (data.id) layout = autoPlace(layout, data.id, roomSize(den.station));
+    await saveLayout(sql, context.userId, layout);
+    return denFor(sql, context.userId);
+  });
+
+async function saveLayout(sql: Sql, userId: string, layout: Layout) {
+  await sql`update hunt_wallet set room = ${JSON.stringify({ v: 2, ...layout })}::jsonb where user_id = ${userId}`;
+}
+
+/** Save the room as you've arranged it: everything placed must be yours and fit. */
+export const arrangeRoom = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const floor = Array.isArray(row.floor) ? row.floor.slice(0, 40) : [];
+    const wall = Array.isArray(row.wall) ? row.wall.slice(0, 40) : [];
+    return { floor, wall };
+  })
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    const layout = readLayout({ v: 2, floor: data.floor, wall: data.wall }, den.station);
+    if (layout.floor.length !== data.floor.length || layout.wall.length !== data.wall.length) throw new Error("Something's in the way, or off the edge of the room. Move it and try again.");
+    const notMine = placedIds(layout).find((id) => !den.owned.includes(id));
+    if (notMine) throw new Error(`You don't own the ${decorById.get(notMine)?.name.toLowerCase() ?? "thing"} yet.`);
+    await saveLayout(sql, context.userId, layout);
     return denFor(sql, context.userId);
   });
 
