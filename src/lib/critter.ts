@@ -129,6 +129,8 @@ export type Post = {
   reposts: number;
   likes: number;
   kind: "sighting" | "market" | "chip";
+  /** Part of the argument about a hoax you sold. */
+  debate?: "real" | "fake";
   /** A "near you" clue: how far the spot is (miles). True or not; see localClues. */
   near?: number;
   /** About the wandering legendary (roamer.ts). */
@@ -257,6 +259,52 @@ export function chipCall(slot: number): Post {
 function onAir(at: number) {
   const m = marketMinute(at);
   return m >= OPEN_MIN && m < CLOSE_MIN;
+}
+
+// --- The great debate: after you sell a staged photo that nobody caught, Critter argues about it
+// for a while (DEBATE_MIN), believers and skeptics trading posts. With a parrot, it joins in.
+
+export const DEBATE_MIN = 90;
+const DEBATE_AT = [1, 5, 11, 19, 28, 38, 49, 62, 76, 88];
+const BELIEVE = [
+  "That {creature} photo going around? Look at the shadows. You can't fake shadows like that. It's REAL.",
+  "I've studied {creature} for 20 years and that photo is the best evidence I've ever seen. I'm shaking.",
+  "Everyone calling the {creature} pic fake has never been in the woods after dark. It's real. Sit down.",
+  "Zoomed in on the {creature} photo. The eyes. THE EYES. That's not a costume.",
+  "The Bureau bought the {creature} photo. The BUREAU. You think they'd pay for a fake?",
+];
+const DOUBT = [
+  "The {creature} photo is fake. The lighting's wrong, the fur's wrong, and is that a zipper?",
+  "Funny how the clearest {creature} photo ever was taken by someone with a costume budget.",
+  "I'm not saying the {creature} picture is a hoax. I'm saying I've seen that exact pose at a Halloween store.",
+  "Ran the {creature} photo through my brain's filter: 80% guy in a suit, 20% wishful thinking.",
+  "If the {creature} photo is real, why is it standing like it's waiting for a bus?",
+];
+const SETTLE = "Okay, we've argued about the {creature} photo for an hour and a half. Nobody changed their mind. See you all next time.";
+
+/** The argument about each hoax you've sold recently (myHoaxBuzz), as posts up to now. */
+export function hoaxDebate(buzz: { id: string; kind: string; at: number }[], now = Date.now(), parrot?: string | null): Post[] {
+  const out: Post[] = [];
+  const talkers = ALL_ACCOUNTS.filter((a) => a.kinds.some((k) => k === "sighting" || k === "skeptic" || k === "meta"));
+  for (const b of buzz) {
+    const name = creatureById.get(b.kind)?.name ?? "creature";
+    DEBATE_AT.forEach((min, i) => {
+      const at = b.at + min * 60_000;
+      if (at > now) return;
+      const seed = `debate|${b.id}|${i}`;
+      const last = i === DEBATE_AT.length - 1;
+      // A parrot gets a word in about halfway through.
+      if (parrot && i === 4) {
+        out.push({ id: `d${b.id}-${i}`, at, who: { handle: `${parrot.replace(/[^A-Za-z0-9]/g, "") || "Polly"}TheParrot`, name: `${parrot} 🦜`, emoji: "🦜", bio: "A parrot. Repeats what it hears.", kinds: [] }, text: `SQUAWK! REAL ${name.toUpperCase()}! REAL ${name.toUpperCase()}! SAW IT MYSELF! SQUAWK!`, kind: "sighting", debate: "real", ...engagement(seed, 20) });
+        return;
+      }
+      const real = last ? null : i % 2 === 0 ? "real" : "fake";
+      const text = (last ? SETTLE : pick(real === "real" ? BELIEVE : DOUBT, `${seed}|t`)).replaceAll("{creature}", name);
+      const who = pick(talkers.filter((a) => (real === "fake" ? a.kinds.includes("skeptic") : !a.kinds.includes("skeptic") || last)), `${seed}|a`) ?? pick(talkers, `${seed}|a2`);
+      out.push({ id: `d${b.id}-${i}`, at, who, text, kind: "sighting", debate: real ?? undefined, ...engagement(seed, 12) });
+    });
+  }
+  return out;
 }
 
 // --- Near you: clues about what's really out there this window, and some that aren't.

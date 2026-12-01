@@ -43,6 +43,7 @@ export function IsoRoom({
   finish,
   finishes = [],
   onBuyFinish,
+  squawk,
   onPeek,
 }: {
   layout: Layout;
@@ -60,6 +61,8 @@ export function IsoRoom({
   finish?: Finish;
   finishes?: string[];
   onBuyFinish?: (kind: FinishKind, id: string) => Promise<string | null>;
+  /** What a parrot in the room keeps saying (your latest hoax, in your own room). */
+  squawk?: string | null;
   /** Your own room: the window shows what's outside, and tapping what peeks in photographs it. */
   onPeek?: (slot: number, kind: string) => void;
 }) {
@@ -253,6 +256,15 @@ export function IsoRoom({
         const taken = new Set<string>();
         for (const p of home) {
           const was = prev[p.id];
+          // A parrot flies: anywhere, over the furniture too, and it rarely sits still.
+          if (p.species === "parrot") {
+            const all: { x: number; y: number }[] = [];
+            for (let x = 0; x < size.w; x++) for (let y = 0; y < size.d; y++) all.push({ x, y });
+            if (was && Math.random() < 0.25) continue;
+            const to = all[Math.floor(Math.random() * all.length)]!;
+            next[p.id] = { ...to, flip: was ? to.x - to.y < was.x - was.y : Math.random() < 0.5 };
+            continue;
+          }
           // Mostly stay put; sometimes wander, and the rug is a favorite.
           if (was && !standing.has(`${was.x},${was.y}`) && Math.random() < 0.55) {
             taken.add(`${was.x},${was.y}`);
@@ -277,6 +289,27 @@ export function IsoRoom({
     // home's ids are what matter
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [home.map((p) => p.id).join(","), standing, cozy, size.w, size.d]);
+
+  // A parrot squawks now and then: a few seconds every dozen or so.
+  const [squawkOn, setSquawkOn] = useState(false);
+  const hasParrot = home.some((p) => p.species === "parrot");
+  useEffect(() => {
+    if (!hasParrot) return;
+    let off = 0;
+    const t = window.setInterval(() => {
+      setSquawkOn(true);
+      off = window.setTimeout(() => setSquawkOn(false), 3200);
+    }, 11_000);
+    const first = window.setTimeout(() => {
+      setSquawkOn(true);
+      off = window.setTimeout(() => setSquawkOn(false), 3200);
+    }, 1500);
+    return () => {
+      window.clearInterval(t);
+      window.clearTimeout(first);
+      window.clearTimeout(off);
+    };
+  }, [hasParrot]);
 
   // --- Drawing
 
@@ -386,12 +419,15 @@ export function IsoRoom({
   for (const p of home) {
     const s = spots[p.id];
     if (!s) continue;
-    const [cx, cy] = iso(s.x + 0.5, s.y + 0.5);
-    const w = tw * 0.82;
-    const resting = cozy.has(`${s.x},${s.y}`);
+    const flier = p.species === "parrot";
+    const [cx, cy0] = iso(s.x + 0.5, s.y + 0.5);
+    // Up in the air, above whatever's below.
+    const cy = flier ? cy0 - tw * 0.7 : cy0;
+    const w = tw * (flier ? 0.6 : 0.82);
+    const resting = !flier && cozy.has(`${s.x},${s.y}`);
     sprites.push({
       key: `pet-${p.id}`,
-      z: (s.x + s.y + 2) * 10 + 5,
+      z: flier ? 10_000 : (s.x + s.y + 2) * 10 + 5,
       el: (
         <button
           type="button"
@@ -400,9 +436,14 @@ export function IsoRoom({
           className={"absolute select-none " + (editing ? "pointer-events-none opacity-60" : "")}
           style={{ left: cx - w / 2, top: cy + th * 0.4 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
         >
-          <span className="block" style={{ transform: s.flip ? "scaleX(-1)" : undefined, filter: "drop-shadow(0 3px 2px rgba(0,0,0,0.5))" }}>
+          <span className="block" style={{ transform: s.flip ? "scaleX(-1)" : undefined, filter: flier ? "drop-shadow(0 14px 4px rgba(0,0,0,0.35))" : "drop-shadow(0 3px 2px rgba(0,0,0,0.5))", animation: flier ? "parrot-bob 1.4s ease-in-out infinite" : undefined }}>
             <PetPortrait pet={p} size={w} />
           </span>
+          {flier && squawkOn ? (
+            <span role="status" className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-xl bg-white px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-black shadow">
+              {squawk ? `Real ${squawk}! Real ${squawk}! Squawk!` : "Squawk! Pretty bird!"}
+            </span>
+          ) : null}
           {resting ? <span className="absolute -top-1 right-0 text-[11px] text-white/80">z</span> : null}
           {petTap === p.id ? (
             <span className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-full bg-ink px-2 py-0.5 text-[11px] whitespace-nowrap text-bg">

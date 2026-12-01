@@ -399,7 +399,7 @@ export const FOOD_PERK: Record<string, string> = { FLOR: "flour", MEAT: "meat", 
 export const PET_PERK: Record<string, string[]> = {
   DOGS: ["hound"],
   CATS: ["cat"],
-  BIRD: ["raven", "owl", "bat"],
+  BIRD: ["raven", "owl", "bat", "parrot"],
   CRTR: ["ferret", "possum", "raccoon", "skunk", "tortoise"],
   FARM: ["goat", "pig"],
   JACK: ["jackalope"],
@@ -420,6 +420,6 @@ export function perkText(sym: string, tier: number): string | null {
   if (GEAR_SYMS.includes(sym)) return `${5 * t}% off gear and kit at the outfitters`;
   if (sym === "BAIT") return `Bait cooks ${5 * t}% faster`;
   if (FOOD_PERK[sym]) return `${5 * t}% chance of a second helping of ${FOOD_PERK[sym]} at pickups`;
-  if (PET_PERK[sym]) return `+${10 * t}% XP for your ${sym === "DOGS" ? "dog" : sym === "CATS" ? "cat" : sym === "BIRD" ? "raven, owl or bat" : sym === "FARM" ? "goat or pig" : sym === "JACK" ? "jackalope" : "critter"}`;
+  if (PET_PERK[sym]) return `+${10 * t}% XP for your ${sym === "DOGS" ? "dog" : sym === "CATS" ? "cat" : sym === "BIRD" ? "raven, owl, bat or parrot" : sym === "FARM" ? "goat or pig" : sym === "JACK" ? "jackalope" : "critter"}`;
   return null;
 }
