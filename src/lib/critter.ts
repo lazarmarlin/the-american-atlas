@@ -88,6 +88,8 @@ export const POSTS: Template[] = [
 /** Every post template and account: the built-in starters plus each batch in /critter (critter-content.ts). */
 const ALL_POSTS: Template[] = [...POSTS, ...CONTENT_POSTS];
 const ALL_ACCOUNTS: Account[] = [...ACCOUNTS, ...CONTENT_ACCOUNTS.filter((a) => !ACCOUNTS.some((b) => b.handle.toLowerCase() === a.handle.toLowerCase()))];
+/** An account by its handle (for posts and comments the AI writes: critter-ai.ts). */
+export const accountByHandle = (handle: string): Account | null => [...ALL_ACCOUNTS, ...ANALYSTS, CHIP].find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
 
 const PLACES = ["the old quarry", "the county fairgrounds", "the boat ramp", "Riverside Park", "the cemetery on Hill Road", "the fire tower trail", "the train trestle overlook", "the reservoir", "the picnic shelter", "the covered bridge", "the state park campground", "the rest stop on 41", "the marina", "the abandoned drive-in", "the cranberry bogs", "the ridge trail"];
 const TOWNS = ["Millbrook", "Cedar Falls", "Point Pleasant", "Harlan", "Fouke", "Willow Bend", "Bluff City", "Lake Ellis", "Granite Gap", "Two Rivers", "Hollow Creek", "Pine Ridge", "Shady Grove", "Fox Lake", "Clearwater", "Bear Run"];
