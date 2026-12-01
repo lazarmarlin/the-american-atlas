@@ -485,3 +485,62 @@ export function strayAt(placeId: string, win: number): { species: Species; breed
   if (h % 1000 >= STRAY_PER_MILLE) return null;
   return randomPet(STRAY_PETS, ((h >>> 10) % 1000) / 1000, ((h >>> 20) % 997) / 997);
 }
+
+// --- Walls and floors: any station look's floor or walls in your room, each with a tint.
+// Your own station looks' finishes are free; the rest are bought once (bag "finish:floor:cabin").
+
+export type FinishKind = "floor" | "wall";
+export const FINISHES: Record<FinishKind, { id: string; name: string; price: number }[]> = {
+  floor: [
+    { id: "tent", name: "Canvas groundsheet", price: 0 },
+    { id: "cabin", name: "Pine floorboards", price: 25 },
+    { id: "airstream", name: "Checkerboard linoleum", price: 30 },
+    { id: "lookout", name: "Weathered planks", price: 30 },
+    { id: "lighthouse", name: "Stone flags", price: 40 },
+  ],
+  wall: [
+    { id: "tent", name: "Tent canvas", price: 0 },
+    { id: "cabin", name: "Log walls", price: 25 },
+    { id: "airstream", name: "Riveted aluminum", price: 30 },
+    { id: "lookout", name: "Painted boards", price: 30 },
+    { id: "lighthouse", name: "Whitewashed brick", price: 40 },
+  ],
+};
+export const finishById = (kind: FinishKind, id: string) => FINISHES[kind].find((f) => f.id === id);
+/** Tints laid over a wall or floor (a soft color wash). */
+export const TINTS: { id: string; name: string; color: string }[] = [
+  { id: "none", name: "Natural", color: "transparent" },
+  { id: "rust", name: "Rust", color: "#b5482f" },
+  { id: "forest", name: "Forest", color: "#2f6b3e" },
+  { id: "lake", name: "Lake", color: "#2f5f8f" },
+  { id: "gold", name: "Gold", color: "#c99a2e" },
+  { id: "plum", name: "Plum", color: "#6b3a6b" },
+  { id: "teal", name: "Teal", color: "#2a7a76" },
+  { id: "rose", name: "Rose", color: "#b86a7a" },
+  { id: "slate", name: "Slate", color: "#4a5560" },
+  { id: "cream", name: "Cream", color: "#efe2c2" },
+];
+export type Finish = { floor: string; wall: string; floorTint: string; wallTint: string };
+/** The room's finish (saved with its layout), defaulting to the station look's own. */
+export function readFinish(raw: unknown, station: string): Finish {
+  const r = (typeof raw === "string" ? JSON.parse(raw) : raw) as { finish?: Partial<Finish> } | null;
+  const f = r?.finish ?? {};
+  const pick = (kind: FinishKind, id: unknown) => (typeof id === "string" && finishById(kind, id) ? id : finishById(kind, station) ? station : "tent");
+  const tint = (id: unknown) => (typeof id === "string" && TINTS.some((t) => t.id === id) ? id : "none");
+  return { floor: pick("floor", f.floor), wall: pick("wall", f.wall), floorTint: tint(f.floorTint), wallTint: tint(f.wallTint) };
+}
+
+// --- How much furniture a home holds (bought pieces; trophies and station pieces don't count).
+// More than that waits in a storage unit (Ridgeway Self-Storage), billed every two weeks.
+export const HOME_HOLDS: Record<string, number> = { tent: 8, cabin: 14, airstream: 12, lookout: 16, lighthouse: 22 };
+export const homeHolds = (station: string | null | undefined) => HOME_HOLDS[station ?? "tent"] ?? 8;
+/** Counts toward what a home holds. */
+export const takesRoom = (id: string) => Boolean(decorById.get(id)) && !decorById.get(id)!.how;
+export const STORAGE_DAYS = 14;
+/** Sold back: half what it cost. */
+export const resaleOf = (id: string) => Math.floor((decorById.get(id)?.price ?? 0) / 2);
+/**
+ * The storage unit's fee, per piece per two weeks. "Rates indexed to an undisclosed commodity."
+ * (It's the pet shop's price of a raccoon that day.)
+ */
+export const storageFeePer = (day: number) => Math.max(1, Math.round(petShopPrice("raccoon", null, day) / 20));

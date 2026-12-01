@@ -6,6 +6,7 @@
 import { IsoRoom } from "@/components/hunt-room";
 import { ChestSheet } from "@/components/hunt-chest";
 import type { HuntBag } from "@/lib/hunt";
+import type { Den } from "@/lib/pets";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackClose } from "@/lib/sheet-back";
@@ -16,7 +17,6 @@ import { PetAr } from "@/components/pet-ar";
 import { loadDen, useDen } from "@/lib/hunt-den";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { money, STATIONS } from "@/lib/photo-market";
-import type { Den } from "@/lib/pets";
 import {
   ACCESSORIES,
   COATS,
@@ -40,6 +40,8 @@ import {
   type Room,
   type Layout,
   type SetId,
+  takesRoom,
+  resaleOf,
   SETS,
   setsOut,
   petFurnitureOut,
@@ -275,9 +277,21 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
         <IsoRoom
           onPet={(p) => setPetOpen(p.id)}
           onChest={(id) => setChestOpen(id)}
+          finish={den.finish}
+          finishes={den.finishes}
+          onBuyFinish={async (kind, id) => {
+            try {
+              const { buyFinish } = await import("@/lib/pets");
+              useDen.getState().set(await buyFinish({ data: { kind, id } }));
+              void import("@/lib/hunt-wallet").then(({ loadWallet }) => loadWallet());
+              return null;
+            } catch (e) {
+              return e instanceof Error ? e.message : "Couldn't buy that.";
+            }
+          }}
           layout={den.layout}
           station={den.station}
-          owned={den.owned}
+          owned={den.owned.filter((id) => !den.unit.includes(id))}
           pets={pets}
           editable
           onSave={async (layout) => {
@@ -291,6 +305,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
           }}
         />
       ) : null}
+      {den ? <StorageCard den={den} setNote={setNote} /> : null}
       <FurnitureShop owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} />
       <TrophyCase owned={den?.owned ?? []} />
       {petOpen && den?.pets.find((p) => p.id === petOpen) ? (
@@ -385,7 +400,7 @@ function FurnitureShop({ owned, cash, sets, setNote }: { owned: string[]; cash: 
                   <button
                     type="button"
                     disabled={mine || cash < d.price}
-                    onClick={() => void act((b) => b.buyDecor({ data: { id: d.id } }), setNote, `${d.name}: it's in your station.`)}
+                    onClick={() => void act((b) => b.buyDecor({ data: { id: d.id } }), setNote, `${d.name}: it's yours. (If your home's full, it's at the storage unit.)`)}
                     className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint"
                   >
                     {mine ? "Owned" : money(d.price)}
@@ -437,5 +452,99 @@ function PetSheet({ note, onClose, children }: { note: string | null; onClose: (
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** How much your home holds, what's waiting at home, and Ridgeway Self-Storage. */
+function StorageCard({ den, setNote }: { den: Den; setNote: (s: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const placed = new Set([...den.layout.floor.map((f) => f.id), ...den.layout.wall.map((w) => w.id)]);
+  const spare = den.owned.filter((id) => takesRoom(id) && !den.unit.includes(id) && !placed.has(id));
+  const go = async (fn: (p: typeof import("@/lib/pets")) => Promise<Den>, done: string) => {
+    setBusy(true);
+    try {
+      useDen.getState().set(await fn(await import("@/lib/pets")));
+      void import("@/lib/hunt-wallet").then(({ loadWallet }) => loadWallet());
+      setNote(done);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const full = den.atHome >= den.holds;
+  const fee = den.bill.per * den.unit.length;
+  const row = (id: string, actions: React.ReactNode) => (
+    <li key={id} className="flex min-w-0 items-center gap-2 py-2">
+      <Glyph name={`decor-${id}`} emoji={decorById.get(id)?.emoji ?? "📦"} size={30} />
+      <span className="min-w-0 flex-1 truncate text-[14px]">{decorById.get(id)?.name}</span>
+      {actions}
+    </li>
+  );
+  const sell = (id: string) => (
+    <button type="button" disabled={busy} onClick={() => void go((p) => p.sellDecor({ data: { id } }), `Sold the ${decorById.get(id)?.name.toLowerCase()} for $${resaleOf(id)}.`)} className="h-8 shrink-0 rounded-full border border-line px-3 text-xs disabled:opacity-50">
+      Sell ${resaleOf(id)}
+    </button>
+  );
+  if (!spare.length && !den.unit.length && !full) return null;
+  return (
+    <div className="rounded-card border border-line bg-surface p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Storage</p>
+        <p className={"text-xs " + (full ? "text-accent" : "text-muted")}>
+          Home holds {den.atHome} of {den.holds}
+        </p>
+      </div>
+      {spare.length ? (
+        <>
+          <p className="mt-1 text-xs text-muted">At home, not out in the room:</p>
+          <ul className="divide-y divide-line">
+            {spare.map((id) =>
+              row(
+                id,
+                <>
+                  <button type="button" disabled={busy} onClick={() => void go((p) => p.toStorage({ data: { id } }), `The ${decorById.get(id)?.name.toLowerCase()} is at Ridgeway Self-Storage.`)} className="h-8 shrink-0 rounded-full border border-line px-3 text-xs disabled:opacity-50">
+                    To storage
+                  </button>
+                  {sell(id)}
+                </>,
+              ),
+            )}
+          </ul>
+        </>
+      ) : null}
+      {den.unit.length ? (
+        <div className="mt-3 rounded-lg bg-elevated p-2.5">
+          <p className="text-[14px] font-medium">Ridgeway Self-Storage</p>
+          <p className="text-xs text-muted">
+            ${den.bill.per} a piece every two weeks · ${fee} for {den.unit.length} · {den.bill.next ? `next bill ${new Date(den.bill.next).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}` : "billed in two weeks"}
+          </p>
+          <p className="text-[10px] text-faint italic">Rates indexed to an undisclosed commodity.</p>
+          {den.bill.overdue ? (
+            <div className="mt-2 rounded-md border border-[#9b2a1e] p-2 text-xs">
+              <b className="text-accent">Overdue.</b> Your unit's locked until the bill's paid.
+              <button type="button" disabled={busy} onClick={() => void go((p) => p.payStorage(), "Paid. Your unit's open again.")} className="mt-2 h-9 w-full rounded-full bg-accent text-sm font-medium text-accent-ink disabled:opacity-50">
+                Pay ${fee}
+              </button>
+            </div>
+          ) : null}
+          <ul className="mt-1 divide-y divide-line">
+            {den.unit.map((id) =>
+              row(
+                id,
+                <>
+                  <button type="button" disabled={busy || full || den.bill.overdue} onClick={() => void go((p) => p.fromStorage({ data: { id } }), `The ${decorById.get(id)?.name.toLowerCase()} is home.`)} className="h-8 shrink-0 rounded-full border border-line px-3 text-xs disabled:opacity-50">
+                    Bring home
+                  </button>
+                  {sell(id)}
+                </>,
+              ),
+            )}
+          </ul>
+        </div>
+      ) : full ? (
+        <p className="mt-2 text-xs text-muted">Your home's full. New furniture goes to a storage unit (a small fee every two weeks), or sell something back for half.</p>
+      ) : null}
+    </div>
   );
 }
