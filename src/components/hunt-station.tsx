@@ -4,6 +4,7 @@
  * see it in the app or in AR. Friends see your room and pet when they visit.
  */
 import { IsoRoom } from "@/components/hunt-room";
+import { ResearchTree } from "@/components/hunt-research";
 import { INGREDIENT_NAMES } from "@/lib/hunt-recipes";
 import type { Gift } from "@/lib/room-life";
 import { ChestSheet } from "@/components/hunt-chest";
@@ -417,6 +418,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       ) : null}
       {den ? <StorageCard den={den} setNote={setNote} /> : null}
       <FurnitureShop owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} />
+      <ResearchTree />
       <TrophyCase owned={den?.owned ?? []} feathers={den?.feathers ?? 0} peeked={den?.peeked?.length ?? 0} />
       {petOpen && den?.pets.find((p) => p.id === petOpen) ? (
         <PetSheet note={note} onClose={() => setPetOpen(null)}>

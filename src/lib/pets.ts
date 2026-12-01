@@ -6,6 +6,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { marketDay } from "@/lib/photo-market";
 import { FINISHES, finishById, readFinish, homeHolds, takesRoom, resaleOf, storageFeePer, STORAGE_DAYS, type Finish, autoPlace, DECOR, PET_FURNITURE_COMFORT, petFurnitureOut, setsOut, type SetId, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
 import { giftFor, GIFT_FED_MS, GIFT_KEEP_DAYS, peekAt, peekSlot, PEEK_PAY, PEEK_PAY_NEW, type Gift } from "@/lib/room-life";
+import { researchBoosts, type NodeId } from "@/lib/research";
 import { BOND_FEED, BOND_HUNT, BOND_PLAY, BOND_START, bondNow, moodOf, pairExtras, PLAY_MS, RARE_ODDS, VARIANTS, variantById } from "@/lib/station";
 import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, decorById, FED_MS, PETS, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
@@ -68,6 +69,9 @@ export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isomet
   bill: { per: number; next: number | null; overdue: boolean }; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number>;
   /** Your own den only: gifts your pets left that you haven't picked up, feathers in the jar, and the kinds you've seen at the window. */
   gifts?: { petId: string; pet: string; species: string; day: number; gift: Gift }[];
+  /** What you've learned (research.ts), and the kit that changes what some of it does. */
+  research: NodeId[];
+  researchKit: { tripod: boolean; nightWatch: boolean };
   feathers?: number;
   peeked?: string[] };
 
@@ -78,9 +82,11 @@ async function denFor(sql: Sql, userId: string): Promise<Den> {
     sql<{ room: unknown; cash: number; station: string | null }>`select room, cash, station from hunt_wallet where user_id = ${userId}`,
     sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%' or item like 'finish:%' or item like 'station:%') and n > 0`,
   ]);
-  const [unitRows, billRows] = await Promise.all([
+  const [unitRows, billRows, learned, tripod] = await Promise.all([
     sql<{ decor: string }>`select decor from hunt_storage where user_id = ${userId}`.catch(() => []),
     sql<{ next_due: unknown; overdue: boolean }>`select next_due, overdue from hunt_storage_bill where user_id = ${userId}`.catch(() => []),
+    sql<{ node: string }>`select node from hunt_research where user_id = ${userId}`.catch(() => []),
+    sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = 'kit:tripod' and n > 0`.catch(() => []),
   ]);
   const station = w[0]?.station ?? "tent";
   const unit = unitRows.map((r) => r.decor);
@@ -107,17 +113,26 @@ async function denFor(sql: Sql, userId: string): Promise<Den> {
     holds: homeHolds(station),
     atHome: owned.filter((id) => takesRoom(id) && !unit.includes(id)).length,
     bill: { per: storageFeePer(marketDay()), next: due ? new Date(due instanceof Date ? due : String(due)).getTime() : null, overdue: Boolean(billRows[0]?.overdue) },
+    research: learned.map((r) => r.node as NodeId),
+    researchKit: { tripod: Boolean(tripod[0]), nightWatch: setsOut(layout).includes("night") },
   };
 }
 
 /** The pet that came along, and how strong its boost is (0: hungry, or none). For the server's own checks. */
-export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; strength: number; extra: Partial<Record<Species, number>> }> {
+export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; strength: number; extra: Partial<Record<Species, number>>; research: Partial<Record<Species, number>> }> {
   const den = await denFor(sql, userId).catch(() => null);
   const pet = den?.pets.find((p) => p.active) ?? null;
   // Its own furniture in the room (a scratching post for a cat…) counts as a little more comfort.
   const comfort = pet && den ? den.comfort + (petFurnitureOut(den.layout, pet.species) ? PET_FURNITURE_COMFORT : 0) : 0;
   // Pairs at home add their knacks, whichever pet's along.
-  return { species: pet?.species ?? null, breed: pet?.breed ?? null, strength: pet ? petStrength(pet, comfort) : 0, extra: den ? pairExtras(den.pets) : {} };
+  return {
+    species: pet?.species ?? null,
+    breed: pet?.breed ?? null,
+    strength: pet ? petStrength(pet, comfort) : 0,
+    extra: den ? pairExtras(den.pets) : {},
+    // Research: the stronger of it and your pet, kind by kind (research.ts).
+    research: den ? researchBoosts(den.research, den.researchKit) : {},
+  };
 }
 
 /** The sets that are all out in your room (their bonuses are on). For the server's own checks. */

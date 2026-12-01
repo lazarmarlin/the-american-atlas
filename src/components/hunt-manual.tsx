@@ -485,6 +485,9 @@ const SECTIONS: Section[] = [
           ) : null)))}
         </ul>
         <p>
+          <b>Bureau research.</b> In the Station tab. Hunting earns research points: 3 for each new kind you catch, 5 for each case you close, 2 for each specimen jar, 1 for every two clear photos and 1 for each night recording that hears something. Spend them on three branches of four (Tracking, Photography, Field work), in order; the last of each needs level 8. Research doesn't just pile on top of what you have. A node that does what a pet does (tracks from farther, more jars, clearer night photos, faster bait, better prices) doesn't stack with your pets: you get whichever is stronger, so it's there for the hunts when you've brought the wrong pet. Two change with your kit: <i>Steady hands</i> gives you an extra shot instead if you own a tripod, and <i>Night watch</i> helps your night photos instead of your recordings when the Night Watch set is out in your room. <i>Haggling</i> (8% off at the outfitters) doesn't stack with other outfitter discounts: the best one applies. The three level-8 capstones (tracks 10% farther, 10% better clear-photo odds, posters paying 15% more) stack with everything.
+        </p>
+        <p>
           <b>Moods.</b> Every pet has a bond with you (it starts at 50 of 100). Play with it in the Station tab (once every 12 hours), feed it and take it hunting and the bond grows; leave a pet alone for more than two days and it slips a little each day. <b>Devoted</b> pets (75+) are 15% stronger and wear a heart in your room; <b>happy</b> ones are just themselves; <b>lonely</b> ones (under 40) are 15% weaker; and a <b>sulking</b> pet (under 15) is 40% weaker, brings no overnight gifts and breaks up its pair until you make it up to them. A pet you buy from a friend starts over with you at 50.
         </p>
         <p>
