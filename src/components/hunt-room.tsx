@@ -10,7 +10,7 @@ import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { PetPortrait } from "@/components/hunt-station";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
-import { comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -39,6 +39,9 @@ export function IsoRoom({
   onSave,
   onPet,
   onChest,
+  finish,
+  finishes = [],
+  onBuyFinish,
 }: {
   layout: Layout;
   station: string;
@@ -51,6 +54,10 @@ export function IsoRoom({
   onPet?: (pet: Pet) => void;
   /** Tapping a chest opens it (your own room). */
   onChest?: (id: string) => void;
+  /** Walls and floor (and tints); the finishes you can use ("floor:cabin"); buying one. */
+  finish?: Finish;
+  finishes?: string[];
+  onBuyFinish?: (kind: FinishKind, id: string) => Promise<string | null>;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -66,13 +73,21 @@ export function IsoRoom({
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Layout>(layout);
+  const baseFinish: Finish = finish ?? { floor: station, wall: station, floorTint: "none", wallTint: "none" };
+  const [draftFinish, setDraftFinish] = useState<Finish>(baseFinish);
+  const [finishTab, setFinishTab] = useState<FinishKind | null>(null);
   const [sel, setSel] = useState<Sel>(null);
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!editing) setDraft(layout);
   }, [layout, editing]);
+  const finishKey = JSON.stringify(baseFinish);
+  useEffect(() => {
+    if (!editing) setDraftFinish(JSON.parse(finishKey) as Finish);
+  }, [finishKey, editing]);
   const shown = editing ? draft : layout;
+  const shownFinish = editing ? draftFinish : baseFinish;
 
   // Geometry: tiles twice as wide as tall, the back corner at the top.
   const tw = Math.min(110, (width * 2) / (size.w + size.d));
@@ -103,7 +118,21 @@ export function IsoRoom({
       setNote("Something's in the way there.");
       return false;
     }
-    setDraft((d) => ({ ...d, floor: [...d.floor.filter((o) => o.id !== item.id), clamped] }));
+    setDraft((d) => {
+      const was = d.floor.find((o) => o.id === item.id);
+      let floor = [...d.floor.filter((o) => o.id !== item.id), clamped];
+      // Moving a table: what's on it comes along (where it still fits).
+      if (was && isSurface(item.id) && (was.x !== clamped.x || was.y !== clamped.y || was.rot !== clamped.rot)) {
+        const dx = clamped.x - was.x;
+        const dy = clamped.y - was.y;
+        for (const o of d.floor.filter((o) => surfaceUnder(d, o)?.id === item.id)) {
+          const moved = { ...o, x: o.x + dx, y: o.y + dy };
+          const next = { ...d, floor: floor.filter((x) => x.id !== o.id) };
+          if (fitsFloor(next, moved, size)) floor = [...next.floor, moved];
+        }
+      }
+      return { ...d, floor };
+    });
     setNote(null);
     return true;
   };
@@ -130,7 +159,7 @@ export function IsoRoom({
   const save = async () => {
     if (!onSave) return;
     setSaving(true);
-    const err = await onSave(draft);
+    const err = await onSave({ ...draft, finish: draftFinish } as Layout & { finish: Finish });
     setSaving(false);
     if (err) setNote(err);
     else {
@@ -166,7 +195,15 @@ export function IsoRoom({
     if (!item) return;
     const { sx, sy } = local(e);
     const f = footOf(item.id, item.rot);
-    const t = tileAt(sx, sy + (th * (f.w + f.d)) / 4);
+    let t = tileAt(sx, sy + (th * (f.w + f.d)) / 4);
+    // A small thing held up over a table: aim for the tabletop under your finger.
+    if (isSmall(item.id)) {
+      for (const o of draft.floor.filter((o) => isSurface(o.id) && o.id !== item.id)) {
+        const up = tileAt(sx, sy + SURFACE[o.id]! * tw + th / 2);
+        const of = footOf(o.id, o.rot);
+        if (up.x >= o.x && up.x < o.x + of.w && up.y >= o.y && up.y < o.y + of.d) t = up;
+      }
+    }
     const x = Math.max(0, Math.min(size.w - f.w, t.x - Math.floor((f.w - 1) / 2)));
     const y = Math.max(0, Math.min(size.d - f.d, t.y - Math.floor((f.d - 1) / 2)));
     if (x !== item.x || y !== item.y) d.moved = true;
@@ -239,8 +276,12 @@ export function IsoRoom({
 
   // --- Drawing
 
-  const floorTex = texture("floor", station);
-  const wallTex = texture("wall", station);
+  const floorTex = texture("floor", shownFinish.floor);
+  const wallTex = texture("wall", shownFinish.wall);
+  const floorTint = TINTS.find((t) => t.id === shownFinish.floorTint && t.id !== "none")?.color;
+  const wallTint = TINTS.find((t) => t.id === shownFinish.wallTint && t.id !== "none")?.color;
+  const floorLook = LOOKS[shownFinish.floor] ?? look;
+  const wallLook = LOOKS[shownFinish.wall] ?? look;
   const tiles: React.ReactElement[] = [];
   for (let x = 0; x < size.w; x++)
     for (let y = 0; y < size.d; y++) {
@@ -250,7 +291,7 @@ export function IsoRoom({
         <polygon
           key={`${x},${y}`}
           points={[iso(x, y), iso(x + 1, y), iso(x + 1, y + 1), iso(x, y + 1)].map(pt).join(" ")}
-          fill={ghostOn ? (ghost && fitsFloor(draft, ghost, size) ? "#4caf6e88" : "#e2553f88") : selOn ? "#e2b15a66" : floorTex ? "transparent" : look.floor[(x + y) % 2]}
+          fill={ghostOn ? (ghost && fitsFloor(draft, ghost, size) ? "#4caf6e88" : "#e2553f88") : selOn ? "#e2b15a66" : floorTex ? "transparent" : floorLook.floor[(x + y) % 2]}
           stroke={look.line}
           strokeWidth={editing ? 1 : 0.5}
           strokeOpacity={editing ? 0.7 : 0.35}
@@ -284,18 +325,26 @@ export function IsoRoom({
   };
 
   const sprites: { key: string; z: number; el: React.ReactElement }[] = [];
+  // While a table's dragged, what's on it rides along.
+  const riding = ghost && isSurface(ghost.id) ? shown.floor.find((o) => o.id === ghost.id) : null;
   for (const f of shown.floor) {
     const fp = footOf(f.id, f.rot);
     if (fp.flat) continue;
-    const at = ghost?.id === f.id ? ghost : f;
-    const [cx, cy] = iso(at.x + fp.w / 2, at.y + fp.d / 2);
+    const onIt = riding && surfaceUnder(shown, f)?.id === riding.id;
+    const at = ghost?.id === f.id ? ghost : onIt ? { ...f, x: f.x + ghost!.x - riding!.x, y: f.y + ghost!.y - riding!.y } : f;
+    // On a table: drawn up at its top, in front of it.
+    const table = surfaceUnder(ghost?.id === f.id ? { ...shown, floor: shown.floor.filter((o) => o.id !== f.id) } : shown, at);
+    const tableAt = table && riding?.id === table.id ? ghost! : table;
+    const lift = table ? SURFACE[table.id]! * tw : 0;
+    const [cx, cy0] = iso(at.x + fp.w / 2, at.y + fp.d / 2);
+    const cy = cy0 - lift;
     const w = ((fp.w + fp.d) / 2) * tw * 0.95 * scaleOf(f.id);
     const art = artOf(f.id);
     const d = decorById.get(f.id)!;
     const chosen = sel?.id === f.id;
     sprites.push({
       key: f.id,
-      z: (at.x + fp.w + at.y + fp.d) * 10,
+      z: Math.max((at.x + fp.w + at.y + fp.d) * 10, tableAt ? (tableAt.x + footOf(tableAt.id, tableAt.rot).w + tableAt.y + footOf(tableAt.id, tableAt.rot).d) * 10 + 1 : 0),
       el: (
         <button
           type="button"
@@ -349,7 +398,7 @@ export function IsoRoom({
 
   const comfort = layoutComfort(shown);
   return (
-    <div className="rounded-card border border-line bg-surface p-3">
+    <div className="min-w-0 rounded-card border border-line bg-surface p-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">The room</p>
         <p className="text-xs text-muted">
@@ -361,24 +410,26 @@ export function IsoRoom({
           <defs>
             {/* Textures laid on the slant: one floor texture per 2×2 tiles, one wall texture per tile across. */}
             {floorTex ? (
-              <pattern id={`floor-${station}`} patternUnits="userSpaceOnUse" width={2} height={2} patternTransform={`matrix(${tw / 2} ${th / 2} ${-tw / 2} ${th / 2} ${corner[0]} ${corner[1]})`}>
+              <pattern id={`floor-${shownFinish.floor}`} patternUnits="userSpaceOnUse" width={2} height={2} patternTransform={`matrix(${tw / 2} ${th / 2} ${-tw / 2} ${th / 2} ${corner[0]} ${corner[1]})`}>
                 <image href={floorTex} width={2} height={2} preserveAspectRatio="none" />
               </pattern>
             ) : null}
             {wallTex ? (
               <>
-                <pattern id={`wallr-${station}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                <pattern id={`wallr-${shownFinish.wall}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
                   <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
                 </pattern>
-                <pattern id={`walll-${station}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${-tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                <pattern id={`walll-${shownFinish.wall}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${-tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
                   <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
                 </pattern>
               </>
             ) : null}
           </defs>
           {/* The back walls */}
-          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#walll-${station})` : look.wallL} />
-          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wallr-${station})` : look.wallR} />
+          <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#walll-${shownFinish.wall})` : wallLook.wallL} />
+          <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill={wallTex ? `url(#wallr-${shownFinish.wall})` : wallLook.wallR} />
+          {/* A tint: a color wash over the walls */}
+          {wallTint ? <polygon points={[left, corner, right, up(right, wallH), up(corner, wallH), up(left, wallH)].map(pt).join(" ")} fill={wallTint} opacity="0.55" style={{ mixBlendMode: "color" }} /> : null}
           {/* Lamplight: the left wall in a little shadow, the room a touch dimmer than the page's art. */}
           {wallTex ? <polygon points={[corner, left, up(left, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.38" /> : null}
           {wallTex ? <polygon points={[corner, right, up(right, wallH), up(corner, wallH)].map(pt).join(" ")} fill="#1a120a" opacity="0.2" /> : null}
@@ -411,10 +462,11 @@ export function IsoRoom({
           {/* The floor, then rugs on it */}
           {floorTex ? (
             <>
-              <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${station})`} />
+              <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={`url(#floor-${shownFinish.floor})`} />
               <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill="#1a120a" opacity="0.28" />
             </>
           ) : null}
+          {floorTint ? <polygon points={[corner, right, iso(size.w, size.d), left].map(pt).join(" ")} fill={floorTint} opacity="0.5" style={{ mixBlendMode: "color", pointerEvents: "none" }} /> : null}
           {tiles}
           {shown.floor
             .filter((f) => footOf(f.id, f.rot).flat)
@@ -467,7 +519,7 @@ export function IsoRoom({
         </button>
       ) : null}
       {editing ? (
-        <div className="mt-2 grid gap-2">
+        <div className="mt-2 grid min-w-0 grid-cols-1 gap-2">
           <p className="text-xs text-muted">{sel ? (selIsWall ? "Tap a glowing spot on a wall to hang it." : "Drag it, or tap a tile to move it there.") : "Tap a piece to move it. Things in storage are below."}</p>
           {sel ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -482,6 +534,59 @@ export function IsoRoom({
                   Put away
                 </button>
               ) : null}
+            </div>
+          ) : null}
+          <div className="flex gap-1.5">
+            {(["floor", "wall"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={finishTab === k} onClick={() => setFinishTab(finishTab === k ? null : k)} className={"h-8 flex-1 rounded-full border text-[13px] " + (finishTab === k ? "border-ink bg-elevated font-medium" : "border-line text-muted")}>
+                {k === "floor" ? "Floor" : "Walls"}
+              </button>
+            ))}
+          </div>
+          {finishTab ? (
+            <div className="min-w-0 rounded-lg border border-line p-2">
+              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+                {FINISHES[finishTab].map((f) => {
+                  const have = finishes.includes(`${finishTab}:${f.id}`);
+                  const on = (finishTab === "floor" ? draftFinish.floor : draftFinish.wall) === f.id;
+                  const tex = texture(finishTab, f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={async () => {
+                        if (!have) {
+                          const err = (await onBuyFinish?.(finishTab, f.id)) ?? "Can't buy that here.";
+                          if (err) return setNote(err);
+                        }
+                        setDraftFinish((d) => ({ ...d, [finishTab]: f.id }));
+                      }}
+                      className={"flex w-20 shrink-0 flex-col items-center gap-1 rounded-lg border p-1 text-[11px] leading-tight " + (on ? "border-[#e2b15a]" : "border-line")}
+                    >
+                      {tex ? <img src={tex} alt="" className="block size-12 rounded object-cover" /> : <span className="block size-12 rounded" style={{ background: (LOOKS[f.id] ?? look).floor[0] }} />}
+                      <span>{f.name}</span>
+                      <span className="text-muted">{have ? (on ? "On" : "Yours") : `$${f.price}`}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-[11px] text-faint">Tint</p>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {TINTS.map((t) => {
+                  const on = (finishTab === "floor" ? draftFinish.floorTint : draftFinish.wallTint) === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      aria-label={`${t.name} tint`}
+                      aria-pressed={on}
+                      onClick={() => setDraftFinish((d) => ({ ...d, [finishTab === "floor" ? "floorTint" : "wallTint"]: t.id }))}
+                      className={"size-8 rounded-full border-2 " + (on ? "border-[#e2b15a]" : "border-line")}
+                      style={{ background: t.id === "none" ? "repeating-linear-gradient(45deg,#888 0 3px,transparent 3px 6px)" : t.color }}
+                    />
+                  );
+                })}
+              </div>
             </div>
           ) : null}
           {stored.length ? (
@@ -522,6 +627,8 @@ export function IsoRoom({
                 setSel(null);
                 setNote(null);
                 setDraft(layout);
+                setDraftFinish(baseFinish);
+                setFinishTab(null);
               }} className="flex h-10 items-center gap-1 rounded-lg border border-line px-3 text-sm">
               <Undo2 className="size-4" aria-hidden /> Cancel
             </button>

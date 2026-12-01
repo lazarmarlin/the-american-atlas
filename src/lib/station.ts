@@ -157,12 +157,34 @@ export function footOf(id: string, rot: 0 | 1 = 0) {
 }
 export const onWall = (id: string) => decorById.get(id)?.slot === "wall";
 
+/**
+ * Tables and other tops small things can sit on, and how high the top is (in tile widths, for
+ * drawing). Small things (a lamp, a typewriter…) go on them, one to a tile.
+ */
+export const SURFACE: Record<string, number> = { desk: 0.5, dinette: 0.45, icebox: 0.85, bookshelf: 1.15, fireplace: 1.0 };
+export const isSmall = (id: string) => decorById.get(id)?.slot === "desk";
+export const isSurface = (id: string) => id in SURFACE;
+
 function overlaps(a: FloorItem, b: FloorItem) {
   const fa = footOf(a.id, a.rot);
   const fb = footOf(b.id, b.rot);
   // A rug lies under things: only two flat things (or two standing things) can't share a tile.
   if (fa.flat !== fb.flat) return false;
+  // A small thing can sit on a table (but not on another small thing).
+  if ((isSmall(a.id) && isSurface(b.id)) || (isSmall(b.id) && isSurface(a.id))) return false;
   return a.x < b.x + fb.w && b.x < a.x + fa.w && a.y < b.y + fb.d && b.y < a.y + fa.d;
+}
+
+/** The table a small thing is sitting on (its tile is under the table's top), or null. */
+export function surfaceUnder(layout: Layout, item: FloorItem): FloorItem | null {
+  if (!isSmall(item.id)) return null;
+  return (
+    layout.floor.find((o) => {
+      if (!isSurface(o.id)) return false;
+      const f = footOf(o.id, o.rot);
+      return item.x >= o.x && item.x < o.x + f.w && item.y >= o.y && item.y < o.y + f.d;
+    }) ?? null
+  );
 }
 
 /** Whether a floor thing fits here, among the others (not counting itself). */
@@ -187,6 +209,17 @@ export function autoPlace(layout: Layout, id: string, size: { w: number; d: numb
         if (fitsWall(rest, item, size)) return { ...rest, wall: [...rest.wall, item] };
       }
     return layout;
+  }
+  // A small thing: on a table if there's room on one.
+  if (isSmall(id)) {
+    for (const t of rest.floor.filter((o) => isSurface(o.id))) {
+      const f = footOf(t.id, t.rot);
+      for (let i = 0; i < f.w; i++)
+        for (let j = 0; j < f.d; j++) {
+          const item = { id, x: t.x + i, y: t.y + j, rot: 0 as const };
+          if (fitsFloor(rest, item, size)) return { ...rest, floor: [...rest.floor, item] };
+        }
+    }
   }
   // Spread out: first a spot with a free tile all around it (rugs toward the middle, the rest
   // against the back walls), then anywhere it fits.
@@ -485,3 +518,82 @@ export function strayAt(placeId: string, win: number): { species: Species; breed
   if (h % 1000 >= STRAY_PER_MILLE) return null;
   return randomPet(STRAY_PETS, ((h >>> 10) % 1000) / 1000, ((h >>> 20) % 997) / 997);
 }
+
+// --- Walls and floors: any station look's floor or walls in your room, each with a tint.
+// Your own station looks' finishes are free; the rest are bought once (bag "finish:floor:cabin").
+
+export type FinishKind = "floor" | "wall";
+export const FINISHES: Record<FinishKind, { id: string; name: string; price: number }[]> = {
+  floor: [
+    { id: "tent", name: "Canvas groundsheet", price: 0 },
+    { id: "cabin", name: "Pine floorboards", price: 25 },
+    { id: "airstream", name: "Checkerboard linoleum", price: 30 },
+    { id: "lookout", name: "Weathered planks", price: 30 },
+    { id: "lighthouse", name: "Stone flags", price: 40 },
+    { id: "parquet", name: "Herringbone parquet", price: 35 },
+    { id: "braided", name: "Braided rag rug", price: 30 },
+    { id: "tile", name: "Hexagon tile", price: 35 },
+    { id: "barnwood", name: "Red barn boards", price: 30 },
+    { id: "flagstone", name: "Mossy flagstones", price: 40 },
+    { id: "carpet", name: "Shag carpet", price: 25 },
+    { id: "cork", name: "Cork tiles", price: 25 },
+    { id: "moss", name: "Forest moss", price: 45 },
+    { id: "hide", name: "Patchwork hides", price: 45 },
+    { id: "star", name: "Starry night", price: 50 },
+  ],
+  wall: [
+    { id: "tent", name: "Tent canvas", price: 0 },
+    { id: "cabin", name: "Log walls", price: 25 },
+    { id: "airstream", name: "Riveted aluminum", price: 30 },
+    { id: "lookout", name: "Painted boards", price: 30 },
+    { id: "lighthouse", name: "Whitewashed brick", price: 40 },
+    { id: "wallpaper", name: "Damask wallpaper", price: 35 },
+    { id: "pine", name: "Knotty pine", price: 30 },
+    { id: "shiplap", name: "White shiplap", price: 30 },
+    { id: "stone", name: "Fieldstone", price: 40 },
+    { id: "corkboard", name: "Evidence corkboard", price: 40 },
+    { id: "wood-panel", name: "Wood paneling", price: 25 },
+    { id: "map", name: "Map wallpaper", price: 40 },
+    { id: "birch", name: "Birch bark", price: 35 },
+    { id: "forest", name: "Forest mural", price: 50 },
+    { id: "tin", name: "Pressed tin", price: 45 },
+  ],
+};
+export const finishById = (kind: FinishKind, id: string) => FINISHES[kind].find((f) => f.id === id);
+/** Tints laid over a wall or floor (a soft color wash). */
+export const TINTS: { id: string; name: string; color: string }[] = [
+  { id: "none", name: "Natural", color: "transparent" },
+  { id: "rust", name: "Rust", color: "#b5482f" },
+  { id: "forest", name: "Forest", color: "#2f6b3e" },
+  { id: "lake", name: "Lake", color: "#2f5f8f" },
+  { id: "gold", name: "Gold", color: "#c99a2e" },
+  { id: "plum", name: "Plum", color: "#6b3a6b" },
+  { id: "teal", name: "Teal", color: "#2a7a76" },
+  { id: "rose", name: "Rose", color: "#b86a7a" },
+  { id: "slate", name: "Slate", color: "#4a5560" },
+  { id: "cream", name: "Cream", color: "#efe2c2" },
+];
+export type Finish = { floor: string; wall: string; floorTint: string; wallTint: string };
+/** The room's finish (saved with its layout), defaulting to the station look's own. */
+export function readFinish(raw: unknown, station: string): Finish {
+  const r = (typeof raw === "string" ? JSON.parse(raw) : raw) as { finish?: Partial<Finish> } | null;
+  const f = r?.finish ?? {};
+  const pick = (kind: FinishKind, id: unknown) => (typeof id === "string" && finishById(kind, id) ? id : finishById(kind, station) ? station : "tent");
+  const tint = (id: unknown) => (typeof id === "string" && TINTS.some((t) => t.id === id) ? id : "none");
+  return { floor: pick("floor", f.floor), wall: pick("wall", f.wall), floorTint: tint(f.floorTint), wallTint: tint(f.wallTint) };
+}
+
+// --- How much furniture a home holds (bought pieces; trophies and station pieces don't count).
+// More than that waits in a storage unit (Ridgeway Self-Storage), billed every two weeks.
+export const HOME_HOLDS: Record<string, number> = { tent: 8, cabin: 14, airstream: 12, lookout: 16, lighthouse: 22 };
+export const homeHolds = (station: string | null | undefined) => HOME_HOLDS[station ?? "tent"] ?? 8;
+/** Counts toward what a home holds. */
+export const takesRoom = (id: string) => Boolean(decorById.get(id)) && !decorById.get(id)!.how;
+export const STORAGE_DAYS = 14;
+/** Sold back: half what it cost. */
+export const resaleOf = (id: string) => Math.floor((decorById.get(id)?.price ?? 0) / 2);
+/**
+ * The storage unit's fee, per piece per two weeks. "Rates indexed to an undisclosed commodity."
+ * (It's the pet shop's price of a raccoon that day.)
+ */
+export const storageFeePer = (day: number) => Math.max(1, Math.round(petShopPrice("raccoon", null, day) / 20));

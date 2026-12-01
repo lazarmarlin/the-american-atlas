@@ -3,7 +3,8 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { autoPlace, DECOR, PET_FURNITURE_COMFORT, petFurnitureOut, setsOut, type SetId, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
+import { marketDay } from "@/lib/photo-market";
+import { FINISHES, finishById, readFinish, homeHolds, takesRoom, resaleOf, storageFeePer, STORAGE_DAYS, type Finish, autoPlace, DECOR, PET_FURNITURE_COMFORT, petFurnitureOut, setsOut, type SetId, layoutComfort, layoutToRoom, placedIds, readLayout, roomSize, type Layout } from "@/lib/station";
 import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, randomPet, DELIVERY_CHANCE, DELIVERY_PETS, DELIVERY_NAMES, deliveryHow, deliverySystem, strayAt, decorById, FED_MS, PETS, SLOTS, TREAT_PRICE, petStrength, type DecorSlot, type Pet, type Room, type Species } from "@/lib/station";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -29,26 +30,53 @@ async function ensureWallet(sql: Sql, userId: string) {
 type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean; xp: number; listed: boolean };
 const toPet = (r: PetRow): Pet => ({ id: r.id, species: r.species as Species, breed: breedOf(r.species as Species, r.breed)?.id ?? null, name: r.name, coat: r.coat, accessory: r.accessory, fedAt: ms(r.fed_at), active: Boolean(r.active), xp: Number(r.xp ?? 0), listed: Boolean(r.listed) });
 
-export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isometric room), and the station look that sets its size. */ layout: Layout; station: string; comfort: number; owned: string[]; cash: number; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number> };
+export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isometric room), and the station look that sets its size. */ layout: Layout; station: string; comfort: number; owned: string[]; cash: number;
+  /** Walls and floor (and their tints), and the finishes you can use. */
+  finish: Finish;
+  finishes: string[];
+  /** Furniture at the storage unit (not usable at home), how much home holds and how much is there. */
+  unit: string[];
+  holds: number;
+  atHome: number;
+  /** The storage unit's bill: per piece, when it's next due, and whether it's overdue. */
+  bill: { per: number; next: number | null; overdue: boolean }; /** Coats and accessories you own, and how many ("petcoat:gold": 1…). */ styles: Record<string, number> };
 
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
   const [pets, w, bag] = await Promise.all([
     sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed from hunt_pets where user_id = ${userId} order by adopted_at`,
     sql<{ room: unknown; cash: number; station: string | null }>`select room, cash, station from hunt_wallet where user_id = ${userId}`,
-    sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%') and n > 0`,
+    sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%' or item like 'finish:%' or item like 'station:%') and n > 0`,
+  ]);
+  const [unitRows, billRows] = await Promise.all([
+    sql<{ decor: string }>`select decor from hunt_storage where user_id = ${userId}`.catch(() => []),
+    sql<{ next_due: unknown; overdue: boolean }>`select next_due, overdue from hunt_storage_bill where user_id = ${userId}`.catch(() => []),
   ]);
   const station = w[0]?.station ?? "tent";
-  const layout = readLayout(w[0]?.room ?? null, station);
+  const unit = unitRows.map((r) => r.decor);
+  const raw = w[0]?.room ?? null;
+  const layout0 = readLayout(raw, station);
+  // What's at the storage unit isn't in the room.
+  const layout = { floor: layout0.floor.filter((f) => !unit.includes(f.id)), wall: layout0.wall.filter((x) => !unit.includes(x.id)) };
+  const owned = bag.filter((b) => b.item.startsWith("decor:")).map((b) => b.item.slice(6));
+  const looks = ["tent", ...bag.filter((b) => b.item.startsWith("station:")).map((b) => b.item.slice(8))];
+  const finishes = (["floor", "wall"] as const).flatMap((k) => FINISHES[k].filter((f) => !f.price || looks.includes(f.id) || bag.some((b) => b.item === `finish:${k}:${f.id}`)).map((f) => `${k}:${f.id}`));
+  const due = billRows[0]?.next_due;
   return {
     pets: pets.map(toPet),
     room: layoutToRoom(layout),
     layout,
     station,
     comfort: layoutComfort(layout),
-    owned: bag.filter((b) => b.item.startsWith("decor:")).map((b) => b.item.slice(6)),
-    styles: Object.fromEntries(bag.filter((b) => !b.item.startsWith("decor:")).map((b) => [b.item, Number(b.n)])),
+    owned,
+    styles: Object.fromEntries(bag.filter((b) => b.item.startsWith("petcoat:") || b.item.startsWith("petacc:")).map((b) => [b.item, Number(b.n)])),
     cash: Number(w[0]?.cash ?? 0),
+    finish: readFinish(raw, station),
+    finishes,
+    unit,
+    holds: homeHolds(station),
+    atHome: owned.filter((id) => takesRoom(id) && !unit.includes(id)).length,
+    bill: { per: storageFeePer(marketDay()), next: due ? new Date(due instanceof Date ? due : String(due)).getTime() : null, overdue: Boolean(billRows[0]?.overdue) },
   };
 }
 
@@ -113,6 +141,7 @@ export const myDen = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sql = await openSql();
     await grantEarned(sql, context.userId).catch(() => {});
+    await settleStorage(sql, context.userId).catch(() => {});
     return denFor(sql, context.userId);
   });
 
@@ -244,8 +273,11 @@ export const buyDecor = createServerFn({ method: "POST" })
     if (den.owned.includes(id)) throw new Error("You have one already.");
     await pay(sql, context.userId, decorById.get(id)!.price, "decor", id);
     await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
-    // Into the first spot it fits (else it waits in storage).
-    await saveLayout(sql, context.userId, autoPlace(den.layout, id, roomSize(den.station)));
+    // Home's full: it goes to the storage unit. Else into the first spot it fits.
+    if (takesRoom(id) && den.atHome >= den.holds) {
+      await sql`insert into hunt_storage (user_id, decor) values (${context.userId}, ${id}) on conflict do nothing`;
+      await startBill(sql, context.userId);
+    } else await saveLayout(sql, context.userId, autoPlace(den.layout, id, roomSize(den.station)));
     return denFor(sql, context.userId);
   });
 
@@ -274,8 +306,13 @@ export const placeDecor = createServerFn({ method: "POST" })
     return denFor(sql, context.userId);
   });
 
-async function saveLayout(sql: Sql, userId: string, layout: Layout) {
-  await sql`update hunt_wallet set room = ${JSON.stringify({ v: 2, ...layout })}::jsonb where user_id = ${userId}`;
+async function saveLayout(sql: Sql, userId: string, layout: Layout, finish?: Finish) {
+  // Keep the walls and floor unless new ones come with it.
+  await sql`
+    update hunt_wallet set room = ${JSON.stringify({ v: 2, ...layout, ...(finish ? { finish } : {}) })}::jsonb
+      || case when ${!finish} and room is not null and room ? 'finish' then jsonb_build_object('finish', room->'finish') else '{}'::jsonb end
+    where user_id = ${userId}
+  `;
 }
 
 /** Save the room as you've arranged it: everything placed must be yours and fit. */
@@ -285,16 +322,166 @@ export const arrangeRoom = createServerFn({ method: "POST" })
     const row = (input ?? {}) as Record<string, unknown>;
     const floor = Array.isArray(row.floor) ? row.floor.slice(0, 40) : [];
     const wall = Array.isArray(row.wall) ? row.wall.slice(0, 40) : [];
-    return { floor, wall };
+    return { floor, wall, finish: row.finish && typeof row.finish === "object" ? row.finish : null };
   })
   .handler(async ({ context, data }): Promise<Den> => {
     const sql = await openSql();
     const den = await denFor(sql, context.userId);
     const layout = readLayout({ v: 2, floor: data.floor, wall: data.wall }, den.station);
     if (layout.floor.length !== data.floor.length || layout.wall.length !== data.wall.length) throw new Error("Something's in the way, or off the edge of the room. Move it and try again.");
-    const notMine = placedIds(layout).find((id) => !den.owned.includes(id));
-    if (notMine) throw new Error(`You don't own the ${decorById.get(notMine)?.name.toLowerCase() ?? "thing"} yet.`);
-    await saveLayout(sql, context.userId, layout);
+    const notMine = placedIds(layout).find((id) => !den.owned.includes(id) || den.unit.includes(id));
+    if (notMine) throw new Error(den.owned.includes(notMine) ? `The ${decorById.get(notMine)?.name.toLowerCase()} is at the storage unit. Bring it home first.` : `You don't own the ${decorById.get(notMine)?.name.toLowerCase() ?? "thing"} yet.`);
+    let finish: Finish | undefined;
+    if (data.finish) {
+      finish = readFinish({ finish: data.finish }, den.station);
+      if (!den.finishes.includes(`floor:${finish.floor}`) || !den.finishes.includes(`wall:${finish.wall}`)) throw new Error("Buy that floor or wall first.");
+    }
+    await saveLayout(sql, context.userId, layout, finish);
+    return denFor(sql, context.userId);
+  });
+
+/** Buy a floor or wall finish (once). */
+export const buyFinish = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const kind = row.kind === "wall" ? "wall" : "floor";
+    const f = finishById(kind, String(row.id ?? ""));
+    if (!f || !f.price) throw new Error("They don't sell that.");
+    return { kind, id: f.id, price: f.price } as const;
+  })
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const item = `finish:${data.kind}:${data.id}`;
+    const rows = await sql<{ cash: number }>`
+      with paid as (
+        update hunt_wallet set cash = cash - ${data.price}
+        where user_id = ${context.userId} and cash >= ${data.price}
+          and not exists (select 1 from cryptid_bag where user_id = ${context.userId} and item = ${item} and n > 0)
+        returning cash
+      ), got as (
+        insert into cryptid_bag (user_id, item, n) select ${context.userId}, ${item}, 1 from paid on conflict (user_id, item) do update set n = 1
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${context.userId}, ${-data.price}, 'finish', ${item} from paid
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error(`Not enough Bounty Bucks ($${data.price}), or it's yours already.`);
+    return denFor(sql, context.userId);
+  });
+
+// --- Ridgeway Self-Storage: furniture your home can't hold.
+
+async function startBill(sql: Sql, userId: string) {
+  await sql`insert into hunt_storage_bill (user_id, next_due) values (${userId}, now() + make_interval(days => ${STORAGE_DAYS})) on conflict (user_id) do nothing`;
+}
+
+/** Bill the storage unit if it's due (lazily, when you look at your station). */
+async function settleStorage(sql: Sql, userId: string) {
+  const [unit, bill] = await Promise.all([
+    sql<{ n: number }>`select count(*)::int as n from hunt_storage where user_id = ${userId}`,
+    sql<{ next_due: unknown; overdue: boolean }>`select next_due, overdue from hunt_storage_bill where user_id = ${userId}`,
+  ]);
+  const pieces = Number(unit[0]?.n ?? 0);
+  if (!pieces) {
+    await sql`delete from hunt_storage_bill where user_id = ${userId}`;
+    return;
+  }
+  if (!bill[0]) return startBill(sql, userId);
+  const due = new Date(bill[0].next_due instanceof Date ? bill[0].next_due : String(bill[0].next_due)).getTime();
+  if (bill[0].overdue || due > Date.now()) return;
+  await chargeStorage(sql, userId, pieces);
+}
+
+async function chargeStorage(sql: Sql, userId: string, pieces: number): Promise<boolean> {
+  const fee = storageFeePer(marketDay()) * pieces;
+  const rows = await sql<{ cash: number }>`
+    with paid as (
+      update hunt_wallet set cash = cash - ${fee} where user_id = ${userId} and cash >= ${fee} returning cash
+    ), led as (
+      insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${userId}, ${-fee}, 'storage-fee', ${`${pieces} pieces`} from paid
+    ), billed as (
+      update hunt_storage_bill set next_due = now() + make_interval(days => ${STORAGE_DAYS}), overdue = false where user_id = ${userId} and exists (select 1 from paid) returning user_id
+    )
+    select cash from paid
+  `;
+  if (!rows[0]) await sql`update hunt_storage_bill set overdue = true where user_id = ${userId}`;
+  return Boolean(rows[0]);
+}
+
+const readDecor = (input: unknown) => {
+  const id = String((input as { id?: unknown })?.id ?? "");
+  if (!decorById.has(id)) throw new Error("Unknown furniture");
+  return { id };
+};
+
+/** Send a piece to the storage unit (frees room at home; billed every two weeks). */
+export const toStorage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(readDecor)
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    if (!den.owned.includes(data.id) || !takesRoom(data.id)) throw new Error("That one stays home.");
+    await saveLayout(sql, context.userId, { floor: den.layout.floor.filter((f) => f.id !== data.id), wall: den.layout.wall.filter((w) => w.id !== data.id) });
+    await sql`insert into hunt_storage (user_id, decor) values (${context.userId}, ${data.id}) on conflict do nothing`;
+    await startBill(sql, context.userId);
+    return denFor(sql, context.userId);
+  });
+
+/** Bring a piece home from the storage unit (if home has room, and the bill's paid). */
+export const fromStorage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(readDecor)
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    if (!den.unit.includes(data.id)) throw new Error("That's not at the storage unit.");
+    if (den.bill.overdue) throw new Error("Ridgeway Self-Storage has locked your unit until the bill's paid.");
+    if (den.atHome >= den.holds) throw new Error(`Your ${den.station} holds ${den.holds} pieces and it's full. Sell or store something first.`);
+    await sql`delete from hunt_storage where user_id = ${context.userId} and decor = ${data.id}`;
+    const next = await denFor(sql, context.userId);
+    await saveLayout(sql, context.userId, autoPlace(next.layout, data.id, roomSize(next.station)));
+    await settleStorage(sql, context.userId);
+    return denFor(sql, context.userId);
+  });
+
+/** Pay an overdue storage bill (unlocks the unit). */
+export const payStorage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    if (!den.unit.length || !den.bill.overdue) throw new Error("Nothing's owed.");
+    if (!(await chargeStorage(sql, context.userId, den.unit.length))) throw new Error(`Not enough Bounty Bucks: the bill is $${den.bill.per * den.unit.length}.`);
+    return denFor(sql, context.userId);
+  });
+
+/** Sell a piece of furniture back for half what it cost (from home or the storage unit). */
+export const sellDecor = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(readDecor)
+  .handler(async ({ context, data }): Promise<Den> => {
+    const sql = await openSql();
+    const den = await denFor(sql, context.userId);
+    if (!den.owned.includes(data.id)) throw new Error("You don't own that.");
+    if (!takesRoom(data.id)) throw new Error("Trophies and keepsakes aren't for sale.");
+    if (den.unit.includes(data.id) && den.bill.overdue) throw new Error("Ridgeway Self-Storage has locked your unit until the bill's paid.");
+    const back = resaleOf(data.id);
+    const rows = await sql<{ n: number }>`
+      with gone as (
+        delete from cryptid_bag where user_id = ${context.userId} and item = ${`decor:${data.id}`} returning n
+      ), paid as (
+        update hunt_wallet set cash = cash + ${back} where user_id = ${context.userId} and exists (select 1 from gone) returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${context.userId}, ${back}, 'decor-sell', ${data.id} from gone
+      )
+      select n from gone
+    `;
+    if (!rows[0]) throw new Error("You don't own that.");
+    await sql`delete from hunt_storage where user_id = ${context.userId} and decor = ${data.id}`;
+    await saveLayout(sql, context.userId, { floor: den.layout.floor.filter((f) => f.id !== data.id), wall: den.layout.wall.filter((w) => w.id !== data.id) });
+    await settleStorage(sql, context.userId);
     return denFor(sql, context.userId);
   });
 
@@ -418,3 +605,13 @@ export const befriendStray = createServerFn({ method: "POST" })
 export async function denForChest(sql: Sql, userId: string) {
   return denFor(sql, userId);
 }
+
+/** Development only (browser tests): make the storage bill due now. */
+export const devStorageDue = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`update hunt_storage_bill set next_due = now() - interval '1 minute' where user_id = ${context.userId}`;
+    return { ok: true };
+  });
