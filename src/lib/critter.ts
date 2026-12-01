@@ -17,8 +17,9 @@ import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
-import { AD_LINES, BRANDS, type Brand, type BrandId } from "@/lib/brands";
-import { CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
+import { AD_LINES, BRANDS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
+import { dropOf, earningsOf, recallOf, recallWhy, weekdayOf, weekOf } from "@/lib/brand-events";
+import { earningsResult, CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
 export const POST_MS = 7 * 60_000;
 export const CHIP_MS = 75 * 60_000;
@@ -138,6 +139,8 @@ export type Post = {
   near?: number;
   /** About the wandering legendary (roamer.ts). */
   roam?: boolean;
+  /** Your own gear review (brand-life.ts). */
+  review?: boolean;
   /** A promoted post: a gear brand's ad (brands.ts). */
   ad?: BrandId;
 };
@@ -428,7 +431,7 @@ export function adPost(slot: number): Post | null {
   if (hash01(`${seed}|on`) > 0.5) return null;
   const b = pick(BRANDS, `${seed}|b`);
   const at = slot * AD_MS + Math.floor(hash01(`${seed}|m`) * AD_MS * 0.8);
-  return { id: `ad${slot}`, at, who: brandAccount(b), text: `${pick(AD_LINES[b.id], `${seed}|t`)} $${b.sym}`, sym: b.sym, kind: "market", ad: b.id, ...engagement(seed, 6) };
+  return { id: `ad${slot}`, at, who: brandAccount(b), text: `${pick(AD_LINES[b.id as StockBrandId], `${seed}|t`)} $${b.sym}`, sym: b.sym, kind: "market", ad: b.id, ...engagement(seed, 6) };
 }
 
 /** The feed up to now, newest first. */
@@ -471,6 +474,31 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
   for (let s = Math.floor(from / ROAM_SLOT_MS); s <= Math.floor(now / ROAM_SLOT_MS); s++) {
     const p = roamPost(s);
     if (p && p.at >= from && p.at <= now && !out.some((o) => o.roam && o.text === p.text)) out.push(p);
+  }
+  // Brand news (brand-events.ts): recalls, earnings, weekend drops.
+  for (let day = marketDay(from); day <= marketDay(now); day++) {
+    const dayStart = day * 86_400_000 + 5 * 3_600_000;
+    const week = weekOf(day);
+    const push = (p: Post) => p.at >= from && p.at <= now && out.push(p);
+    const r = recallOf(week);
+    if (r && r.day === day) {
+      const at = dayStart + REPORT_MIN * 60_000 + 2 * 60_000;
+      push({ id: `rc${week}`, at, who: BUREAU_DESK, text: `RECALL: ${r.brand.name} is pulling its gear after reports ${recallWhy(week)}. Hunters can send theirs back for a full refund this week (Money). $${r.brand.sym}`, sym: r.brand.sym, kind: "market", ...engagement(`rc${week}`, 30) });
+      const who = pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("gear") || a.kinds.includes("skeptic")), `rcw|${week}`);
+      push({ id: `rc${week}b`, at: at + 25 * 60_000, who, text: pick([`I KNEW something was off about my ${r.brand.name} stuff. I thought it was me.`, `Sending my ${r.brand.name} gear back. Keeping the box. It's a good box.`, `${r.brand.name} recall? I've used mine for a year. That explains a lot of my photos.`], `rct|${week}`), kind: "sighting", ...engagement(`rc${week}b`, 12) });
+    }
+    const e = earningsOf(week);
+    if (e && e.day === day) {
+      const at = dayStart + REPORT_MIN * 60_000 + 3 * 60_000;
+      const beat = earningsResult(e.brand.sym, day) > 0;
+      push({ id: `er${week}`, at, who: ANALYSTS[0]!, text: beat ? `$${e.brand.sym} BEATS. ${e.brand.name} sold more gear than last quarter and is paying shareholders a fat dividend. Hunters are buying. I said so. (I didn't, but I would have.)` : `$${e.brand.sym} misses. ${e.brand.name} sold less gear than last quarter; the dividend's a token. Someone at ${e.brand.name} is having a long lunch.`, sym: e.brand.sym, kind: "market", ...engagement(`er${week}`, 25) });
+      push({ id: `er${week}p`, at: dayStart + 9 * 3_600_000, who: ANALYSTS[2]!, text: `Earnings today at 10 AM: $${e.brand.sym} (${e.brand.name}). My model says it depends on whether you all bought their stuff. Did you?`, sym: e.brand.sym, kind: "market", ...engagement(`er${week}p`, 10) });
+    }
+    if (weekdayOf(day) === 4) {
+      const d = dropOf(week);
+      const at = dayStart + 4 * 3_600_000;
+      push({ id: `dr${week}`, at, who: brandAccount(d), text: `WEEKEND DROP: the ${d.name} ${d.tagline} Friday to Sunday only, one per hunter, in the Shops. Then it's gone.`, kind: "market", ad: d.id, ...engagement(`dr${week}`, 30) });
+    }
   }
   for (let s = Math.floor(from / AD_MS); s <= Math.floor(now / AD_MS); s++) {
     const p = adPost(s);

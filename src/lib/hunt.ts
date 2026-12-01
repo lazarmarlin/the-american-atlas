@@ -375,6 +375,8 @@ async function catchChecks(sql: Sql, userId: string, creature: Creature, lat: nu
     const miles = feetBetween(Number(last[0].lat), Number(last[0].lon), lat, lon) / 5280;
     if (miles > 1 && miles / hours > 80) throw new Error("That's a long way from your last sighting in a short time.");
   }
+  // Toward a sponsor's offer (brand-life.ts): a catch for each brand of kit you have along.
+  await (await import("@/lib/brand-life")).brandCatch(sql, userId);
 }
 
 // --- Gear and bait

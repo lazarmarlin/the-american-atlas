@@ -677,7 +677,14 @@ export function CryptidHunt({
         const { pickUp } = await import("@/lib/hunt");
         const res = await pickUp({ data: { phase: "finish", supply: job.sup[0], tile: job.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
         if (res.bag) setBag(res.bag);
-        const got = listWords((res.items ?? []).map(itemName));
+        // Gear comes in the brand this place stocks (brands.ts placeBrand): say which.
+        const { placeBrand, brandById } = await import("@/lib/brands");
+        const got = listWords(
+          (res.items ?? []).map((it) => {
+            const brand = it.startsWith("gear:") ? placeBrand(job.sup[0], it.slice(5) as never) : null;
+            return brand ? `${brandById.get(brand)!.name} ${itemName(it).replace(/^an? /, "")}` : itemName(it);
+          }),
+        );
         setNote(`Got ${got}.`);
         setScene((cur) => (cur ? { ...cur, got } : cur));
         window.setTimeout(() => setScene(null), 2200);

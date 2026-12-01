@@ -16,6 +16,7 @@
 import { filmPrice, marketDay } from "@/lib/photo-market";
 import { RECIPES, INGREDIENTS, type Ingredient } from "@/lib/hunt-recipes";
 import type { GearKind } from "@/lib/hunt-supplies";
+import { EARN_SWING, earningsSign, isEarningsDay, RECALL_SWING, recallOf, recallWhy, weekOf, earningsOf } from "@/lib/brand-events";
 
 export type Sector = "gear" | "food" | "film" | "pets" | "brands";
 export type Ticker = {
@@ -133,9 +134,27 @@ export function reportOf(sector: Sector, day: number) {
   const sign = hash01(`report|${sector}|${day}`) < 0.5 ? -1 : 1;
   return sign * REPORT_SWING * (0.7 + 0.6 * hash01(`reportsize|${sector}|${day}`));
 }
-function reportShock(t: Ticker, day: number) {
+function bureauShock(t: Ticker, day: number) {
   if (t.sym === "FILM" || !isReportDay(day)) return 0;
   return reportOf(t.sector, day) * (0.75 + 0.5 * hash01(`reportown|${t.sym}|${day}`));
+}
+/** A brand recalled today (brand-events.ts): down hard at 10 AM. */
+function recallShock(t: Ticker, day: number) {
+  if (t.sector !== "brands") return 0;
+  const r = recallOf(weekOf(day));
+  return r && r.day === day && r.brand.sym === t.sym ? RECALL_SWING : 0;
+}
+/** A brand's earnings day: beat or miss (the server's call, sent as demand "E:<sym>"), at 10 AM. */
+export function earningsResult(sym: string, day: number) {
+  return isEarningsDay(sym, day) ? earningsSign(sym, day, demand[String(day)]?.[`E:${sym}`]) : 0;
+}
+function earningsShock(t: Ticker, day: number) {
+  if (t.sector !== "brands") return 0;
+  return earningsResult(t.sym, day) * EARN_SWING;
+}
+/** Everything that lands at 10 AM: the Bureau's report, a recall, earnings. */
+function reportShock(t: Ticker, day: number) {
+  return bureauShock(t, day) + recallShock(t, day) + earningsShock(t, day);
 }
 
 // --- Players move the market (a little): the server counts each day's net buying and selling per
@@ -154,6 +173,7 @@ export function setDemand(next: Demand) {
   sessions.clear();
 }
 export const demandOn = (sym: string, day: number) => demand[String(day)]?.[sym] ?? 0;
+// (Earnings results ride along as "E:<sym>": ±1, read by earningsResult, not a push.)
 /** From a day's net units (summed, each player capped) to the push on the next day's close. */
 export const pushFrom = (net: number) => DEMAND_MAX * Math.tanh(net / 60);
 
@@ -357,6 +377,15 @@ export function headlines(at = Date.now()): Headline[] {
       const r = reportOf(sector, day);
       const sym = TICKERS.find((t) => t.sector === sector)!.sym;
       out.push({ at: dayStart + REPORT_MIN * 60_000, sym, text: `Bureau report: ${SECTOR_NAMES[sector]} outlook ${r > 0 ? "raised" : "cut"}; sector ${r > 0 ? "soars" : "tumbles"}`, up: r > 0 });
+    }
+  }
+  if (marketMinute(at) >= REPORT_MIN) {
+    const r = recallOf(weekOf(day));
+    if (r && r.day === day) out.push({ at: dayStart + REPORT_MIN * 60_000, sym: r.brand.sym, text: `RECALL: ${r.brand.name} pulls its gear after reports ${recallWhy(weekOf(day))}`, up: false });
+    const e = earningsOf(weekOf(day));
+    if (e && e.day === day) {
+      const beat = earningsResult(e.brand.sym, day) > 0;
+      out.push({ at: dayStart + REPORT_MIN * 60_000, sym: e.brand.sym, text: beat ? `${e.brand.name} beats on earnings; dividend raised` : `${e.brand.name} misses on earnings; small dividend, smaller smiles`, up: beat });
     }
   }
   return out.sort((a, b) => b.at - a.at);

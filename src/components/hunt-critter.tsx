@@ -142,8 +142,28 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
       live = false;
     };
   }, [aiTick]);
+  // Your gear reviews (brand-life.ts), as your own posts.
+  const [reviews, setReviews] = useState<Post[]>([]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([import("@/lib/brand-life"), import("@/lib/brand-events"), import("@/lib/brands")])
+      .then(async ([{ myReviews }, { brandedName }, { brandById }]) => {
+        const rows = await myReviews();
+        if (!live) return;
+        setReviews(
+          rows.map((r) => {
+            const b = brandById.get(r.brand);
+            return { id: r.id, at: r.at, who: { handle: "you", name: "You", emoji: "⭐", bio: "", kinds: [] }, text: `${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)} ${brandedName(r.kind, r.brand)}: ${r.text}${b?.sym ? ` $${b.sym}` : ""}`, sym: b?.sym || undefined, kind: "market" as const, review: true, replies: 0, reposts: 0, likes: 0 };
+          }),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [aiTick]);
   const [thread, setThread] = useState<Post | null>(null);
-  const posts = (filter === "near" ? near : [...near, ...debate, ...aiPosts.filter((p) => p.at <= now), ...feed(now)].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
+  const posts = (filter === "near" ? near : [...near, ...debate, ...reviews, ...aiPosts.filter((p) => p.at <= now), ...feed(now)].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
   return (
     <section className="mt-4 min-w-0" aria-label="Critter">
       <div className="flex items-center gap-2">
