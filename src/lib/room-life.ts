@@ -32,7 +32,7 @@ export const GIFT_FED_MS = 36 * 3_600_000;
 /** Gifts wait this many days to be picked up. */
 export const GIFT_KEEP_DAYS = 3;
 export const KEEPSAKES = ["old-compass", "arrowhead-box", "driftwood", "brass-lantern"];
-const FANCY: Record<Species, Ingredient> = {
+const FANCY: Partial<Record<Species, Ingredient>> = {
   hound: "meat",
   cat: "fish",
   raven: "meat",
@@ -47,7 +47,7 @@ const FANCY: Record<Species, Ingredient> = {
   pig: "produce",
   jackalope: "produce",
 };
-const FEATHERY: Species[] = ["raven", "owl"];
+const FEATHERY: string[] = ["raven", "owl", "parrot"];
 
 /** What a pet left you on a day (Eastern days, marketDay), or nothing. */
 export function giftFor(petId: string, species: Species, day: number): Gift | null {
@@ -56,7 +56,7 @@ export function giftFor(petId: string, species: Species, day: number): Gift | nu
   const r = hash01(`${seed}|what`);
   if (r < 0.06) return { kind: "keepsake", id: KEEPSAKES[Math.floor(hash01(`${seed}|k`) * KEEPSAKES.length)]! };
   if (r < (FEATHERY.includes(species) ? 0.6 : 0.3)) return { kind: "feather" };
-  return { kind: "ing", ing: hash01(`${seed}|i`) < 0.7 ? FANCY[species] : (["flour", "meat", "fish", "produce", "sugar"] as Ingredient[])[Math.floor(hash01(`${seed}|j`) * 5)]! };
+  return { kind: "ing", ing: hash01(`${seed}|i`) < 0.7 && FANCY[species] ? FANCY[species]! : (["flour", "meat", "fish", "produce", "sugar"] as Ingredient[])[Math.floor(hash01(`${seed}|j`) * 5)]! };
 }
 
 // --- The window and what peeks in
