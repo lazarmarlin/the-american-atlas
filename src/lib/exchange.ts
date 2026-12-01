@@ -17,7 +17,7 @@ import { filmPrice, marketDay } from "@/lib/photo-market";
 import { RECIPES, INGREDIENTS, type Ingredient } from "@/lib/hunt-recipes";
 import type { GearKind } from "@/lib/hunt-supplies";
 
-export type Sector = "gear" | "food" | "film" | "pets";
+export type Sector = "gear" | "food" | "film" | "pets" | "brands";
 export type Ticker = {
   sym: string;
   name: string;
@@ -57,9 +57,22 @@ export const TICKERS: Ticker[] = [
   { sym: "CRTR", name: "Critter Rescue Group", sector: "pets", base: 29, vol: 0.027, beta: 0.9, shares: 160, about: "Ferrets, possums, raccoons (reformed), skunks, bats and one very slow tortoise." },
   { sym: "FARM", name: "Hobby Farm Holdings", sector: "pets", base: 37, vol: 0.02, beta: 0.6, shares: 120, about: "Pygmy goats and truffle pigs, mostly for people with a big backyard." },
   { sym: "JACK", name: "Jackalope Ventures", sector: "pets", base: 120, vol: 0.06, beta: 1.8, shares: 20, about: "Jackalopes. A meme stock. Analysts are divided on whether the product exists." },
+  // Equipment brands (brands.ts): their stock moves their gear's price at the shops.
+  { sym: "SQCH", name: "Squatchmaster", sector: "brands", base: 148, vol: 0.022, beta: 1.1, shares: 45, about: "Premium everything. The logo is a footprint; the price tag is also a footprint, a large one." },
+  { sym: "BLUR", name: "Blurrytech", sector: "brands", base: 12, vol: 0.04, beta: 1.3, shares: 600, about: "Budget optics. Its annual report is one photo, and nobody can tell what it's of." },
+  { sym: "WOBL", name: "Wobbleton Tripod Co.", sector: "brands", base: 26, vol: 0.028, beta: 0.9, shares: 180, about: "Tripods, since 1974. The stock wobbles too, which the company calls on-brand." },
+  { sym: "DAMP", name: "Probably Waterproof Co.", sector: "brands", base: 33, vol: 0.02, beta: 0.7, shares: 140, about: "Rain covers and housings. Rallies every storm, sinks every sunny week." },
+  { sym: "HOOT", name: "Night Owl & Associates", sector: "brands", base: 96, vol: 0.027, beta: 1.2, shares: 55, about: "Night vision and spotlights. The board only meets after 10 PM." },
+  { sym: "PETE", name: "Plastercast Pete's", sector: "brands", base: 28, vol: 0.018, beta: 0.6, shares: 160, about: "Plaster kits and coolers. Pete is a real guy, and he'd like you to know that." },
+  { sym: "GRNY", name: "Grainy Images Inc.", sector: "brands", base: 9, vol: 0.045, beta: 1.4, shares: 700, about: "Cheap trail cams and lenses. A favorite of hoaxers and very trusting people." },
+  { sym: "ABOM", name: "Abominable Supply Co.", sector: "brands", base: 54, vol: 0.016, beta: 0.8, shares: 120, about: "Makes a bit of everything, all of it fine. The safest stock in the sector." },
+  { sym: "HOAX", name: "Hoaxmart", sector: "brands", base: 41, vol: 0.05, beta: 1.6, shares: 90, about: "Costumes and ghillie suits. The SEC has questions. So does everyone else." },
+  { sym: "SPKY", name: "Spooky Signals Ltd.", sector: "brands", base: 62, vol: 0.034, beta: 1.3, shares: 70, about: "Mics and EMF meters. Quarterly calls are mostly static, which investors find reassuring." },
+  { sym: "SKAT", name: "Cheapskate Outdoors", sector: "brands", base: 7, vol: 0.03, beta: 1, shares: 900, about: "Discount gear. Its stock is cheap too, but nobody's sure it's a bargain." },
+  { sym: "RUMR", name: "The Weekly Rumor", sector: "brands", base: 18, vol: 0.038, beta: 0.8, shares: 220, about: "A newspaper of sightings. Sells best right after nobody can confirm anything." },
 ];
 export const tickerBySym = new Map(TICKERS.map((t) => [t.sym, t]));
-export const SECTOR_NAMES: Record<Sector, string> = { gear: "Gear", food: "Food", film: "Film", pets: "Pets" };
+export const SECTOR_NAMES: Record<Sector, string> = { gear: "Gear", food: "Food", film: "Film", pets: "Pets", brands: "Brands" };
 
 export const OPEN_MIN = 6 * 60;
 export const CLOSE_MIN = 22 * 60;
@@ -307,12 +320,14 @@ const UP: Record<Sector, string[]> = {
   food: ["{name} rises as bait season heats up", "Foggy forecast lifts {name}", "{name} up after a celebrity chef mentions it on a podcast", "Diners report record pie sales; {name} gains"],
   film: ["Film rallies as everyone suddenly wants a clear photo", "{name} up: a big order from 'a guy in Ohio'"],
   pets: ["{name} climbs as Delivery System sightings rise", "Adoptions surge; {name} up", "{name} gains after a pet wins a county fair"],
+  brands: ["{name} jumps after an influencer in {state} swears by it", "{name} up on a big order from the Bureau", "{name} rallies: 'our best quarter since the lawsuit,' says CEO"],
 };
 const DOWN: Record<Sector, string[]> = {
   gear: ["{name} slides after a product recall (it was upside down)", "{name} falls as a sunny week leaves nobody believing anything", "Profit-taking by a guy named Doug weighs on {name}", "{name} drops: shipment lost in a swamp"],
   food: ["{name} slips on a glut at farm stands", "{name} falls after a health inspector visits", "Sunny skies, fewer hunters: {name} down"],
   film: ["Film slips as everyone checks their old photos instead", "{name} down after a warehouse leak (it was the roof)"],
   pets: ["{name} slips as the Delivery System goes quiet", "{name} down after a stray shortage", "{name} falls: 'nobody wants a goat this week,' says analyst"],
+  brands: ["{name} slides after a product review titled 'Why?'", "{name} down: a recall in {state} (it was on fire)", "{name} falls as a rival undercuts it by a dollar"],
 };
 const STATES = ["West Virginia", "Oregon", "New Jersey", "Michigan", "Texas", "Ohio", "Maine", "Montana"];
 

@@ -1,4 +1,5 @@
 import { boostOf, type Species } from "@/lib/station";
+import { brandById, type BrandId } from "@/lib/brands";
 /** The kit you own (tripod, telephoto…), as last heard from the server: read by the camera's dice. */
 let owned = new Set<string>();
 
@@ -7,6 +8,28 @@ export function setOwnedKit(kit: string[]) {
 }
 
 export const hasKit = (kind: string) => owned.has(kind);
+
+/** Brands of what you carry (brands.ts), as last heard from the server: kind → brand → how many. */
+let labels: Partial<Record<string, Partial<Record<string, number>>>> = {};
+export function setLabels(next: typeof labels | undefined) {
+  labels = next ?? {};
+}
+/** A kit you own: its brand's quality (plain: 1), or 0 if you don't have it. */
+export function kitQ(kind: string): number {
+  if (!owned.has(kind)) return 0;
+  const brand = Object.keys(labels[kind] ?? {})[0];
+  return brand ? (brandById.get(brand as BrandId)?.quality ?? 1) : 1;
+}
+/** One of what you carry of a kind, picked by how many of each brand: its brand, or null (plain). */
+export function brandOfOne(kind: string, total: number, roll = Math.random()): BrandId | null {
+  const mine = labels[kind] ?? {};
+  let at = roll * Math.max(1, total);
+  for (const [b, n] of Object.entries(mine)) {
+    at -= n ?? 0;
+    if (at < 0) return b as BrandId;
+  }
+  return null;
+}
 
 /** The pet along on hunts and its boost strength (station.ts petStrength: 0 when hungry). */
 let pet: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>>; research?: Partial<Record<Species, number>> } | null = null;

@@ -4,7 +4,7 @@
  */
 import { create } from "zustand";
 import type { Wallet } from "@/lib/bounty";
-import { petAlong, setOwnedKit } from "@/lib/hunt-kit";
+import { petAlong, setLabels, setOwnedKit } from "@/lib/hunt-kit";
 import { raccoonSave } from "@/lib/station";
 
 type WalletState = {
@@ -34,6 +34,7 @@ export const useWallet = create<WalletState>((set) => ({
       sellPrices: raw.sellPrices ?? {},
     };
     setOwnedKit(wallet.kit);
+    setLabels(raw.brands);
     set({ wallet });
   },
   where: { state: "", paper: "" },

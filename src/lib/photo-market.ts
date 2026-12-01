@@ -191,8 +191,8 @@ export const filmText = (shots: number) => {
 // bag gear (also found free around town; buying it saves the walk). Prices swing
 // a little every day like everything else.
 
-export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing" | "costume" | "mic";
-export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing", "mic", "costume"];
+export type KitKind = "tripod" | "telephoto" | "rain-cover" | "cam-housing" | "costume" | "mic" | "spotlight" | "ghillie-suit" | "emf-meter" | "bait-cooler";
+export const KIT_KINDS: KitKind[] = ["tripod", "telephoto", "rain-cover", "cam-housing", "mic", "costume", "spotlight", "ghillie-suit", "emf-meter", "bait-cooler"];
 export const KIT: Record<KitKind, { name: string; emoji: string; price: number; what: string }> = {
   tripod: { name: "Tripod", emoji: "🎥", price: 40, what: "Steadier shots: the moment never gets as bad for a clear photo, and your photos come out better." },
   telephoto: { name: "Telephoto lens", emoji: "📸", price: 65, what: "A better chance at a clear photo, every shot." },
@@ -200,7 +200,16 @@ export const KIT: Record<KitKind, { name: string; emoji: string; price: number; 
   "cam-housing": { name: "Trail cam housings", emoji: "🧰", price: 30, what: "Your trail cams out in the field shrug off rain, snow and flooding. Nothing stops lightning." },
   mic: { name: "Parabolic mic", emoji: "📡", price: 45, what: "Record the night at a hunt spot after dark: whatever's about may be on the tape. Sell the recordings." },
   costume: { name: "Cheap costume", emoji: "🦍", price: 15, what: "Stage a hoax photo of any cryptid (used up). It sells like the real thing… unless someone notices." },
+  spotlight: { name: "Spotlight", emoji: "🔦", price: 50, what: "Light up the dark: better odds of a clear photo after dark." },
+  "ghillie-suit": { name: "Ghillie suit", emoji: "🌿", price: 55, what: "Blend in: a creature waits for an extra shot before it bolts (two, from the best brands)." },
+  "emf-meter": { name: "EMF meter", emoji: "📟", price: 60, what: "It beeps near something: you pick up tracks from farther away." },
+  "bait-cooler": { name: "Bait cooler", emoji: "🧊", price: 35, what: "Keeps ingredients fresh: bait cooks faster." },
 };
+/** The new kit's effects, at a brand's quality q (plain: 1). */
+export const SPOTLIGHT_X = (q: number) => 1 + 0.2 * q;
+export const GHILLIE_SHOTS = (q: number) => (q >= 1.2 ? 2 : 1);
+export const EMF_X = (q: number) => 1 + 0.12 * q;
+export const COOLER_X = (q: number) => Math.max(0.6, 1 - 0.15 * q);
 
 /** Bag gear at the store: a little more than finding it free. */
 export const GEAR_PRICE: Record<string, number> = { binoculars: 6, "night-vision": 10, thermal: 14, "trail-cam": 8, "plaster-kit": 4, newspaper: 2 };

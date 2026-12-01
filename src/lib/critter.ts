@@ -17,6 +17,7 @@ import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
+import { AD_LINES, BRANDS, type Brand, type BrandId } from "@/lib/brands";
 import { CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
 export const POST_MS = 7 * 60_000;
@@ -137,6 +138,8 @@ export type Post = {
   near?: number;
   /** About the wandering legendary (roamer.ts). */
   roam?: boolean;
+  /** A promoted post: a gear brand's ad (brands.ts). */
+  ad?: BrandId;
 };
 
 function engagement(id: string, base: number) {
@@ -417,6 +420,17 @@ function roamPost(slot: number): Post | null {
   return { id: `r${slot}`, at, who, text: fill(pick(last ? ROAM_LEAVING : ROAM_SEEN, `${seed}|t`)), kind: "sighting", roam: true, ...engagement(seed, 15) };
 }
 
+/** Ads: one slot every 40 minutes, about half of them filled by a gear brand. */
+export const AD_MS = 40 * 60_000;
+const brandAccount = (b: Brand): Account => ({ handle: b.name.replace(/[^A-Za-z]/g, ""), name: b.name, emoji: b.emoji, glyph: `brand-${b.id}`, bio: b.tagline, kinds: [] });
+export function adPost(slot: number): Post | null {
+  const seed = `ad|${slot}`;
+  if (hash01(`${seed}|on`) > 0.5) return null;
+  const b = pick(BRANDS, `${seed}|b`);
+  const at = slot * AD_MS + Math.floor(hash01(`${seed}|m`) * AD_MS * 0.8);
+  return { id: `ad${slot}`, at, who: brandAccount(b), text: `${pick(AD_LINES[b.id], `${seed}|t`)} $${b.sym}`, sym: b.sym, kind: "market", ad: b.id, ...engagement(seed, 6) };
+}
+
 /** The feed up to now, newest first. */
 export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
   const from = now - hours * 3_600_000;
@@ -457,6 +471,10 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
   for (let s = Math.floor(from / ROAM_SLOT_MS); s <= Math.floor(now / ROAM_SLOT_MS); s++) {
     const p = roamPost(s);
     if (p && p.at >= from && p.at <= now && !out.some((o) => o.roam && o.text === p.text)) out.push(p);
+  }
+  for (let s = Math.floor(from / AD_MS); s <= Math.floor(now / AD_MS); s++) {
+    const p = adPost(s);
+    if (p && p.at >= from && p.at <= now) out.push(p);
   }
   for (let s = Math.floor(from / CHIP_MS); s <= Math.floor(now / CHIP_MS); s++) {
     const at = s * CHIP_MS + 5 * 60_000;

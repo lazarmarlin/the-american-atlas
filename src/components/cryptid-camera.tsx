@@ -18,7 +18,8 @@ import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
 import type { HuntPhoto } from "@/lib/hunt-photos";
 import { takeShot, useWallet } from "@/lib/hunt-wallet";
-import { hasKit, petAlong } from "@/lib/hunt-kit";
+import { hasKit, kitQ, petAlong } from "@/lib/hunt-kit";
+import { GHILLIE_SHOTS } from "@/lib/photo-market";
 import { possumShots } from "@/lib/station";
 import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
@@ -170,7 +171,8 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   const [camera, setCamera] = useState<"starting" | "live" | "blind">("starting");
   // Patience (a charm): an extra shot or two.
   // An opossum along (fed): one more shot.
-  const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")));
+  // A ghillie suit (kit) buys a shot or two more.
+  const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")) + (kitQ("ghillie-suit") ? GHILLIE_SHOTS(kitQ("ghillie-suit")) : 0));
   const film = useWallet((st) => st.wallet?.film ?? null);
   const [shots, setShots] = useState(allShots);
   const [note, setNote] = useState<string | null>(null);
