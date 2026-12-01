@@ -39,13 +39,52 @@ export const ACCOUNTS: Account[] = [
   { handle: "DrHalvorsenBCZ", name: "Dr. E. Halvorsen, BCZ", emoji: "🔬", bio: "Bureau-certified cryptozoologist. I will not be commenting on the Dale situation.", kinds: ["skeptic", "hoax", "meta"] },
   { handle: "LuannsDiner", name: "Luann's Diner", emoji: "🍳", bio: "Pie, coffee, and the best view of the ridge. Sightings get you a free refill.", kinds: ["local", "bait"] },
   { handle: "BassBoatBobby", name: "Bobby", emoji: "🎣", bio: "Out on the water by 4. Back by noon. Saw something in between.", kinds: ["sighting", "bait"] },
-  { handle: "DefinitelyDale", name: "Dale", emoji: "🧢", bio: "It was not me in the suit. Stop asking.", kinds: ["hoax", "skeptic"] },
   { handle: "NightShiftNancy", name: "Nancy on nights", emoji: "🌙", bio: "Overnight at the truck stop. The 3 AM crowd is something else.", kinds: ["sighting", "local"] },
   { handle: "TrailCamTerry", name: "Terry", emoji: "📷", bio: "Nine trail cams. 40,000 photos of deer. One that isn't.", kinds: ["gear", "sighting"] },
   { handle: "CountyClerkPam", name: "Pam at the County", emoji: "📋", bio: "I just process the permits. Why is there a permit for this.", kinds: ["local", "meta"] },
   { handle: "SquatchMom", name: "SquatchMom", emoji: "🧺", bio: "Hunting with the whole family on weekends. Packed lunches, plaster kit, patience.", kinds: ["bait", "meta", "sighting"] },
   { handle: "OldManRiverOtis", name: "Otis", emoji: "🛶", bio: "Lived on this river 70 years. You don't believe me, that's fine.", kinds: ["sighting", "local"] },
-  { handle: "PlasterCastPete", name: "Pete", emoji: "🧱", bio: "If it left a print, I've cast it. Garage is full. Wife is patient.", kinds: ["gear", "meta"] },
+  // From the posts prompt (Lazar's batch).
+  { handle: "hanktrails", name: "Hank the Ranger", emoji: "🥾", bio: "Retired park ranger. Still walks the ridges. Sees what he sees.", kinds: ["sighting", "local", "meta"] },
+  { handle: "daleridge", name: "Dale from the Ridge", emoji: "🧔", bio: "Always out. Sometimes in a suit. Sometimes not.", kinds: ["sighting", "hoax", "meta"] },
+  { handle: "bureauclip", name: "Bureau Field Notes", emoji: "📋", bio: "Bureau-certified. Clipboard. Serious. The woods are not.", kinds: ["sighting", "skeptic", "meta"] },
+  { handle: "dinerspecial", name: "Diner Dawn", emoji: "☕", bio: "Owns the diner. Coffee is free if you have a photo. Pie is not.", kinds: ["local", "bait", "meta"] },
+  { handle: "earlonthewater", name: "Fishin' Earl", emoji: "🎣", bio: "Always at the water. The fish know. So does whatever else is there.", kinds: ["sighting", "bait", "local"] },
+  { handle: "nightclubadults", name: "Night Club Adults", emoji: "👻", bio: "Ghost-hunting club. We are adults. We have jobs. We still go out.", kinds: ["sighting", "meta", "gear"] },
+  { handle: "plasterpete", name: "Plaster Pete", emoji: "🦶", bio: "Casts everything. Cracks most of it. Still trying.", kinds: ["gear", "sighting", "meta"] },
+  { handle: "owlsnotmonsters", name: "Skeptic Sue", emoji: "🦉", bio: "It was an owl. Or a bear. Or Dale.", kinds: ["skeptic", "hoax", "local"] },
+  { handle: "camtammy", name: "Trail Cam Tammy", emoji: "📷", bio: "Batteries hate me. The woods do not.", kinds: ["gear", "sighting", "meta"] },
+  { handle: "baitbob", name: "Bait Shop Bob", emoji: "🍎", bio: "Sells the night vision. Also the apples.", kinds: ["bait", "local", "gear"] },
+  { handle: "quarryquiet", name: "Quarry Quiet", emoji: "🪨", bio: "Lives near the old pit. Hears things.", kinds: ["sighting", "local"] },
+  { handle: "fogwalker", name: "Fog Walker", emoji: "🌫️", bio: "Goes out when the weather is bad. That is when it shows.", kinds: ["sighting", "meta"] },
+  { handle: "bulletinboard", name: "Church Bulletin", emoji: "📌", bio: "Posts the notices. Some are about the woods.", kinds: ["local", "skeptic"] },
+  { handle: "stayonthetrail", name: "Sheriff's Notes", emoji: "🚓", bio: "Official language for unofficial things.", kinds: ["local", "skeptic"] },
+  { handle: "shelfofmonsters", name: "Library Legends", emoji: "📚", bio: "Keeps the old stories. Adds the new ones.", kinds: ["local", "meta"] },
+  { handle: "halshardware", name: "Hardware Hal", emoji: "🔧", bio: "Sells the plaster and the batteries. Business is good.", kinds: ["gear", "local"] },
+  { handle: "porchlighton", name: "Porch Light", emoji: "💡", bio: "Leaves the light on. Sees what walks past.", kinds: ["sighting", "local"] },
+  { handle: "creekside", name: "Creek Side", emoji: "🌊", bio: "Watches the water. The wake has no boat.", kinds: ["sighting", "bait"] },
+  { handle: "ridgerunner", name: "Ridge Runner", emoji: "⛰️", bio: "Walks the high ground. Counts the eyes.", kinds: ["sighting", "meta"] },
+  { handle: "nednight", name: "Night Vision Ned", emoji: "🥽", bio: "Green blur specialist. Sometimes it is something.", kinds: ["gear", "sighting"] },
+  { handle: "pieandprints", name: "Pie and Prints", emoji: "🥧", bio: "Brings dessert to the woods. Takes measurements.", kinds: ["bait", "local"] },
+  { handle: "fakefoot", name: "Hoax Patrol", emoji: "🚫", bio: "Calls out the suits and the speakers.", kinds: ["hoax", "skeptic"] },
+  { handle: "grouphunt", name: "Group Hunt", emoji: "🔦", bio: "Organizes the weekends. Brings the lights.", kinds: ["meta", "sighting"] },
+  { handle: "carlchecks", name: "Credibility Carl", emoji: "🔍", bio: "Looks for the thumb in the frame.", kinds: ["skeptic", "hoax", "meta"] },
+  { handle: "booththree", name: "Diner Regular", emoji: "🪑", bio: "Sits in the same booth. Hears every story.", kinds: ["local", "meta"] },
+  { handle: "deadbatteries", name: "Battery Graveyard", emoji: "🔋", bio: "My cams die. The woods do not.", kinds: ["gear", "sighting"] },
+  { handle: "blankstickers", name: "Stamp Collector", emoji: "📬", bio: "Collects the blank stickers. And the stories.", kinds: ["local", "meta"] },
+  { handle: "watersedge", name: "Water's Edge", emoji: "🌅", bio: "Fishes at dusk. Sometimes something fishes back.", kinds: ["sighting", "bait"] },
+  { handle: "treeknocker", name: "Tree Knocker", emoji: "🪵", bio: "Answers the knocks. Sometimes.", kinds: ["sighting", "meta"] },
+  { handle: "oldquarry", name: "Old Quarry", emoji: "🕳️", bio: "The walls echo. So does whatever is in there.", kinds: ["sighting", "local"] },
+  { handle: "filmisdead", name: "Film is Dead", emoji: "🎞️", bio: "Still shoots film. Still runs out.", kinds: ["gear", "sighting"] },
+  { handle: "clipboardkid", name: "Clipboard Kid", emoji: "📝", bio: "Adult. Has a clipboard. Takes notes.", kinds: ["meta", "sighting"] },
+  { handle: "suitdale", name: "Suit Dale", emoji: "🧥", bio: "Sometimes the suit is for the photo. Sometimes not.", kinds: ["hoax", "sighting"] },
+  { handle: "applethief", name: "Apple Thief", emoji: "🍏", bio: "Leaves fruit. Something takes it.", kinds: ["bait", "sighting"] },
+  { handle: "quietroad", name: "Quiet Road", emoji: "🚗", bio: "Drives slow after dark. Sees what crosses.", kinds: ["sighting", "local"] },
+  { handle: "townboard", name: "Bulletin Board", emoji: "🖼️", bio: "Pins the photos. No one claims them.", kinds: ["local", "hoax"] },
+  { handle: "nightshift", name: "Night Shift", emoji: "🌙", bio: "Works late. Walks the edge of town.", kinds: ["sighting", "meta"] },
+  { handle: "castcracker", name: "Cast Cracker", emoji: "💥", bio: "The plaster cracks. The story does not.", kinds: ["gear", "meta"] },
+  { handle: "dinerpie", name: "Diner Pie", emoji: "🍰", bio: "Names the specials after whatever was seen.", kinds: ["local", "bait"] },
+  { handle: "ridgeradio", name: "Ridge Radio", emoji: "📻", bio: "Listens for the call. Sometimes hears the highway.", kinds: ["gear", "sighting"] },
 ];
 
 type Template = { kind: Kind; text: string };
@@ -134,7 +173,9 @@ function sightingPost(slot: number): Post {
     .replaceAll("{town}", pick(TOWNS, `${seed}|tn`))
     .replaceAll("{state}", stateOf(c, seed))
     .replaceAll("{time}", pick(TIMES, `${seed}|tm`))
-    .replaceAll("{weather}", pick(WEATHERS, `${seed}|w`));
+    .replaceAll("{weather}", pick(WEATHERS, `${seed}|w`))
+    // A filled-in place can start a sentence ("the county fairgrounds, …").
+    .replace(/(^|[.!?]\s+)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
   return { id: `p${slot}`, at: slot * POST_MS + Math.floor(hash01(`${seed}|m`) * POST_MS * 0.8), who, text, kind: "sighting", ...engagement(`p${slot}`, 9) };
 }
 
@@ -234,7 +275,9 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
       const at = s * POST_MS + Math.floor(POST_MS * 0.9);
       if (at >= from && at <= now) {
         const m = marketPost(s, at);
-        if (m) out.push(m);
+        // Analysts don't repeat each other word for word (ignoring the numbers).
+        const gist = (t: string) => t.replace(/[\d.,%+−-]+/g, "#");
+        if (m && !out.some((o) => o.kind === "market" && gist(o.text) === gist(m.text))) out.push(m);
       }
     }
   }
