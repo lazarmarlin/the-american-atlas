@@ -85,6 +85,8 @@ export function SettingsPage({
   const townColor = useSettings((s) => s.townColor);
   const reservationColor = useSettings((s) => s.reservationColor);
   const setShowParks = useSettings((s) => s.setShowParks);
+  const showBestiary = useSettings((s) => s.showBestiary);
+  const setShowBestiary = useSettings((s) => s.setShowBestiary);
   const setShowTowns = useSettings((s) => s.setShowTowns);
   const setShowReservations = useSettings((s) => s.setShowReservations);
   const setShowPhotos = useSettings((s) => s.setShowPhotos);
@@ -633,6 +635,12 @@ export function SettingsPage({
       <section className="mt-8">
         <h2 className="font-serif text-2xl">Parks</h2>
         <SwitchRow label="Show parks" on={showParks} onToggle={() => setShowParks(!showParks)} />
+      </section>
+
+      <section className="mt-8">
+        <h2 className="font-serif text-2xl">Cryptid bestiary</h2>
+        <SwitchRow label="Shade states by creatures caught" on={showBestiary} onToggle={() => setShowBestiary(!showBestiary)} />
+        <p className="mt-1 text-xs text-muted">Each state's own creatures (its regional legends and its legendary): the more you've caught, the deeper the green.</p>
       </section>
 
       <section className="mt-8">

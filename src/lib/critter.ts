@@ -12,7 +12,8 @@
  * To add posts or accounts, drop a JSON file in /critter/posts or /critter/accounts (see
  * /critter/README.md): no code changes. Posts use {creature} {place} {town} {state} {time} {weather}.
  */
-import { CREATURES, creatureById, type Creature } from "@/lib/cryptids";
+import { CREATURES, creatureById, HUNT_KIND_NAMES, LEGEND_LEVEL, WINDOW_MS, wandererAt, type Creature } from "@/lib/cryptids";
+import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
@@ -130,6 +131,10 @@ export type Post = {
   kind: "sighting" | "market" | "chip";
   /** Part of the argument about a hoax you sold. */
   debate?: "real" | "fake";
+  /** A "near you" clue: how far the spot is (miles). True or not; see localClues. */
+  near?: number;
+  /** About the wandering legendary (roamer.ts). */
+  roam?: boolean;
 };
 
 function engagement(id: string, base: number) {
@@ -302,6 +307,105 @@ export function hoaxDebate(buzz: { id: string; kind: string; at: number }[], now
   return out;
 }
 
+// --- Near you: clues about what's really out there this window, and some that aren't.
+
+export const BUREAU_DESK: Account = { handle: "CABAdvisories", name: "Bureau Field Advisories", emoji: "🛰️", bio: "Official sighting advisories from the Cryptozoological Authentication Bureau. Accuracy not guaranteed.", badge: "bureau", kinds: [] };
+const CLUE_AT_MIN = [12, 47, 83];
+/** About a third of near-you clues are wrong: somebody saw a bear, or wants the spot to themselves. */
+export const CLUE_TRUE = 0.65;
+const CLUE_TEXT = [
+  "Anybody near {spot}? Just saw {creature} out there. Not kidding. Going back for my camera.",
+  "Heads up, {spot} right now. {creature}. I'd go quick, these things don't hang around.",
+  "Walked the dog by {spot} and he would NOT go past the {kind}. Pretty sure it's {creature}.",
+  "{creature} at {spot}. That's all. That's the post.",
+  "Neighbor swears {creature} is down at {spot} this morning. Neighbor also swears a lot. Still.",
+  "Fresh tracks at {spot}. My money's on {creature}. Somebody with a camera go look.",
+];
+const CLUE_LEGEND = [
+  "I am not joking. {creature}. At {spot}. RIGHT NOW. Somebody please get there before it's gone.",
+  "Every hair on my arms is standing up. {spot}. It's {creature}. It's really {creature}.",
+];
+
+/**
+ * Personal clues for this window from what the hunt worked out around you (hunt-local.ts): about
+ * two in three name a real, uncaught creature at a spot within CLUE_MILES; the rest name a spot
+ * where nothing is. Worked out from the spots and the window, so they don't change as you reopen.
+ */
+export function localClues(local: Local | null, now = Date.now()): Post[] {
+  if (!local || !local.spots.length) return [];
+  const start = local.window * WINDOW_MS;
+  const live = local.spots.filter((l) => l.spawn && !l.caught);
+  const empty = local.spots.filter((l) => !l.spawn);
+  const out: Post[] = [];
+  const used = new Set<string>();
+  let bigUsed = false;
+  CLUE_AT_MIN.forEach((min, i) => {
+    const at = start + min * 60_000;
+    if (at > now) return;
+    const seed = `near|${local.window}|${i}`;
+    const truth = hash01(`${seed}|true`) < CLUE_TRUE;
+    const from = (truth ? live : empty).filter((l) => !used.has(l.spot[0]));
+    if (!from.length) return;
+    const l = pick(from, `${seed}|s`);
+    used.add(l.spot[0]);
+    // A decoy names something that could plausibly be there (it fits the spot), and now and then
+    // even a legendary, so a big name isn't a sure thing either.
+    const fits = POSTABLE().filter((k) => k.tier === "common" && k.habitats.includes(l.spot[1]));
+    const bigLie = !bigUsed && local.level >= LEGEND_LEVEL && hash01(`${seed}|big`) < 0.12;
+    const fake = bigLie ? POSTABLE().filter((k) => k.tier === "legendary") : fits.length ? fits : POSTABLE().filter((k) => k.tier === "common");
+    const c = l.spawn?.creature ?? pick(fake, `${seed}|c`);
+    const legend = c.tier === "legendary";
+    if (legend) bigUsed = true;
+    const text = pick(legend ? CLUE_LEGEND : CLUE_TEXT, `${seed}|t`)
+      .replaceAll("{creature}", c.name)
+      .replaceAll("{spot}", l.spot[2] || HUNT_KIND_NAMES[l.spot[1]])
+      .replaceAll("{kind}", HUNT_KIND_NAMES[l.spot[1]].toLowerCase())
+      .replace(/(^|[.!?]\s+)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+    const who = pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("sighting") || a.kinds.includes("local")), `${seed}|a`);
+    out.push({ id: `n${local.window}-${i}`, at, who, text, kind: "sighting", near: Math.round(l.miles * 10) / 10, ...engagement(seed, 2) });
+  });
+  return out;
+}
+
+// --- The Wanderer: where this month's roaming legendary is, and hints where it's going.
+
+const ROAM_SLOT_MS = 3 * 3_600_000;
+const ROAM_SEEN = [
+  "Something enormous just crossed the road {miles} miles {toward} of {metro}. I've lived here my whole life. That was {creature}. In {state}.",
+  "{metro} people: why is {creature} on the {toward} side of town?? That's not where it lives!",
+  "Saw it again tonight, {toward} of {metro}. Same one everybody's talking about. {creature} is a long way from home.",
+  "Local news won't say it but {creature} has been out past the {toward} edge of {metro} for two days now.",
+];
+const ROAM_LEAVING = [
+  "Tracks heading out of {metro}. Big ones. Pointed toward {next}. Somebody out there get ready.",
+  "Whatever was outside {metro} is moving on. Last seen heading for {next}.",
+];
+
+function roamPost(slot: number): Post | null {
+  const at = slot * ROAM_SLOT_MS + Math.floor(hash01(`roam|${slot}|m`) * ROAM_SLOT_MS * 0.6);
+  const r = wandererAt(at);
+  const c = r && creatureById.get(r.id);
+  if (!r || !c) return null;
+  const seed = `roam|${slot}`;
+  const first = at - r.since < ROAM_SLOT_MS;
+  const last = r.until - at < ROAM_SLOT_MS * 2;
+  const next = wandererAt(r.until + 60_000);
+  const fill = (t: string) =>
+    t
+      .replaceAll("{creature}", c.name)
+      .replaceAll("{metro}", r.metro.name)
+      .replaceAll("{state}", STATE_NAMES[r.metro.state] ?? r.metro.state)
+      .replaceAll("{miles}", String(r.miles))
+      .replaceAll("{toward}", r.toward)
+      .replaceAll("{next}", next ? STATE_NAMES[next.metro.state] ?? next.metro.state : "parts unknown");
+  if (first)
+    return { id: `r${slot}`, at, who: BUREAU_DESK, text: fill(`ADVISORY: ${c.name} has left its home range and been reported near {metro}, {state}. Hunters at level 5 and up in the area: it won't stay long.`), kind: "sighting", roam: true, ...engagement(seed, 25) };
+  // Not every slot: about half.
+  if (!last && hash01(`${seed}|on`) > 0.5) return null;
+  const who = pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("sighting")), `${seed}|a`);
+  return { id: `r${slot}`, at, who, text: fill(pick(last ? ROAM_LEAVING : ROAM_SEEN, `${seed}|t`)), kind: "sighting", roam: true, ...engagement(seed, 15) };
+}
+
 /** The feed up to now, newest first. */
 export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
   const from = now - hours * 3_600_000;
@@ -319,6 +423,10 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
         if (m && !out.some((o) => o.kind === "market" && gist(o.text) === gist(m.text))) out.push(m);
       }
     }
+  }
+  for (let s = Math.floor(from / ROAM_SLOT_MS); s <= Math.floor(now / ROAM_SLOT_MS); s++) {
+    const p = roamPost(s);
+    if (p && p.at >= from && p.at <= now && !out.some((o) => o.roam && o.text === p.text)) out.push(p);
   }
   for (let s = Math.floor(from / CHIP_MS); s <= Math.floor(now / CHIP_MS); s++) {
     const at = s * CHIP_MS + 5 * 60_000;

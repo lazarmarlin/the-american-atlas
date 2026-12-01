@@ -4,6 +4,8 @@
  * see it in the app or in AR. Friends see your room and pet when they visit.
  */
 import { IsoRoom } from "@/components/hunt-room";
+import { INGREDIENT_NAMES } from "@/lib/hunt-recipes";
+import type { Gift } from "@/lib/room-life";
 import { ChestSheet } from "@/components/hunt-chest";
 import type { HuntBag } from "@/lib/hunt";
 import type { Den } from "@/lib/pets";
@@ -283,9 +285,21 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
         New pets are at the <b>Pet shop</b> on the market (Money tab). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
       </p>
+      {den?.gifts?.length ? <GiftsCard gifts={den.gifts} setNote={setNote} /> : null}
       {den ? (
         <IsoRoom
           squawk={hoax}
+          onPeek={async (slot, kind) => {
+            try {
+              const { snapPeek } = await import("@/lib/pets");
+              const r = await snapPeek({ data: { slot, kind, dev: import.meta.env.DEV && Boolean((globalThis as { __peekDev?: boolean }).__peekDev) } });
+              setNote(`📸 Got it: a ${r.name} at your window. ${r.fresh ? `First one you've seen here: ${money(r.pay)}.` : `${money(r.pay)} from the Bureau.`}`);
+              useDen.getState().set({ ...useDen.getState().den!, peeked: [...new Set([...(useDen.getState().den?.peeked ?? []), r.kind])] });
+              void loadWallet();
+            } catch (e) {
+              setNote(e instanceof Error ? e.message : "Too slow. It's gone.");
+            }
+          }}
           onPet={(p) => setPetOpen(p.id)}
           onChest={(id) => setChestOpen(id)}
           finish={den.finish}
@@ -318,7 +332,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       ) : null}
       {den ? <StorageCard den={den} setNote={setNote} /> : null}
       <FurnitureShop owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} />
-      <TrophyCase owned={den?.owned ?? []} />
+      <TrophyCase owned={den?.owned ?? []} feathers={den?.feathers ?? 0} peeked={den?.peeked?.length ?? 0} />
       {petOpen && den?.pets.find((p) => p.id === petOpen) ? (
         <PetSheet note={note} onClose={() => setPetOpen(null)}>
           {(() => {
@@ -365,6 +379,53 @@ export function FriendDen({ friendId, name }: { friendId: string; name: string }
       ) : null}
       {den.layout ? <IsoRoom layout={den.layout} station={den.station ?? "tent"} pets={den.pets ?? (den.pet ? [den.pet] : [])} /> : null}
       {ar && den.pet ? <PetAr pet={den.pet} onClose={() => setAr(false)} /> : null}
+    </div>
+  );
+}
+
+function giftWords(g: Gift) {
+  if (g.kind === "ing") return { glyph: g.ing, emoji: "🧺", text: INGREDIENT_NAMES[g.ing] ?? g.ing };
+  if (g.kind === "feather") return { glyph: "decor-feather-jar", emoji: "🪶", text: "A feather" };
+  return { glyph: `decor-${g.id}`, emoji: decorById.get(g.id)?.emoji ?? "🎁", text: decorById.get(g.id)?.name ?? "Something rare" };
+}
+
+/** What your pets left you overnight: tap to pick it all up. */
+function GiftsCard({ gifts, setNote }: { gifts: NonNullable<Den["gifts"]>; setNote: (s: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const take = async () => {
+    setBusy(true);
+    try {
+      const { takeGifts } = await import("@/lib/pets");
+      const r = await takeGifts();
+      const den = await loadDen();
+      if (den) useDen.getState().set({ ...den, gifts: [] });
+      setNote(r.full ? `Picked up. Your pantry was full, so ${r.full === 1 ? "one ingredient" : `${r.full} ingredients`} went to the pets.` : "Picked up. Ingredients are in your bag, keepsakes are in your room.");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "Couldn't pick those up.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-card border border-[#c9a54a] bg-[#c9a54a]/8 p-3" role="region" aria-label="Gifts from your pets">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Left for you overnight</p>
+      <ul className="mt-2 grid gap-1.5">
+        {gifts.map((g) => {
+          const w = giftWords(g.gift);
+          return (
+            <li key={`${g.petId}-${g.day}`} className="flex min-w-0 items-center gap-2 text-[14px]">
+              <Glyph name={w.glyph} emoji={w.emoji} size={26} />
+              <span className="min-w-0 flex-1 truncate">
+                <b>{g.pet}</b> brought {g.gift.kind === "keepsake" ? <b>{w.text.toLowerCase()}</b> : w.text.toLowerCase()}
+                {g.gift.kind === "keepsake" ? " (rare!)" : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <button type="button" disabled={busy} onClick={take} className="mt-2 h-9 rounded-full bg-ink px-4 text-[13px] font-medium text-bg disabled:opacity-50">
+        Pick {gifts.length === 1 ? "it" : "them"} up
+      </button>
     </div>
   );
 }
@@ -427,7 +488,7 @@ function FurnitureShop({ owned, cash, sets, setNote }: { owned: string[]; cash: 
 }
 
 /** Trophies (earned) and the piece that comes with each station look. */
-function TrophyCase({ owned }: { owned: string[] }) {
+function TrophyCase({ owned, feathers = 0, peeked = 0 }: { owned: string[]; feathers?: number; peeked?: number }) {
   const earned = DECOR.filter((d) => d.how);
   return (
     <div className="rounded-card border border-line bg-surface p-3">
@@ -442,11 +503,12 @@ function TrophyCase({ owned }: { owned: string[] }) {
                 <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={34} />
               </span>
               <span className="text-[11px] leading-tight font-medium">{d.name}</span>
-              <span className="text-[10px] leading-tight text-muted">{mine ? "Earned" : d.how === "station" ? `Comes with the ${STATIONS[d.earn as keyof typeof STATIONS]?.name ?? d.earn}` : d.earn}</span>
+              <span className="text-[10px] leading-tight text-muted">{mine && d.id === "feather-jar" ? `${feathers} feather${feathers === 1 ? "" : "s"}` : mine ? "Earned" : d.how === "station" ? `Comes with the ${STATIONS[d.earn as keyof typeof STATIONS]?.name ?? d.earn}` : d.earn}</span>
             </li>
           );
         })}
       </ul>
+      {peeked ? <p className="mt-2 text-xs text-muted">At your window: {peeked} kind{peeked === 1 ? "" : "s"} photographed so far.</p> : null}
     </div>
   );
 }

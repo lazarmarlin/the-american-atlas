@@ -295,9 +295,15 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const now = Date.now();
     const { huntStateOf } = await import("@/lib/hunt-states");
     const win = windowOf(now);
-    const candidates = [win, ...(now - win * WINDOW_MS < 10 * 60_000 ? [win - 1] : [])];
+    const into = now - win * WINDOW_MS;
+    // Snow on the ground keeps tracks around: the window before counts for longer.
+    const { snowOnGround, SNOW_GRACE_MIN } = await import("@/lib/hunt-sky");
+    const snowy = into < SNOW_GRACE_MIN * 60_000 && into >= 10 * 60_000 && snowOnGround(await (await import("@/lib/hunt-weather")).weatherOver(sql, data.tile, win).catch(() => null));
+    const candidates = [win, ...(into < 10 * 60_000 || snowy ? [win - 1] : [])];
     // What turns up for you goes by your level.
     const hunter = await userLevel(sql, context.userId);
+    // Your Atlas: road-trip corridors and home-turf states (atlas-hunt.ts).
+    const atlas = await atlasPerksFor(sql, context.userId).catch(() => ({ corridors: {}, turf: [] as string[] }));
     let found: { kind: string; win: number } | null = null;
     // The weather over the tile (as the phone was told), and, for a phone that didn't have it
     // or runs an older app, clear skies and the old rules.
@@ -305,7 +311,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     for (const w of candidates) {
       const sky = await weatherOver(sql, data.tile, w).catch(() => null);
       for (const rule of [() => sky, () => null, false] as const) {
-        const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level, rule).find((s) => s.spot[0] === spot[0]);
+        const spawn = spawnsFor(spots, w, huntStateOf, undefined, data.preview, hunter.level, rule, rule === false ? undefined : atlas.corridors).find((s) => s.spot[0] === spot[0]);
         if (spawn && (!data.saw || spawn.creature.id === data.saw)) {
           found = { kind: spawn.creature.id, win: w };
           break;
@@ -318,7 +324,7 @@ export const catchCryptid = createServerFn({ method: "POST" })
     // Already caught here this window?
     const dup = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and spot_id = ${spot[0]} and win = ${found.win}`;
     if (dup[0]) throw new Error("You already caught the one here. Another may turn up later.");
-    await catchChecks(sql, context.userId, creature, spot[3], spot[4], now);
+    await catchChecks(sql, context.userId, creature, spot[3], spot[4], now, atlas.turf.includes(huntStateOf(spot[3], spot[4]) ?? ""));
     // The gear it takes, used up (and given back if the catch doesn't go through).
     const used = await spendGear(sql, context.userId, creature);
     const { traits, notable } = traitsFor(creature, catchSeed(spot[0], found.win, creature.id));
@@ -341,12 +347,24 @@ export const catchCryptid = createServerFn({ method: "POST" })
   });
 
 /** The daily cap per kind, and no catches faster than you could get there on foot. */
-async function catchChecks(sql: Sql, userId: string, creature: Creature, lat: number, lon: number, now: number) {
+/** Your Atlas's road-trip corridors and home-turf states, from your saved places. */
+async function atlasPerksFor(sql: Sql, userId: string) {
+  const { corridorsFrom, turfFrom } = await import("@/lib/atlas-hunt");
+  const rows = await sql<{ poi_id: string; category: string; state: string; sys: string }>`
+    select poi_id, category, state, sys from marks where user_id = ${userId} and category in ('route', 'county')
+  `;
+  const marks = rows.map((r) => ({ id: r.poi_id, category: r.category, state: r.state, sys: r.sys }));
+  return { corridors: corridorsFrom(marks), turf: turfFrom(marks) };
+}
+
+async function catchChecks(sql: Sql, userId: string, creature: Creature, lat: number, lon: number, now: number, turf = false) {
   const today = await sql<{ n: number }>`
     select count(*)::int as n from cryptid_specimens
     where user_id = ${userId} and kind = ${creature.id} and not test and caught_at > now() - interval '1 day'
   `;
-  if ((today[0]?.n ?? 0) >= DAILY_CAP[creature.tier]) throw new Error(`That's enough ${creature.name} sightings for today.`);
+  // Home turf (every county in the state in your Atlas): half again as many.
+  const cap = turf ? (await import("@/lib/atlas-hunt")).turfCap(DAILY_CAP[creature.tier]) : DAILY_CAP[creature.tier];
+  if ((today[0]?.n ?? 0) >= cap) throw new Error(`That's enough ${creature.name} sightings for today.`);
   // Faster than 80 mph since your last catch? Not on foot.
   const last = await sql<{ lat: number; lon: number; at: number }>`
     select lat, lon, (extract(epoch from caught_at) * 1000)::float8 as at from cryptid_specimens

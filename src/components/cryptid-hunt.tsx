@@ -16,6 +16,7 @@ import {
   creatureById,
   feetBetween,
   huntTile,
+  WINDOW_MS,
   huntTilesNear,
   specimenRank,
   spawnsFor,
@@ -46,12 +47,14 @@ import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams }
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
-import { setTileWeather, skyEvents, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
+import { setTileWeather, skyEvents, SNOW_GRACE_MIN, SNOW_TRACKS_X, snowOnGround, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
 import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { petAlong } from "@/lib/hunt-kit";
+import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
+import { CLUE_MILES, setLocal, type LocalSpot } from "@/lib/hunt-local";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
@@ -405,6 +408,8 @@ export function CryptidHunt({
       /* no storage: schedule anyway */
     }
     void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
+    // Today's share alerts, with your holdings as they are now.
+    void import("@/lib/exchange-store").then(({ loadPortfolio }) => loadPortfolio()).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(fix), huntStateOf]);
   useEffect(() => {
@@ -506,17 +511,28 @@ export function CryptidHunt({
     setSkyHere(fix ? tileWeatherFor(huntTile(fix.lat, fix.lon), win) : null);
   }, [fix, win, skyTick]);
   const sky = skyEvents();
+  // Your Atlas: road-trip corridors, and home-turf states where tracks reach farther (atlas-hunt.ts).
+  const corridors = useAtlasPerks((s) => s.corridors);
+  const turf = useAtlasPerks((s) => s.turf);
+  const onTurf = Boolean(fix && huntStateOf && turf.includes(huntStateOf(fix.lat, fix.lon) ?? ""));
   const spawns = useMemo(() => {
     if (!huntStateOf) return [] as (Spawn & { tile: string })[];
     const out: (Spawn & { tile: string })[] = [];
     for (const [tile, data] of Object.entries(tiles)) {
       if (!data) continue;
       // Day and night go by the window's middle, as on the server: what's at a spot holds all window.
-      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, level.level)) out.push({ ...s, tile });
+      for (const s of spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, level.level, undefined, corridors)) out.push({ ...s, tile });
+    }
+    // Snow on the ground: last window's tracks are still there for a while (the server agrees).
+    if (snowOnGround(skyHere) && Date.now() - win * WINDOW_MS < SNOW_GRACE_MIN * 60_000) {
+      for (const [tile, data] of Object.entries(tiles)) {
+        if (!data) continue;
+        for (const s of spawnsFor(data.spots, win - 1, huntStateOf, undefined, TEST_APP, level.level, (spot) => tileWeatherFor(huntTile(spot[3], spot[4]), win - 1) ?? tileWeatherFor(huntTile(spot[3], spot[4]), win), corridors)) out.push({ ...s, tile });
+      }
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level, skyTick]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick, skyHere, corridors]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -525,9 +541,26 @@ export function CryptidHunt({
       .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       // A little brown bat along (fed): tracks from farther.
-      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1))
+      // Snow on the ground: tracks show farther.
+      .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (snowOnGround(skyHere) ? SNOW_TRACKS_X : 1) * (onTurf ? TURF_TRACKS_X : 1))
       .sort((a, b) => a.feet - b.feet);
-  }, [spawns, fix, caughtHere]);
+  }, [spawns, fix, caughtHere, skyHere, onTurf]);
+
+  // Critter's "near you" clues: the spots around you and what's at them (hunt-local.ts).
+  useEffect(() => {
+    if (!fix) return;
+    const at = new Map(spawns.map((s) => [s.spot[0], s]));
+    const spots: LocalSpot[] = [];
+    for (const data of Object.values(tiles)) {
+      for (const spot of data?.spots ?? []) {
+        const miles = feetBetween(fix.lat, fix.lon, spot[3], spot[4]) / 5280;
+        if (miles > CLUE_MILES) continue;
+        const spawn = at.get(spot[0]) ?? null;
+        spots.push({ spot, miles, spawn, caught: !!spawn && caughtHere.has(`${spot[0]}|${spawn.window}`) });
+      }
+    }
+    setLocal({ window: win, spots, at: Date.now(), level: level.level });
+  }, [spawns, tiles, fix, caughtHere, win, level.level]);
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
@@ -743,7 +776,7 @@ export function CryptidHunt({
     if (!spotHere || !huntStateOf || here || level.level >= 99) return null;
     const data = tiles[spotHere.tile];
     if (!data) return null;
-    const pick = spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, 99).find((x) => x.spot[0] === spotHere.spot[0]);
+    const pick = spawnsFor(data.spots, win, huntStateOf, undefined, TEST_APP, 99, undefined, useAtlasPerks.getState().corridors).find((x) => x.spot[0] === spotHere.spot[0]);
     if (!pick || pick.creature.sacred) return null;
     return { creature: pick.creature, need: pick.creature.tier === "legendary" ? LEGEND_LEVEL : PASSING_LEVEL };
   }, [spotHere, huntStateOf, here, tiles, win, level.level]);
@@ -1058,12 +1091,15 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
-          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy ? (
+          {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy || skyHere?.snowCover || skyHere?.frozen || onTurf ? (
             <p className="mt-2 text-xs text-muted">
               {[
                 ...sky.map((e) => e.line),
                 ...(skyHere && !["clear", "cloud"].includes(skyHere.kind) ? [`${WEATHER_WORDS[skyHere.kind]} here: the ones that like it are about.`] : []),
                 ...(skyHere?.windy ? ["Windy: the wind-lovers are out."] : []),
+                ...(onTurf ? ["Home turf: every county here is in your Atlas, so tracks reach farther and you can catch more of each kind today."] : []),
+                ...(snowOnGround(skyHere) ? ["Snow on the ground: tracks show farther, and last a while into the next window."] : []),
+                ...(skyHere?.frozen ? ["The lakes are frozen: lake monsters are coming up at the water's edge."] : []),
               ].join(" ")}
             </p>
           ) : null}
