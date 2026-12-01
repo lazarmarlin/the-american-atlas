@@ -1,0 +1,259 @@
+[
+ {
+  "name": "Dale on the Plow",
+  "handle": "plowdale",
+  "bio": "Clears the county roads. Sees things in the headlight beam he does not put in the report.",
+  "emoji": "🚜",
+  "kinds": [
+   "sighting",
+   "local"
+  ]
+ },
+ {
+  "name": "Shanty Sue",
+  "handle": "shantysue",
+  "bio": "Lives in a hut on the ice from December to March. Brings cocoa. Leaves with stories.",
+  "emoji": "🎣",
+  "kinds": [
+   "sighting",
+   "bait",
+   "local"
+  ]
+ },
+ {
+  "name": "Lights Larry",
+  "handle": "lightslarry",
+  "bio": "Three-time runner-up, Main Street display. This year the reindeer moves.",
+  "emoji": "🎄",
+  "kinds": [
+   "local",
+   "meta"
+  ]
+ },
+ {
+  "name": "Ridge Pat",
+  "handle": "ridgepat",
+  "bio": "Ski patrol. Reports tracks that are not skis and does not laugh about it.",
+  "emoji": "⛷️",
+  "kinds": [
+   "sighting",
+   "gear"
+  ]
+ },
+ {
+  "name": "Cold Cam",
+  "handle": "coldcam",
+  "bio": "My trail cam dies every time it drops below freezing. That is the whole account.",
+  "emoji": "🔋",
+  "kinds": [
+   "gear"
+  ]
+ },
+ {
+  "name": "Cocoa Carol",
+  "handle": "cocoacarol",
+  "bio": "Keeps a thermos in the car. Will share. Will also ask what you saw.",
+  "emoji": "☕",
+  "kinds": [
+   "local",
+   "bait",
+   "meta"
+  ]
+ },
+ {
+  "name": "Ice Line Ed",
+  "handle": "icelineed",
+  "bio": "Checks the ice thickness so you don't have to. Still won't drive on it.",
+  "emoji": "🧊",
+  "kinds": [
+   "local",
+   "skeptic"
+  ]
+ },
+ {
+  "name": "Drift Diane",
+  "handle": "driftdiane",
+  "bio": "Walks the same loop every morning. Notices when the snow is wrong.",
+  "emoji": "🥾",
+  "kinds": [
+   "sighting",
+   "local"
+  ]
+ },
+ {
+  "name": "Porch Light Pete",
+  "handle": "porchpete",
+  "bio": "Leaves the light on. Something keeps turning it off.",
+  "emoji": "💡",
+  "kinds": [
+   "sighting",
+   "meta"
+  ]
+ },
+ {
+  "name": "Thermos Theo",
+  "handle": "thermostheo",
+  "bio": "Ice fishing regular. The shanty has a name. He will not tell you.",
+  "emoji": "🫖",
+  "kinds": [
+   "bait",
+   "local",
+   "sighting"
+  ]
+ },
+ {
+  "name": "Wreath Wren",
+  "handle": "wreathwren",
+  "bio": "Hangs crooked wreaths on public signs and refuses to straighten them.",
+  "emoji": "🎀",
+  "kinds": [
+   "local",
+   "hoax"
+  ]
+ },
+ {
+  "name": "Generator Jen",
+  "handle": "genjen",
+  "bio": "The one house on the block with power. Cocoa is not free. Stories are.",
+  "emoji": "⚡",
+  "kinds": [
+   "local",
+   "meta"
+  ]
+ },
+ {
+  "name": "Track Tammy",
+  "handle": "tracktam",
+  "bio": "Measures prints in the snow with a tape. Argues about toe count.",
+  "emoji": "📏",
+  "kinds": [
+   "sighting",
+   "skeptic"
+  ]
+ },
+ {
+  "name": "Shovel Sam",
+  "handle": "shovelsam",
+  "bio": "Clears driveways. Finds things under the snow he did not put there.",
+  "emoji": "🪵",
+  "kinds": [
+   "local",
+   "sighting"
+  ]
+ },
+ {
+  "name": "Night Cocoa Nat",
+  "handle": "nightcocoa",
+  "bio": "Only posts after dark. Only drinks cocoa. Only believes half of it.",
+  "emoji": "🌙",
+  "kinds": [
+   "sighting",
+   "meta",
+   "skeptic"
+  ]
+ },
+ {
+  "name": "Bridge Bill",
+  "handle": "bridgebill",
+  "bio": "Watches the old bridge. Says the planks know who is walking.",
+  "emoji": "🌉",
+  "kinds": [
+   "sighting",
+   "local"
+  ]
+ },
+ {
+  "name": "Fog Lamp Fran",
+  "handle": "foglampfran",
+  "bio": "Drives with the fog lights on even when it is clear. Sees more that way.",
+  "emoji": "🔦",
+  "kinds": [
+   "sighting",
+   "gear"
+  ]
+ },
+ {
+  "name": "Pie at the Edge",
+  "handle": "pieedge",
+  "bio": "Leaves pie as bait and acts surprised when it is gone.",
+  "emoji": "🥧",
+  "kinds": [
+   "bait",
+   "hoax",
+   "local"
+  ]
+ },
+ {
+  "name": "County Line Cal",
+  "handle": "countylinecal",
+  "bio": "Lives on the line between two counties. Posts about both. Believes neither.",
+  "emoji": "🗺️",
+  "kinds": [
+   "skeptic",
+   "meta"
+  ]
+ },
+ {
+  "name": "Snowman Stan",
+  "handle": "snowmanstan",
+  "bio": "Puts the inflatable back up every morning. Takes it personally.",
+  "emoji": "☃️",
+  "kinds": [
+   "local",
+   "sighting"
+  ]
+ },
+ {
+  "name": "Quiet Quarry Q",
+  "handle": "quietquarryq",
+  "bio": "Walks the old quarry when the ice is in. Does not post photos. Posts feelings.",
+  "emoji": "🪨",
+  "kinds": [
+   "sighting",
+   "meta"
+  ]
+ },
+ {
+  "name": "Hand Warmer Hal",
+  "handle": "handhal",
+  "bio": "Buys hand warmers in bulk. Still cold. Still out there.",
+  "emoji": "🧤",
+  "kinds": [
+   "gear",
+   "local"
+  ]
+ },
+ {
+  "name": "Bulletin Bess",
+  "handle": "bulletinbess",
+  "bio": "Types notices in all caps and pins them to the board. Some are jokes.",
+  "emoji": "📋",
+  "kinds": [
+   "hoax",
+   "meta",
+   "local"
+  ]
+ },
+ {
+  "name": "Early Dark Earl",
+  "handle": "earlydark",
+  "bio": "Posts the second the sun goes down. Has opinions about streetlights.",
+  "emoji": "🌆",
+  "kinds": [
+   "local",
+   "meta",
+   "sighting"
+  ]
+ },
+ {
+  "name": "Cast Iron Cara",
+  "handle": "castcara",
+  "bio": "Cooks on a camp stove in the yard. Leaves the lid off. Something visits.",
+  "emoji": "🍳",
+  "kinds": [
+   "bait",
+   "sighting",
+   "local"
+  ]
+ }
+]
