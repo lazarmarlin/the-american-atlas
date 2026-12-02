@@ -44,7 +44,7 @@ export function GroupHunt({
         })
         .catch(() => {});
     look();
-    const t = window.setInterval(look, 30_000);
+    const t = window.setInterval(() => document.visibilityState !== "hidden" && look(), 30_000);
     return () => {
       live = false;
       window.clearInterval(t);

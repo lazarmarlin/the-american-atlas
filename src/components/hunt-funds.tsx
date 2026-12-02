@@ -55,7 +55,7 @@ export function HedgeFunds() {
   }
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => void load(), 60_000);
+    const t = window.setInterval(() => document.visibilityState !== "hidden" && void load(), 60_000);
     return () => window.clearInterval(t);
   }, []);
   if (!board) return null;

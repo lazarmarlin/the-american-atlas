@@ -270,7 +270,10 @@ export function CryptidHunt({
       setError("This device can't share a location.");
       return;
     }
-    const id = navigator.geolocation.watchPosition(
+    let id: number | null = null;
+    const start = () => {
+      if (id != null) return;
+      id = navigator.geolocation.watchPosition(
       (pos) => {
         setError(null);
         const next = {
@@ -288,8 +291,20 @@ export function CryptidHunt({
       (err) => setError(err.code === 1 ? "Location is blocked. Allow it for The American Atlas to hunt." : "Couldn't read your location. Step outside or try again."),
       // No cached positions: a fresh one each time, as often as the phone has one.
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
-    );
-    return () => navigator.geolocation.clearWatch(id);
+      );
+    };
+    const stop = () => {
+      if (id != null) navigator.geolocation.clearWatch(id);
+      id = null;
+    };
+    // The hunt's GPS only while it's on screen: in the background travel tracking (if it's on) carries on.
+    const onVis = () => (document.visibilityState === "hidden" ? stop() : start());
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   // Over to you on the map, once.

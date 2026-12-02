@@ -1734,11 +1734,16 @@ function AtlasShell() {
     // Whether a friend is looking right now (the server says, each time): every
     // 12 s then, and every 2 minutes otherwise (enough to stay "live" for them).
     let watched = true;
+    /** The newest point friends already have, and whether the next send must be the whole trail. */
+    let sentUpTo = 0;
+    let needFull = true;
     function shareLive(force = false) {
       if (!useLiveShare.getState().viewers.length) {
         if (lastShare) {
           lastShare = 0;
           lastSharedT = 0;
+          sentUpTo = 0;
+          needFull = true;
           void clearLiveTrail({ data: { deviceId: deviceId() } }).catch(() => {});
         }
         return;
@@ -1751,7 +1756,12 @@ function AtlasShell() {
       // (3 minutes), instead of re-sending the same points every 12 seconds.
       if (!force && here?.t != null && here.t === lastSharedT && now - lastShare < 60_000) return;
       // Friends see the last 12 hours (whatever your own map keeps), fitted into what the server takes.
-      const trail = fitTrail(freshPoints(useGhost.getState().live, LIVE_SHARE_HOURS), 600);
+      // After the first send, only the points since the last one go (the server adds them on): the whole
+      // trail every 12 seconds was most of the app's mobile data while someone watched.
+      const all = freshPoints(useGhost.getState().live, LIVE_SHARE_HOURS);
+      const delta = !force && !needFull && sentUpTo > 0;
+      const fresh = delta ? all.filter((p) => (p.t ?? 0) > sentUpTo) : [];
+      const trail = delta ? (fresh.length ? fresh : here ? [here] : []) : fitTrail(all, 600);
       const points = trail.length >= 1 ? trail : here ? [here] : [];
       if (!points.length) return;
       lastShare = now;
@@ -1759,12 +1769,17 @@ function AtlasShell() {
       const packed = points.slice(-600).map((point) =>
         point.brk ? ([point.lat, point.lon, point.t, 1] as const) : ([point.lat, point.lon, point.t] as const),
       );
-      void pushLiveTrail({ data: { points: packed, deviceId: deviceId() } })
+      const upTo = points[points.length - 1]?.t ?? 0;
+      void pushLiveTrail({ data: { points: packed, deviceId: deviceId(), append: delta } })
         .then((res) => {
-          watched = (res as { watching?: boolean }).watching !== false;
+          const r = res as { watching?: boolean; full?: boolean; ok?: boolean };
+          watched = r.watching !== false;
+          needFull = r.full === true || r.ok === false;
+          sentUpTo = needFull ? 0 : Math.max(sentUpTo, upTo);
         })
         .catch(() => {
           lastShare = 0;
+          needFull = true;
         });
     }
 
