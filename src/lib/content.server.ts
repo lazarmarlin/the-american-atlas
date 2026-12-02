@@ -7,8 +7,10 @@ import { applyLive, MANIFEST_KEY, packKey, PACK_KINDS, type LiveBundle, type Man
 
 const FRESH_MS = 2 * 60_000;
 // On globalThis: in development a module can load twice, and a publish must clear the copy that's read.
-const g = globalThis as { __liveContent?: { bodies: Map<string, unknown>; cached: { at: number; bundle: LiveBundle } | null; loading: Promise<LiveBundle> | null } };
-const live = (g.__liveContent ??= { bodies: new Map(), cached: null, loading: null });
+const g = globalThis as { __liveContent?: { bodies: Map<string, unknown>; cached: { at: number; bundle: LiveBundle } | null; loading: Promise<LiveBundle> | null; gen: number } };
+/** gen goes up with every write, so a read that started before it isn't kept. */
+const live = (g.__liveContent ??= { bodies: new Map(), cached: null, loading: null, gen: 0 });
+live.gen ??= 0;
 const bodies = live.bodies;
 
 const EMPTY: LiveBundle = { v: 0, packs: [], images: {} };
@@ -30,6 +32,7 @@ export async function writeManifest(m: Manifest) {
   const { writeText } = await import("@/lib/files.server");
   await writeText(MANIFEST_KEY, JSON.stringify(m));
   live.cached = null;
+  live.gen++;
 }
 
 async function build(): Promise<LiveBundle> {
@@ -63,16 +66,19 @@ export async function liveBundle(): Promise<LiveBundle> {
     applyLive(live.cached.bundle);
     return live.cached.bundle;
   }
+  const gen = live.gen;
   live.loading ??= build()
     .catch(() => live.cached?.bundle ?? EMPTY)
     .then((bundle) => {
-      live.cached = { at: Date.now(), bundle };
+      if (live.gen === gen) live.cached = { at: Date.now(), bundle };
       return bundle;
     })
     .finally(() => {
       live.loading = null;
     });
   const bundle = await live.loading;
+  // Written to while it was being read: read it again.
+  if (live.gen !== gen) return liveBundle();
   applyLive(bundle);
   return bundle;
 }
