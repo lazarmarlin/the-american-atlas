@@ -12,6 +12,7 @@ import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
   SIGHT_FEET,
+  FAR_FEET,
   creatureById,
   feetBetween,
   HUNT_TILE_ZOOM,
@@ -261,9 +262,12 @@ export const catchCryptid = createServerFn({ method: "POST" })
     if (bait != null && !BAIT_ID_RE.test(bait)) throw new Error("Unknown bait");
     // The lab's seed for its traits (the camera showed that size); only the lab may choose one.
     const seed = lab != null && typeof row.seed === "string" ? row.seed.slice(0, 160) : undefined;
+    // Spotted from afar with binoculars (a spot you can't get to): FAR_FEET, for a pair of binoculars.
+    const far = row.far === true && lab == null && bait == null;
     return {
       lab,
       seed,
+      far,
       bait,
       preview,
       spot,
@@ -288,9 +292,11 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const spots = await serverSpots(sql, data.tile);
     const spot = spots?.find((p) => p[0] === data.spot);
     if (!spots || !spot) throw new Error("That spot isn't on the map anymore.");
-    // Close enough: 100 feet, with a little room for a fuzzy fix (never more than 150).
+    // Close enough: 100 feet, with a little room for a fuzzy fix (never more than 150). With
+    // binoculars, from across the fence: FAR_FEET.
     const slack = Math.min(50, Math.max(0, (data.accuracy ?? 0) * 3.28 - 30));
-    if (feetBetween(data.lat, data.lon, spot[3], spot[4]) > SIGHT_FEET + slack) throw new Error("Get closer: it's within 100 feet of the spot.");
+    const reach = data.far ? FAR_FEET : SIGHT_FEET;
+    if (feetBetween(data.lat, data.lon, spot[3], spot[4]) > reach + slack) throw new Error(data.far ? `Too far even for binoculars: get within ${FAR_FEET} feet.` : "Get closer: it's within 100 feet of the spot.");
     // This window, or the one just before it for a few minutes after it turns over.
     const now = Date.now();
     const { huntStateOf } = await import("@/lib/hunt-states");
@@ -325,8 +331,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
     const dup = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and spot_id = ${spot[0]} and win = ${found.win}`;
     if (dup[0]) throw new Error("You already caught the one here. Another may turn up later.");
     await catchChecks(sql, context.userId, creature, spot[3], spot[4], now, atlas.turf.includes(huntStateOf(spot[3], spot[4]) ?? ""));
-    // The gear it takes, used up (and given back if the catch doesn't go through).
-    const used = await spendGear(sql, context.userId, creature);
+    // The gear it takes, used up (and given back if the catch doesn't go through); from afar, binoculars too.
+    const used = await spendGear(sql, context.userId, creature, data.far ? ["binoculars"] : []);
     const { traits, notable } = traitsFor(creature, catchSeed(spot[0], found.win, creature.id));
     const id = `cs-${crypto.randomUUID()}`;
     const rows = await sql`
@@ -388,8 +394,9 @@ const ingItem = (kind: Ingredient) => `ing:${kind}`;
 const specItem = (special: string) => `spec:${special}`;
 
 /** Use up the gear a creature takes: all of it, or none (and say what's missing). */
-async function spendGear(sql: Sql, userId: string, creature: Creature): Promise<GearKind[]> {
-  const need = gearFor(creature);
+async function spendGear(sql: Sql, userId: string, creature: Creature, extra: GearKind[] = []): Promise<GearKind[]> {
+  // What it takes, plus anything extra (binoculars, from afar); one of each, however it's needed.
+  const need = [...new Set([...gearFor(creature), ...extra])];
   const used: GearKind[] = [];
   const { brandById, lastsChance } = await import("@/lib/brands");
   for (const kind of need) {

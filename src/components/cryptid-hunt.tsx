@@ -12,6 +12,7 @@ import {
   HUNT_MAX_MPH,
   SHOWN_CREATURES,
   SIGHT_FEET,
+  FAR_FEET,
   TEST_APP,
   TRACKS_MILES,
   WHEN_NAMES,
@@ -838,10 +839,14 @@ export function CryptidHunt({
   const baitNeed = baitCreature ? gearFor(baitCreature) : [];
   const baitMissing = bag && baitCreature ? baitNeed.filter((k) => !(bag.gear[k] ?? 0)) : [];
   const closest = near[0];
+  // Can't get to it (the end of a fenced dock, across the water)? Within FAR_FEET, binoculars reach it.
+  const farOne = !here && closest && closest.feet <= FAR_FEET + slack ? closest : null;
+  const farNeed: GearKind[] = farOne ? [...new Set<GearKind>([...gearFor(farOne.creature), "binoculars"])] : [];
+  const farMissing = bag && farOne ? farNeed.filter((k) => !(bag.gear[k] ?? 0)) : [];
   const tooFast = fix?.mph != null && fix.mph > HUNT_MAX_MPH;
   const loading = Boolean(fix) && Object.keys(tiles).length === 0;
 
-  type CatchTarget = { spawn: Spawn & { tile: string } } | { bait: string; lat: number; lon: number };
+  type CatchTarget = { spawn: Spawn & { tile: string }; far?: boolean } | { bait: string; lat: number; lon: number };
   /** The catch is a photo (the camera opens first). */
   const [camera, setCamera] = useState<{ target: CatchTarget; creature: Creature } | null>(null);
   /** Spots (and bait) where it bolted from the camera: gone until the next window. */
@@ -873,7 +878,7 @@ export function CryptidHunt({
       const { catchCryptid } = await import("@/lib/hunt");
       const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county, preview: TEST_APP };
       const specimen = await catchCryptid({
-        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile, saw: target.spawn.creature.id } : { ...where, bait: target.bait },
+        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile, saw: target.spawn.creature.id, far: target.far === true } : { ...where, bait: target.bait },
       });
       if (photo) {
         await saveHuntPhoto(specimen.id, photo);
@@ -980,6 +985,18 @@ export function CryptidHunt({
                 <p className="text-xs text-muted">{here.spot[2] || "Right here"}</p>
               </div>
               <CatchButton busy={busy} need={needGear} missing={missingGear} onCatch={() => startCatch({ spawn: here }, here.creature)} />
+            </div>
+          ) : null}
+          {farOne && !tooFast ? (
+            <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2" aria-label="Spot it from here">
+              <span className="grid size-14 shrink-0 place-items-center">
+                <Glyph name="binoculars" emoji="🔭" size={44} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium">Can't get there?</p>
+                <p className="text-xs text-muted">Fenced off, over water or private: look at it through binoculars from here ({distanceText(farOne.feet)} away).</p>
+              </div>
+              <CatchButton busy={busy} need={farNeed} missing={farMissing} label="Use binoculars" onCatch={() => startCatch({ spawn: farOne, far: true }, farOne.creature)} />
             </div>
           ) : null}
           {gated && !tooFast && level.level < gated.need ? (
@@ -1160,6 +1177,7 @@ export function CryptidHunt({
         <CryptidCamera
           creature={camera.creature}
           seed={"spawn" in camera.target ? catchSeed(camera.target.spawn.spot[0], windowOf(Date.now()), camera.creature.id) : `bait:${camera.target.bait}`}
+          binoculars={"spawn" in camera.target && camera.target.far === true}
           onClose={() => setCamera(null)}
           onFled={() => {
             const target = camera.target;
@@ -1413,7 +1431,7 @@ function BadgeButton({ label, count, onClick, children }: { label: string; count
 }
 
 /** "Catch it", or the gear you're missing (it can't be caught without it). */
-function CatchButton({ busy, need, missing, onCatch }: { busy: boolean; need: GearKind[]; missing: GearKind[]; onCatch: () => void }) {
+function CatchButton({ busy, need, missing, onCatch, label = "Catch it" }: { busy: boolean; need: GearKind[]; missing: GearKind[]; onCatch: () => void; label?: string }) {
   if (missing.length) {
     return (
       <span className="max-w-[8.5rem] shrink-0 text-right text-xs leading-snug text-muted">
@@ -1428,7 +1446,7 @@ function CatchButton({ busy, need, missing, onCatch }: { busy: boolean; need: Ge
     <span className="flex shrink-0 flex-col items-end gap-0.5">
       <button type="button" disabled={busy} onClick={onCatch} className="flex h-11 items-center gap-2 rounded-full bg-accent px-4 text-[15px] font-semibold text-accent-ink disabled:opacity-60">
         {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-        Catch it
+        {label}
       </button>
       {need.length ? <span className="text-[11px] text-muted">Uses {need.map((k) => `1 ${GEAR_NAMES[k].toLowerCase()}`).join(", ")}</span> : null}
     </span>

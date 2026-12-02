@@ -97,6 +97,11 @@ export const LEGEND_LEVEL = 5;
 export const PASSING_LEVEL = 3;
 /** How close a sighting has to be: the same 100 feet as "I'm here". */
 export const SIGHT_FEET = 100;
+/**
+ * With binoculars, from this far (feet): for a spot you can't walk to (the end of a fenced-off dock,
+ * across water, private land). One pair of binoculars, on top of the gear it takes.
+ */
+export const FAR_FEET = 500;
 /** Tracks show up this far out. */
 export const TRACKS_MILES = 0.5;
 /** A legendary shows up at the hunt spot nearest its point, if one is this close. */
