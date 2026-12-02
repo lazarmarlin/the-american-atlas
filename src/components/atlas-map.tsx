@@ -1,3 +1,4 @@
+import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { BASE_STYLE, loadAtlasResource, offlineReadyStyle } from "@/lib/offline-maps";
@@ -164,7 +165,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string }[];
   /** Your home (only you see it): a house pin, with its range (feet) drawn faintly when `range` is set. */
   home?: { lat: number; lon: number; range?: number } | null;
   /** The cryptid bestiary: each state's share of its own creatures caught (0–1), or null to hide it. */
@@ -357,6 +358,15 @@ const EMPTY_HUNT: { id: string; lat: number; lon: number; kind: "tracks" | "fres
 
 type MapPad = { top: number; left: number; right: number; bottom: number };
 const NO_PAD: MapPad = { top: 0, left: 0, right: 0, bottom: 0 };
+
+/** A place in Google Maps (the Maps app on a phone), opened the same way as the atlas's "Find in Google Maps". */
+function openInGoogleMaps(name: string, lat: number, lon: number) {
+  const a = document.createElement("a");
+  a.href = huntMapsUrl(name, lat, lon);
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.click();
+}
 
 export function AtlasMap({
   states,
@@ -1209,7 +1219,7 @@ export function AtlasMap({
           if (hover) map.setFeatureState({ source: "states", id: hover }, { hover: false });
           hover = null;
         });
-        for (const layer of ["route-line", "place-dots", "place-icons", "offer-line", "offer-dots", "offer-icons", "park-fill", "reservation-fill", "county-fill", "friend-people", "photo-pins"]) {
+        for (const layer of ["route-line", "place-dots", "place-icons", "offer-line", "offer-dots", "offer-icons", "park-fill", "reservation-fill", "county-fill", "friend-people", "photo-pins", "hunt-supplies", "hunt-supply-icons"]) {
           map.on("mouseenter", layer, () => map?.getCanvas().style.setProperty("cursor", "pointer"));
           map.on("mouseleave", layer, () => map?.getCanvas().style.setProperty("cursor", ""));
         }
@@ -1246,6 +1256,15 @@ export function AtlasMap({
               }
               if (tapped !== current) propsRef.current.onState(tapped);
               else keepView.current = false;
+              return;
+            }
+          }
+          // A Cryptid Hunt supply place (a dot or its badge): open it in Google Maps.
+          if (map.getLayer("hunt-supplies")) {
+            const dot = map.queryRenderedFeatures(area, { layers: ["hunt-supply-icons", "hunt-supplies"] }).find((f) => typeof f.properties?.name === "string" && f.geometry.type === "Point");
+            if (dot && dot.geometry.type === "Point") {
+              const [lon, lat] = dot.geometry.coordinates as [number, number];
+              openInGoogleMaps(String(dot.properties!.name), lat, lon);
               return;
             }
           }
@@ -1875,7 +1894,7 @@ export function AtlasMap({
     for (const m of huntMarks) {
       features.push({
         type: "Feature" as const,
-        properties: { id: m.id, kind: m.kind, r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
+        properties: { id: m.id, kind: m.kind, ...(m.name ? { name: m.name } : {}), r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
         geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
       });
       if (m.kind !== "tracks" && m.kind !== "fresh") continue;
