@@ -188,6 +188,15 @@ const readAmount = (input: unknown) => {
   return { id: String(row.id ?? "").slice(0, 60), amount };
 };
 
+/** Your stakes in the house funds (for fund alerts, fund-alerts.ts): light, no prices. */
+export const myFundStakes = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    const rows = await sql<{ fund: string; units: number }>`select fund, units from hunt_fund_units where user_id = ${context.userId} and units > 1e-9`;
+    return rows.map((r) => ({ key: r.fund, units: Number(r.units) }));
+  });
+
 // --- House funds
 
 export const investHouse = createServerFn({ method: "POST" })
@@ -225,12 +234,13 @@ export const investHouse = createServerFn({ method: "POST" })
 export const redeemHouse = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => ({ key: String((input as { key?: unknown })?.key ?? "").slice(0, 20) }))
-  .handler(async ({ context, data }): Promise<{ board: FundsBoard; paid: number; fee: number }> => {
+  .handler(async ({ context, data }): Promise<{ board: FundsBoard; paid: number; fee: number; trophy?: string }> => {
     const sql = await openSql();
     const hf = await import("@/lib/hedge-funds");
     const { guardTrade } = await import("@/lib/bounty");
     const { applyServerDemand } = await import("@/lib/stocks");
     await guardTrade(sql, context.userId);
+    let trophy: string | undefined;
     const k = hf.readUnitKey(data.key);
     if (!k) throw new Error("Unknown fund.");
     const f = hf.fundById.get(k.id)!;
@@ -244,6 +254,10 @@ export const redeemHouse = createServerFn({ method: "POST" })
       if (!dead && ps.gated) throw new Error("Redemptions at Ponzi Pines are paused today while the fund \"rebalances.\" Check back tomorrow.");
       if (!dead && toMs(row.locked_until) > Date.now()) throw new Error(`Your money's locked in until ${new Date(toMs(row.locked_until)).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}.`);
       nav = dead ? hf.navClose("ponzi", era.collapse, era.n) : hf.navAt("ponzi", Date.now(), era.n);
+      // Ponzi Pines' trophies (station.ts): out in the warning days, or in all the way down.
+      const { giveTrophy } = await import("@/lib/pets");
+      if (dead && (await giveTrophy(sql, context.userId, "bernard-mug")) !== "had") trophy = "Bernard's #1 Fan mug";
+      if (!dead && ps.toGo >= 2 && ps.toGo <= 6 && (await giveTrophy(sql, context.userId, "saw-it-coming")) !== "had") trophy = "\"Saw It Coming\" plaque";
     } else {
       if (toMs(row.locked_until) > Date.now()) throw new Error(`Your money's locked in until ${new Date(toMs(row.locked_until)).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" })}.`);
       await applyServerDemand(sql);
@@ -254,7 +268,7 @@ export const redeemHouse = createServerFn({ method: "POST" })
     const value = Math.floor(Number(gone[0].units) * nav * 100);
     const fee = Math.max(0, Math.floor((value - Number(row.cost_cents)) * f.perf));
     await credit(sql, context.userId, value - fee, "fund-out", data.key);
-    return { board: await boardFor(sql, context.userId), paid: (value - fee) / 100, fee: fee / 100 };
+    return { board: await boardFor(sql, context.userId), paid: (value - fee) / 100, fee: fee / 100, ...(trophy ? { trophy } : {}) };
   });
 
 // --- Player funds
@@ -429,7 +443,7 @@ export const closeFund = createServerFn({ method: "POST" })
 
 export const devFunds = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((d: { unlock?: boolean; collapse?: boolean }) => d)
+  .validator((d: { unlock?: boolean; collapse?: boolean; warnIn?: number }) => d)
   .handler(async ({ context, data }) => {
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const sql = await openSql();
@@ -438,5 +452,6 @@ export const devFunds = createServerFn({ method: "POST" })
       await sql`update hunt_pfund_units set locked_until = now() - interval '1 minute' where user_id = ${context.userId}`;
     }
     if (data.collapse) (await import("@/lib/hedge-funds")).devCollapseNow();
+    if (data.warnIn) (await import("@/lib/hedge-funds")).devCollapseIn(data.warnIn);
     return { ok: true };
   });

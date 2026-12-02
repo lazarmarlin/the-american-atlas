@@ -117,6 +117,11 @@ export function devCollapseNow(d = marketDay()) {
   const e = eraOf(d);
   if (e.collapse > d) e.collapse = d;
 }
+/** Development only: Ponzi Pines' current era collapses in n days (to stage the warning days). */
+export function devCollapseIn(n: number, d = marketDay()) {
+  const e = eraOf(d);
+  e.collapse = d + n;
+}
 export const eraByN = (n: number) => {
   eraOf(FUNDS_START);
   while (eras[eras.length - 1]!.n < n) eraOf(eras[eras.length - 1]!.collapse + PONZI_SHUT_DAYS);

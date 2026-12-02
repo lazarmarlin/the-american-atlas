@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { DateField, todayIso } from "@/components/date-field";
 import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -520,7 +521,8 @@ function AtlasShell() {
   const [nearBusy, setNearBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [badgeQuery, setBadgeQuery] = useState("");
-  const [openGroup, setOpenGroup] = useState<string | null>("Milestones");
+  // All badge groups start closed (the closest few to earning show above them).
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [sheet, setSheet] = useState(50);
   const [sheetInstant, setSheetInstant] = useState(false);
   const [mapCard, setMapCard] = useState(false);
@@ -4961,6 +4963,7 @@ function BadgeList({
           className="h-11 w-full bg-transparent text-base outline-none placeholder:text-faint"
         />
       </label>
+      {!query.trim() ? <ClosestBadges groups={groups} /> : null}
       <div className="mt-3 space-y-2">
         {groups.map(([group, items]) => {
           const got = items.filter((item) => item.earned).length;
@@ -5006,6 +5009,34 @@ function BadgeList({
         })}
       </div>
     </div>
+  );
+}
+
+/** The three unearned badges you're furthest along on (or the first few to go for). */
+function ClosestBadges({ groups }: { groups: [string, BadgeView[]][] }) {
+  const all = groups.flatMap(([group, items]) => items.filter((b) => !b.earned).map((b) => ({ b, group })));
+  const near = [...all].sort((x, y) => y.b.have / y.b.total - x.b.have / x.b.total || x.b.total - y.b.total).slice(0, 3);
+  if (!near.length) return null;
+  return (
+    <section aria-label="Closest to earning" className="mt-3 rounded-card border border-line bg-bg p-3">
+      <p className="text-xs tracking-widest text-faint uppercase">Closest to earning</p>
+      <ul className="mt-1">
+        {near.map(({ b, group }) => (
+          <li key={b.id} className="flex items-center gap-2 py-1.5">
+            <BadgeIcon group={group} earned={false} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm">{b.name}</span>
+                <span className="shrink-0 text-xs text-faint">
+                  {b.have}/{b.total}
+                </span>
+              </div>
+              <p className="text-xs text-faint">{b.detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -5532,15 +5563,10 @@ function Detail({
             />
           </div>
         ) : null}
-        <label className="mt-3 block text-xs text-muted">
+        <div className="mt-3 block text-xs text-muted">
           Date
-          <input
-            type="date"
-            value={current.visitedOn ?? ""}
-            onChange={(event) => patchVisit({ visitedOn: event.target.value || null })}
-            className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-          />
-        </label>
+          <DateField label="Visit date" value={current.visitedOn ?? null} max={todayIso()} onChange={(d) => patchVisit({ visitedOn: d })} placeholder="When was it?" className="mt-1 flex h-11 w-full items-center rounded-lg border border-line bg-surface px-3 text-sm text-ink" />
+        </div>
         <label className="mt-3 block text-xs text-muted">
           Note
           <textarea

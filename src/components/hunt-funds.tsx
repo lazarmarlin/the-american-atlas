@@ -3,6 +3,7 @@
  * your own fund (from level 8) and your friends' funds. Rules: hedge-funds.ts; server: funds.ts.
  */
 import { Picker } from "@/components/picker";
+import { useConfirm } from "@/components/sheet";
 import { useEffect, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { fundById, LOCK_DAYS, MIN_IN, type FundId } from "@/lib/hedge-funds";
@@ -11,6 +12,7 @@ import { money } from "@/lib/photo-market";
 import { useWallet } from "@/lib/hunt-wallet";
 import type { FundsBoard, HouseFund, PlayerFund } from "@/lib/funds";
 
+const stakesOf = (b: FundsBoard) => [...b.house.filter((h) => h.mine).map((h) => ({ key: h.key, units: h.mine!.units })), ...b.old.map((o) => ({ key: o.key, units: o.units }))];
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
 const cents = (x: number) => `$${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -31,6 +33,37 @@ function Spark({ values, up }: { values: number[]; up: boolean }) {
   );
 }
 
+/** Fund alerts, on or off (off to start). */
+export function FundAlertsToggle({ stakes }: { stakes?: { key: string; units: number }[] }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    void import("@/lib/fund-alerts").then(({ fundAlertsOn }) => setOn(fundAlertsOn()));
+  }, []);
+  return (
+    <label className="flex items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">Fund alerts</span>
+        <span className="block text-xs text-muted">A notification when a hedge fund you're in drops 3% or more on the day, and, if you're in Ponzi Pines, when people start talking and when it pauses redemptions.</span>
+      </span>
+      <input
+        type="checkbox"
+        aria-label="Fund alerts"
+        checked={on}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setOn(next);
+          void (async () => {
+            const { setFundAlerts } = await import("@/lib/fund-alerts");
+            const list = stakes ?? (await (await import("@/lib/funds")).myFundStakes());
+            await setFundAlerts(next, list);
+          })().catch(() => {});
+        }}
+        className="size-5 shrink-0 accent-accent"
+      />
+    </label>
+  );
+}
+
 export function HedgeFunds() {
   const [board, setBoard] = useState<FundsBoard | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -39,10 +72,13 @@ export function HedgeFunds() {
   const [note, setNote] = useState<string | null>(null);
   const [fundName, setFundName] = useState("");
   const [trade, setTrade] = useState({ sym: "BINO", n: "1" });
+  const confirm = useConfirm();
   const api = () => import("@/lib/funds");
   async function load() {
     try {
-      setBoard(await (await api()).fundsBoard());
+      const b = await (await api()).fundsBoard();
+      setBoard(b);
+      void import("@/lib/fund-alerts").then(({ fundAlertsOn, scheduleFundAlerts }) => (fundAlertsOn() ? scheduleFundAlerts(stakesOf(b)) : undefined)).catch(() => {});
     } catch {
       /* not signed in, or offline */
     }
@@ -53,7 +89,7 @@ export function HedgeFunds() {
     return () => window.clearInterval(t);
   }, []);
   if (!board) return null;
-  async function run(what: () => Promise<FundsBoard | { board: FundsBoard; paid: number; fee: number }>, done?: string | ((r: { paid: number; fee: number }) => string)) {
+  async function run(what: () => Promise<FundsBoard | { board: FundsBoard; paid: number; fee: number; trophy?: string }>, done?: string | ((r: { paid: number; fee: number; trophy?: string }) => string)) {
     if (busy) return;
     setBusy(true);
     setNote(null);
@@ -61,6 +97,7 @@ export function HedgeFunds() {
       const r = await what();
       const b = "board" in r ? r.board : r;
       setBoard(b);
+      void import("@/lib/fund-alerts").then(({ fundAlertsOn, scheduleFundAlerts }) => (fundAlertsOn() ? scheduleFundAlerts(stakesOf(b)) : undefined)).catch(() => {});
       setAmount("");
       const { myWallet } = await import("@/lib/bounty");
       useWallet.getState().set(await myWallet());
@@ -71,7 +108,7 @@ export function HedgeFunds() {
       setBusy(false);
     }
   }
-  const paidNote = (r: { paid: number; fee: number }) => `Cashed out: ${cents(r.paid)}${r.fee > 0 ? ` (after ${cents(r.fee)} in fees)` : ""}.`;
+  const paidNote = (r: { paid: number; fee: number; trophy?: string }) => `Cashed out: ${cents(r.paid)}${r.fee > 0 ? ` (after ${cents(r.fee)} in fees)` : ""}.${r.trophy ? ` 🏆 New trophy: ${r.trophy}! It's in your room (Station).` : ""}`;
   const amt = Math.floor(Number(amount));
   const stake = (m: NonNullable<HouseFund["mine"]>) => (
     <p className="text-xs text-muted">
@@ -170,6 +207,9 @@ export function HedgeFunds() {
       </p>
       <p className="px-3 text-xs text-muted">Let a pro trade the Exchange for you. Some are better pros than others. They all post on Critter.</p>
       <ul className="divide-y divide-line px-3">{board.house.map(house)}</ul>
+      <div className="px-3 pb-3">
+        <FundAlertsToggle stakes={stakesOf(board)} />
+      </div>
 
       {board.old.length ? (
         <div className="border-t border-line px-3 py-2.5">
@@ -236,9 +276,11 @@ export function HedgeFunds() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(`Close ${my.name}? Everything's sold and everyone's paid out.`)) void run(async () => (await api()).closeFund(), "Fund closed. Everyone's been paid out.");
-                }}
+                onClick={() =>
+                  confirm.ask(`Close ${my.name}?`, { body: "Everything the fund holds is sold, and everyone in it is paid out (your friends less your 20% of any profit). This can't be undone.", ok: "Close the fund", danger: true }, () =>
+                    void run(async () => (await api()).closeFund(), "Fund closed. Everyone's been paid out."),
+                  )
+                }
                 className={btn}
               >
                 Close fund
@@ -270,6 +312,7 @@ export function HedgeFunds() {
         </div>
       ) : null}
       {note ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      {confirm.sheet}
     </div>
   );
 }

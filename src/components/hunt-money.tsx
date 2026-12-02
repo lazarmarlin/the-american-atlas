@@ -35,7 +35,7 @@ import { mishapLog } from "@/lib/hunt-mishaps";
 import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
 import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
-import { HedgeFunds } from "@/components/hunt-funds";
+import { FundAlertsToggle, HedgeFunds } from "@/components/hunt-funds";
 import { spareInfo } from "@/lib/brand-events";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
 import type { KitKind } from "@/lib/photo-market";
@@ -79,7 +79,9 @@ const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
   ],
   shops: [
     { id: "gear", label: "Gear" },
-    { id: "brands", label: "Brand desk" },
+    { id: "brands", label: "Brand deals" },
+    { id: "bench", label: "Repairs" },
+    { id: "reviews", label: "Reviews" },
     { id: "pets", label: "Pets" },
     { id: "insurance", label: "Insurance" },
   ],
@@ -115,7 +117,11 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
   else if (view === "shops")
     body =
       at === "brands" ? (
-        <BrandDesk />
+        <BrandDesk part="deals" />
+      ) : at === "bench" ? (
+        <BrandDesk part="bench" />
+      ) : at === "reviews" ? (
+        <BrandDesk part="reviews" />
       ) : at === "pets" ? (
         <>
           <PetShop />
@@ -235,6 +241,7 @@ function WalletPanel() {
       <MoneyHistory />
       <DailyToggle />
       <ShareAlertsToggle />
+      <FundAlertsToggle />
       <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </>
@@ -834,7 +841,7 @@ function FriendsMarket() {
     ) : l.what === "item" ? (
       <>
         <span className="block truncate text-[15px] font-medium">{spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
-        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money › Shops › Brand desk)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
+        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money › Shops › Repairs)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
       </>
     ) : l.photo ? (
       <>

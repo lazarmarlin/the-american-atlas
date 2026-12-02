@@ -4,8 +4,8 @@
  * groups, with an emoji or a glyph and a second line.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
+import { BottomSheet } from "@/components/sheet";
 import { Glyph } from "@/components/glyph";
 
 export type PickerOption = { value: string; label: string; sub?: string; group?: string; emoji?: string; glyph?: string; disabled?: boolean };
@@ -69,27 +69,16 @@ function PickerSheet({ title, options, value, searchable, onPick, onClose }: { t
   const [q, setQ] = useState("");
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
     // Start with the chosen one in view.
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "center" });
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, []);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return t ? options.filter((o) => `${o.label} ${o.sub ?? ""} ${o.group ?? ""}`.toLowerCase().includes(t)) : options;
   }, [q, options]);
   let lastGroup: string | undefined;
-  return createPortal(
-    <div className="fixed inset-0 z-[95] flex flex-col justify-end bg-black/55" onClick={onClose}>
-      <div role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} className="mx-auto flex max-h-[78vh] w-full max-w-lg flex-col rounded-t-2xl border border-b-0 border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-2xl">
-        <span aria-hidden className="mx-auto mt-2 block h-1 w-10 rounded-full bg-line" />
-        <div className="flex items-center gap-2 px-4 pt-1 pb-2">
-          <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</p>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-9 place-items-center rounded-full text-muted">
-            <X className="size-5" />
-          </button>
-        </div>
+  return (
+    <BottomSheet title={title} onClose={onClose} tall>
         {searchable ? (
           <label className="mx-4 mb-2 flex h-10 items-center gap-2 rounded-full border border-line bg-bg px-3">
             <Search aria-hidden className="size-4 text-faint" />
@@ -127,8 +116,6 @@ function PickerSheet({ title, options, value, searchable, onPick, onClose }: { t
             <p className="px-3 py-6 text-center text-sm text-muted">Nothing matches.</p>
           )}
         </div>
-      </div>
-    </div>,
-    document.body,
+    </BottomSheet>
   );
 }

@@ -8,6 +8,7 @@
  * Changes are merged on the server (src/lib/boards.ts mergeDoc), so two
  * people can work on one board without undoing each other.
  */
+import { DateField } from "@/components/date-field";
 import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -650,18 +651,10 @@ function TripDates({ board, canEdit, days, onDates }: { board: BoardOpen; canEdi
     );
   }
   const field = (label: string, value: string | null, set: (day: string | null) => void, min?: string | null) => (
-    <label className="relative flex min-w-0 flex-1 flex-col rounded-xl border border-line bg-bg/60 px-3 py-2">
+    <DateField label={label} value={value} min={min} onChange={set} className="flex min-w-0 flex-1 flex-col rounded-xl border border-line bg-bg/60 px-3 py-2">
       <span className="text-[11px] tracking-[0.14em] text-faint uppercase">{label}</span>
       <span className={"truncate text-sm " + (value ? "" : "text-faint")}>{value ? dayLabel(value) : "Pick a day"}</span>
-      <input
-        type="date"
-        value={value ?? ""}
-        min={min ?? undefined}
-        onChange={(event) => set(event.target.value || null)}
-        className="absolute inset-0 opacity-0"
-        aria-label={label}
-      />
-    </label>
+    </DateField>
   );
   return (
     <div className="mt-3">
@@ -1344,11 +1337,10 @@ function JobEditor({ item, onSave, onRemove }: { item: BoardItem; onSave: (patch
         <NumberField label="Every" value={item.everyMiles} unit="mi" onCommit={(n) => onSave({ everyMiles: n })} />
         <NumberField label="Or every" value={item.everyMonths} unit="months" onCommit={(n) => onSave({ everyMonths: n })} />
         <NumberField label="Last done at" value={item.lastMiles} unit="mi" onCommit={(n) => onSave({ lastMiles: n })} />
-        <label className="relative flex min-w-0 flex-col rounded-xl border border-line bg-bg/60 px-3 py-1.5">
+        <DateField label="Last done on" value={item.lastDate ?? null} max={todayDay()} onChange={(d) => onSave({ lastDate: d })} className="flex min-w-0 flex-col rounded-xl border border-line bg-bg/60 px-3 py-1.5">
           <span className="text-[11px] tracking-[0.14em] text-faint uppercase">Last done on</span>
           <span className={"h-7 truncate text-sm leading-7 " + (item.lastDate ? "" : "text-faint")}>{item.lastDate ? dayLabel(item.lastDate) : "Pick a day"}</span>
-          <input type="date" aria-label="Last done on" value={item.lastDate ?? ""} max={todayDay()} onChange={(event) => onSave({ lastDate: event.target.value || null })} className="absolute inset-0 opacity-0" />
-        </label>
+        </DateField>
       </div>
       <button type="button" onClick={onRemove} className="flex h-10 items-center justify-center gap-2 rounded-lg border border-line text-sm text-muted">
         <Trash2 className="size-4" />

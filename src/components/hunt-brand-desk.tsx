@@ -21,7 +21,9 @@ const dayName = (day: number) => new Date(day * 86_400_000 + 17 * 3_600_000).toL
 const btn = "h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint";
 const primary = "h-10 shrink-0 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-ink disabled:opacity-50";
 
-export function BrandDesk() {
+/** The brand desk's parts, each a Shops screen: deals (sponsors, recalls, the drop, dividends), repairs (the bench and spares), reviews. */
+export type DeskPart = "deals" | "bench" | "reviews";
+export function BrandDesk({ part = "deals" }: { part?: DeskPart } = {}) {
   const [desk, setDesk] = useState<Desk | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -65,6 +67,8 @@ export function BrandDesk() {
   const sp = desk.sponsor;
   return (
     <div className="grid gap-3" role="region" aria-label="Brand desk">
+      {part === "deals" ? (
+      <>
       {/* Sponsor */}
       <div className="rounded-card border border-line bg-surface p-3" data-section="sponsor">
         <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
@@ -183,8 +187,15 @@ export function BrandDesk() {
         {desk.dividends.length ? <p className="mt-1 text-xs text-faint">Paid: {desk.dividends.map((d) => `$${d.sym} ${money(Math.round(d.cents) / 100)}`).join(" · ")}</p> : null}
       </div>
 
+      </>
+      ) : null}
       {/* Repair bench and spares */}
-      {desk.broken.length || desk.spares.length ? (
+      {part === "bench" && !desk.broken.length && !desk.spares.length ? (
+        <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
+          Nothing on the bench. Kit that breaks comes here to be fixed, and kit you swap out for another brand waits here as a spare.
+        </p>
+      ) : null}
+      {part === "bench" && (desk.broken.length || desk.spares.length) ? (
         <div className="rounded-card border border-line bg-surface p-3" data-section="bench">
           <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
             <Glyph name="repair-bench" emoji="🔧" size={30} /> Repair bench and spares
@@ -236,7 +247,7 @@ export function BrandDesk() {
         </div>
       ) : null}
 
-      <ReviewBox left={desk.reviewsLeft} spares={desk.spares.map((s) => ({ kind: s.kind, brand: s.brand }))} onDesk={setDesk} />
+      {part === "reviews" ? <ReviewBox left={desk.reviewsLeft} spares={desk.spares.map((s) => ({ kind: s.kind, brand: s.brand }))} onDesk={setDesk} /> : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
     </div>
   );
@@ -253,7 +264,8 @@ function ReviewBox({ left, spares, onDesk }: { left: number; spares: { kind: Equ
   const owned = new Map<string, { kind: EquipKind; brand: BrandId }>();
   for (const [kind, labels] of Object.entries(wallet?.brands ?? {})) for (const b of Object.keys(labels ?? {})) owned.set(`${kind}|${b}`, { kind: kind as EquipKind, brand: b as BrandId });
   for (const s of spares) if (s.brand) owned.set(`${s.kind}|${s.brand}`, { kind: s.kind, brand: s.brand });
-  if (!owned.size) return null;
+  if (!owned.size)
+    return <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">Buy some branded gear first, then tell Critter what you think of it.</p>;
   const chosen = owned.get(pick);
   async function post() {
     if (!chosen || busy) return;

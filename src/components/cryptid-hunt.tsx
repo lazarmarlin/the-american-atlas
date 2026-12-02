@@ -413,6 +413,14 @@ export function CryptidHunt({
     void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
     // Today's share alerts, with your holdings as they are now.
     void import("@/lib/exchange-store").then(({ loadPortfolio }) => loadPortfolio()).catch(() => {});
+    // Fund alerts (opt-in): today's, for the funds you're in.
+    void import("@/lib/fund-alerts")
+      .then(async ({ fundAlertsOn, scheduleFundAlerts }) => {
+        if (!fundAlertsOn()) return;
+        const { myFundStakes } = await import("@/lib/funds");
+        await scheduleFundAlerts(await myFundStakes());
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(fix), huntStateOf]);
   useEffect(() => {

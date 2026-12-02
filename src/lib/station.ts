@@ -99,6 +99,8 @@ export const DECOR: Decor[] = [
   // Bureau contracts (contracts.ts): each one's own trophy.
   { id: "deputy-flashlight", name: "Deputy's flashlight", emoji: "🔦", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Finish the Night Shift contract." },
   { id: "survey-buoy", name: "Fish & Game survey buoy", emoji: "🛟", slot: "floor", price: 0, comfort: 2, how: "trophy", earn: "Finish the Lake Survey contract." },
+  { id: "saw-it-coming", name: "\"Saw It Coming\" plaque", emoji: "🔍", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Cash out of Ponzi Pines in the days before it collapses." },
+  { id: "bernard-mug", name: "Bernard's #1 Fan mug", emoji: "☕", slot: "desk", price: 0, comfort: 1, how: "trophy", earn: "Ride Ponzi Pines all the way down." },
   { id: "museum-letter", name: "Letter from the Hollingsworth Museum", emoji: "📜", slot: "wall", price: 0, comfort: 1, how: "trophy", earn: "Finish the Specimen Request contract." },
   { id: "mile-marker", name: "Mile marker", emoji: "🪧", slot: "floor", price: 0, comfort: 1, how: "trophy", earn: "Finish the Road Survey contract." },
   { id: "lookout-bell", name: "Fire lookout bell", emoji: "🔔", slot: "desk", price: 0, comfort: 2, how: "trophy", earn: "Finish the High Ground contract." },
