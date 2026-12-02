@@ -17,14 +17,34 @@ function screenAngle() {
   return Number.isFinite(a) ? a : 0;
 }
 
+const RAD = Math.PI / 180;
+
+/**
+ * Which way you're facing, from the phone's full orientation (W3C alpha, beta, gamma, absolute).
+ * Held up or tilted the way you hold a phone to look at a map, that's the way the back of the phone
+ * points, flattened onto the ground (the same as the top edge when it's tipped toward you). Only
+ * when the phone lies nearly flat does it go by the top edge (alpha alone); alpha alone with the
+ * phone held up points the wrong way, which is what the beam used to do.
+ */
+export function facingOf(alpha: number, beta: number, gamma: number, angle = 0): number | null {
+  const a = alpha * RAD;
+  const b = beta * RAD;
+  const g = gamma * RAD;
+  // The back camera's direction, on the ground: east (vx) and north (vy).
+  const vx = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
+  const vy = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
+  if (Math.hypot(vx, vy) > 0.26) return ((Math.atan2(vx, vy) / RAD) % 360 + 360) % 360;
+  // Nearly flat: the top of the screen (which side that is depends on how the screen is turned).
+  return (((360 - alpha + angle) % 360) + 360) % 360;
+}
+
 function take(e: OrientationLike) {
   let deg: number | null = null;
-  // iOS: a ready-made compass heading.
-  if (typeof e.webkitCompassHeading === "number" && Number.isFinite(e.webkitCompassHeading)) deg = e.webkitCompassHeading;
-  // Android: alpha counts counter-clockwise from north (only meaningful when absolute).
-  else if (e.absolute && typeof e.alpha === "number") deg = 360 - e.alpha;
+  // iOS: a ready-made compass heading (already for the way the screen is turned).
+  if (typeof e.webkitCompassHeading === "number" && Number.isFinite(e.webkitCompassHeading)) deg = (e.webkitCompassHeading + screenAngle()) % 360;
+  // Android: from the full orientation (only meaningful when it's relative to north: absolute).
+  else if (e.absolute && typeof e.alpha === "number") deg = facingOf(e.alpha, e.beta ?? 0, e.gamma ?? 0, screenAngle());
   if (deg == null || !Number.isFinite(deg)) return;
-  deg = (((deg + screenAngle()) % 360) + 360) % 360;
   // Smooth along the shorter way round, so 359° → 1° doesn't swing all the way back.
   if (current == null) current = deg;
   else {
@@ -63,12 +83,22 @@ export function useHeading(on = true): number | null {
   useEffect(() => {
     if (!on) return;
     let last = 0;
-    return onHeading((d) => {
+    let trail = 0;
+    const stop = onHeading((d) => {
       const now = performance.now();
-      if (now - last < 120) return;
+      window.clearTimeout(trail);
+      // At most every 120 ms, and the last one always lands (the phone may stop reporting when still).
+      if (now - last < 120) {
+        trail = window.setTimeout(() => setDeg(headingNow()), 130);
+        return;
+      }
       last = now;
       setDeg(d);
     });
+    return () => {
+      stop();
+      window.clearTimeout(trail);
+    };
   }, [on]);
   return deg;
 }

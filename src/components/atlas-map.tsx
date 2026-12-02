@@ -1,7 +1,7 @@
 import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
-import { askForCompass, cardinal, onHeading, useHeading } from "@/lib/heading";
+import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
 import { BASE_STYLE, loadAtlasResource, offlineReadyStyle } from "@/lib/offline-maps";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -2529,15 +2529,24 @@ export function AtlasMap({
   useEffect(() => {
     if (!ready || !huntMode) return;
     let last = 0;
-    const stop = onHeading((deg) => {
-      const now = performance.now();
-      if (now - last < 100) return;
-      last = now;
+    let trail = 0;
+    const show = (deg: number) => {
       youH.current = Math.round(deg);
       if (dotShown.current) placeDot(dotShown.current);
+    };
+    const stop = onHeading((deg) => {
+      const now = performance.now();
+      window.clearTimeout(trail);
+      if (now - last < 100) {
+        trail = window.setTimeout(() => show(headingNow() ?? deg), 110);
+        return;
+      }
+      last = now;
+      show(deg);
     });
     return () => {
       stop();
+      window.clearTimeout(trail);
       youH.current = null;
       if (dotShown.current) placeDot(dotShown.current);
     };
