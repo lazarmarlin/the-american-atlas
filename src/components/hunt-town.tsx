@@ -307,7 +307,7 @@ function Ending({ story, s }: { story: Story; s: ReturnType<typeof useMyStory> }
 function Portrait({ p, size }: { p: Person; size: number }) {
   return (
     <span className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-elevated" style={{ width: size, height: size, fontSize: size * 0.5 }}>
-      <Glyph name={castGlyph(p.id)} emoji={p.emoji} size={size} className="rounded-full" alt={p.name} />
+      <Glyph name={castGlyph(p.id)} emoji={p.emoji} size={size} className="rounded-full object-cover" alt={p.name} paper />
     </span>
   );
 }

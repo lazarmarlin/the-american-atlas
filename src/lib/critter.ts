@@ -16,7 +16,7 @@ import { CREATURES, creatureById, HUNT_KIND_NAMES, LEGEND_LEVEL, WINDOW_MS, wand
 import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
-import { castById } from "@/lib/cast";
+import { castById, castByHandle } from "@/lib/cast";
 import { chapterAt, STORIES, storyStartAt, finaleAt } from "@/lib/storylines";
 import { marketDay } from "@/lib/photo-market";
 import { AD_LINES, BRANDS, COLLABS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
@@ -115,7 +115,9 @@ export function setLiveCritter(posts: Template[], accounts: Account[]) {
     const k = a.handle.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    ALL_ACCOUNTS.push(a);
+    // The Hollow Creek townsfolk (cast.ts) post with their portraits.
+    const person = castByHandle.get(k);
+    ALL_ACCOUNTS.push(person && !a.glyph ? { ...a, glyph: `cast-${person.id}` } : a);
   }
 }
 setLiveCritter([], []);

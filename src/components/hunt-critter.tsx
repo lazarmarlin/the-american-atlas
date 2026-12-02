@@ -55,7 +55,7 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
   return (
     <li className="flex min-w-0 gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">
-        {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" /> : p.who.emoji}
+        {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" paper={p.who.glyph.startsWith("cast-")} /> : p.who.emoji}
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-1 text-[14px]">
