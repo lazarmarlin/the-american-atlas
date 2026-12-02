@@ -9,6 +9,7 @@
  * (treats are cheap). Name it, pick its coat and an accessory, and see it in the app or in AR.
  * Shared by the phone and the server.
  */
+import { STORIES } from "@/lib/storylines";
 
 export type DecorSlot = "wall" | "floor" | "desk";
 export const SLOTS: Record<DecorSlot, number> = { wall: 2, floor: 2, desk: 1 };
@@ -113,6 +114,8 @@ export const DECOR: Decor[] = [
   { id: "dinette", name: "Chrome dinette", emoji: "🍽️", slot: "floor", price: 0, comfort: 2, how: "station", earn: "airstream" },
   { id: "fire-finder", name: "Fire finder", emoji: "🧭", slot: "floor", price: 0, comfort: 2, how: "station", earn: "lookout" },
   { id: "great-lens", name: "Fresnel lens", emoji: "💡", slot: "floor", price: 0, comfort: 3, how: "station", earn: "lighthouse" },
+  // A trophy from each Hollow Creek story (/stories), for the right theory.
+  ...STORIES.map((s): Decor => ({ id: s.trophy.id, name: s.trophy.name, emoji: s.trophy.emoji, slot: s.trophy.slot, price: 0, comfort: 2, how: "trophy", earn: `Work out what happened in "${s.title}" (Town › Story).` })),
 ];
 export const decorById = new Map(DECOR.map((d) => [d.id, d]));
 

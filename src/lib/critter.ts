@@ -16,6 +16,8 @@ import { CREATURES, creatureById, HUNT_KIND_NAMES, LEGEND_LEVEL, WINDOW_MS, wand
 import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
+import { castById } from "@/lib/cast";
+import { chapterAt, STORIES, storyStartAt, finaleAt } from "@/lib/storylines";
 import { marketDay } from "@/lib/photo-market";
 import { AD_LINES, BRANDS, COLLABS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
 import { dropOf, earningsOf, recallOf, recallWhy, weekdayOf, weekOf } from "@/lib/brand-events";
@@ -147,6 +149,8 @@ export type Post = {
   review?: boolean;
   /** A promoted post: a gear brand's ad (brands.ts). */
   ad?: BrandId;
+  /** Part of a Hollow Creek story (storylines.ts): its title. */
+  story?: string;
 };
 
 function engagement(id: string, base: number) {
@@ -548,6 +552,27 @@ export function adPost(slot: number): Post | null {
 }
 
 /** The feed up to now, newest first. */
+/** The townsfolk posting about the running story (storylines.ts), chapter by chapter. */
+export function storyPosts(from: number, now: number): Post[] {
+  const out: Post[] = [];
+  for (const story of STORIES) {
+    if (storyStartAt(story) > now || finaleAt(story) + 3 * 86_400_000 < from) continue;
+    story.chapters.forEach((ch, ci) => {
+      const t0 = chapterAt(story, ch);
+      ch.posts.forEach((sp, pi) => {
+        const at = t0 + sp.min * 60_000;
+        if (at < from || at > now) return;
+        const handle = sp.who === "chip" ? CHIP.handle : castById.get(sp.who)!.handle;
+        const who = accountByHandle(handle);
+        if (!who) return;
+        const id = `st-${story.id}-${ci}-${pi}`;
+        out.push({ id, at, who, text: sp.text, kind: sp.who === "chip" ? "chip" : who.badge === "analyst" || who.badge === "bureau" ? "market" : "sighting", story: story.title, ...engagement(id, 30) });
+      });
+    });
+  }
+  return out;
+}
+
 export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
   const from = now - hours * 3_600_000;
   const out: Post[] = [];
@@ -618,6 +643,7 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
     const p = adPost(s);
     if (p && p.at >= from && p.at <= now) out.push(p);
   }
+  out.push(...storyPosts(from, now));
   for (let s = Math.floor(from / CHIP_MS); s <= Math.floor(now / CHIP_MS); s++) {
     const at = s * CHIP_MS + 5 * 60_000;
     if (at >= from && at <= now && onAir(at)) out.push(chipCall(s));

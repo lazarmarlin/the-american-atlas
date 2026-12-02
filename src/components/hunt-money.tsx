@@ -1162,6 +1162,7 @@ const REASONS: Record<string, string> = {
   "stock-buy": "Bought shares",
   "stock-sell": "Sold shares",
   "wealth-tax": "Wealth tax",
+  story: "Solved a Hollow Creek story",
 };
 
 function lineText(l: LedgerLine) {

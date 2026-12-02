@@ -1,0 +1,343 @@
+{
+  "id": "quarry-lights",
+  "title": "The Lights Over the Quarry",
+  "blurb": "Something is hovering over the old Hollow Creek quarry every night. Mothman? Dale again? The Bureau? Somebody with a plan?",
+  "start": "2026-12-02",
+  "theories": [
+    {
+      "id": "mothman",
+      "label": "It's Mothman",
+      "line": "Red lights, feathers on the rim, and every Mothman fan in three states. What else could it be?"
+    },
+    {
+      "id": "dale",
+      "label": "Dale's at it again",
+      "line": "He did it once. A man with a rented suit can surely rent some lights."
+    },
+    {
+      "id": "bureau",
+      "label": "A secret Bureau survey",
+      "line": "The Bureau filed for a drone over the quarry. Of course they won't say."
+    },
+    {
+      "id": "ponzi",
+      "label": "Bernard Pines is up to something",
+      "line": "Forty coffees, a pine-green blazer and a big announcement coming."
+    }
+  ],
+  "answer": "ponzi",
+  "trophy": {
+    "id": "quarry-drone",
+    "name": "Confiscated quarry drone",
+    "emoji": "🛸",
+    "slot": "desk"
+  },
+  "reward": 25,
+  "allClues": 15,
+  "ending": {
+    "right": "You called it: Bernard Pines and his lights. The confiscated drone is on its way to your station.",
+    "wrong": "Not this time: it was Bernard Pines all along. Better luck with the next one."
+  },
+  "chapters": [
+    {
+      "day": 0,
+      "title": "Lights over the old quarry",
+      "headline": "QUARRY LIGHTS BAFFLE HOLLOW CREEK",
+      "clipping": "For the third night running, residents report lights hovering over the old Hollow Creek quarry from about 9 PM until midnight. \"Like fireflies, if fireflies were the size of a dinner plate,\" said Nancy Greer, who watched from the truck stop on Route 9. The sheriff's office says there is \"no ongoing situation.\" Every deputy in town was parked on the quarry road by ten.",
+      "posts": [
+        {
+          "who": "nancy",
+          "min": 3,
+          "text": "Third night of the lights over the old quarry. Six of them tonight. They don't blink, they don't buzz, they just drift. Truckers are pulling over to look. I'm out of coffee."
+        },
+        {
+          "who": "sue",
+          "min": 18,
+          "text": "The 'quarry lights' are Venus, a radio tower and somebody's porch lamp. Or Dale. Let's not rule out Dale."
+        },
+        {
+          "who": "dale",
+          "min": 31,
+          "text": "It is NOT me. I have been at my sister's diner every single night. Ask anybody. Ask Luann. Do not ask Sue."
+        },
+        {
+          "who": "luann",
+          "min": 46,
+          "text": "Today's special: Quarry Lights Lemon Meringue. Free refill for anybody who saw them. Booth three is open for whoever's going to figure this out."
+        }
+      ],
+      "clues": [
+        {
+          "id": "lights",
+          "title": "The lights",
+          "text": "Over the old quarry, every night from about 9 PM to midnight. Six of them, drifting, not blinking.",
+          "how": {
+            "by": "free"
+          }
+        },
+        {
+          "id": "lawnmower",
+          "title": "Terry's trail cam",
+          "text": "Terry's cam on the quarry rim caught the lights in a long exposure: they move in straight lines, back and forth, turn, back and forth. \"Like somebody mowing a lawn,\" he says.",
+          "how": {
+            "by": "ask",
+            "who": "terry"
+          }
+        }
+      ]
+    },
+    {
+      "day": 2,
+      "title": "The Bureau won't say",
+      "headline": "BUREAU: \"NO COMMENT.\" PETE: \"PRINTS.\"",
+      "clipping": "Dr. Eleanor Halvorsen of the Cryptozoological Authentication Bureau declined to comment on the quarry lights, then declined to comment on declining. Meanwhile local tracker Pete Kowalski reports three-toed prints on the quarry rim and has \"poured a beauty.\" The first out-of-state visitors in Mothman T-shirts were seen at Luann's this week.",
+      "posts": [
+        {
+          "who": "halvorsen",
+          "min": 5,
+          "text": "The Bureau has no comment on the quarry. The Bureau would like to add that it also has no budget."
+        },
+        {
+          "who": "pete",
+          "min": 22,
+          "text": "FRESH PRINTS on the quarry rim. Three toes. Deep. Pouring now. This is the one, Sue."
+        },
+        {
+          "who": "otis",
+          "min": 40,
+          "text": "Saw lights over that quarry once before, in 1961. These are different. Those ones hummed."
+        },
+        {
+          "who": "chip",
+          "min": 75,
+          "text": "QUARRY LIGHTS, folks! You know what goes up when the lights come out? FLASHLIGHT STOCKS. Probably. BOOYAH-ish!"
+        }
+      ],
+      "clues": [
+        {
+          "id": "permits",
+          "title": "Pam's permits",
+          "text": "The Bureau did file for a drone survey of the quarry, for next March. And someone applied in November for \"a nighttime light show of investor confidence\" over the quarry. Denied. Pam won't say whose. Her eyebrows say it starts with a B.",
+          "how": {
+            "by": "ask",
+            "who": "pam"
+          }
+        },
+        {
+          "id": "timer",
+          "title": "Midnight, sharp",
+          "text": "Out after dark yourself, you see the lights over the treeline. At exactly midnight they all go out at once, like someone flipped a switch.",
+          "how": {
+            "by": "night"
+          }
+        }
+      ]
+    },
+    {
+      "day": 4,
+      "title": "Is it Dale?",
+      "headline": "ALL EYES ON DALE (AGAIN)",
+      "clipping": "Hoax-watchers have turned their attention to Dale Pruitt, the man behind the 2019 Route 9 footage. \"He's done it before,\" said retired teacher Sue Marsh. Mr. Pruitt says he has an alibi and is \"sick of this.\" Brandt Hardware reports it has sold out of flashlights, LED lights and, for reasons owner Hal Brandt \"can't explain,\" craft feathers.",
+      "posts": [
+        {
+          "who": "sue",
+          "min": 4,
+          "text": "I'll say it since nobody else will: Dale. He has the motive, the history and, I assume, the lights."
+        },
+        {
+          "who": "dale",
+          "min": 12,
+          "text": "I have an ALIBI. I have been at the end of Luann's counter every night until close. She drives me home. I don't even have a working flashlight."
+        },
+        {
+          "who": "pete",
+          "min": 35,
+          "text": "Update: the three-toed prints were a heron. A big heron. I stand by the cast. It's a beautiful cast of a heron."
+        },
+        {
+          "who": "hal",
+          "min": 58,
+          "text": "Sold out: flashlights, LED puck lights, duct tape and the entire craft-feather bin. Who is buying feathers. Why is someone buying feathers."
+        }
+      ],
+      "clues": [
+        {
+          "id": "alibi",
+          "title": "Luann on Dale",
+          "text": "\"Dale's been at the end of my counter every night till we close at nine-thirty, and I drive him home. Funny thing: that blazer fella orders forty coffees to go every night at eight. Says it's for 'the team.'\"",
+          "how": {
+            "by": "ask",
+            "who": "luann"
+          }
+        },
+        {
+          "id": "receipt",
+          "title": "Hal's sales",
+          "text": "Somebody bought every LED puck light Hal had, two rolls of duct tape and the whole feather bin in one go. Paid in Ponzi Pines gift certificates. \"I took them,\" says Hal. \"I regret it.\"",
+          "how": {
+            "by": "ask",
+            "who": "hal"
+          }
+        }
+      ]
+    },
+    {
+      "day": 7,
+      "title": "Feathers on the rim",
+      "headline": "MOTHMAN FEATHERS? BELIEVERS FLOCK TO QUARRY",
+      "clipping": "A scatter of dark feathers found on the quarry rim has brought Mothman enthusiasts from three states, and the truck stop reports record sales. Skeptics are unconvinced. Separately, Ponzi Pines Capital's Bernard Pines told the Courier he will soon have \"a very big announcement for the people of Hollow Creek.\"",
+      "posts": [
+        {
+          "who": "sue",
+          "min": 6,
+          "text": "Those 'Mothman feathers' are dyed turkey. One of them still has the price sticker on it. $3.99. Craft aisle, Brandt Hardware."
+        },
+        {
+          "who": "nancy",
+          "min": 20,
+          "text": "Six vans in from out of state tonight. Mothman shirts, Mothman hats, one guy in a Mothman cape. Best week this truck stop has ever had."
+        },
+        {
+          "who": "bernard",
+          "min": 44,
+          "text": "Big things are coming to Hollow Creek. A once-in-a-lifetime opportunity. Get in early. 🌲"
+        }
+      ],
+      "clues": [
+        {
+          "id": "propeller",
+          "title": "Your trail cam",
+          "text": "Your trail cam caught something against the lights: four little arms, a blinking red dot, a bundle of feathers taped underneath, and a sticker on its side shaped like a pine tree.",
+          "how": {
+            "by": "cam"
+          }
+        },
+        {
+          "id": "rotorwash",
+          "title": "Bev on the rim",
+          "text": "Bev walked the rim at dawn. The grass is flattened in neat circles, like something hovered low. \"Mothman doesn't have propellers,\" she says. \"Neither does the Bureau, from what I hear.\"",
+          "how": {
+            "by": "ask",
+            "who": "bev"
+          }
+        }
+      ]
+    },
+    {
+      "day": 9,
+      "title": "The Bureau's bicycle",
+      "headline": "BUREAU OWNS NO DRONES, SAYS BUREAU",
+      "clipping": "Breaking her silence, Dr. Halvorsen confirmed the Bureau owns no drones. \"Our regional equipment budget is a bicycle and a filing cabinet,\" she said. \"The bicycle has a flat.\" Within the hour, Bernard Pines offered to donate a drone to the Bureau. The Bureau declined, in writing, in triplicate.",
+      "posts": [
+        {
+          "who": "halvorsen",
+          "min": 3,
+          "text": "For the record: the Bureau does not own a drone. The Bureau owns a bicycle. The bicycle has a flat. Whatever is over that quarry, it isn't us."
+        },
+        {
+          "who": "bernard",
+          "min": 25,
+          "text": "Happy to donate a state-of-the-art drone to our wonderful Bureau! I happen to have several. 🌲"
+        },
+        {
+          "who": "pam",
+          "min": 41,
+          "text": "Seven permits denied this year. Not saying whose. Not saying what for. Just saying seven."
+        },
+        {
+          "who": "dale",
+          "min": 63,
+          "text": "Told you it wasn't me."
+        }
+      ],
+      "clues": [
+        {
+          "id": "nodrone",
+          "title": "Dr. Halvorsen",
+          "text": "\"Our drone request was denied again in October, the fourth year running. If there's a drone over that quarry, it isn't ours.\"",
+          "how": {
+            "by": "ask",
+            "who": "halvorsen"
+          }
+        },
+        {
+          "id": "van",
+          "title": "Nancy's receipts",
+          "text": "Nancy checks her receipt-paper notes: a van with a pine tree on the door has filled up at 8:40 PM every night this week. Forty coffee cups from Luann's in the back, and something under a tarp.",
+          "how": {
+            "by": "ask",
+            "who": "nancy"
+          }
+        }
+      ]
+    },
+    {
+      "day": 11,
+      "title": "What's over the quarry?",
+      "headline": "TOWN MEETING TONIGHT: WHAT IS IT?",
+      "clipping": "The quarry lights will be the only item on tonight's town meeting agenda. Four theories are expected to be argued, loudly. Mr. Pines has confirmed his announcement for Wednesday morning. Luann's will stay open late; the special is \"Theory Pie\" (you pick the filling).",
+      "theories": true,
+      "posts": [
+        {
+          "who": "luann",
+          "min": 5,
+          "text": "Town meeting at 7. Pie at 6:30. Bring your theory. Bring your receipts. Do NOT bring the guy in the Mothman cape, he's been here four days."
+        },
+        {
+          "who": "otis",
+          "min": 30,
+          "text": "Whatever it is, it's not what I saw in '61. Mine hummed. These just sit there looking expensive."
+        },
+        {
+          "who": "chip",
+          "min": 90,
+          "text": "IF there were a Quarry Lights fund, and I'm not saying there is, I'd be BUYING. Every share. With both hands. BOOYAH!"
+        }
+      ],
+      "clues": [
+        {
+          "id": "fundname",
+          "title": "A new fund",
+          "text": "Ponzi Pines Capital has registered a new fund name with the county: the Quarry Lights Opportunity Fund. Its launch date is the morning of Bernard's announcement.",
+          "how": {
+            "by": "free"
+          }
+        }
+      ]
+    },
+    {
+      "day": 14,
+      "title": "The Quarry Lights Opportunity Fund",
+      "headline": "QUARRY LIGHTS WERE A SALES PITCH",
+      "clipping": "At 11:58 PM Tuesday, Bev Calloway and Terry Vasquez walked out onto the quarry rim and found Mr. Pines's \"team\": three teenagers from the next county, a box of drones with LED lights and craft feathers taped on, and forty empty coffee cups. The Quarry Lights Opportunity Fund, which was to sell shares in \"the Hollow Creek Phenomenon\" at 9 AM, has been shut down by the Bureau. The county fined Mr. Pines $41 for an unpermitted light show. Hal Brandt has asked that it go toward an old late fee. Dale Pruitt was served free pie.",
+      "posts": [
+        {
+          "who": "dale",
+          "min": 4,
+          "text": "I would like everyone, and I mean everyone, to know that it was NOT me. Luann gave me free pie. I will be accepting apologies at the counter."
+        },
+        {
+          "who": "sue",
+          "min": 15,
+          "text": "Fine. It wasn't Dale. This once. I maintain my record."
+        },
+        {
+          "who": "bernard",
+          "min": 40,
+          "text": "Ponzi Pines is pleased to announce it was always a light show. Investors in the Quarry Lights Opportunity Fund (none) will be refunded in full (nothing). Steady returns! 🌲"
+        },
+        {
+          "who": "halvorsen",
+          "min": 70,
+          "text": "The Bureau has confiscated four drones and will be keeping one. For research. The bicycle is still flat."
+        },
+        {
+          "who": "nancy",
+          "min": 2400,
+          "text": "Okay, the drones are all in the Bureau's closet. So what was that over the north bend last night? It didn't blink. It hummed."
+        }
+      ],
+      "clues": []
+    }
+  ]
+}

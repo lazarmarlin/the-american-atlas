@@ -474,6 +474,22 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "town",
+    glyph: "cast-luann",
+    emoji: "🏘️",
+    title: "Hollow Creek: stories and people",
+    body: (
+      <>
+        <p>
+          <b>Hollow Creek.</b> Basecamp's last tab, <b>Town</b>, is the little town at the heart of the hunt's world: the same people who post on Critter, with histories and feuds of their own. <b>People</b> has all twelve: Luann at the diner, her brother Dale (yes, that Dale), Ranger Bev, Dr. Halvorsen of the Bureau, Pam at the county, Trail Cam Terry, Nancy on nights, Otis on the river, Hal at the hardware store, Skeptic Sue, Plaster Pete and Bernard Pines of Ponzi Pines. Tap anyone for who they are, what everyone knows about them, how they get on with the rest, and what they've posted lately.
+        </p>
+        <p>
+          <b>Stories.</b> Every so often something happens in Hollow Creek, and it plays out over about two weeks, the same for everyone. Each chapter comes out at 8 AM Eastern with a clipping from the <i>Hollow Creek Courier</i>, and the townsfolk argue about it on Critter (the <b>Hollow Creek</b> tab there has the whole story so far). <b>Clues</b> turn up as you play: some are in the paper, some you get by asking the right person (<b>Ask … about it</b>, under a clipping or on their page), and some by going out: a catch after dark, or a trail cam put out while the story's on. Near the end, <b>pick your theory</b> (you can change it until the last chapter). Get it right for a trophy for your station and some cash, and a bonus for finding every clue. Once the last chapter is out, asking around is over, so don't wait too long.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "sky",
     glyph: "strange-meteors",
     emoji: "🌕",
@@ -613,6 +629,7 @@ const SUMMARIES: Record<string, string> = {
   jobs: "Wanted posters and Bureau contracts: catch what's asked for, get paid (and maybe a trophy).",
   shops: "Three shops sell gear from gag-named brands that really differ, plus the brand desk: sponsors, recalls, repairs, reviews.",
   exchange: "A stock market that moves all day, the same for everyone, plus hedge funds (and one that's a scam).",
+  town: "Hollow Creek's twelve townsfolk, and the running stories: chapters, clues to find and a theory to pick.",
   critter: "The hunt's social feed: sightings, the market, brand news, Chip's terrible calls, and the funds bragging.",
   sky: "The real weather and the night sky change what's out and how your gear holds up.",
   group: "Hunt with friends for creatures you can't catch alone, and close case files together.",
@@ -623,6 +640,7 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Hollow Creek: meet the townsfolk, and solve the first story, The Lights Over the Quarry.", chapter: "town" },
   { text: "Every alert on one screen, each with its own switch: Alerts, in Money › Wallet or Settings.", chapter: "sky" },
   { text: "Hedge funds: put money in a fund (or start your own), and watch out for Ponzi Pines.", chapter: "exchange" },
   { text: "Gear brands, three shops, sponsors, recalls, weekend drops, repairs and reviews.", chapter: "shops" },
