@@ -2,6 +2,7 @@
  * Cryptid Hunt money: your Bounty Bucks and film (in the bag), and selling a
  * catch's photo (in the photo viewer). Prices and rules: src/lib/photo-market.ts.
  */
+import { Picker } from "@/components/picker";
 import { Exchange, WealthTax } from "@/components/hunt-exchange";
 import { loadTax } from "@/lib/exchange-store";
 import { STATION_LEVEL } from "@/lib/photo-market";
@@ -34,7 +35,7 @@ import { mishapLog } from "@/lib/hunt-mishaps";
 import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
 import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
-import { HedgeFunds } from "@/components/hunt-funds";
+import { FundAlertsToggle, HedgeFunds } from "@/components/hunt-funds";
 import { spareInfo } from "@/lib/brand-events";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
 import type { KitKind } from "@/lib/photo-market";
@@ -78,7 +79,9 @@ const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
   ],
   shops: [
     { id: "gear", label: "Gear" },
-    { id: "brands", label: "Brand desk" },
+    { id: "brands", label: "Brand deals" },
+    { id: "bench", label: "Repairs" },
+    { id: "reviews", label: "Reviews" },
     { id: "pets", label: "Pets" },
     { id: "insurance", label: "Insurance" },
   ],
@@ -114,7 +117,11 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
   else if (view === "shops")
     body =
       at === "brands" ? (
-        <BrandDesk />
+        <BrandDesk part="deals" />
+      ) : at === "bench" ? (
+        <BrandDesk part="bench" />
+      ) : at === "reviews" ? (
+        <BrandDesk part="reviews" />
       ) : at === "pets" ? (
         <>
           <PetShop />
@@ -234,6 +241,7 @@ function WalletPanel() {
       <MoneyHistory />
       <DailyToggle />
       <ShareAlertsToggle />
+      <FundAlertsToggle />
       <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </>
@@ -833,7 +841,7 @@ function FriendsMarket() {
     ) : l.what === "item" ? (
       <>
         <span className="block truncate text-[15px] font-medium">{spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
-        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money › Shops › Brand desk)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
+        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money › Shops › Repairs)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
       </>
     ) : l.photo ? (
       <>
@@ -1371,14 +1379,7 @@ function HoaxWorkshop() {
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">Hoax workshop</p>
       <p className="mt-1 text-sm">You've got a cheap costume. Pick what to fake, then go take the picture.</p>
       <div className="mt-2 flex gap-2">
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="What to fake" className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 text-sm">
-          <option value="">Fake a…</option>
-          {options.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <Picker label="What to fake" placeholder="Fake a…" value={kind} onChange={setKind} options={options.map((c) => ({ value: c.id, label: c.name }))} className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm" />
         <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
           Stage it
         </button>

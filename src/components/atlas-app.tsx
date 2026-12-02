@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { DateField, todayIso } from "@/components/date-field";
+import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
@@ -519,7 +521,8 @@ function AtlasShell() {
   const [nearBusy, setNearBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [badgeQuery, setBadgeQuery] = useState("");
-  const [openGroup, setOpenGroup] = useState<string | null>("Milestones");
+  // All badge groups start closed (the closest few to earning show above them).
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [sheet, setSheet] = useState(50);
   const [sheetInstant, setSheetInstant] = useState(false);
   const [mapCard, setMapCard] = useState(false);
@@ -4960,6 +4963,7 @@ function BadgeList({
           className="h-11 w-full bg-transparent text-base outline-none placeholder:text-faint"
         />
       </label>
+      {!query.trim() ? <ClosestBadges groups={groups} /> : null}
       <div className="mt-3 space-y-2">
         {groups.map(([group, items]) => {
           const got = items.filter((item) => item.earned).length;
@@ -5005,6 +5009,34 @@ function BadgeList({
         })}
       </div>
     </div>
+  );
+}
+
+/** The three unearned badges you're furthest along on (or the first few to go for). */
+function ClosestBadges({ groups }: { groups: [string, BadgeView[]][] }) {
+  const all = groups.flatMap(([group, items]) => items.filter((b) => !b.earned).map((b) => ({ b, group })));
+  const near = [...all].sort((x, y) => y.b.have / y.b.total - x.b.have / x.b.total || x.b.total - y.b.total).slice(0, 3);
+  if (!near.length) return null;
+  return (
+    <section aria-label="Closest to earning" className="mt-3 rounded-card border border-line bg-bg p-3">
+      <p className="text-xs tracking-widest text-faint uppercase">Closest to earning</p>
+      <ul className="mt-1">
+        {near.map(({ b, group }) => (
+          <li key={b.id} className="flex items-center gap-2 py-1.5">
+            <BadgeIcon group={group} earned={false} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm">{b.name}</span>
+                <span className="shrink-0 text-xs text-faint">
+                  {b.have}/{b.total}
+                </span>
+              </div>
+              <p className="text-xs text-faint">{b.detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -5520,30 +5552,21 @@ function Detail({
         <ScreenHeader className="-mx-4 bg-surface" title="Visit details" subtitle={mark.name} onBack={() => setEditing(false)} backLabel="Back to the place" />
         <p className="mt-3 text-xs text-faint">First visit 100%, then 85%, 50%, 25%, 10%, then none.</p>
         {draft.length > 1 ? (
-          <label className="mt-3 block text-xs text-muted">
+          <div className="mt-3 block text-xs text-muted">
             Visit
-            <select
-              value={which}
-              onChange={(event) => setWhich(Number(event.target.value))}
-              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-            >
-              {draft.map((visit, index) => (
-                <option key={visit.id} value={index}>
-                  Visit {index + 1} · {pointsForVisit(mark.points, index)} pts
-                </option>
-              ))}
-            </select>
-          </label>
+            <Picker
+              label="Visit"
+              value={String(which)}
+              onChange={(v) => setWhich(Number(v))}
+              options={draft.map((visit, index) => ({ value: String(index), label: `Visit ${index + 1} · ${pointsForVisit(mark.points, index)} pts`, sub: visit.visitedOn ?? undefined }))}
+              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+            />
+          </div>
         ) : null}
-        <label className="mt-3 block text-xs text-muted">
+        <div className="mt-3 block text-xs text-muted">
           Date
-          <input
-            type="date"
-            value={current.visitedOn ?? ""}
-            onChange={(event) => patchVisit({ visitedOn: event.target.value || null })}
-            className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-          />
-        </label>
+          <DateField label="Visit date" value={current.visitedOn ?? null} max={todayIso()} onChange={(d) => patchVisit({ visitedOn: d })} placeholder="When was it?" className="mt-1 flex h-11 w-full items-center rounded-lg border border-line bg-surface px-3 text-sm text-ink" />
+        </div>
         <label className="mt-3 block text-xs text-muted">
           Note
           <textarea
@@ -5578,27 +5601,21 @@ function Detail({
           </button>
         ) : null}
         {trips.length ? (
-          <label className="mt-3 block text-xs text-muted">
+          <div className="mt-3 block text-xs text-muted">
             Trip
-            <select
+            <Picker
+              label="Trip"
               value={trips.find((trip) => trip.stops.some((stop) => stop.poiId === mark.id))?.id ?? ""}
-              onChange={(event) => {
-                const next = event.target.value;
+              onChange={(next) => {
                 for (const trip of trips) {
                   if (trip.stops.some((stop) => stop.poiId === mark.id) && trip.id !== next) onTrip(trip.id, false);
                 }
                 if (next) onTrip(next, true);
               }}
-              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-            >
-              <option value="">Not on a trip</option>
-              {trips.map((trip) => (
-                <option key={trip.id} value={trip.id}>
-                  {trip.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[{ value: "", label: "Not on a trip" }, ...trips.map((trip) => ({ value: trip.id, label: trip.name }))]}
+              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+            />
+          </div>
         ) : null}
         <button
           type="button"

@@ -8,6 +8,8 @@
  * Changes are merged on the server (src/lib/boards.ts mergeDoc), so two
  * people can work on one board without undoing each other.
  */
+import { DateField } from "@/components/date-field";
+import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -649,18 +651,10 @@ function TripDates({ board, canEdit, days, onDates }: { board: BoardOpen; canEdi
     );
   }
   const field = (label: string, value: string | null, set: (day: string | null) => void, min?: string | null) => (
-    <label className="relative flex min-w-0 flex-1 flex-col rounded-xl border border-line bg-bg/60 px-3 py-2">
+    <DateField label={label} value={value} min={min} onChange={set} className="flex min-w-0 flex-1 flex-col rounded-xl border border-line bg-bg/60 px-3 py-2">
       <span className="text-[11px] tracking-[0.14em] text-faint uppercase">{label}</span>
       <span className={"truncate text-sm " + (value ? "" : "text-faint")}>{value ? dayLabel(value) : "Pick a day"}</span>
-      <input
-        type="date"
-        value={value ?? ""}
-        min={min ?? undefined}
-        onChange={(event) => set(event.target.value || null)}
-        className="absolute inset-0 opacity-0"
-        aria-label={label}
-      />
-    </label>
+    </DateField>
   );
   return (
     <div className="mt-3">
@@ -950,21 +944,7 @@ function WishPicker({ board, onAdd }: { board: BoardOpen; onAdd: (line: string, 
   return (
     <section className="mx-4 mt-4 rounded-2xl border border-line bg-surface p-3">
       <div className="flex items-center gap-2">
-        <label className="relative shrink-0">
-          <span className="sr-only">State</span>
-          <select
-            value={state}
-            onChange={(event) => setState(event.target.value)}
-            className="h-11 appearance-none rounded-full border border-line bg-bg pr-7 pl-3 text-sm text-ink outline-none"
-          >
-            {states.map((row) => (
-              <option key={row.abbr} value={row.abbr}>
-                {row.abbr}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-faint" />
-        </label>
+        <Picker label="State" value={state} onChange={setState} options={states.map((row) => ({ value: row.abbr, label: row.abbr, sub: row.name }))} className="h-11 w-[5.2rem] shrink-0 rounded-full border border-line bg-bg pr-2 pl-3 text-sm text-ink" />
         <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-bg px-3 focus-within:border-muted/60">
           <Search className="size-4 shrink-0 text-faint" />
           <input
@@ -1357,11 +1337,10 @@ function JobEditor({ item, onSave, onRemove }: { item: BoardItem; onSave: (patch
         <NumberField label="Every" value={item.everyMiles} unit="mi" onCommit={(n) => onSave({ everyMiles: n })} />
         <NumberField label="Or every" value={item.everyMonths} unit="months" onCommit={(n) => onSave({ everyMonths: n })} />
         <NumberField label="Last done at" value={item.lastMiles} unit="mi" onCommit={(n) => onSave({ lastMiles: n })} />
-        <label className="relative flex min-w-0 flex-col rounded-xl border border-line bg-bg/60 px-3 py-1.5">
+        <DateField label="Last done on" value={item.lastDate ?? null} max={todayDay()} onChange={(d) => onSave({ lastDate: d })} className="flex min-w-0 flex-col rounded-xl border border-line bg-bg/60 px-3 py-1.5">
           <span className="text-[11px] tracking-[0.14em] text-faint uppercase">Last done on</span>
           <span className={"h-7 truncate text-sm leading-7 " + (item.lastDate ? "" : "text-faint")}>{item.lastDate ? dayLabel(item.lastDate) : "Pick a day"}</span>
-          <input type="date" aria-label="Last done on" value={item.lastDate ?? ""} max={todayDay()} onChange={(event) => onSave({ lastDate: event.target.value || null })} className="absolute inset-0 opacity-0" />
-        </label>
+        </DateField>
       </div>
       <button type="button" onClick={onRemove} className="flex h-10 items-center justify-center gap-2 rounded-lg border border-line text-sm text-muted">
         <Trash2 className="size-4" />

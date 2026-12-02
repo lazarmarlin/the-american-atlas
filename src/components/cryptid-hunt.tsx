@@ -2,6 +2,7 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
+import { Picker } from "@/components/picker";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { Backpack, BookOpen, Cctv, Coins, FlaskRound, Footprints, Hammer, House, Loader2, Newspaper, Tent, X } from "lucide-react";
@@ -412,6 +413,14 @@ export function CryptidHunt({
     void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
     // Today's share alerts, with your holdings as they are now.
     void import("@/lib/exchange-store").then(({ loadPortfolio }) => loadPortfolio()).catch(() => {});
+    // Fund alerts (opt-in): today's, for the funds you're in.
+    void import("@/lib/fund-alerts")
+      .then(async ({ fundAlertsOn, scheduleFundAlerts }) => {
+        if (!fundAlertsOn()) return;
+        const { myFundStakes } = await import("@/lib/funds");
+        await scheduleFundAlerts(await myFundStakes());
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(fix), huntStateOf]);
   useEffect(() => {
@@ -1893,25 +1902,20 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
           aria-label="Search the field guide"
           className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm"
         />
-        <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Region or state" className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-sm">
-          <option value="">All of the US</option>
-          <optgroup label="Regions">
-            {Object.keys(REGIONS).map((r) => (
-              <option key={r} value={`region:${r}`}>
-                {r}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="States">
-            {Object.entries(STATE_NAMES)
+        <Picker
+          label="Region or state"
+          placeholder="All of the US"
+          value={area}
+          onChange={setArea}
+          options={[
+            { value: "", label: "All of the US" },
+            ...Object.keys(REGIONS).map((r) => ({ value: `region:${r}`, label: r, group: "Regions" })),
+            ...Object.entries(STATE_NAMES)
               .sort((a, b) => a[1].localeCompare(b[1]))
-              .map(([abbr, name]) => (
-                <option key={abbr} value={abbr}>
-                  {name}
-                </option>
-              ))}
-          </optgroup>
-        </select>
+              .map(([abbr, name]) => ({ value: abbr, label: name, group: "States" })),
+          ]}
+          className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-sm"
+        />
         <button type="button" aria-pressed={notYet} onClick={() => setNotYet((v) => !v)} className={"h-9 shrink-0 rounded-full border px-3 text-xs font-medium " + (notYet ? "border-accent bg-accent text-accent-ink" : "border-line text-muted")}>
           Not caught yet
         </button>

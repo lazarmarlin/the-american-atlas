@@ -3,6 +3,7 @@
  * and best of the trip. (Camp meals, the pre-trip check, and postcards are
  * plain lists in boards-page.tsx; the games are in board-games.tsx.)
  */
+import { DateField } from "@/components/date-field";
 import { useMemo, useState, type ReactNode } from "react";
 import { Crown, Plus, Trash2 } from "lucide-react";
 import type { BoardItem, BoardMeta, BoardOpen, BoardPerson } from "@/lib/boards";
@@ -124,10 +125,10 @@ export function BudgetBoard({ api }: { api: BoardApi }) {
         {canEdit ? (
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Field label="Leave">
-              <input type="date" value={board.doc.start ?? ""} onChange={(event) => api.setDates({ start: event.target.value || null })} className={inputClass} />
+              <DateField label="Leave" value={board.doc.start ?? null} onChange={(d) => api.setDates({ start: d })} className={inputClass + " flex items-center"} />
             </Field>
             <Field label="Return">
-              <input type="date" value={board.doc.end ?? ""} min={board.doc.start ?? undefined} onChange={(event) => api.setDates({ end: event.target.value || null })} className={inputClass} />
+              <DateField label="Return" value={board.doc.end ?? null} min={board.doc.start ?? null} onChange={(d) => api.setDates({ end: d })} className={inputClass + " flex items-center"} />
             </Field>
           </div>
         ) : null}
@@ -319,10 +320,9 @@ export function JournalBoard({ api, placesOn }: { api: BoardApi; placesOn?: (day
           className="w-full resize-none rounded-lg border border-line bg-bg px-3 py-2 text-base outline-none placeholder:text-faint"
         />
         <div className="mt-2 flex items-center gap-2">
-          <label className="relative flex h-10 items-center rounded-full border border-line px-3 text-sm text-muted">
+          <DateField label="Day" value={day} max={todayDay()} clearable={false} onChange={(d) => setDay(d || todayDay())} className="flex h-10 items-center rounded-full border border-line px-3 text-sm text-muted">
             {day === todayDay() ? "Today" : dayLabel(day)}
-            <input type="date" value={day} max={todayDay()} onChange={(event) => setDay(event.target.value || todayDay())} aria-label="Day" className="absolute inset-0 opacity-0" />
-          </label>
+          </DateField>
           <span className="ml-auto text-xs text-faint">{text.length}/220</span>
           <button type="submit" disabled={!text.trim()} className="h-10 rounded-lg bg-ink px-4 text-sm text-bg disabled:bg-elevated disabled:text-faint">
             Write it
