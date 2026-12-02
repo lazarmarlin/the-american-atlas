@@ -123,3 +123,8 @@ export async function lookupPlace(mark: Mark, stateName: string): Promise<PlaceB
     return null;
   }
 }
+
+/** A Cryptid Hunt supply place (a store, a ranger station…) in Google Maps: its name, pinned to where it is. */
+export function huntMapsUrl(name: string, lat: number, lon: number) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} (${lat.toFixed(6)},${lon.toFixed(6)})`)}`;
+}

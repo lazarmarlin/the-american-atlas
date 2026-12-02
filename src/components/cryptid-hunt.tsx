@@ -90,7 +90,7 @@ import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
 
-export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string };
+export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string };
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
@@ -768,6 +768,7 @@ export function CryptidHunt({
       feet: 0,
       glyph: supplyGlyphName(s.sup[1]),
       emoji: supplyGlyph(s.sup[1]),
+      name: s.sup[2],
     }));
     for (const st of strays.slice(0, 6)) {
       if (strayGone.has(`${st.place}|${strayWin}`)) continue;
