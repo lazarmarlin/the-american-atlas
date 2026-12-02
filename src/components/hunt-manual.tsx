@@ -488,7 +488,7 @@ const SECTIONS: Section[] = [
         </p>
         <p>The sky matters too: a full moon brings out the hounds and beasts after dark, the big meteor showers bring glowing and winged things, and Friday the 13th brings more of everything.</p>
         <p>
-          <b>Share alerts</b> (Money › Wallet): a phone notification when a stock you own moves 2, 3 or 5% on the day (your pick; again at twice that), and at the close after a big day, so you don't have to keep the app open to day trade. The <b>daily heads-up</b> (switch it off in Money › Wallet) is one notification in the early evening when there's something worth knowing: the sky, the forecast and who likes it, cheap film, new posters.
+          <b>Share alerts</b>: a phone notification when a stock you own moves 2, 3 or 5% on the day (your pick; again at twice that), and at the close after a big day, so you don't have to keep the app open to day trade. The <b>daily heads-up</b> is one notification in the early evening when there's something worth knowing: the sky, the forecast and who likes it, cheap film, new posters. Every alert the game (and the atlas) can send has its own switch on one screen: <b>Alerts</b>, at the bottom of Money › Wallet, or in Settings › Alerts.
         </p>
       </>
     ),
@@ -623,6 +623,7 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Every alert on one screen, each with its own switch: Alerts, in Money › Wallet or Settings.", chapter: "sky" },
   { text: "Hedge funds: put money in a fund (or start your own), and watch out for Ponzi Pines.", chapter: "exchange" },
   { text: "Gear brands, three shops, sponsors, recalls, weekend drops, repairs and reviews.", chapter: "shops" },
   { text: "Money and Station are in screens now, and the funds and brands post on Critter.", chapter: "critter" },

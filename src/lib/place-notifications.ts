@@ -5,6 +5,7 @@
  * `requestTrackingPermission`), so this never prompts on its own — tracking
  * can be running with the screen off, where a prompt would be lost.
  */
+import { alertOn } from "@/lib/alert-prefs";
 import { nativeApp } from "@/lib/native";
 
 const CHANNEL_ID = "places-added";
@@ -35,7 +36,7 @@ function text(added: Added[]) {
 }
 
 export async function notifyPlacesAdded(added: Added[]): Promise<void> {
-  if (!nativeApp || !added.length) return;
+  if (!nativeApp || !added.length || !alertOn("places")) return;
   try {
     const LocalNotifications = await plugin();
     const { display } = await LocalNotifications.checkPermissions();

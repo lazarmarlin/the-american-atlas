@@ -2,6 +2,7 @@
  * Cryptid Hunt's phone notifications (trail cam sightings, the paper coming out): scheduled on the
  * phone ahead of time, so they arrive with the app closed and nothing from the server.
  */
+import { alertOn, huntKindOf, type AlertKind } from "@/lib/alert-prefs";
 import { nativeApp } from "@/lib/native";
 
 export type HuntOpen = { open: "trailcam"; cam: string } | { open: "newspaper"; issue: string } | { open: "radar" } | { open: "hunt" };
@@ -21,7 +22,10 @@ type Note = { key: string; at: number; title: string; body: string; open: HuntOp
 /** Schedule these (asking for permission the first time). Past ones are skipped. */
 export async function scheduleHuntNotes(notes: Note[]) {
   if (!nativeApp) return;
-  const future = notes.filter((n) => n.at > Date.now() + 5000);
+  const future = notes.filter((n) => n.at > Date.now() + 5000).filter((n) => {
+    const kind = huntKindOf(n.key);
+    return !kind || alertOn(kind);
+  });
   if (!future.length) return;
   try {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
@@ -43,7 +47,7 @@ export async function scheduleHuntNotes(notes: Note[]) {
         smallIcon: "ic_stat_atlas",
         iconColor: "#e2b15a",
         schedule: { at: new Date(n.at), allowWhileIdle: true },
-        extra: n.open,
+        extra: { ...n.open, kind: huntKindOf(n.key) ?? undefined },
       })),
     });
   } catch {
@@ -56,6 +60,19 @@ export async function cancelHuntNotes(keys: string[]) {
   try {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
     await LocalNotifications.cancel({ notifications: keys.map((k) => ({ id: notifyId(k) })) });
+  } catch {
+    // Nothing to cancel.
+  }
+}
+
+/** Take back the ones already scheduled of a kind (its switch was turned off). */
+export async function cancelHuntKind(kind: AlertKind) {
+  if (!nativeApp) return;
+  try {
+    const { LocalNotifications } = await import("@capacitor/local-notifications");
+    const { notifications } = await LocalNotifications.getPending();
+    const mine = notifications.filter((n) => (n.extra as { kind?: string } | undefined)?.kind === kind);
+    if (mine.length) await LocalNotifications.cancel({ notifications: mine.map((n) => ({ id: n.id })) });
   } catch {
     // Nothing to cancel.
   }

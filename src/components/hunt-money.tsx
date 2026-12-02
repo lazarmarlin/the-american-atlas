@@ -35,7 +35,8 @@ import { mishapLog } from "@/lib/hunt-mishaps";
 import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
 import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
-import { FundAlertsToggle, HedgeFunds } from "@/components/hunt-funds";
+import { HedgeFunds } from "@/components/hunt-funds";
+import { AlertsButton } from "@/components/alerts-screen";
 import { spareInfo } from "@/lib/brand-events";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
 import type { KitKind } from "@/lib/photo-market";
@@ -239,9 +240,7 @@ function WalletPanel() {
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       <MoneyHistory />
-      <DailyToggle />
-      <ShareAlertsToggle />
-      <FundAlertsToggle />
+      <AlertsButton />
       <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </>
@@ -1509,96 +1508,6 @@ function useShelfLite() {
   return relics;
 }
 
-/** Share alerts, on or off. */
-function ShareAlertsToggle() {
-  const [on, setOn] = useState(true);
-  const [pct, setPct] = useState(3);
-  useEffect(() => {
-    void import("@/lib/share-alerts").then(({ shareAlertsOn, alertPct }) => {
-      setOn(shareAlertsOn());
-      setPct(alertPct());
-    });
-  }, []);
-  const resched = async (next: boolean) => {
-    const { useExchange } = await import("@/lib/exchange-store");
-    const held = (useExchange.getState().portfolio?.holdings ?? []).map((h) => ({ sym: h.sym, shares: h.shares }));
-    const { setShareAlerts } = await import("@/lib/share-alerts");
-    await setShareAlerts(next, held);
-  };
-  return (
-    <div className="rounded-card border border-line bg-surface p-3 text-sm">
-    <label className="flex items-center gap-3">
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">Share alerts</span>
-        <span className="block text-xs text-muted">A notification when a stock you own is up or down {pct}% on the day (and again at {pct * 2}%), and at the close after a big day. No need to keep the app open.</span>
-      </span>
-      <input
-        type="checkbox"
-        aria-label="Share alerts"
-        checked={on}
-        onChange={(e) => {
-          const next = e.target.checked;
-          setOn(next);
-          void resched(next);
-        }}
-        className="size-5 accent-[var(--color-accent)]"
-      />
-    </label>
-    {on ? (
-      <div className="mt-2 flex items-center gap-1.5" role="radiogroup" aria-label="Alert me at">
-        <span className="mr-1 text-xs text-muted">Alert me at</span>
-        {[2, 3, 5].map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={pct === v}
-            onClick={async () => {
-              setPct(v);
-              (await import("@/lib/share-alerts")).setAlertPct(v);
-              void resched(true);
-            }}
-            className={"h-8 rounded-full px-3 text-[13px] " + (pct === v ? "bg-ink font-medium text-bg" : "border border-line text-muted")}
-          >
-            {v}%
-          </button>
-        ))}
-      </div>
-    ) : null}
-    </div>
-  );
-}
-
-/** The daily heads-up, on or off. */
-function DailyToggle() {
-  const [on, setOn] = useState(true);
-  useEffect(() => {
-    void import("@/lib/hunt-daily").then(({ dailyOn }) => setOn(dailyOn()));
-  }, []);
-  return (
-    <label className="flex items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">Daily heads-up</span>
-        <span className="block text-xs text-muted">One notification in the early evening when the sky, the weather or the market has something for you.</span>
-      </span>
-      <input
-        type="checkbox"
-        checked={on}
-        onChange={(e) => {
-          const next = e.target.checked;
-          setOn(next);
-          void import("@/lib/hunt-daily").then(({ setDaily }) => setDaily(next));
-          try {
-            localStorage.removeItem("hunt-daily-at");
-          } catch {
-            /* fine */
-          }
-        }}
-        className="size-5 accent-[var(--color-accent)]"
-      />
-    </label>
-  );
-}
 
 // --- Field station
 

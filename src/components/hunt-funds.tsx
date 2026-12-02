@@ -2,6 +2,7 @@
  * Hedge funds (Money, under the Exchange): the house funds to put money in, Ponzi Pines among them,
  * your own fund (from level 8) and your friends' funds. Rules: hedge-funds.ts; server: funds.ts.
  */
+import { AlertsButton } from "@/components/alerts-screen";
 import { Picker } from "@/components/picker";
 import { useConfirm } from "@/components/sheet";
 import { useEffect, useState } from "react";
@@ -30,37 +31,6 @@ function Spark({ values, up }: { values: number[]; up: boolean }) {
     <svg viewBox="0 0 80 24" className="h-5 w-12 shrink-0" aria-hidden>
       <polyline points={pts} fill="none" stroke={up ? "#3f9c6b" : "#e2553f"} strokeWidth="1.5" />
     </svg>
-  );
-}
-
-/** Fund alerts, on or off (off to start). */
-export function FundAlertsToggle({ stakes }: { stakes?: { key: string; units: number }[] }) {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    void import("@/lib/fund-alerts").then(({ fundAlertsOn }) => setOn(fundAlertsOn()));
-  }, []);
-  return (
-    <label className="flex items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">Fund alerts</span>
-        <span className="block text-xs text-muted">A notification when a hedge fund you're in drops 3% or more on the day, and, if you're in Ponzi Pines, when people start talking and when it pauses redemptions.</span>
-      </span>
-      <input
-        type="checkbox"
-        aria-label="Fund alerts"
-        checked={on}
-        onChange={(e) => {
-          const next = e.target.checked;
-          setOn(next);
-          void (async () => {
-            const { setFundAlerts } = await import("@/lib/fund-alerts");
-            const list = stakes ?? (await (await import("@/lib/funds")).myFundStakes());
-            await setFundAlerts(next, list);
-          })().catch(() => {});
-        }}
-        className="size-5 shrink-0 accent-accent"
-      />
-    </label>
   );
 }
 
@@ -208,7 +178,7 @@ export function HedgeFunds() {
       <p className="px-3 text-xs text-muted">Let a pro trade the Exchange for you. Some are better pros than others. They all post on Critter.</p>
       <ul className="divide-y divide-line px-3">{board.house.map(house)}</ul>
       <div className="px-3 pb-3">
-        <FundAlertsToggle stakes={stakesOf(board)} />
+        <AlertsButton />
       </div>
 
       {board.old.length ? (
