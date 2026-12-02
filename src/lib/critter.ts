@@ -17,7 +17,7 @@ import type { Local } from "@/lib/hunt-local";
 import { STATE_NAMES } from "@/lib/state-names";
 import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
-import { AD_LINES, BRANDS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
+import { AD_LINES, BRANDS, COLLABS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
 import { dropOf, earningsOf, recallOf, recallWhy, weekdayOf, weekOf } from "@/lib/brand-events";
 import { eraOf, FUNDS, FUNDS_START, hedgePicks, navClose, ponziName, type FundId } from "@/lib/hedge-funds";
 import { earningsResult, CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
@@ -95,7 +95,7 @@ export const POSTS: Template[] = [
 const ALL_POSTS: Template[] = [...POSTS, ...CONTENT_POSTS];
 const ALL_ACCOUNTS: Account[] = [...ACCOUNTS, ...CONTENT_ACCOUNTS.filter((a) => !ACCOUNTS.some((b) => b.handle.toLowerCase() === a.handle.toLowerCase()))];
 /** An account by its handle (for posts and comments the AI writes: critter-ai.ts). */
-export const accountByHandle = (handle: string): Account | null => [...ALL_ACCOUNTS, ...ANALYSTS, CHIP, ...FUND_ACCOUNTS].find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
+export const accountByHandle = (handle: string): Account | null => [...ALL_ACCOUNTS, ...ANALYSTS, CHIP, ...FUND_ACCOUNTS, ...BRAND_ACCOUNTS].find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
 
 const PLACES = ["the old quarry", "the county fairgrounds", "the boat ramp", "Riverside Park", "the cemetery on Hill Road", "the fire tower trail", "the train trestle overlook", "the reservoir", "the picnic shelter", "the covered bridge", "the state park campground", "the rest stop on 41", "the marina", "the abandoned drive-in", "the cranberry bogs", "the ridge trail"];
 const TOWNS = ["Millbrook", "Cedar Falls", "Point Pleasant", "Harlan", "Fouke", "Willow Bend", "Bluff City", "Lake Ellis", "Granite Gap", "Two Rivers", "Hollow Creek", "Pine Ridge", "Shady Grove", "Fox Lake", "Clearwater", "Bear Run"];
@@ -537,6 +537,8 @@ function fundPosts(day: number, dayStart: number, push: (p: Post) => void) {
 /** Ads: one slot every 40 minutes, about half of them filled by a gear brand. */
 export const AD_MS = 40 * 60_000;
 const brandAccount = (b: Brand): Account => ({ handle: b.name.replace(/[^A-Za-z]/g, ""), name: b.name, emoji: b.emoji, glyph: `brand-${b.id}`, bio: b.tagline, kinds: [] });
+/** The gear brands' accounts (their ads and drops), so they can answer in a thread too. */
+export const BRAND_ACCOUNTS: Account[] = [...BRANDS, ...COLLABS].map((b) => ({ ...brandAccount(b), bio: `${b.tagline} A gear brand; it advertises on Critter and takes any criticism personally.` }));
 export function adPost(slot: number): Post | null {
   const seed = `ad|${slot}`;
   if (hash01(`${seed}|on`) > 0.5) return null;
