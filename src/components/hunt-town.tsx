@@ -2,13 +2,15 @@
  * Basecamp → Town: Hollow Creek. Story (the running mystery, storylines.ts: chapters, your clues,
  * your theory) and People (the cast, cast.ts: who they are, their history, their posts).
  */
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { BottomSheet } from "@/components/sheet";
 import { ScreenTabs, useScreens, goToScreen, type Screen } from "@/components/screen-tabs";
 import { useNow } from "@/components/hunt-exchange";
 import { CAST, castById, castGlyph, TOWN, type CastId, type Person } from "@/lib/cast";
 import {
+  ASK_ANYWHERE_MS,
+  ASK_FEET,
   allClues,
   chapterAt,
   chaptersOut,
@@ -25,6 +27,10 @@ import {
 import { storyPosts, type Post } from "@/lib/critter";
 import { useTrailCams } from "@/lib/trail-cams";
 import type { MyStory } from "@/lib/story";
+import type { HuntBag } from "@/lib/hunt";
+import type { Supply } from "@/lib/hunt-supplies";
+import { huntFix } from "@/lib/hunt-fix";
+import { huntTile } from "@/lib/cryptids";
 import { useLiveContent } from "@/lib/content-sync";
 
 const PAPER = "#f3ecdc";
@@ -72,7 +78,66 @@ function useMyStory(story: Story | null) {
   return { mine, skew, note, setNote, reload, act };
 }
 
-export function TownTab() {
+/** What asking needs from the hunt: your bag, the place you're nearest, and a way to refresh the bag. */
+type TownCtx = { bag: HuntBag | null; nearest: { sup: Supply; feet: number } | null; onBag?: (bag: HuntBag) => void };
+const Town = createContext<TownCtx>({ bag: null, nearest: null });
+
+/** Whether the bag has what someone wants ("ing:sugar", "gear:newspaper"). */
+function hasItem(bag: HuntBag | null, item: string) {
+  if (!bag) return false;
+  const [kind, name] = item.split(":") as [string, string];
+  if (kind === "ing") return (bag.ingredients[name as keyof HuntBag["ingredients"]] ?? 0) > 0;
+  if (kind === "gear") return (bag.gear[name as keyof HuntBag["gear"]] ?? 0) > 0;
+  return false;
+}
+
+/**
+ * Asking someone about the story: go to their kind of place near you (after two days, anywhere) and
+ * bring what they want from your bag. What's needed, what you've got, and the button.
+ */
+function AskCard({ story, clue, now, s, onPerson, tight = false }: { story: Story; clue: Clue; now: number; s: ReturnType<typeof useMyStory>; onPerson?: (id: CastId) => void; tight?: boolean }) {
+  const { bag, nearest, onBag } = useContext(Town);
+  if (clue.how.by !== "ask") return null;
+  const p = castById.get(clue.how.who)!;
+  const ch = story.chapters.find((c) => c.clues.includes(clue))!;
+  const anywhere = now >= chapterAt(story, ch) + ASK_ANYWHERE_MS;
+  const here = nearest && p.ask.at.includes(nearest.sup[1]) && nearest.feet <= ASK_FEET ? nearest.sup : null;
+  const got = hasItem(bag, p.ask.wants);
+  const ask = () =>
+    void s.act(async () => {
+      const fix = huntFix(5 * 60_000);
+      const where = fix ? { lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy ?? 0, tile: huntTile(fix.lat, fix.lon) } : {};
+      const v = await (await import("@/lib/story")).findClue({ data: { story: story.id, clue: clue.id, ...where } });
+      // They kept what you brought: the bag as it is now.
+      void import("@/lib/hunt").then(({ huntBag }) => huntBag().then((b) => onBag?.(b))).catch(() => {});
+      return v;
+    });
+  return (
+    <div className={tight ? "mt-2 rounded-lg bg-elevated p-2.5 text-xs" : "rounded-lg p-2.5 text-xs"} style={tight ? undefined : { background: `${INK}0d` }}>
+      <div className="flex items-center gap-2">
+        {onPerson ? (
+          <button type="button" onClick={() => onPerson(p.id)} aria-label={`About ${p.name}`} className="shrink-0">
+            <Portrait p={p} size={34} />
+          </button>
+        ) : null}
+        <div className="min-w-0 flex-1 leading-snug">
+          <p>
+            <span aria-hidden>{anywhere ? "🗣️" : here ? "📍" : "🧭"}</span>{" "}
+            {anywhere ? <>Word's got around: ask {first(p)} from anywhere.</> : here ? <>{first(p)}'s here, at {here[2] || "this place"}.</> : <>Find {first(p)} at {p.ask.atWords}.</>}
+          </p>
+          <p className="mt-0.5">
+            <span aria-hidden>{got ? "✅" : "🎒"}</span> {got ? `You've got ${p.ask.wantsWords} to bring.` : `Bring ${p.ask.wantsWords}.`}
+          </p>
+        </div>
+      </div>
+      <button type="button" onClick={ask} className="mt-2 h-10 w-full rounded-full text-sm font-semibold disabled:opacity-60" style={{ background: tight ? "var(--color-accent)" : INK, color: tight ? "var(--color-accent-ink)" : PAPER }}>
+        Ask {first(p)} about it
+      </button>
+    </div>
+  );
+}
+
+export function TownTab({ bag = null, nearest = null, onBag }: Partial<TownCtx>) {
   const { view, pick } = useScreens<TownView>("town", TOWN_VIEWS, {});
   // A live story (content.ts) can arrive while this is open.
   useLiveContent((s) => s.v);
@@ -82,13 +147,13 @@ export function TownTab() {
   const now = realNow + s.skew;
   const [person, setPerson] = useState<CastId | null>(null);
   return (
-    <>
+    <Town.Provider value={{ bag, nearest, onBag }}>
       <ScreenTabs label="Town" screens={TOWN_VIEWS} view={view} onPick={pick} onSub={() => {}} />
       <section className="mt-3 grid gap-3">
         {view === "story" ? <StoryView story={story} now={now} s={s} onPerson={setPerson} /> : <PeopleView onPerson={setPerson} />}
       </section>
       {person ? <PersonSheet id={person} story={story} now={now} s={s} onPerson={setPerson} onClose={() => setPerson(null)} /> : null}
-    </>
+    </Town.Provider>
   );
 }
 
@@ -125,7 +190,7 @@ function StoryView({ story, now, s, onPerson }: { story: Story | null; now: numb
         <p className="mb-2 px-1 text-xs tracking-widest text-faint uppercase">The Hollow Creek Courier</p>
         <div className="grid gap-3">
           {[...out].reverse().map((ch, i) => (
-            <Clipping key={ch.day} story={story} ch={ch} open={i === 0} found={mine?.clues ?? []} onPerson={onPerson} ask={(clue) => void s.act(async () => (await import("@/lib/story")).findClue({ data: { story: story.id, clue } }))} over={over} />
+            <Clipping key={ch.day} story={story} ch={ch} open={i === 0} found={mine?.clues ?? []} onPerson={onPerson} now={now} s={s} over={over} />
           ))}
         </div>
       </div>
@@ -133,7 +198,7 @@ function StoryView({ story, now, s, onPerson }: { story: Story | null; now: numb
   );
 }
 
-function Clipping({ story, ch, open: startOpen, found, onPerson, ask, over }: { story: Story; ch: Chapter; open: boolean; found: string[]; onPerson: (id: CastId) => void; ask: (clue: string) => void; over: boolean }) {
+function Clipping({ story, ch, open: startOpen, found, onPerson, now, s, over }: { story: Story; ch: Chapter; open: boolean; found: string[]; onPerson: (id: CastId) => void; now: number; s: ReturnType<typeof useMyStory>; over: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const asks = over ? [] : ch.clues.filter((k) => k.how.by === "ask" && !found.includes(k.id));
   const n = story.chapters.indexOf(ch) + 1;
@@ -152,19 +217,9 @@ function Clipping({ story, ch, open: startOpen, found, onPerson, ask, over }: { 
             <div className="mt-3 border-t pt-3" style={{ borderColor: `${INK}33` }}>
               <p className="text-xs font-semibold tracking-wide uppercase" style={{ color: `${INK}aa` }}>Ask around</p>
               <div className="mt-2 grid gap-2">
-                {asks.map((k) => {
-                  const p = castById.get((k.how as { who: CastId }).who)!;
-                  return (
-                    <div key={k.id} className="flex items-center gap-2">
-                      <button type="button" onClick={() => onPerson(p.id)} aria-label={`About ${p.name}`} className="shrink-0">
-                        <Portrait p={p} size={36} />
-                      </button>
-                      <button type="button" onClick={() => ask(k.id)} className="h-10 min-w-0 flex-1 truncate rounded-full px-3 text-left text-sm font-semibold" style={{ background: INK, color: PAPER }}>
-                        Ask {first(p)} about it
-                      </button>
-                    </div>
-                  );
-                })}
+                {asks.map((k) => (
+                  <AskCard key={k.id} story={story} clue={k} now={now} s={s} onPerson={onPerson} />
+                ))}
               </div>
             </div>
           ) : null}
@@ -175,7 +230,10 @@ function Clipping({ story, ch, open: startOpen, found, onPerson, ask, over }: { 
 }
 
 function howText(k: Clue) {
-  if (k.how.by === "ask") return `Ask ${first(castById.get(k.how.who)!)} (in the paper below, or on their page in People).`;
+  if (k.how.by === "ask") {
+    const p = castById.get(k.how.who)!;
+    return `${first(p)} knows something.`;
+  }
   if (k.how.by === "night") return "Go out and catch something after dark.";
   if (k.how.by === "cam") return "Put out a trail cam.";
   return "It's in the paper.";
@@ -211,11 +269,7 @@ function ClueBoard({ story, now, s, onPerson }: { story: Story; now: number; s: 
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="font-medium">{got ? k.title : "A clue you haven't found"}</p>
                   <p className={got ? "mt-0.5 text-[13px] leading-snug" : "mt-0.5 text-xs text-muted"}>{got ? k.text : over ? "The story's over. This one got away." : howText(k)}</p>
-                  {!got && !over && who ? (
-                    <button type="button" onClick={() => onPerson(who.id)} className="mt-1.5 text-xs font-semibold text-accent underline underline-offset-2">
-                      Find {first(who)}
-                    </button>
-                  ) : null}
+                  {!got && !over && who ? <AskCard story={story} clue={k} now={now} s={s} onPerson={onPerson} tight /> : null}
                   {!got && !over && k.how.by === "cam" && camOut ? (
                     <button type="button" onClick={() => void s.act(async () => (await import("@/lib/story")).findClue({ data: { story: story.id, clue: k.id } }))} className="mt-2 h-9 rounded-full bg-accent px-3 text-xs font-semibold text-accent-ink">
                       Check your trail cam
@@ -354,6 +408,9 @@ function PersonSheet({ id, story, now, s, onPerson, onClose }: { id: CastId; sto
         </div>
         <p className="mt-3 font-serif text-[17px] leading-snug italic">"{p.quote}"</p>
         <p className="mt-3 text-sm leading-relaxed">{p.bio}</p>
+        <p className="mt-3 rounded-lg bg-elevated px-3 py-2 text-xs leading-snug">
+          <b>Finding {first(p)}:</b> {p.ask.atWords} near you. {p.ask.line}
+        </p>
         {askable.length ? (
           <div className="mt-4 rounded-xl border border-accent p-3">
             <p className="text-xs font-semibold tracking-wide text-accent uppercase">{live!.title}</p>
@@ -363,9 +420,7 @@ function PersonSheet({ id, story, now, s, onPerson, onClose }: { id: CastId; sto
                   📌 {k.text}
                 </p>
               ) : (
-                <button key={k.id} type="button" onClick={() => void s.act(async () => (await import("@/lib/story")).findClue({ data: { story: live!.id, clue: k.id } }))} className="mt-2 h-11 w-full rounded-lg bg-accent text-sm font-semibold text-accent-ink">
-                  Ask {first(p)} about it
-                </button>
+                <AskCard key={k.id} story={live!} clue={k} now={now} s={s} tight />
               ),
             )}
             {s.note ? <p className="mt-2 text-xs text-muted">{s.note}</p> : null}

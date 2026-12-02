@@ -25,11 +25,11 @@ them.
 
 ## How a story works
 
-- **Chapters** come out on set days (day 0 is the start date). Each has a clipping from the *Hollow
+- **Chapters** come out on set days (day 0 is the start date), with a phone notification for each. Each has a clipping from the *Hollow
   Creek Courier* and a few Critter posts by the townsfolk.
 - **Clues** turn up as you play. The `how` field says how you get each one:
   - `free`: it comes with the chapter.
-  - `ask` + `who`: ask that person (under the clipping, or on their page in People).
+  - `ask` + `who`: ask that person. The player has to find them at their kind of place near them (`ask.at` in `src/lib/cast.ts`: Luann at a diner, café or bakery, Hal at a hardware store…) and bring what they want from the bag (`ask.wants`), which they keep. Two days after the clue's chapter, word gets around and they can be asked from anywhere, still with the item.
   - `night`: catch anything after dark while the story's on.
   - `cam`: put out a trail cam while the story's on.
 - **Theories** open with the chapter marked `"theories": true` and close when the last chapter comes
