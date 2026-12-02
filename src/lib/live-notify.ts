@@ -4,6 +4,7 @@
  * in the background while tracking or sharing keeps it awake; with the app
  * fully closed there's nothing to check, so no notification.
  */
+import { alertOn } from "@/lib/alert-prefs";
 import { nativeApp } from "@/lib/native";
 
 const CHANNEL_ID = "friends-live";
@@ -24,8 +25,7 @@ async function plugin() {
 
 /**
  * Ask for notification permission if Android still can (it stops showing the
- * prompt after two "no"s; then the switch is in Settings > Tracking >
- * Notifications). At most once a week, so a "not now" isn't nagged.
+ * prompt after two "no"s; then the switch is in Settings > Alerts). At most once a week, so a "not now" isn't nagged.
  */
 export async function askNotifyOnce() {
   if (!nativeApp) return;
@@ -43,7 +43,7 @@ export async function askNotifyOnce() {
 }
 
 export async function notifyFriendLive(name: string) {
-  if (!nativeApp) return;
+  if (!nativeApp || !alertOn("friends")) return;
   try {
     const LocalNotifications = await plugin();
     const { display } = await LocalNotifications.checkPermissions();
