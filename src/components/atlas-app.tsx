@@ -419,6 +419,15 @@ function AtlasShell() {
   const [gameMap, setGameMap] = useState(false);
   // Cryptid Hunt: open (watching your location closely) and its tracks on the map.
   const [hunting, setHunting] = useState(false);
+  /** While hunting: where the hunt last put you (the dot itself moves with every fix, live-dot.ts). */
+  const [huntDot, setHuntDot] = useState<Fix | null>(null);
+  const huntDotAt = useRef(0);
+  const onHuntFix = useCallback((fix: Fix) => {
+    // The app redraws with it now and then; the map's dot doesn't wait for that.
+    if (Date.now() - huntDotAt.current < 10_000) return;
+    huntDotAt.current = Date.now();
+    setHuntDot(fix);
+  }, []);
   // Your home: its pin on your map (only yours), and dropping it where the crosshair is.
   const homeAt = useHome((st) => st.home?.at ?? null);
   const homeShown = useHome((st) => st.show);
@@ -3060,7 +3069,7 @@ function AtlasShell() {
               spots={gameOn && spotFeatures?.board === squaresOnMap ? spotFeatures.features : null}
               photoPins={photoPins}
               you={you}
-              dot={locating ? (tracker ?? you) : you}
+              dot={hunting && huntDot && (huntDot.t ?? 0) >= ((tracker ?? you)?.t ?? 0) ? huntDot : locating ? (tracker ?? you) : (you ?? (hunting ? huntDot : null))}
               followZoom={driving && !cardOnly ? driveZoom : undefined}
               followBearing={driving && !cardOnly && headingUp ? driveBearing : null}
               followPadding={driving && !cardOnly ? drivePad : null}
@@ -3188,7 +3197,17 @@ function AtlasShell() {
         ) : null}
         {hunting ? (
           <Suspense fallback={null}>
-            <CryptidHunt onMarks={setHuntMarks} onFirstFix={huntCenter} onShow={huntShow} onClose={() => setHunting(false)} />
+            <CryptidHunt
+              onMarks={setHuntMarks}
+              onFirstFix={huntCenter}
+              onFix={onHuntFix}
+              onShow={huntShow}
+              onClose={() => {
+                setHunting(false);
+                setHuntDot(null);
+                huntDotAt.current = 0;
+              }}
+            />
           </Suspense>
         ) : null}
         {gameOn && squaresView?.paused && squaresOnMap ? (

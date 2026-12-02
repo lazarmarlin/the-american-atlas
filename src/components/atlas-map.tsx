@@ -1,6 +1,7 @@
 import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
+import { askForCompass, cardinal, onHeading, useHeading } from "@/lib/heading";
 import { BASE_STYLE, loadAtlasResource, offlineReadyStyle } from "@/lib/offline-maps";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -1172,6 +1173,24 @@ export function AtlasMap({
             "icon-ignore-placement": true,
           },
         });
+        // The hunt: a soft beam from your marker the way the phone is pointing (heading.ts).
+        map.addImage("you-beam", beamImage(), { pixelRatio: 2 });
+        map.addLayer({
+          id: "you-beam",
+          type: "symbol",
+          source: "you",
+          filter: ["has", "h"],
+          layout: {
+            "icon-image": "you-beam",
+            "icon-size": 1,
+            "icon-anchor": "bottom",
+            "icon-rotate": ["get", "h"],
+            "icon-rotation-alignment": "map",
+            "icon-pitch-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
         map.addLayer({
           id: "you-dot",
           type: "symbol",
@@ -1623,6 +1642,8 @@ export function AtlasMap({
     if (huntMode) hider.hide("hunt", ATLAS_LAYERS);
     else hider.show("hunt");
   }, [ready, huntMode]);
+
+
 
   // Which friend the map is zoomed in on (atlas-app asks their phone for a fresh location).
   const onLookRef = useRef(onLook);
@@ -2288,6 +2309,10 @@ export function AtlasMap({
   // Markers close together on screen shrink (k below 1) instead of overlapping: yours and each friend's.
   const youK = useRef(1);
   const youO = useRef<[number, number]>([0, 0]);
+  const huntRef = useRef(huntMode);
+  huntRef.current = huntMode;
+  /** The hunt: which way the phone points (degrees), for the beam; null hides it. */
+  const youH = useRef<number | null>(null);
   const friendO = useRef(new Map<string, [number, number]>());
   const friendK = useRef(new Map<string, number>());
   const friendFeatures = useRef<GeoJSON.Feature[]>([]);
@@ -2414,7 +2439,7 @@ export function AtlasMap({
     dotShown.current = coords;
     source.setData(
       coords
-        ? { type: "FeatureCollection", features: [{ type: "Feature", properties: { k: youK.current, o: youO.current }, geometry: { type: "Point", coordinates: coords } }] }
+        ? { type: "FeatureCollection", features: [{ type: "Feature", properties: { k: youK.current, o: youO.current, ...(youH.current != null ? { h: youH.current } : {}) }, geometry: { type: "Point", coordinates: coords } }] }
         : { type: "FeatureCollection", features: [] },
     );
     spreadSoon.current();
@@ -2427,7 +2452,8 @@ export function AtlasMap({
       const from = dotShown.current;
       const now = performance.now();
       // As long as the gap since the last fix (so it's still moving when the next one comes), within reason.
-      const span = Math.max(250, Math.min(now - (dotAt.current || now - 1000), 1600));
+      // Hunting on foot: catch up quicker (you're looking at the map to see which way to go).
+      const span = Math.max(250, Math.min(now - (dotAt.current || now - 1000), huntRef.current ? 600 : 1600));
       dotAt.current = now;
       const far = from ? Math.abs(from[0] - lon) + Math.abs(from[1] - lat) > 0.2 : true;
       if (!from || far || reducedMotion()) placeDot([lon, lat]);
@@ -2496,6 +2522,24 @@ export function AtlasMap({
     };
   }, [glideTo]);
   useEffect(() => () => cancelAnimationFrame(dotAnim.current), []);
+
+  // The hunt: the beam on your marker follows the phone's compass (a few times a second).
+  useEffect(() => {
+    if (!ready || !huntMode) return;
+    let last = 0;
+    const stop = onHeading((deg) => {
+      const now = performance.now();
+      if (now - last < 100) return;
+      last = now;
+      youH.current = Math.round(deg);
+      if (dotShown.current) placeDot(dotShown.current);
+    });
+    return () => {
+      stop();
+      youH.current = null;
+      if (dotShown.current) placeDot(dotShown.current);
+    };
+  }, [ready, huntMode, placeDot]);
 
   const friendIcons = useRef(new Map<string, string>());
   useEffect(() => {
@@ -2619,7 +2663,7 @@ export function AtlasMap({
         youK.current = nextYou;
         youO.current = nextYouO;
         const at = dotShown.current;
-        if (at) (map.getSource("you") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: { k: nextYou, o: nextYouO }, geometry: { type: "Point", coordinates: at } }] });
+        if (at) (map.getSource("you") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: { k: nextYou, o: nextYouO, ...(youH.current != null ? { h: youH.current } : {}) }, geometry: { type: "Point", coordinates: at } }] });
       }
     };
     spreadSoon.current = () => {
@@ -2727,6 +2771,7 @@ export function AtlasMap({
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
+      {huntMode && ready && mapRef.current ? <HuntCompass map={mapRef.current} /> : null}
       <p className="pointer-events-none absolute right-1.5 bottom-0.5 z-[1] text-[8px] leading-none text-faint/70 select-none">
         © OpenStreetMap · OpenFreeMap
       </p>
@@ -2804,4 +2849,74 @@ function footprintImage(): ImageData | null {
     g.fill();
   }
   return g.getImageData(0, 0, w, h);
+}
+
+/** The beam from your marker: a soft wedge pointing up (rotated to the phone's heading on the map). */
+function beamImage(): ImageData {
+  const w = 120;
+  const h = 130;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(w / 2, h, 4, w / 2, h, h);
+  g.addColorStop(0, "rgba(226, 177, 90, 0.75)");
+  g.addColorStop(1, "rgba(226, 177, 90, 0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, h);
+  // About 50° wide.
+  ctx.arc(w / 2, h, h, -Math.PI / 2 - 0.44, -Math.PI / 2 + 0.44);
+  ctx.closePath();
+  ctx.fill();
+  return ctx.getImageData(0, 0, w, h);
+}
+
+/**
+ * The hunt's compass: north, east, south and west as the map shows them (it turns when the map does),
+ * which way the phone is pointing, and a tap to put north back up.
+ */
+function HuntCompass({ map }: { map: MlMap }) {
+  const [bearing, setBearing] = useState(() => map.getBearing());
+  const heading = useHeading(true);
+  useEffect(() => {
+    const on = () => setBearing(map.getBearing());
+    map.on("rotate", on);
+    return () => void map.off("rotate", on);
+  }, [map]);
+  const facing = heading != null ? cardinal(heading) : null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void askForCompass();
+        map.easeTo({ bearing: 0, duration: 400 });
+      }}
+      aria-label={`Compass${facing ? `: facing ${facing}, ${Math.round(heading!)} degrees` : ""}. Tap for north up`}
+      className="absolute top-[calc(env(safe-area-inset-top)+0.75rem)] left-3 z-[2] flex flex-col items-center gap-1"
+    >
+      <span className="relative block size-16 rounded-full border border-line bg-surface/90 shadow-lg backdrop-blur">
+        <span className="absolute inset-0" style={{ transform: `rotate(${-bearing}deg)` }}>
+          {(["N", "E", "S", "W"] as const).map((d, i) => (
+            <span
+              key={d}
+              className={"absolute top-1/2 left-1/2 -mt-2 -ml-2 grid size-4 place-items-center text-[11px] font-bold " + (d === "N" ? "text-accent" : "text-muted")}
+              style={{ transform: `rotate(${i * 90}deg) translateY(-22px) rotate(${-i * 90 + bearing}deg)` }}
+            >
+              {d}
+            </span>
+          ))}
+          <span className="absolute top-1/2 left-1/2 -ml-[3px] h-5 w-[6px] -translate-y-full rounded-t-full bg-accent" style={{ clipPath: "polygon(50% 0, 100% 100%, 0 100%)" }} />
+          <span className="absolute top-1/2 left-1/2 -ml-[3px] h-5 w-[6px] rounded-b-full bg-muted/60" style={{ clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />
+        </span>
+        {heading != null ? (
+          // Where the phone points, on the dial.
+          <span className="absolute inset-0" style={{ transform: `rotate(${heading - bearing}deg)` }}>
+            <span className="absolute top-0.5 left-1/2 -ml-1 size-2 rounded-full bg-[#e2b15a] ring-2 ring-surface" />
+          </span>
+        ) : null}
+      </span>
+      {facing ? <span className="rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-semibold shadow">Facing {facing} · {Math.round(heading!)}°</span> : null}
+    </button>
+  );
 }

@@ -60,6 +60,7 @@ import { MASTERY_TRACKS_X } from "@/lib/research";
 import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
 import { CLUE_MILES, setLocal, type LocalSpot } from "@/lib/hunt-local";
 import { setHuntFix } from "@/lib/hunt-fix";
+import { noteLiveFix } from "@/lib/live-dot";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
 import { money, slabStyle } from "@/lib/photo-market";
@@ -106,11 +107,14 @@ const SUPPLY_MILES = 0.5;
 export function CryptidHunt({
   onMarks,
   onFirstFix,
+  onFix,
   onShow,
   onClose,
 }: {
   onMarks: (marks: HuntMark[]) => void;
   onFirstFix?: (lat: number, lon: number) => void;
+  /** Every fix while hunting (the map's dot moves with each one; see live-dot.ts). */
+  onFix?: (fix: { lat: number; lon: number; t: number }) => void;
   /** Fit the map to these places ([lon, lat]). */
   onShow?: (points: [number, number][]) => void;
   onClose: () => void;
@@ -257,7 +261,9 @@ export function CryptidHunt({
     });
   }, []);
 
-  // High-accuracy location only while the hunt is open.
+  // High-accuracy location only while the hunt is open: every fresh fix, straight to the map's dot.
+  const onFixRef = useRef(onFix);
+  onFixRef.current = onFix;
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setError("This device can't share a location.");
@@ -275,9 +281,12 @@ export function CryptidHunt({
         };
         setFix(next);
         setHuntFix(next);
+        noteLiveFix({ lat: next.lat, lon: next.lon, t: next.at });
+        onFixRef.current?.({ lat: next.lat, lon: next.lon, t: next.at });
       },
       (err) => setError(err.code === 1 ? "Location is blocked. Allow it for The American Atlas to hunt." : "Couldn't read your location. Step outside or try again."),
-      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 30_000 },
+      // No cached positions: a fresh one each time, as often as the phone has one.
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     );
     return () => navigator.geolocation.clearWatch(id);
   }, []);
