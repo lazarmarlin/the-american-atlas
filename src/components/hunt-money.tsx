@@ -2,6 +2,7 @@
  * Cryptid Hunt money: your Bounty Bucks and film (in the bag), and selling a
  * catch's photo (in the photo viewer). Prices and rules: src/lib/photo-market.ts.
  */
+import { Picker } from "@/components/picker";
 import { Exchange, WealthTax } from "@/components/hunt-exchange";
 import { loadTax } from "@/lib/exchange-store";
 import { STATION_LEVEL } from "@/lib/photo-market";
@@ -1371,14 +1372,7 @@ function HoaxWorkshop() {
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">Hoax workshop</p>
       <p className="mt-1 text-sm">You've got a cheap costume. Pick what to fake, then go take the picture.</p>
       <div className="mt-2 flex gap-2">
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="What to fake" className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 text-sm">
-          <option value="">Fake a…</option>
-          {options.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <Picker label="What to fake" placeholder="Fake a…" value={kind} onChange={setKind} options={options.map((c) => ({ value: c.id, label: c.name }))} className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm" />
         <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
           Stage it
         </button>

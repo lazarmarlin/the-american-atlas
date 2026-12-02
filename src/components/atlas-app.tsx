@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
@@ -5520,20 +5521,16 @@ function Detail({
         <ScreenHeader className="-mx-4 bg-surface" title="Visit details" subtitle={mark.name} onBack={() => setEditing(false)} backLabel="Back to the place" />
         <p className="mt-3 text-xs text-faint">First visit 100%, then 85%, 50%, 25%, 10%, then none.</p>
         {draft.length > 1 ? (
-          <label className="mt-3 block text-xs text-muted">
+          <div className="mt-3 block text-xs text-muted">
             Visit
-            <select
-              value={which}
-              onChange={(event) => setWhich(Number(event.target.value))}
-              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-            >
-              {draft.map((visit, index) => (
-                <option key={visit.id} value={index}>
-                  Visit {index + 1} · {pointsForVisit(mark.points, index)} pts
-                </option>
-              ))}
-            </select>
-          </label>
+            <Picker
+              label="Visit"
+              value={String(which)}
+              onChange={(v) => setWhich(Number(v))}
+              options={draft.map((visit, index) => ({ value: String(index), label: `Visit ${index + 1} · ${pointsForVisit(mark.points, index)} pts`, sub: visit.visitedOn ?? undefined }))}
+              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+            />
+          </div>
         ) : null}
         <label className="mt-3 block text-xs text-muted">
           Date
@@ -5578,27 +5575,21 @@ function Detail({
           </button>
         ) : null}
         {trips.length ? (
-          <label className="mt-3 block text-xs text-muted">
+          <div className="mt-3 block text-xs text-muted">
             Trip
-            <select
+            <Picker
+              label="Trip"
               value={trips.find((trip) => trip.stops.some((stop) => stop.poiId === mark.id))?.id ?? ""}
-              onChange={(event) => {
-                const next = event.target.value;
+              onChange={(next) => {
                 for (const trip of trips) {
                   if (trip.stops.some((stop) => stop.poiId === mark.id) && trip.id !== next) onTrip(trip.id, false);
                 }
                 if (next) onTrip(next, true);
               }}
-              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-            >
-              <option value="">Not on a trip</option>
-              {trips.map((trip) => (
-                <option key={trip.id} value={trip.id}>
-                  {trip.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[{ value: "", label: "Not on a trip" }, ...trips.map((trip) => ({ value: trip.id, label: trip.name }))]}
+              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+            />
+          </div>
         ) : null}
         <button
           type="button"

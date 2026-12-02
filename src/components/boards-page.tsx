@@ -8,6 +8,7 @@
  * Changes are merged on the server (src/lib/boards.ts mergeDoc), so two
  * people can work on one board without undoing each other.
  */
+import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -950,21 +951,7 @@ function WishPicker({ board, onAdd }: { board: BoardOpen; onAdd: (line: string, 
   return (
     <section className="mx-4 mt-4 rounded-2xl border border-line bg-surface p-3">
       <div className="flex items-center gap-2">
-        <label className="relative shrink-0">
-          <span className="sr-only">State</span>
-          <select
-            value={state}
-            onChange={(event) => setState(event.target.value)}
-            className="h-11 appearance-none rounded-full border border-line bg-bg pr-7 pl-3 text-sm text-ink outline-none"
-          >
-            {states.map((row) => (
-              <option key={row.abbr} value={row.abbr}>
-                {row.abbr}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-faint" />
-        </label>
+        <Picker label="State" value={state} onChange={setState} options={states.map((row) => ({ value: row.abbr, label: row.abbr, sub: row.name }))} className="h-11 w-[5.2rem] shrink-0 rounded-full border border-line bg-bg pr-2 pl-3 text-sm text-ink" />
         <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-bg px-3 focus-within:border-muted/60">
           <Search className="size-4 shrink-0 text-faint" />
           <input

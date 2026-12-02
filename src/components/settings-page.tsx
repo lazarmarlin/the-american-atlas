@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Picker } from "@/components/picker";
 import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
 import { useDrive } from "@/lib/drive-settings";
 import { speak } from "@/lib/voice";
@@ -814,20 +815,14 @@ function OfflineMapsSection() {
         </p>
       </div>
       <div className="mt-3 flex gap-2">
-        <select
+        <Picker
+          label="State to save"
+          placeholder="Pick a state"
           value={pick}
-          onChange={(event) => setPick(event.target.value)}
-          aria-label="State to save"
+          onChange={setPick}
+          options={states.map((s) => ({ value: s.abbr, label: s.name, sub: maps.regions.some((r) => r.abbr === s.abbr) ? "Saved" : undefined }))}
           className="h-12 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-base text-ink"
-        >
-          <option value="">Pick a state</option>
-          {states.map((s) => (
-            <option key={s.abbr} value={s.abbr}>
-              {s.name}
-              {maps.regions.some((r) => r.abbr === s.abbr) ? " (saved)" : ""}
-            </option>
-          ))}
-        </select>
+        />
         <button
           type="button"
           disabled={!pick || !!saving}

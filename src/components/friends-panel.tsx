@@ -1,4 +1,5 @@
 import { ChevronLeft } from "lucide-react";
+import { Picker } from "@/components/picker";
 import { useEffect, useMemo, useState } from "react";
 import { getFile } from "@/lib/file-get";
 import { BadgeIcon } from "@/components/badge-icon";
@@ -799,16 +800,16 @@ export function FriendsPanel({
             <input type="checkbox" checked={distSet.share} onChange={(e) => void saveDistance({ ...distSet, share: e.target.checked })} className="size-5" />
           </label>
           {distSet.share ? (
-            <label className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+            <div className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
               <span>Show it to them in</span>
-              <select value={distSet.unit} onChange={(e) => void saveDistance({ ...distSet, unit: e.target.value })} className="h-9 max-w-[55%] rounded-md border border-line bg-elevated px-2 text-sm">
-                {DISTANCE_UNITS.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.id === "miles" ? "Miles (boring)" : u.many[0].toUpperCase() + u.many.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <Picker
+                label="Show distance in"
+                value={distSet.unit}
+                onChange={(unit) => void saveDistance({ ...distSet, unit })}
+                options={DISTANCE_UNITS.map((u) => ({ value: u.id, label: u.id === "miles" ? "Miles (boring)" : u.many[0]!.toUpperCase() + u.many.slice(1) }))}
+                className="h-9 max-w-[55%] rounded-md border border-line bg-elevated px-2 text-sm"
+              />
+            </div>
           ) : null}
           <p className="mt-1 text-xs text-muted">
             {distSet.share

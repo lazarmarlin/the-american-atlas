@@ -2,6 +2,7 @@
  * The brand desk (Money, above the shops): your sponsor, a recall going on, dividends, the weekend
  * drop, the repair bench, spare kit and gear reviews. Rules: brand-events.ts; server: brand-life.ts.
  */
+import { Picker } from "@/components/picker";
 import { useEffect, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
@@ -277,14 +278,14 @@ function ReviewBox({ left, spares, onDesk }: { left: number; spares: { kind: Equ
         <Glyph name="review-stars" emoji="⭐" size={30} /> Review your gear
       </p>
       <p className="mt-1 text-xs text-muted">Post it on Critter. People will have opinions, and a good review (or a bad one) moves the brand's stock a little. {left} left today.</p>
-      <select aria-label="Gear to review" value={pick} onChange={(e) => setPick(e.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line bg-surface px-2 text-sm">
-        <option value="">Pick something you own…</option>
-        {[...owned.entries()].map(([k, v]) => (
-          <option key={k} value={k}>
-            {brandedName(v.kind, v.brand)}
-          </option>
-        ))}
-      </select>
+      <Picker
+        label="Gear to review"
+        placeholder="Pick something you own…"
+        value={pick}
+        onChange={setPick}
+        options={[...owned.entries()].map(([k, v]) => ({ value: k, label: brandedName(v.kind, v.brand), sub: brandById.get(v.brand)?.tagline, glyph: badgeOf(brandById.get(v.brand)!, has), emoji: brandById.get(v.brand)?.emoji }))}
+        className="mt-2 h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm"
+      />
       <div className="mt-2 flex gap-1" role="radiogroup" aria-label="Stars">
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => setStars(n)} className={"size-9 rounded-lg text-xl " + (n <= stars ? "text-[#c9a54a]" : "text-faint")}>

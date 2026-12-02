@@ -2,6 +2,7 @@
  * Hedge funds (Money, under the Exchange): the house funds to put money in, Ponzi Pines among them,
  * your own fund (from level 8) and your friends' funds. Rules: hedge-funds.ts; server: funds.ts.
  */
+import { Picker } from "@/components/picker";
 import { useEffect, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { fundById, LOCK_DAYS, MIN_IN, type FundId } from "@/lib/hedge-funds";
@@ -212,13 +213,13 @@ export function HedgeFunds() {
               </ul>
             ) : null}
             <div className="mt-2 flex gap-2">
-              <select aria-label="Ticker" value={trade.sym} onChange={(e) => setTrade({ ...trade, sym: e.target.value })} className="h-10 rounded-lg border border-line bg-surface px-2 font-mono text-sm">
-                {TICKERS.filter((t) => t.sym !== "FILM").map((t) => (
-                  <option key={t.sym} value={t.sym}>
-                    {t.sym}
-                  </option>
-                ))}
-              </select>
+              <Picker
+                label="Ticker"
+                value={trade.sym}
+                onChange={(sym) => setTrade({ ...trade, sym })}
+                options={TICKERS.filter((t) => t.sym !== "FILM").map((t) => ({ value: t.sym, label: t.sym, sub: t.name, group: t.sector[0]!.toUpperCase() + t.sector.slice(1) }))}
+                className="h-10 w-24 shrink-0 rounded-lg border border-line bg-surface px-2 font-mono text-sm"
+              />
               <input inputMode="numeric" aria-label="Shares" value={trade.n} onChange={(e) => setTrade({ ...trade, n: e.target.value.replace(/\D/g, "") })} className={input + " w-16 flex-none"} />
               <button type="button" disabled={busy || !Number(trade.n)} onClick={() => void run(async () => (await api()).tradeFund({ data: { id: my.id, sym: trade.sym, n: Number(trade.n), side: "buy" } }), `Bought ${trade.n} ${trade.sym} for the fund.`)} className={primary}>
                 Buy
