@@ -28,7 +28,7 @@ function hash01(t: string) {
   return (h >>> 0) / 4294967296;
 }
 
-export type FundId = "sasquatch" | "inverse" | "arb" | "lazy" | "ponzi";
+export type FundId = "sasquatch" | "inverse" | "arb" | "lazy" | "ponzi" | "hedge";
 export type Fund = {
   id: FundId;
   name: string;
@@ -48,6 +48,7 @@ export const FUNDS: Fund[] = [
   { id: "inverse", name: "Inverse Chip Fund", manager: "Dana Contrario", handle: "InverseChip", pitch: "Whatever Chip Hollister says, we do the opposite. Mostly works.", how: "Takes the other side of Chip's picks for the day.", mgmt: 0.02, perf: 0.2, emoji: "🙃" },
   { id: "arb", name: "Brand Arbitrage Bros.", manager: "Chad & Thad Pemberton", handle: "ArbBros", pitch: "Two brothers. One spreadsheet. Zero sleep.", how: "Holds the gear brands, heavy on the one reporting this week, out of anything recalled.", mgmt: 0.02, perf: 0.25, emoji: "👬" },
   { id: "lazy", name: "Lazy River Index Fund", manager: "Gus (asleep)", handle: "LazyRiverGus", pitch: "Buys a little of everything and takes a nap. Low fees, no surprises.", how: "A little of every ticker but film, in equal parts.", mgmt: 0.005, perf: 0.1, emoji: "🛶" },
+  { id: "hedge", name: "The Hedgefund Hedgefund", manager: "Hedgeworth Hedgington IV", handle: "HedgeHedge", pitch: "We hedge the hedge funds. You pay our fees on top of their fees. That's the hedge.", how: "Buys the two hedge funds that did best last week, every day. Yes, including that one.", mgmt: 0.03, perf: 0.3, emoji: "🌳" },
   { id: "ponzi", name: "Ponzi Pines Capital", manager: "Bernard Pines", handle: "PonziPines", pitch: "Steady returns. Every single day. Don't ask how.", how: "Proprietary. Very proprietary.", mgmt: 0.01, perf: 0.2, emoji: "🌲" },
 ];
 export const fundById = new Map(FUNDS.map((f) => [f.id, f]));
@@ -136,6 +137,25 @@ export function ponziState(d = marketDay()) {
   return { era, gated: toGo === 1, collapsed: d >= era.collapse, shut: d >= era.collapse, toGo };
 }
 
+// --- The Hedgefund Hedgefund: a fund of the other house funds
+
+const UNDERLYING: FundId[] = ["sasquatch", "inverse", "arb", "lazy", "ponzi"];
+/** A house fund's return on a day (Ponzi: its era's; nothing while it's shut). */
+export function fundReturn(id: FundId, d: number) {
+  if (id === "ponzi") {
+    const e = eraOf(d);
+    if (d < e.start || d > e.collapse) return 0;
+    return navClose("ponzi", d, e.n) / (d === e.start ? START_NAV : navClose("ponzi", d - 1, e.n)) - 1;
+  }
+  return navClose(id, d) / navClose(id, d - 1) - 1;
+}
+/** Its two picks for a day: the funds that did best over the five days before (open ones only). */
+export function hedgePicks(d: number): FundId[] {
+  const week = (id: FundId) => [1, 2, 3, 4, 5].reduce((n, k) => n * (1 + fundReturn(id, d - k)), 1);
+  const open = UNDERLYING.filter((id) => id !== "ponzi" || !ponziState(d).shut);
+  return [...open].sort((a, b) => week(b) - week(a)).slice(0, 2);
+}
+
 // --- NAV
 
 const navs = new Map<string, number[]>();
@@ -149,7 +169,7 @@ export function navClose(id: FundId, d: number, era?: number): number {
   for (let i = list.length; i <= d - FUNDS_START; i++) {
     const day = FUNDS_START + i;
     const prev = i ? list[i - 1]! : START_NAV;
-    const r = weightsOf(id, day).reduce((n, [t, w]) => n + w * ret(t, day), 0);
+    const r = id === "hedge" ? hedgePicks(day).reduce((n, p) => n + 0.5 * fundReturn(p, day), 0) : weightsOf(id, day).reduce((n, [t, w]) => n + w * ret(t, day), 0);
     list.push(prev * (1 + r) * (1 - f.mgmt / 365));
   }
   return list[d - FUNDS_START]!;
@@ -168,6 +188,17 @@ export function navAt(id: FundId, at = Date.now(), era?: number): number {
   }
   if (d < FUNDS_START) return START_NAV;
   const prev = navClose(id, d - 1);
+  if (id === "hedge") {
+    // Its picks, as they stand right now (Ponzi: from its own day's start).
+    const live = hedgePicks(d).reduce((n, p) => {
+      if (p === "ponzi") {
+        const e = eraOf(d);
+        return n + 0.5 * (navAt("ponzi", at, e.n) / (d === e.start ? START_NAV : navClose("ponzi", d - 1, e.n)) - 1);
+      }
+      return n + 0.5 * (navAt(p, at) / navClose(p, d - 1) - 1);
+    }, 0);
+    return prev * (1 + live);
+  }
   const live = weightsOf(id, d).reduce((n, [t, w]) => n + w * (priceAt(t, at) / closeOn(t, d - 1) - 1), 0);
   return prev * (1 + live);
 }
@@ -181,7 +212,7 @@ export function navHistory(id: FundId, n = 30, d = marketDay()) {
 /** A fund's unit key: Ponzi's by era (units in a collapsed era stay worth what's left). */
 export const unitKey = (id: FundId, d = marketDay()) => (id === "ponzi" ? `ponzi:${eraOf(d).n}` : id);
 export function readUnitKey(key: string): { id: FundId; era?: number } | null {
-  const m = /^(sasquatch|inverse|arb|lazy|ponzi)(?::(\d+))?$/.exec(key);
+  const m = /^(sasquatch|inverse|arb|lazy|ponzi|hedge)(?::(\d+))?$/.exec(key);
   return m ? { id: m[1] as FundId, era: m[2] ? Number(m[2]) : undefined } : null;
 }
 

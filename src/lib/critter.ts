@@ -19,7 +19,7 @@ import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
 import { AD_LINES, BRANDS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
 import { dropOf, earningsOf, recallOf, recallWhy, weekdayOf, weekOf } from "@/lib/brand-events";
-import { eraOf, FUNDS, FUNDS_START, navClose, ponziName, type FundId } from "@/lib/hedge-funds";
+import { eraOf, FUNDS, FUNDS_START, hedgePicks, navClose, ponziName, type FundId } from "@/lib/hedge-funds";
 import { earningsResult, CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
 export const POST_MS = 7 * 60_000;
@@ -434,6 +434,7 @@ const FUND_UP: Record<FundId, string[]> = {
   sasquatch: ["Up {pct} today. Momentum is a state of mind, and our mind is rich.", "Another green day at Sasquatch Capital: {pct}. We bought what went up and it kept going up. Genius is simple.", "{pct} today. Brock here. I don't want to say I'm a visionary, but my assistant does."],
   inverse: ["{pct} today. Chip said sell, we bought. Thank you for your service, Chip.", "Up {pct}. Our entire research department is a TV set on mute, and it's never been better.", "Chip was wrong again and we're {pct} richer. A beautiful system."],
   arb: ["{pct} today. Thad says it's the spreadsheet. Chad says it's Chad.", "Up {pct}. Two brothers, one spreadsheet, one more yacht deposit.", "{pct} on the brands today. We'd explain the strategy but Thad lost the password."],
+  hedge: ["Up {pct}. We bought the funds that bought the stocks that went up. You're welcome. That'll be two sets of fees.", "{pct} today. Hedging the hedge funds is working. Next: a fund that hedges us.", "Up {pct}. Our edge: we read the other funds' posts. Very carefully."],
   lazy: ["Gus woke up long enough to note the fund's up {pct}. He's back asleep now.", "Up {pct} doing absolutely nothing. As intended.", "{pct}. Bought everything, sold nothing, napped. Recommended."],
   ponzi: [],
 };
@@ -441,6 +442,7 @@ const FUND_DOWN: Record<FundId, string[]> = {
   sasquatch: ["Down {pct}. A rare buying opportunity, which we already bought, which is why we're down.", "{pct} today. Momentum is temporarily resting. Like a sasquatch. In a cave. Briefly.", "Down {pct}. Brock is 'taking some calls.' Brock is on the golf course."],
   inverse: ["Down {pct}. Chip was RIGHT today. We're reviewing the footage.", "{pct}. Chip had a good day, which means we didn't. This happens about one day in three. We're fine.", "Down {pct}. Note to self: Chip is occasionally a stopped clock."],
   arb: ["Down {pct}. Chad and Thad are not speaking. Thad is still updating the spreadsheet.", "{pct} today. The arbitrage was there. Then it wasn't. Classic arbitrage.", "Down {pct}. In our defense, there were a lot of tabs."],
+  hedge: ["Down {pct}. The hedge funds we hedge let us down. We're hedging against them now. Somehow.", "{pct}. Turns out if the funds we're in go down, we go down. The consultants are looking into it.", "Down {pct}. A setback for hedging hedges. Hedgeworth is pruning the hedge out front to calm down."],
   lazy: ["Down {pct}. Gus didn't notice. Gus is asleep. Gus will be fine.", "{pct} today. The whole market dipped and so did we, because we are the whole market. Zzz.", "Down {pct}. If you're worried, try a nap. Works for Gus."],
   ponzi: [],
 };
@@ -448,6 +450,7 @@ const FUND_MORNING: Record<FundId, string[]> = {
   sasquatch: ["Good morning to everyone who buys what's going up and no one else.", "Reminder: past performance is the only performance. Up is up."],
   inverse: ["Chip's on air at 6. Our analysts are ready. (Our analysts are a coin and a mirror.)", "Morning! Whatever Chip says today, we've already disagreed with it."],
   arb: ["Earnings season never ends if you squint at the calendar. Morning from the Bros.", "Chad's at the gym. Thad's at the spreadsheet. The fund is in good hands. Two of them."],
+  hedge: ["Today's picks: {picks}. Chosen by a rigorous process of looking at which ones went up.", "Good morning! We're in {picks} today. If they're smart, we're smart. Two smarts.", "Reminder: we charge 3% a year and 30% of the profit, on top of their fees. Hedging isn't free. It isn't even cheap."],
   lazy: ["Gus says good morning. (Gus has said nothing. We're paraphrasing.)", "Low fees, no drama. Our biggest risk is Gus rolling over onto the keyboard."],
   ponzi: ["Another day, another 0.45%. Like clockwork. Don't think about the clock.", "We're often asked our secret. The secret is: don't ask. Have a lovely morning!", "Steady returns aren't a strategy. They're a lifestyle. Our lifestyle. Paid for by you!"],
 };
@@ -475,7 +478,8 @@ function fundPosts(day: number, dayStart: number, push: (p: Post) => void) {
     push({ id, at: close + FUNDS.indexOf(f) * 4 * 60_000, who: fundAccount(f.id), text: pick(r >= 0 ? FUND_UP[f.id] : FUND_DOWN[f.id], id).replace("{pct}", pct(r)), kind: "market", ...engagement(id, 14) });
     if (hash01(`fm|${day}|${f.id}`) < 0.35) {
       const mid = `fm${day}${f.id}`;
-      push({ id: mid, at: morning + FUNDS.indexOf(f) * 9 * 60_000, who: fundAccount(f.id), text: pick(FUND_MORNING[f.id], mid), kind: "market", ...engagement(mid, 8) });
+      const picks = hedgePicks(day).map((p) => fundAccount(p).name).join(" and ");
+      push({ id: mid, at: morning + FUNDS.indexOf(f) * 9 * 60_000, who: fundAccount(f.id), text: pick(FUND_MORNING[f.id], mid).replace("{picks}", picks), kind: "market", ...engagement(mid, 8) });
     }
   }
   // The Bros on brand news.
@@ -510,6 +514,14 @@ function fundPosts(day: number, dayStart: number, push: (p: Post) => void) {
     push({ id: `pzc${day}a`, at, who: BUREAU_DESK, text: `${name.toUpperCase()} COLLAPSES. The fund's "returns" were, in the Bureau's words, "made up, every one, going back to day one." Investors will get about 8 cents on the dollar.`, kind: "market", ...engagement(`pzc${day}a`, 80) });
     push({ id: `pzc${day}b`, at: at + 12 * 60_000, who: pz, text: "Effective today I'm stepping away from the fund to spend more time with my family. Somewhere warm. Without phones. Or treaties. — Bernard", kind: "market", ...engagement(`pzc${day}b`, 90) });
     push({ id: `pzc${day}c`, at: at + 40 * 60_000, who: CHIP, text: "For the record, I NEVER recommended Ponzi Pines. (I recommended it eleven times. Those clips are taken out of context.) BOOYAH.", kind: "chip", ...engagement(`pzc${day}c`, 60) });
+    push({
+      id: `pzc${day}h`,
+      at: at + 25 * 60_000,
+      who: fundAccount("hedge"),
+      text: hedgePicks(day).includes("ponzi") ? `Update: half of the Hedgefund Hedgefund was in ${name}. That half is now mostly a feeling. We'd like to thank our other half.` : `We were NOT in ${name} today. Pure skill. (We were in it all last week.)`,
+      kind: "market",
+      ...engagement(`pzc${day}h`, 60),
+    });
     push({ id: `pzc${day}d`, at: at + 75 * 60_000, who: fundAccount("lazy"), text: "Gus woke up, heard about Ponzi Pines, said 'called it,' and went back to sleep. He did not call it. He was asleep.", kind: "market", ...engagement(`pzc${day}d`, 40) });
     push({ id: `pzc${day}e`, at: at + 2 * 3_600_000, who: pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("skeptic")), `pzce|${day}`), text: `Up every single day for ${streak - 1} days and nobody thought that was weird? I thought it was weird. I said so. Five days ago.`, kind: "market", ...engagement(`pzc${day}e`, 50) });
   }
@@ -517,6 +529,7 @@ function fundPosts(day: number, dayStart: number, push: (p: Post) => void) {
   const prev = era.n > 1 && day === era.start ? era.n : 0;
   if (prev) {
     const id = `pzr${day}`;
+    push({ id: `${id}h`, at: dayStart + 9 * 3_600_000, who: fundAccount("hedge"), text: `${ponziName(era.n)} is back and its first day looks GREAT. Adding it to the watch list. Lessons were learned. (Not by us.)`, kind: "market", ...engagement(`${id}h`, 30) });
     push({ id, at: dayStart + 8 * 3_600_000, who: pz, text: `Introducing ${ponziName(era.n)}! New fund, new name, same great steady returns. Under new management. (Bernard's cousin, also Bernard.) Doors open now.`, kind: "market", ...engagement(id, 50) });
   }
 }
