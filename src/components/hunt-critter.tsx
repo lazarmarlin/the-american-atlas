@@ -163,7 +163,14 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
     };
   }, [aiTick]);
   const [thread, setThread] = useState<Post | null>(null);
-  const posts = (filter === "near" ? near : [...near, ...debate, ...reviews, ...aiPosts.filter((p) => p.at <= now), ...feed(now)].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
+  // The funds' AI posts (fa-<day>-<part>-n) stand in for their canned day posts (critter.ts) that day.
+  const aiFund = new Set(aiPosts.filter((p) => p.id.startsWith("fa-")).map((p) => p.id.split("-").slice(1, 3).join("-")));
+  const canned = (p: Post) => {
+    const m = /^(fd|fm|pzm|pz)(\d+)/.exec(p.id);
+    if (!m || (m[1] === "pz" && !/^pz\d+$/.test(p.id))) return false;
+    return aiFund.has(`${m[2]}-${m[1] === "fd" || m[1] === "pz" ? "evening" : "morning"}`);
+  };
+  const posts = (filter === "near" ? near : [...near, ...debate, ...reviews, ...aiPosts.filter((p) => p.at <= now), ...feed(now).filter((p) => !canned(p))].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
   return (
     <section className="mt-4 min-w-0" aria-label="Critter">
       <div className="flex items-center gap-2">

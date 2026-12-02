@@ -90,9 +90,9 @@ Rules for everything you write:
 - Plain text only: no hashtags unless it fits the character, no emoji walls, no markdown.`;
 
 async function accounts() {
-  const { ACCOUNTS, ANALYSTS, CHIP } = await import("@/lib/critter");
+  const { ACCOUNTS, ANALYSTS, BRAND_ACCOUNTS, CHIP, FUND_ACCOUNTS } = await import("@/lib/critter");
   const { CONTENT_ACCOUNTS } = await import("@/lib/critter-content");
-  return [...ACCOUNTS, ...ANALYSTS, CHIP, ...CONTENT_ACCOUNTS];
+  return [...ACCOUNTS, ...ANALYSTS, CHIP, ...CONTENT_ACCOUNTS, ...FUND_ACCOUNTS, ...BRAND_ACCOUNTS];
 }
 async function accountOf(handle: string) {
   const all = await accounts();
@@ -117,6 +117,101 @@ async function today(at: number) {
     .join("\n");
 }
 
+// --- The hedge funds' posts (hedge-funds.ts): a morning batch (yesterday's day, today's holdings)
+// and an evening batch after the close (today's day), each fund in its own voice, with its real
+// numbers. Ponzi Pines' warning signs, collapse and comeback stay scripted (critter.ts) so the
+// clues are always there; the model is told where the saga stands so it plays along.
+
+const PONZI_STAGE: Record<number, string> = {
+  6: "Today you announced your auditor, Gary, quit (he moved to Belize). Stay upbeat; Gary was holding you back.",
+  5: "People online are asking why the fund never has a down day. Brush it off with charm.",
+  4: "You just showed off the fund's new 'floating office' (a yacht). Stay proud of it.",
+  3: "The Bureau said it has 'a few routine questions' for the fund. Call it routine. Very routine.",
+  2: "Rumors are swirling about the fund. Deny everything, a little too hard.",
+  1: "You paused redemptions and new money today 'to rebalance'. Insist it's totally normal.",
+};
+
+async function fundFacts(at: number, part: "morning" | "evening") {
+  const hf = await import("@/lib/hedge-funds");
+  const ex = await import("@/lib/exchange");
+  const sql = await openSql();
+  await (await import("@/lib/stocks")).applyServerDemand(sql);
+  const d = marketDayOf(at);
+  const day = part === "evening" ? d : d - 1;
+  const pct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
+  const lines: string[] = [];
+  const handles: string[] = [];
+  const ps = hf.ponziState(d);
+  for (const f of hf.FUNDS) {
+    if (f.id === "ponzi") {
+      if (ps.shut) continue;
+      const e = ps.era;
+      const streak = Math.max(0, day - e.start + 1);
+      const stage = PONZI_STAGE[ps.toGo] ?? (d - e.start < 3 && e.n > 1 ? `The fund just relaunched as ${hf.ponziName(e.n)} after the last one collapsed. Act like nothing happened.` : "Business as usual: steady, smooth, every day up.");
+      lines.push(`@${f.handle} (${hf.ponziName(e.n)}, ${f.manager}): ${streak ? `${pct(hf.fundReturn("ponzi", day))} ${part === "evening" ? "today" : "yesterday"}, up ${streak} days in a row, never a down day` : "just opened"}. ${stage} Bernard never admits a thing and never gives a strategy.`);
+      handles.push(f.handle);
+      continue;
+    }
+    const r = day >= hf.FUNDS_START ? hf.navClose(f.id, day) / hf.navClose(f.id, day - 1) - 1 : 0;
+    const since = hf.navClose(f.id, day) / hf.START_NAV - 1;
+    const holds =
+      f.id === "hedge"
+        ? `holding ${hf.hedgePicks(d).map((p) => (p === "ponzi" ? hf.ponziName(ps.era.n) : hf.fundById.get(p)!.name)).join(" and ")}`
+        : f.id === "lazy"
+          ? "holding a little of everything"
+          : `holding ${hf.weightsOf(f.id, d).map(([t]) => `$${t.sym}`).join(", ")}`;
+    lines.push(`@${f.handle} (${f.name}, ${f.manager}; ${f.pitch}): ${pct(r)} ${part === "evening" ? "today" : "yesterday"}, ${pct(since)} since it opened, today ${holds}.`);
+    handles.push(f.handle);
+  }
+  if (ps.collapsed && d === ps.era.collapse) lines.push(`Big news: ${hf.ponziName(ps.era.n)} collapsed today; investors get about 8 cents on the dollar. Bernard has "stepped away". The other funds can't stop talking about it.`);
+  const qs = ex.TICKERS.filter((t) => t.sym !== "FILM").map((t) => ex.quote(t, at)).sort((a, b) => b.pct - a.pct);
+  lines.push(`Market: best $${qs[0]!.t.sym} ${pct(qs[0]!.pct / 100)}, worst $${qs[qs.length - 1]!.t.sym} ${pct(qs[qs.length - 1]!.pct / 100)}.`);
+  return { lines, handles };
+}
+
+/** Make a fund batch if it's due and nobody has (once a day each, the first time anyone asks). */
+async function fundBatch(sql: Sql, now: number, force?: "morning" | "evening") {
+  const ex = await import("@/lib/exchange");
+  const hf = await import("@/lib/hedge-funds");
+  const day = marketDayOf(now);
+  if (day < hf.FUNDS_START) return;
+  const minute = ex.marketMinute(now);
+  const part: "morning" | "evening" | null = force ?? (minute >= ex.CLOSE_MIN + 5 ? "evening" : minute >= 6 * 60 ? "morning" : null);
+  if (!part) return;
+  const parts: ("morning" | "evening")[] = force ? [force] : part === "evening" ? ["morning", "evening"] : ["morning"];
+  for (const p of parts) {
+    const mine = await sql<{ day: number }>`
+      insert into critter_fund_ai (day, part) values (${day}, ${p})
+      on conflict (day, part) do update set state = 'making', at = now() where critter_fund_ai.state = 'making' and critter_fund_ai.at < now() - interval '10 minutes'
+      returning day
+    `;
+    if (!mine[0]) continue;
+    const { lines, handles } = await fundFacts(now, p);
+    const [from, to] = p === "morning" ? [7 * 60, 10 * 60] : [ex.CLOSE_MIN + 8, ex.CLOSE_MIN + 95];
+    const text = await ask(
+      `${RULES}
+You write Critter posts for the game's hedge funds, each in its own voice. They're gag funds: pompous, petty, self-congratulatory, each with a running bit (Sasquatch Capital is a smug momentum bro; the Inverse Chip Fund just does the opposite of TV host Chip Hollister; the Brand Arbitrage Bros. are two bickering brothers with a spreadsheet; Gus of Lazy River is always asleep and his posts are written for him; the Hedgefund Hedgefund invests in the other funds and charges fees on fees; Ponzi Pines is too-good-to-be-true and relentlessly cheerful).`,
+      `The ${p === "morning" ? "morning" : "close"} in the game. The funds' real numbers:
+${lines.join("\n")}
+
+Write one post from each of these accounts (${handles.map((h) => `@${h}`).join(", ")}), plus 2 more where one fund needles another by @handle. Use only the numbers given, exactly as given; don't invent others. Under 220 characters each. Answer with only a JSON array of objects: {"handle": "...", "text": "...", "minute": minutes after midnight Eastern, ${from} to ${to}}.`,
+      2000,
+    );
+    const posts = jsonArray<{ handle?: string; text?: string; minute?: number }>(text);
+    const dayStart = day * 86_400_000 + 5 * 3_600_000;
+    let n = 0;
+    for (const q of posts) {
+      const who = handles.find((h) => h.toLowerCase() === clean(q.handle, 40).replace(/^@/, "").toLowerCase());
+      const body = clean(q.text, 280);
+      if (!who || !body) continue;
+      const m = Math.max(from, Math.min(to, Math.round(Number(q.minute) || from + n * 9)));
+      await sql`insert into critter_ai_posts (id, day, at, handle, text) values (${`fa-${day}-${p}-${n}`}, ${day}, ${new Date(dayStart + m * 60_000).toISOString()}, ${who}, ${body}) on conflict do nothing`;
+      n++;
+    }
+    await sql`update critter_fund_ai set state = ${n ? "done" : "making"}, at = ${n ? new Date().toISOString() : new Date(0).toISOString()} where day = ${day} and part = ${p}`;
+  }
+}
+
 /** Today's AI posts: made once a day (the first time anyone asks), then kept. */
 export const dailyPosts = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -126,12 +221,16 @@ export const dailyPosts = createServerFn({ method: "GET" })
     const day = marketDayOf(now);
     const kept = async () =>
       (await sql<{ id: string; at: unknown; handle: string; text: string }>`select id, at, handle, text from critter_ai_posts where day = ${day} order by at`).map((r) => ({ id: r.id, at: ms(r.at), handle: r.handle, text: r.text }));
+    if (await apiKey()) await fundBatch(sql, now).catch(() => undefined);
     const have = await kept();
-    if (have.length || !(await apiKey())) return have.filter((p) => p.at <= now);
+    // (The day's general batch: made once; fund posts alone don't count as it.)
+    if (have.some((p) => p.id.startsWith("ai-")) || !(await apiKey())) return have.filter((p) => p.at <= now);
     // One phone makes the day's batch; the rest wait for it (or get it next time).
     const mine = await sql<{ day: number }>`insert into critter_ai_days (day) values (${day}) on conflict (day) do update set state = 'making', at = now() where critter_ai_days.state = 'making' and critter_ai_days.at < now() - interval '10 minutes' returning day`;
     if (!mine[0]) return [];
-    const list = await accounts();
+    const { FUND_ACCOUNTS } = await import("@/lib/critter");
+    const { BRAND_ACCOUNTS } = await import("@/lib/critter");
+    const list = (await accounts()).filter((a) => !FUND_ACCOUNTS.some((f) => f.handle === a.handle) && !BRAND_ACCOUNTS.some((b) => b.handle === a.handle));
     const roster = list.map((a) => `@${a.handle} (${a.name}): ${a.bio}`).join("\n");
     const news = await today(now);
     // Three batches at once (one per part of the day): about one post every 15 minutes.
@@ -305,5 +404,19 @@ export const devCritterArrive = createServerFn({ method: "POST" })
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const sql = await openSql();
     await sql`update critter_comments set at = now() where user_id = ${context.userId} and at > now()`;
+    return { ok: true };
+  });
+
+/** Development only (browser tests): make a fund batch now (again). */
+export const devFundBatch = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { part: "morning" | "evening" }) => d)
+  .handler(async ({ data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    const day = marketDayOf(Date.now());
+    await sql`delete from critter_fund_ai where day = ${day} and part = ${data.part}`;
+    await sql`delete from critter_ai_posts where day = ${day} and id like ${`fa-${day}-${data.part}-%`}`;
+    await fundBatch(sql, Date.now(), data.part);
     return { ok: true };
   });
