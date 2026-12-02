@@ -1627,6 +1627,8 @@ export function AtlasMap({
     // Today's squares and the card's target breathe.
     let t = 0;
     const timer = window.setInterval(() => {
+      // Nobody's looking: no need to keep the map redrawing.
+      if (document.visibilityState === "hidden") return;
       t += 1;
       const wave = (Math.sin(t / 3) + 1) / 2;
       if (map.getLayer("game-today")) map.setPaintProperty("game-today", "fill-opacity", 0.18 + wave * 0.32);

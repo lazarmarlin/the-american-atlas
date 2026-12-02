@@ -62,8 +62,14 @@ export function useNow(ms = 10_000) {
     setNow(Date.now());
   }, [version]);
   useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), ms);
-    return () => window.clearInterval(t);
+    // Nothing to redraw (or fetch on the next tick) with the app in the background.
+    const t = window.setInterval(() => document.visibilityState !== "hidden" && setNow(Date.now()), ms);
+    const onShow = () => document.visibilityState === "visible" && setNow(Date.now());
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [ms]);
   return now;
 }

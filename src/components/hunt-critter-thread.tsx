@@ -34,6 +34,8 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
   useEffect(() => {
     if (!thread?.pending.length) return;
     const t = window.setInterval(() => {
+      // In the background, the reply's notification (scheduled) covers it.
+      if (document.visibilityState === "hidden") return;
       void import("@/lib/critter-ai")
         .then(({ openThread }) => openThread({ data }))
         .then(setThread)

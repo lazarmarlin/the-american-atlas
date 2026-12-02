@@ -92,11 +92,11 @@ export const pushLiveTrail = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     // Older app builds send the points alone.
-    if (Array.isArray(input)) return { points: parsePoints(input), deviceId: "" };
+    if (Array.isArray(input)) return { points: parsePoints(input), deviceId: "", append: false };
     const row = (input ?? {}) as Record<string, unknown>;
-    return { points: parsePoints(row.points), deviceId: parseDevice(row.deviceId) };
+    return { points: parsePoints(row.points), deviceId: parseDevice(row.deviceId), append: row.append === true };
   })
-  .handler(async ({ context, data: { points, deviceId } }) => {
+  .handler(async ({ context, data: { points: sent, deviceId, append } }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const viewers = await sql<{ ok: boolean }>`select true as ok from live_viewers where user_id = ${context.userId} limit 1`;
@@ -104,13 +104,27 @@ export const pushLiveTrail = createServerFn({ method: "POST" })
       await sql`delete from live_trails where user_id = ${context.userId}`;
       return { ok: false as const };
     }
+    // Only what's new since the last send (append): added to what's kept, the old end trimmed. If what's
+    // kept came from another phone (or nothing is), the phone sends the whole trail next time (full).
+    let points = sent;
+    let full = false;
+    if (append) {
+      const kept = await sql<{ points: unknown; device_id: string }>`select points, device_id from live_trails where user_id = ${context.userId}`;
+      const old = kept[0] && kept[0].device_id === deviceId && Array.isArray(kept[0].points) ? (kept[0].points as PackedPoint[]) : null;
+      if (!old) full = true;
+      else {
+        const from = sent[0]![2];
+        const since = Date.now() - LIVE_SHARE_HOURS * 3_600_000;
+        points = [...old.filter((p) => p[2] < from && p[2] >= since), ...sent].slice(-MAX_POINTS);
+      }
+    }
     await sql`
       insert into live_trails (user_id, points, device_id, updated_at)
       values (${context.userId}, ${JSON.stringify(points)}::jsonb, ${deviceId}, now())
       on conflict (user_id) do update set points = excluded.points, device_id = excluded.device_id, updated_at = now()
     `;
     // Whether anyone is looking right now: the app sends every few seconds then, and only now and then otherwise.
-    return { ok: true as const, watching: await isWatched(sql, context.userId) };
+    return { ok: true as const, watching: await isWatched(sql, context.userId), full };
   });
 
 /**
