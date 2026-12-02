@@ -33,6 +33,7 @@ import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
 import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
 import { BrandDesk } from "@/components/hunt-brand-desk";
+import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { HedgeFunds } from "@/components/hunt-funds";
 import { spareInfo } from "@/lib/brand-events";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
@@ -61,7 +62,7 @@ function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?:
  * and Shops have screens of their own. The last screen you were on is remembered.
  */
 export type MoneyView = "wallet" | "markets" | "shops" | "jobs" | "friends" | "critter";
-const MONEY_VIEWS: { id: MoneyView; label: string; emoji: string; glyph?: string }[] = [
+const MONEY_VIEWS: Screen<MoneyView>[] = [
   { id: "wallet", label: "Wallet", emoji: "💵", glyph: "bounty-bucks" },
   { id: "markets", label: "Markets", emoji: "📈" },
   { id: "shops", label: "Shops", emoji: "🛒" },
@@ -88,34 +89,13 @@ const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
     { id: "night", label: "Recordings" },
   ],
 };
-const remember = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* fine */
-  }
-};
-const recall = (key: string) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
 /** Open Money on a screen (from elsewhere in the app: "it's on the repair bench"). */
 export function openMoney(view: MoneyView, sub?: string) {
-  remember("hunt-money-view", view);
-  if (sub) remember(`hunt-money-sub-${view}`, sub);
-  window.dispatchEvent(new CustomEvent("hunt-money-view", { detail: { view, sub } }));
+  goToScreen("money", view, sub);
 }
 
 export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?: (bag: HuntBag) => void } = {}) {
-  const [view, setView] = useState<MoneyView>(() => {
-    const v = recall("hunt-money-view");
-    // (Before the screens it was "money" or "critter".)
-    return MONEY_VIEWS.some((x) => x.id === v) ? (v as MoneyView) : "wallet";
-  });
-  const [sub, setSub] = useState<Record<string, string>>(() => Object.fromEntries(Object.keys(SUB).map((k) => [k, recall(`hunt-money-sub-${k}`) ?? SUB[k as MoneyView]![0]!.id])));
+  const { view, sub: at, pick, pickSub, subs } = useScreens<MoneyView>("money", MONEY_VIEWS, SUB);
   useEffect(() => {
     void loadWallet();
     void loadTax();
@@ -125,24 +105,7 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
         for (const l of (await b.marketBoard()).sold) if (l.photo) await markPhotoSold(l.photo.specimenId, { to: l.soldTo ?? "a friend", amount: l.price, at: l.soldAt ?? Date.now() });
       })
       .catch(() => undefined);
-    const go = (e: Event) => {
-      const d = (e as CustomEvent<{ view: MoneyView; sub?: string }>).detail;
-      setView(d.view);
-      if (d.sub) setSub((s) => ({ ...s, [d.view]: d.sub! }));
-    };
-    window.addEventListener("hunt-money-view", go);
-    return () => window.removeEventListener("hunt-money-view", go);
   }, []);
-  const pick = (v: MoneyView) => {
-    setView(v);
-    remember("hunt-money-view", v);
-  };
-  const pickSub = (id: string) => {
-    setSub((s) => ({ ...s, [view]: id }));
-    remember(`hunt-money-sub-${view}`, id);
-  };
-  const subs = SUB[view];
-  const at = sub[view];
   let body: React.ReactNode;
   if (view === "critter") body = <Critter bag={bag} onBag={onBag} />;
   else if (view === "wallet") body = <WalletPanel />;
@@ -181,30 +144,7 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
       );
   return (
     <>
-      <div className="mt-3 grid grid-cols-6 gap-1" role="tablist" aria-label="Money screens">
-        {MONEY_VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            role="tab"
-            aria-selected={view === v.id}
-            onClick={() => pick(v.id)}
-            className={"flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold " + (view === v.id ? "bg-ink text-bg" : "border border-line text-muted")}
-          >
-            {v.glyph ? <Glyph name={v.glyph} emoji={v.emoji} size={18} /> : <span aria-hidden className="text-base leading-none">{v.emoji}</span>}
-            {v.label}
-          </button>
-        ))}
-      </div>
-      {subs ? (
-        <div className="mt-2 flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label={`${MONEY_VIEWS.find((v) => v.id === view)!.label} screens`}>
-          {subs.map((s) => (
-            <button key={s.id} type="button" role="tab" aria-selected={at === s.id} onClick={() => pickSub(s.id)} className={"h-8 shrink-0 rounded-full px-3 text-[12px] font-semibold " + (at === s.id ? "bg-accent text-accent-ink" : "text-muted")}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <ScreenTabs label="Money" screens={MONEY_VIEWS} view={view} onPick={pick} subs={subs} sub={at} onSub={pickSub} />
       {view === "critter" ? body : <section className="mt-3 grid min-w-0 max-w-full grid-cols-1 gap-3">{body}</section>}
       <WealthTax />
     </>
@@ -845,7 +785,7 @@ function FriendsMarket() {
       useWallet.getState().set(r.wallet);
       if (r.photo) await saveHuntPhoto(r.photo.specimenId, { url: r.photo.image, clear: r.photo.clear, odds: 0, at: Date.now(), bought: { from: r.photo.from, price: r.photo.price, at: Date.now(), kind: r.photo.kind } });
       if (l.what === "pet") void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
-      setNote(l.what === "pet" && l.pet ? `${l.pet.name} is yours now. Say hello in the Station tab.` : l.what === "item" ? `Bought ${spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
+      setNote(l.what === "pet" && l.pet ? `${l.pet.name} is yours now. Say hello in Station › Pets.` : l.what === "item" ? `Bought ${spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
       await refresh();
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't go through.");
@@ -1801,7 +1741,7 @@ function PetSupplies() {
                 <button
                   type="button"
                   disabled={busy || wallet.cash < price}
-                  onClick={() => void run(async () => (await import("@/lib/bounty")).buyItem({ data: { item: st.item } }), `Bought: ${st.name}. Dress your pet in the Station tab.`)}
+                  onClick={() => void run(async () => (await import("@/lib/bounty")).buyItem({ data: { item: st.item } }), `Bought: ${st.name}. Dress your pet in Station › Pets.`)}
                   className="h-9 shrink-0 rounded-lg border border-ink px-2.5 text-sm font-semibold disabled:border-line disabled:text-faint"
                 >
                   {money(price)}
@@ -1861,7 +1801,7 @@ function PetShop() {
       const { useDen } = await import("@/lib/hunt-den");
       useDen.getState().set(den);
       void loadWallet();
-      setNote(`Welcome home, ${name || label}! Meet them in the Station tab.`);
+      setNote(`Welcome home, ${name || label}! Meet them in Station › Pets.`);
       setName("");
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't go through.");

@@ -622,7 +622,7 @@ export function CryptidHunt({
       const { befriendStray } = await import("@/lib/pets");
       const den = await befriendStray({ data: { place: stray.place, tile: stray.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
       setStrayGone((g) => new Set(g).add(`${stray.place}|${strayWin}`));
-      setNote(`${den.pet.name} followed you home. They're at your field station now: name them in the Station tab.`);
+      setNote(`${den.pet.name} followed you home. They're at your field station now: name them in Station › Pets.`);
       void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
       void loadWallet();
     } catch (err) {
@@ -2621,7 +2621,7 @@ function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; on
             </h2>
             {"how" in arrival ? <p className="mt-2 text-[14px] text-muted">{arrival.how}</p> : null}
             <p className="mt-3 text-[14px]">
-              The tag on its collar says <b>{got.name}</b>. It's at your field station now; rename it in the Station tab.
+              The tag on its collar says <b>{got.name}</b>. It's at your field station now; rename it in Station › Pets.
             </p>
           </>
         ) : (

@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { useBackClose } from "@/lib/sheet-back";
 import { X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
+import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { StationView } from "@/components/hunt-money";
 import { PetAr } from "@/components/pet-ar";
 import { loadDen, useDen } from "@/lib/hunt-den";
@@ -328,6 +329,20 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
 }
 
 /** The bag's Station tab. */
+/** Station, in screens: Home (your tent, the room, gifts, storage), Pets, Furniture, Research, Trophies. */
+export type StationView_ = "home" | "pets" | "shop" | "research" | "trophies";
+const STATION_VIEWS: Screen<StationView_>[] = [
+  { id: "home", label: "Home", emoji: "🏕️" },
+  { id: "pets", label: "Pets", emoji: "🐾" },
+  { id: "shop", label: "Furniture", emoji: "🛋️" },
+  { id: "research", label: "Research", emoji: "🔬" },
+  { id: "trophies", label: "Trophies", emoji: "🏆" },
+];
+// (A function: the furniture groups are defined further down.)
+const stationSubs = (): Partial<Record<StationView_, { id: string; label: string }[]>> => ({ shop: GROUPS.map((g) => ({ id: g.id, label: g.short })) });
+/** Open Station on a screen from elsewhere in the app. */
+export const openStation = (view: StationView_, sub?: string) => goToScreen("station", view, sub);
+
 export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
   const den = useDen((s) => s.den);
   const wallet = useWallet((s) => s.wallet);
@@ -336,6 +351,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
   const [ar, setAr] = useState<Pet | null>(null);
   const [petOpen, setPetOpen] = useState<string | null>(null);
   const [chestOpen, setChestOpen] = useState<string | null>(null);
+  const { view, sub, pick, pickSub, subs } = useScreens<StationView_>("station", STATION_VIEWS, stationSubs());
 
   useEffect(() => {
     void loadDen();
@@ -353,9 +369,13 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       .catch(() => {});
   }, [parrot]);
   return (
-    <section className="mt-4 grid gap-3">
-      <StationView friendId="" />
+    <>
+    <ScreenTabs label="Station" screens={STATION_VIEWS} view={view} onPick={pick} subs={subs} sub={sub} onSub={pickSub} />
+    <section className="mt-3 grid gap-3">
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
+      {view === "home" ? <StationView friendId="" /> : null}
+      {view === "pets" ? (
+      <>
       <div>
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">Your pets</p>
         <p className="text-xs text-muted">One comes along on hunts. Fed, it gives you a boost; a comfortable station makes it stronger.</p>
@@ -363,7 +383,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
           {pets.length ? (
             [...pets].sort((a, b) => Number(b.active) - Number(a.active)).map((p) => <PetCard key={p.id} pet={p} comfort={(den?.comfort ?? 0) + (den && petFurnitureOut(den.layout, p.species) ? PET_FURNITURE_COMFORT : 0)} onEdit={() => setEdit(p)} onAr={() => setAr(p)} setNote={setNote} />)
           ) : (
-            <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">No pets yet. Adopt one below.</p>
+            <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">No pets yet. Adopt one at the Pet shop.</p>
           )}
         </div>
       </div>
@@ -371,8 +391,10 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
         New pets are at the <b>Pet shop</b> (Money › Shops › Pets). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
       </p>
-      {den?.gifts?.length ? <GiftsCard gifts={den.gifts} setNote={setNote} /> : null}
-      {den ? (
+      </>
+      ) : null}
+      {view === "home" && den?.gifts?.length ? <GiftsCard gifts={den.gifts} setNote={setNote} /> : null}
+      {view === "home" && den ? (
         <IsoRoom
           squawk={hoax}
           onPeek={async (slot, kind) => {
@@ -416,10 +438,10 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
           }}
         />
       ) : null}
-      {den ? <StorageCard den={den} setNote={setNote} /> : null}
-      <FurnitureShop owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} />
-      <ResearchTree />
-      <TrophyCase owned={den?.owned ?? []} feathers={den?.feathers ?? 0} peeked={den?.peeked?.length ?? 0} />
+      {view === "home" && den ? <StorageCard den={den} setNote={setNote} /> : null}
+      {view === "shop" ? <FurnitureShop group={sub ?? "furniture"} owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} /> : null}
+      {view === "research" ? <ResearchTree /> : null}
+      {view === "trophies" ? <TrophyCase owned={den?.owned ?? []} feathers={den?.feathers ?? 0} peeked={den?.peeked?.length ?? 0} /> : null}
       {petOpen && den?.pets.find((p) => p.id === petOpen) ? (
         <PetSheet note={note} onClose={() => setPetOpen(null)}>
           {(() => {
@@ -432,6 +454,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       {edit ? <PetEditor pet={edit} onClose={() => setEdit(null)} /> : null}
       {ar ? <PetAr pet={ar} onClose={() => setAr(null)} /> : null}
     </section>
+    </>
   );
 }
 
@@ -517,19 +540,19 @@ function GiftsCard({ gifts, setNote }: { gifts: NonNullable<Den["gifts"]>; setNo
   );
 }
 
-const GROUPS: { title: string; note?: string; pick: (d: (typeof DECOR)[number]) => boolean }[] = [
-  { title: "Chests", note: "Keep what you can't carry. Put one in your room and tap it to open it, at home only.", pick: (d) => Boolean(d.chest) },
-  { title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest && !d.level },
-  { title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) },
-  { title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) },
-  { title: "Luxury", note: "For the well-off at higher levels. Mostly for show: comfort tops out at 10, so they won't make pets stronger than ordinary furniture can.", pick: (d) => Boolean(d.level) },
+const GROUPS: { id: string; short: string; title: string; note?: string; pick: (d: (typeof DECOR)[number]) => boolean }[] = [
+  { id: "furniture", short: "Furniture", title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest && !d.level },
+  { id: "sets", short: "Sets", title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) },
+  { id: "pets", short: "For pets", title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) },
+  { id: "luxury", short: "Luxury", title: "Luxury", note: "For the well-off at higher levels. Mostly for show: comfort tops out at 10, so they won't make pets stronger than ordinary furniture can.", pick: (d) => Boolean(d.level) },
+  { id: "chests", short: "Chests", title: "Chests", note: "Keep what you can't carry. Put one in your room and tap it to open it, at home only.", pick: (d) => Boolean(d.chest) },
 ];
 
 /** Buying furniture: plain pieces, the sets (and whether yours is complete), and pet furniture. */
-function FurnitureShop({ owned, cash, sets, setNote }: { owned: string[]; cash: number; sets: SetId[]; setNote: (s: string | null) => void }) {
+function FurnitureShop({ group, owned, cash, sets, setNote }: { group: string; owned: string[]; cash: number; sets: SetId[]; setNote: (s: string | null) => void }) {
   return (
     <>
-      {GROUPS.map((g) => (
+      {GROUPS.filter((g) => g.id === group || (!GROUPS.some((x) => x.id === group) && g.id === "furniture")).map((g) => (
         <div key={g.title} className="rounded-card border border-line bg-surface">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">{g.title}</p>
           {g.note ? <p className="px-3 text-xs text-muted">{g.note}</p> : null}
