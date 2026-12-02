@@ -3,7 +3,7 @@
  * stands on the ground and you can walk around it), else over the camera (drag it where you like),
  * else over a field if there's no camera. Snap a picture together and share it.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Camera, Move, X } from "lucide-react";
 import { RealAr, realArAvailable, trackingNote } from "@/lib/real-ar";
@@ -72,8 +72,9 @@ export function PetAr({ pet, onClose }: { pet: Pet; onClose: () => void }) {
       live = false;
     };
   }, []);
+  const fallback = useCallback(() => setMode("camera"), []);
   if (mode === null) return createPortal(<div role="dialog" aria-label={`${pet.name} in AR`} className="fixed inset-0 z-[90] bg-black" />, document.body);
-  return mode === "ar" ? <RealPet pet={pet} onClose={onClose} onFallback={() => setMode("camera")} /> : <CameraPet pet={pet} onClose={onClose} />;
+  return mode === "ar" ? <RealPet pet={pet} onClose={onClose} onFallback={fallback} /> : <CameraPet pet={pet} onClose={onClose} />;
 }
 
 /** Real AR: on the ground, where you point. */
@@ -83,7 +84,15 @@ function RealPet({ pet, onClose, onFallback }: { pet: Pet; onClose: () => void; 
   const [lost, setLost] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const placing = useRef(false);
+  // The AR session starts once, for this pet, and runs until you close it. (It used to restart
+  // whenever the Station screen behind it redrew, which it does often: pet moods, the room, the
+  // wallet. Every restart stopped the camera and started it again: a flash, and never any ground.)
+  const petRef = useRef(pet);
+  const fallbackRef = useRef(onFallback);
+  fallbackRef.current = onFallback;
   useEffect(() => {
+    const pet = petRef.current;
+    const onFallback = () => fallbackRef.current();
     let live = true;
     const handles: Promise<{ remove: () => Promise<void> }>[] = [];
     void (async () => {
@@ -109,7 +118,7 @@ function RealPet({ pet, onClose, onFallback }: { pet: Pet; onClose: () => void; 
       handles.forEach((h) => void h.then((x) => x.remove()).catch(() => {}));
       void RealAr.stop().catch(() => {});
     };
-  }, [pet, onFallback]);
+  }, [pet.id]);
   // Once there's ground, set it down where you're pointing.
   useEffect(() => {
     if (!floor || placed) return;
@@ -169,7 +178,9 @@ function CameraPet({ pet, onClose }: { pet: Pet; onClose: () => void }) {
   const drag = useRef(false);
   useEffect(() => {
     void petPng(pet).then(setImg);
-  }, [pet]);
+    // (Once a pet: not every time the screen behind redraws.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pet.id, pet.coat, pet.accessory]);
   useEffect(() => {
     let stream: MediaStream | null = null;
     let live = true;
