@@ -8,6 +8,8 @@ import { allClues, clueChapter, chapterAt, storyById, storyOver, storyStartAt, t
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 async function openSql(): Promise<Sql> {
+  // Live stories (content.ts) first, so a story published since this build counts.
+  await (await import("@/lib/content.server")).ensureLive();
   const { getSql } = await import("@/lib/db");
   return getSql();
 }
@@ -27,8 +29,9 @@ export type MyStory = {
   result?: { right: boolean; reward: number; trophy: boolean; allClues: boolean };
 };
 
-const readStory = (input: unknown) => {
-  const id = String(((input ?? {}) as { story?: unknown }).story ?? "");
+const readStory = (input: unknown) => String(((input ?? {}) as { story?: unknown }).story ?? "").slice(0, 60);
+/** Looked up after openSql (which loads live stories). */
+const mustStory = (id: string) => {
   const story = storyById.get(id);
   if (!story) throw new Error("No such story.");
   return story;
@@ -90,22 +93,21 @@ async function view(sql: Sql, userId: string, story: Story): Promise<MyStory> {
 
 export const myStory = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => ({ story: readStory(input).id }))
-  .handler(async ({ context, data }) => view(await openSql(), context.userId, storyById.get(data.story)!));
+  .validator((input: unknown) => ({ story: readStory(input) }))
+  .handler(async ({ context, data }) => {
+    const sql = await openSql();
+    return view(sql, context.userId, mustStory(data.story));
+  });
 
 /** Ask around (or report a trail cam): a clue, if it's out and it's got that way. */
 export const findClue = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => {
-    const story = readStory(input);
-    const clue = String(((input ?? {}) as { clue?: unknown }).clue ?? "");
-    if (!allClues(story).some((k) => k.id === clue)) throw new Error("No such clue.");
-    return { story: story.id, clue };
-  })
+  .validator((input: unknown) => ({ story: readStory(input), clue: String(((input ?? {}) as { clue?: unknown }).clue ?? "") }))
   .handler(async ({ context, data }) => {
     const sql = await openSql();
-    const story = storyById.get(data.story)!;
-    const clue = allClues(story).find((k) => k.id === data.clue)!;
+    const story = mustStory(data.story);
+    const clue = allClues(story).find((k) => k.id === data.clue);
+    if (!clue) throw new Error("No such clue.");
     const now = clock();
     const ch = clueChapter(story, clue.id)!;
     if (chapterAt(story, ch) > now) throw new Error("That hasn't happened yet.");
@@ -119,15 +121,11 @@ export const findClue = createServerFn({ method: "POST" })
 /** Pick (or change) your theory, while theories are open. */
 export const pickTheory = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => {
-    const story = readStory(input);
-    const theory = String(((input ?? {}) as { theory?: unknown }).theory ?? "");
-    if (!story.theories.some((t) => t.id === theory)) throw new Error("No such theory.");
-    return { story: story.id, theory };
-  })
+  .validator((input: unknown) => ({ story: readStory(input), theory: String(((input ?? {}) as { theory?: unknown }).theory ?? "") }))
   .handler(async ({ context, data }) => {
     const sql = await openSql();
-    const story = storyById.get(data.story)!;
+    const story = mustStory(data.story);
+    if (!story.theories.some((t) => t.id === data.theory)) throw new Error("No such theory.");
     if (!theoriesOpen(story, clock())) throw new Error(storyOver(story, clock()) ? "Too late: the story's over." : "Not yet: theories open later in the story.");
     await sql`insert into hunt_story (user_id, story, theory, theory_at) values (${context.userId}, ${story.id}, ${data.theory}, now())
       on conflict (user_id, story) do update set theory = ${data.theory}, theory_at = now()`;
@@ -137,10 +135,10 @@ export const pickTheory = createServerFn({ method: "POST" })
 /** After the finale: the trophy and the cash, once, for the right theory. */
 export const claimStory = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => ({ story: readStory(input).id }))
+  .validator((input: unknown) => ({ story: readStory(input) }))
   .handler(async ({ context, data }) => {
     const sql = await openSql();
-    const story = storyById.get(data.story)!;
+    const story = mustStory(data.story);
     const v = await view(sql, context.userId, story);
     if (!v.result?.right || v.paid) return v;
     const claimed = await sql`update hunt_story set paid = true where user_id = ${context.userId} and story = ${story.id} and not paid returning story`;

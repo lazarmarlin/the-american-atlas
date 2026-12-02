@@ -189,6 +189,14 @@ export async function writeText(key: string, text: string, type = "application/j
   if (!res.ok) throw new Error(`R2 ${res.status}`);
 }
 
+/** Bytes under a key, kept a year by anyone who caches them (content-named keys never change). */
+export async function writeBytes(key: string, bytes: Uint8Array, type: string) {
+  const files = r2();
+  if (!files) throw new Error("Cloudflare R2 isn't set up on this server.");
+  const res = await files.client.fetch(urlFor(files.base, key), { method: "PUT", body: bytes as unknown as ArrayBuffer, headers: { "Content-Type": type, "Cache-Control": "public, max-age=31536000, immutable" } });
+  if (!res.ok) throw new Error(`R2 ${res.status}`);
+}
+
 /** A signed link to a key (the same one all day). */
 export function linkTo(key: string) {
   return fileLink(REF + key);

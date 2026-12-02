@@ -128,6 +128,10 @@ export function CryptidHunt({
   const [clipping, setClipping] = useState<StrangeDay | null>(null);
   const [drift, setDrift] = useState<string | null>(null);
   const [strangeBusy, setStrangeBusy] = useState(false);
+  // Live content (content.ts): posts, stories, ads and pictures added since this build.
+  useEffect(() => {
+    void import("@/lib/content-sync").then(({ startLiveContent }) => startLiveContent());
+  }, []);
   useEffect(() => {
     let live = true;
     void import("@/lib/strange")

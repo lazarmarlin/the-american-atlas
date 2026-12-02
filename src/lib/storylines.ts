@@ -63,24 +63,36 @@ export const finaleAt = (story: Story) => chapterAt(story, finaleOf(story));
 
 /** Every story in /stories (one JSON file each, in name order), checked (stories/rules.mjs). */
 const files = import.meta.glob("/stories/*.json", { eager: true, import: "default" }) as Record<string, unknown>;
-const loaded: Story[] = [];
-for (const name of Object.keys(files).sort()) {
-  const { story } = checkStory(files[name]);
-  if (!story) continue;
-  const s = story as Omit<Story, "start"> & { start: string };
-  const [y, m, d] = s.start.split("-").map(Number) as [number, number, number];
-  loaded.push({ ...s, start: marketDayOf(y, m, d) });
-}
-loaded.sort((a, b) => a.start - b.start);
-/** One at a time: a story that would start before the last one's ending is left out (stories:check says so). */
-export const STORIES: Story[] = [];
-for (const s of loaded) {
-  const prev = STORIES[STORIES.length - 1];
-  if (STORIES.some((o) => o.id === s.id) || (prev && storyStartAt(s) <= finaleAt(prev))) continue;
-  STORIES.push(s);
-}
+const bundled = Object.keys(files)
+  .sort()
+  .map((name) => files[name]);
 
-export const storyById = new Map(STORIES.map((s) => [s.id, s]));
+/** The stories: the ones that came with the app, then live ones (content.ts), one at a time. */
+export const STORIES: Story[] = [];
+export const storyById = new Map<string, Story>();
+
+/** Live stories (raw JSON, checked here) on top of the app's own. A live story replaces one with the same id. */
+export function setLiveStories(rows: unknown[]) {
+  const byId = new Map<string, Story>();
+  for (const row of [...bundled, ...rows]) {
+    const { story } = checkStory(row);
+    if (!story) continue;
+    const s = story as Omit<Story, "start"> & { start: string };
+    const [y, m, d] = s.start.split("-").map(Number) as [number, number, number];
+    byId.set(s.id, { ...s, start: marketDayOf(y, m, d) });
+  }
+  const loaded = [...byId.values()].sort((a, b) => a.start - b.start);
+  STORIES.length = 0;
+  storyById.clear();
+  // One at a time: a story that would start before the last one's ending is left out (stories:check says so).
+  for (const s of loaded) {
+    const prev = STORIES[STORIES.length - 1];
+    if (prev && storyStartAt(s) <= finaleAt(prev)) continue;
+    STORIES.push(s);
+    storyById.set(s.id, s);
+  }
+}
+setLiveStories([]);
 
 /** The story that's on (or the last one, after it's over), and the next one if it's announced. */
 export function currentStory(now = Date.now()): Story | null {

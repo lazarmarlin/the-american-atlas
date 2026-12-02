@@ -93,9 +93,32 @@ export const POSTS: Template[] = [
   { kind: "meta", text: "Unpopular opinion: {creature} is the most underrated cryptid in {state}. Fight me at {place}. Not at night, though." },
 ];
 
-/** Every post template and account: the built-in starters plus each batch in /critter (critter-content.ts). */
-const ALL_POSTS: Template[] = [...POSTS, ...CONTENT_POSTS];
-const ALL_ACCOUNTS: Account[] = [...ACCOUNTS, ...CONTENT_ACCOUNTS.filter((a) => !ACCOUNTS.some((b) => b.handle.toLowerCase() === a.handle.toLowerCase()))];
+/**
+ * Every post template and account: the built-in starters, each batch in /critter (critter-content.ts),
+ * and whatever's been added on Cloudflare since this build (live content: content.ts).
+ */
+const ALL_POSTS: Template[] = [];
+const ALL_ACCOUNTS: Account[] = [];
+/** Live posts and accounts (content.ts), on top of what came with the app. Calling it again replaces the last set. */
+export function setLiveCritter(posts: Template[], accounts: Account[]) {
+  const seenText = new Set<string>();
+  ALL_POSTS.length = 0;
+  for (const p of [...POSTS, ...CONTENT_POSTS, ...posts]) {
+    const k = p.text.toLowerCase();
+    if (seenText.has(k)) continue;
+    seenText.add(k);
+    ALL_POSTS.push(p);
+  }
+  const seen = new Set<string>();
+  ALL_ACCOUNTS.length = 0;
+  for (const a of [...ACCOUNTS, ...CONTENT_ACCOUNTS, ...accounts]) {
+    const k = a.handle.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    ALL_ACCOUNTS.push(a);
+  }
+}
+setLiveCritter([], []);
 /** An account by its handle (for posts and comments the AI writes: critter-ai.ts). */
 export const accountByHandle = (handle: string): Account | null => [...ALL_ACCOUNTS, ...ANALYSTS, CHIP, ...FUND_ACCOUNTS, ...BRAND_ACCOUNTS].find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
 
@@ -149,6 +172,8 @@ export type Post = {
   review?: boolean;
   /** A promoted post: a gear brand's ad (brands.ts). */
   ad?: BrandId;
+  /** A live ad's own picture (a glyph name), instead of the brand's usual ad-<brand>. */
+  adImage?: string;
   /** Part of a Hollow Creek story (storylines.ts): its title. */
   story?: string;
 };
@@ -543,11 +568,24 @@ export const AD_MS = 40 * 60_000;
 const brandAccount = (b: Brand): Account => ({ handle: b.name.replace(/[^A-Za-z]/g, ""), name: b.name, emoji: b.emoji, glyph: `brand-${b.id}`, bio: b.tagline, kinds: [] });
 /** The gear brands' accounts (their ads and drops), so they can answer in a thread too. */
 export const BRAND_ACCOUNTS: Account[] = [...BRANDS, ...COLLABS].map((b) => ({ ...brandAccount(b), bio: `${b.tagline} A gear brand; it advertises on Critter and takes any criticism personally.` }));
+/** A live ad (content.ts): a gear brand's line, with its own picture if it has one. */
+export type LiveAd = { id: string; brand: BrandId; text: string; image?: string };
+const LIVE_ADS: LiveAd[] = [];
+export function setLiveAds(ads: LiveAd[]) {
+  LIVE_ADS.length = 0;
+  LIVE_ADS.push(...ads);
+}
 export function adPost(slot: number): Post | null {
   const seed = `ad|${slot}`;
   if (hash01(`${seed}|on`) > 0.5) return null;
-  const b = pick(BRANDS, `${seed}|b`);
   const at = slot * AD_MS + Math.floor(hash01(`${seed}|m`) * AD_MS * 0.8);
+  // About one ad in three is a live one, while there are any.
+  const live = LIVE_ADS.length && hash01(`${seed}|live`) < 0.35 ? pick(LIVE_ADS, `${seed}|la`) : null;
+  const brand = live ? [...BRANDS, ...COLLABS].find((x) => x.id === live.brand) : null;
+  if (live && brand) {
+    return { id: `ad${slot}`, at, who: brandAccount(brand), text: brand.sym ? `${live.text} $${brand.sym}` : live.text, sym: brand.sym || undefined, kind: "market", ad: brand.id, adImage: live.image, ...engagement(seed, 6) };
+  }
+  const b = pick(BRANDS, `${seed}|b`);
   return { id: `ad${slot}`, at, who: brandAccount(b), text: `${pick(AD_LINES[b.id as StockBrandId], `${seed}|t`)} $${b.sym}`, sym: b.sym, kind: "market", ad: b.id, ...engagement(seed, 6) };
 }
 

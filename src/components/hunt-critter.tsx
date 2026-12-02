@@ -1,4 +1,5 @@
-import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { hasGlyph, useLiveGlyphs } from "@/lib/live-glyphs";
+import { useLiveContent } from "@/lib/content-sync";
 /**
  * Critter (Basecamp → Money → Critter): the hunt's social feed. Sightings from across the country,
  * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
@@ -49,6 +50,8 @@ function Badge({ kind }: { kind?: Post["who"]["badge"] }) {
 
 function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym: string) => void; onOpen?: (p: Post) => void }) {
   const result = chipResult(p, now);
+  // A live ad's picture can arrive after the app opens.
+  useLiveGlyphs((s) => s.live);
   return (
     <li className="flex min-w-0 gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">
@@ -61,7 +64,7 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
           <span className="truncate text-muted">@{p.who.handle}{p.ad ? "" : ` · ${ago(p.at, now)}`}</span>
         </p>
         {p.ad ? <p className="text-[11px] font-medium text-muted">Promoted</p> : null}
-        {p.ad && GLYPH_NAMES.has(`ad-${p.ad}`) ? <Glyph name={`ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
+        {p.ad && hasGlyph(p.adImage ?? `ad-${p.ad}`) ? <Glyph name={p.adImage ?? `ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
         <p className="mt-0.5 break-words text-[15px] leading-snug">
           <Text text={p.text} onSym={onSym} />
         </p>
@@ -103,6 +106,8 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
 
 export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBag) => void }) {
   const now = useNow(20_000);
+  // Live posts, accounts and ads (content.ts) redraw the feed when they arrive.
+  useLiveContent((s) => s.v);
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("all");
   const [sym, setSym] = useState<string | null>(null);
   const holdings = useHoldings(bag, now);

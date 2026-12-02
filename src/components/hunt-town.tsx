@@ -25,6 +25,7 @@ import {
 import { storyPosts, type Post } from "@/lib/critter";
 import { useTrailCams } from "@/lib/trail-cams";
 import type { MyStory } from "@/lib/story";
+import { useLiveContent } from "@/lib/content-sync";
 
 const PAPER = "#f3ecdc";
 const INK = "#1f1c17";
@@ -73,6 +74,8 @@ function useMyStory(story: Story | null) {
 
 export function TownTab() {
   const { view, pick } = useScreens<TownView>("town", TOWN_VIEWS, {});
+  // A live story (content.ts) can arrive while this is open.
+  useLiveContent((s) => s.v);
   const realNow = useNow(30_000);
   const story = currentStory(realNow) ?? nextStory(realNow);
   const s = useMyStory(story && storyStartAt(story) <= realNow ? story : null);

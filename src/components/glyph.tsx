@@ -1,15 +1,17 @@
 /** A naturalist glyph (art/glyphs, shipped as public/hunt-glyphs) where there is one; the emoji until then. */
-import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { useGlyphSrc } from "@/lib/live-glyphs";
 
 /**
  * The app is dark: the sepia engravings are brightened to read on it. On paper (the newspaper, a
  * clipping, the pickup card) they show as drawn.
  */
 export function Glyph({ name, emoji = "", size = 24, className = "", alt = "", paper = false }: { name?: string | null; emoji?: string; size?: number; className?: string; alt?: string; paper?: boolean }) {
-  if (name && GLYPH_NAMES.has(name)) {
+  // A picture that came with the app, or a live one put on Cloudflare since (live-glyphs.ts).
+  const src = useGlyphSrc(name);
+  if (src) {
     return (
       <img
-        src={`/hunt-glyphs/${name}.webp`}
+        src={src}
         alt={alt}
         width={size}
         height={size}
