@@ -145,6 +145,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
+          <b>Can't get there?</b> If the spot is somewhere you can't walk (the end of a fenced-off dock, across the water, private land), get within 500 feet and tap <b>Use binoculars</b>: the camera becomes a pair of binoculars (turn your phone sideways), and you catch it from where you stand. It uses a pair of binoculars, on top of any gear it takes.{" "}
           A catch is a photo. Tap <b>Catch it</b> and the camera opens with a grainy trail-cam look. The creature is out there <b>somewhere around you</b>: turn with your phone to find it. The arrow at the edge shows which way something moved. On a phone without motion sensors, drag to look around.
         </p>
         <ul>
@@ -640,6 +641,7 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Can't reach a spot (a fenced dock, across water)? Spot it from up to 500 feet with binoculars.", chapter: "camera" },
   { text: "The hunt map keeps up with you now, with a compass (top left) and a beam showing which way you're facing.", chapter: "start" },
   { text: "Hollow Creek: meet the townsfolk, and solve the first story, The Lights Over the Quarry.", chapter: "town" },
   { text: "Every alert on one screen, each with its own switch: Alerts, in Money › Wallet or Settings.", chapter: "sky" },

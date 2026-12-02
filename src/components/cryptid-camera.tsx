@@ -80,11 +80,12 @@ function aimOf(alpha: number, beta: number, gamma: number) {
 
 
 /** The camera feed drawn to fill a box (cropped, like object-fit: cover). */
-function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number) {
+function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number, zoom = 1) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return false;
-  const scale = Math.max(w / vw, h / vh);
+  // Zoomed (binoculars): the middle of the picture, blown up.
+  const scale = Math.max(w / vw, h / vh) * zoom;
   const sw = w / scale;
   const sh = h / scale;
   ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
@@ -118,7 +119,12 @@ export type CameraProps = {
   onClose: () => void;
   /** Its catch seed (catchSeed): sets the size it shows at (its size trait). */
   seed?: string;
+  /** Spotting from afar (a spot you can't get to): through binoculars, phone held sideways. */
+  binoculars?: boolean;
 };
+
+/** How much binoculars bring it closer. */
+const BINO_ZOOM = 3;
 
 /** The camera: real AR where the phone can (Android app with ARCore), else the tilt camera. */
 export function CryptidCamera(props: CameraProps) {
@@ -135,6 +141,8 @@ export function CryptidCamera(props: CameraProps) {
       live = false;
     };
   }, []);
+  // Binoculars: always the tilt camera, looking through them.
+  if (props.binoculars) return <TiltCamera {...props} />;
   if (mode === null) return createPortal(<div role="dialog" aria-label="Cryptid camera" className="fixed inset-0 z-[72] bg-black" />, document.body);
   if (mode === "ar")
     return (
@@ -161,8 +169,24 @@ export function CryptidCamera(props: CameraProps) {
   );
 }
 
-function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: CameraProps & { onRealAr?: () => void }) {
+function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false }: CameraProps & { onRealAr?: () => void }) {
   useBackClose(onClose);
+  const zoom = binoculars ? BINO_ZOOM : 1;
+  // Binoculars are held sideways: the phone turned, the view waits until it is.
+  const sideways = useSideways();
+  useEffect(() => {
+    if (!binoculars) return;
+    const o = screen.orientation as ScreenOrientation & { lock?: (kind: string) => Promise<void>; unlock?: () => void };
+    void o?.lock?.("landscape").catch(() => {});
+    return () => {
+      try {
+        o?.unlock?.();
+      } catch {
+        // Fine.
+      }
+    };
+  }, [binoculars]);
+  const lookingThrough = !binoculars || sideways;
   // How big it is: its own size, by the size trait it'll have.
   const [dims] = useState(() => sizeOf(creature, sizeTraitFor(creature, seed)));
   const gadgets = useGadgets();
@@ -180,8 +204,9 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   const [developing, setDeveloping] = useState(false);
   const [hint, setHint] = useState<"left" | "right" | "steady" | null>(null);
   // Before it's seen: look down for tracks, follow them, look up (then it's there).
-  const [tracking, setTracking] = useState<"down" | "tracks" | "stop" | "up" | null>("down");
-  const trackRef = useRef<{ step: "down" | "tracks" | "stop" | "up" | null; at: number; side: number }>({ step: "down", at: 0, side: 1 });
+  // (Through binoculars it's already in sight: no tracks to follow.)
+  const [tracking, setTracking] = useState<"down" | "tracks" | "stop" | "up" | null>(binoculars ? null : "down");
+  const trackRef = useRef<{ step: "down" | "tracks" | "stop" | "up" | null; at: number; side: number }>({ step: binoculars ? null : "down", at: 0, side: 1 });
   const trailPlan = useMemo(() => trailFor(creature, dims.tall), [creature, dims]);
   const [stamp, setStamp] = useState(stampText());
   // Your camera look and photo frame (the ones your level has unlocked).
@@ -343,14 +368,17 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
       const vid = video.current;
       if (camera === "live" && vid?.videoWidth) {
         const scale = Math.max(w / vid.videoWidth, h / vid.videoHeight);
-        viewDeg.current = (w * LONG_FOV) / (Math.max(vid.videoWidth, vid.videoHeight) * scale);
-      } else viewDeg.current = (w * LONG_FOV) / Math.max(w, h);
+        viewDeg.current = (w * LONG_FOV) / (Math.max(vid.videoWidth, vid.videoHeight) * scale) / zoom;
+      } else viewDeg.current = (w * LONG_FOV) / Math.max(w, h) / zoom;
 
       // It turns up off to one side of where you started, a few steps out.
       if (!where.current) {
         const side = Math.random() < 0.5 ? -1 : 1;
-        where.current = { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 0 };
-        trackRef.current = { step: "down", at: t, side };
+        // Through binoculars: farther out (past the fence), and in sight from the start: no tracks.
+        where.current = binoculars
+          ? { heading: norm(heading + side * (20 + Math.random() * 60)), dist: 18 + Math.random() * 14, shown: 0 }
+          : { heading: norm(heading + side * (35 + Math.random() * 85)), dist: 4 + Math.random() * 6, shown: 0 };
+        trackRef.current = { step: binoculars ? null : "down", at: t, side };
       }
       const it = where.current;
       // Its moves (and each one shifts its clarity a little).
@@ -407,7 +435,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
       ctx.save();
       ctx.translate(sx, sy);
       ctx.filter = `${LOOK_FILTER[lookRef.current]} blur(0.7px)`;
-      const fed = camera === "live" && vid ? drawCover(ctx, vid, w, h) : false;
+      const fed = camera === "live" && vid ? drawCover(ctx, vid, w, h, zoom) : false;
       if (!fed) drawBlind(ctx, w, h, heading, viewDeg.current);
       ctx.restore();
 
@@ -494,7 +522,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
     } else {
       // Sharp, in your camera's look.
       ctx.filter = LOOK_FILTER[look];
-      const fed = camera === "live" && video.current ? drawCover(ctx, video.current, W, H) : false;
+      const fed = camera === "live" && video.current ? drawCover(ctx, video.current, W, H, zoom) : false;
       if (!fed) drawBlind(ctx, W, H, aim.current.heading, viewDeg.current);
       ctx.filter = look === "infrared" ? "grayscale(1) brightness(2.2)" : LOOK_FILTER[look];
       const img = sprite.current;
@@ -521,7 +549,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
   }
 
   async function shoot() {
-    if (developing || shots <= 0) return;
+    if (developing || shots <= 0 || !lookingThrough) return;
     if (!(await takeShot())) {
       setNote("Out of film. Buy a roll in Basecamp, Money.");
       return;
@@ -585,13 +613,18 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
       />
+      {binoculars ? <BinocularMask /> : null}
       {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
 
       <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between p-4 font-mono text-[13px]">
         <div>
-          <p className="flex items-center gap-1.5 font-bold text-[#ff4b3a]">
-            <span className="size-2.5 animate-pulse rounded-full bg-[#ff4b3a]" /> REC
-          </p>
+          {binoculars ? (
+            <p className="font-bold text-white/90">🔭 Binoculars · {BINO_ZOOM}×</p>
+          ) : (
+            <p className="flex items-center gap-1.5 font-bold text-[#ff4b3a]">
+              <span className="size-2.5 animate-pulse rounded-full bg-[#ff4b3a]" /> REC
+            </p>
+          )}
           <p className="mt-0.5 text-[#ffb43a]">{stamp}</p>
           {camera === "blind" ? <p className="mt-1 text-white/70">No camera: shooting blind</p> : null}
           {(gadgets?.lens.ready ?? 0) > 0 ? <p className="mt-1 text-[#9fe3ff]">Clear lens fitted ({gadgets?.lens.ready})</p> : null}
@@ -651,7 +684,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
           <button
             type="button"
             aria-label="Take the shot"
-            disabled={developing || shots <= 0 || camera === "starting"}
+            disabled={developing || shots <= 0 || camera === "starting" || !lookingThrough}
             onClick={() => void shoot()}
             className="grid size-[76px] place-items-center rounded-full border-4 border-white/90 disabled:opacity-50"
           >
@@ -660,8 +693,62 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr }: Camer
           <span className="w-16" />
         </div>
       </div>
+      {!lookingThrough ? (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-5 bg-black/90 px-8 text-center" role="status">
+          <span className="relative block h-20 w-12 animate-[spin_2.4s_ease-in-out_infinite] rounded-lg border-2 border-white/80" aria-hidden>
+            <span className="absolute bottom-1 left-1/2 h-1 w-3 -translate-x-1/2 rounded-full bg-white/60" />
+          </span>
+          <p className="font-serif text-2xl">Turn your phone sideways</p>
+          <p className="text-sm text-white/70">Hold it like a pair of binoculars, then look for it out past the fence.</p>
+          <button type="button" onClick={onClose} className="mt-2 rounded-full bg-white/15 px-4 py-2 text-sm">
+            Put them away
+          </button>
+        </div>
+      ) : null}
     </div>,
     document.body,
+  );
+}
+
+/** Wider than tall (the phone turned on its side). */
+function useSideways() {
+  const read = () => typeof window !== "undefined" && window.innerWidth > window.innerHeight;
+  const [on, setOn] = useState(read);
+  useEffect(() => {
+    const again = () => setOn(read());
+    window.addEventListener("resize", again);
+    screen.orientation?.addEventListener?.("change", again);
+    return () => {
+      window.removeEventListener("resize", again);
+      screen.orientation?.removeEventListener?.("change", again);
+    };
+  }, []);
+  return on;
+}
+
+/** Looking through binoculars: two round eyepieces side by side, the rest dark. */
+function BinocularMask() {
+  return (
+    <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <defs>
+        <mask id="bino-holes">
+          <rect width="160" height="90" fill="white" />
+          <circle cx="61" cy="45" r="36" fill="black" />
+          <circle cx="99" cy="45" r="36" fill="black" />
+        </mask>
+        <radialGradient id="bino-edge-l" cx="61" cy="45" r="36" gradientUnits="userSpaceOnUse">
+          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.75" />
+        </radialGradient>
+        <radialGradient id="bino-edge-r" cx="99" cy="45" r="36" gradientUnits="userSpaceOnUse">
+          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.75" />
+        </radialGradient>
+      </defs>
+      <circle cx="61" cy="45" r="36" fill="url(#bino-edge-l)" />
+      <circle cx="99" cy="45" r="36" fill="url(#bino-edge-r)" />
+      <rect width="160" height="90" fill="#000" mask="url(#bino-holes)" />
+    </svg>
   );
 }
 
