@@ -2,7 +2,8 @@
  * Cryptid Hunt money: your Bounty Bucks and film (in the bag), and selling a
  * catch's photo (in the photo viewer). Prices and rules: src/lib/photo-market.ts.
  */
-import { Exchange } from "@/components/hunt-exchange";
+import { Exchange, WealthTax } from "@/components/hunt-exchange";
+import { loadTax } from "@/lib/exchange-store";
 import { STATION_LEVEL } from "@/lib/photo-market";
 import { Critter } from "@/components/hunt-critter";
 import { InsuranceCard } from "@/components/hunt-insurance";
@@ -54,44 +55,166 @@ function FilmChart({ prices, label = "Film price" }: { prices: number[]; label?:
   );
 }
 
-/** Basecamp's Money tab: your money and the markets, or Critter (the hunt's social feed). */
+/**
+ * Basecamp's Money tab, in screens: your wallet, the markets, the shops, jobs (contracts, wanted
+ * posters, hoaxes, recordings), the friends market, and Critter (the hunt's social feed). Markets
+ * and Shops have screens of their own. The last screen you were on is remembered.
+ */
+export type MoneyView = "wallet" | "markets" | "shops" | "jobs" | "friends" | "critter";
+const MONEY_VIEWS: { id: MoneyView; label: string; emoji: string; glyph?: string }[] = [
+  { id: "wallet", label: "Wallet", emoji: "💵", glyph: "bounty-bucks" },
+  { id: "markets", label: "Markets", emoji: "📈" },
+  { id: "shops", label: "Shops", emoji: "🛒" },
+  { id: "jobs", label: "Jobs", emoji: "📋" },
+  { id: "friends", label: "Friends", emoji: "🤝" },
+  { id: "critter", label: "Critter", emoji: "🦗", glyph: "critter-logo" },
+];
+const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
+  markets: [
+    { id: "stocks", label: "Exchange" },
+    { id: "funds", label: "Hedge funds" },
+    { id: "index", label: "Cryptid Index" },
+  ],
+  shops: [
+    { id: "gear", label: "Gear" },
+    { id: "brands", label: "Brand desk" },
+    { id: "pets", label: "Pets" },
+    { id: "insurance", label: "Insurance" },
+  ],
+  jobs: [
+    { id: "contracts", label: "Contracts" },
+    { id: "wanted", label: "Wanted" },
+    { id: "hoaxes", label: "Hoaxes" },
+    { id: "night", label: "Recordings" },
+  ],
+};
+const remember = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* fine */
+  }
+};
+const recall = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+/** Open Money on a screen (from elsewhere in the app: "it's on the repair bench"). */
+export function openMoney(view: MoneyView, sub?: string) {
+  remember("hunt-money-view", view);
+  if (sub) remember(`hunt-money-sub-${view}`, sub);
+  window.dispatchEvent(new CustomEvent("hunt-money-view", { detail: { view, sub } }));
+}
+
 export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?: (bag: HuntBag) => void } = {}) {
-  const [view, setView] = useState<"money" | "critter">(() => {
-    try {
-      return localStorage.getItem("hunt-money-view") === "critter" ? "critter" : "money";
-    } catch {
-      return "money";
-    }
+  const [view, setView] = useState<MoneyView>(() => {
+    const v = recall("hunt-money-view");
+    // (Before the screens it was "money" or "critter".)
+    return MONEY_VIEWS.some((x) => x.id === v) ? (v as MoneyView) : "wallet";
   });
-  const pick = (v: "money" | "critter") => {
+  const [sub, setSub] = useState<Record<string, string>>(() => Object.fromEntries(Object.keys(SUB).map((k) => [k, recall(`hunt-money-sub-${k}`) ?? SUB[k as MoneyView]![0]!.id])));
+  useEffect(() => {
+    void loadWallet();
+    void loadTax();
+    // Photos of yours that sold to a friend: marked sold on this phone, whichever screen is open.
+    void import("@/lib/bounty")
+      .then(async (b) => {
+        for (const l of (await b.marketBoard()).sold) if (l.photo) await markPhotoSold(l.photo.specimenId, { to: l.soldTo ?? "a friend", amount: l.price, at: l.soldAt ?? Date.now() });
+      })
+      .catch(() => undefined);
+    const go = (e: Event) => {
+      const d = (e as CustomEvent<{ view: MoneyView; sub?: string }>).detail;
+      setView(d.view);
+      if (d.sub) setSub((s) => ({ ...s, [d.view]: d.sub! }));
+    };
+    window.addEventListener("hunt-money-view", go);
+    return () => window.removeEventListener("hunt-money-view", go);
+  }, []);
+  const pick = (v: MoneyView) => {
     setView(v);
-    try {
-      localStorage.setItem("hunt-money-view", v);
-    } catch {
-      /* fine */
-    }
+    remember("hunt-money-view", v);
   };
+  const pickSub = (id: string) => {
+    setSub((s) => ({ ...s, [view]: id }));
+    remember(`hunt-money-sub-${view}`, id);
+  };
+  const subs = SUB[view];
+  const at = sub[view];
+  let body: React.ReactNode;
+  if (view === "critter") body = <Critter bag={bag} onBag={onBag} />;
+  else if (view === "wallet") body = <WalletPanel />;
+  else if (view === "friends") body = <FriendsMarket />;
+  else if (view === "markets") body = at === "funds" ? <HedgeFunds /> : at === "index" ? <CryptidIndex /> : <Exchange bag={bag} onBag={onBag} />;
+  else if (view === "shops")
+    body =
+      at === "brands" ? (
+        <BrandDesk />
+      ) : at === "pets" ? (
+        <>
+          <PetShop />
+          <PetSupplies />
+        </>
+      ) : at === "insurance" ? (
+        <>
+          <InsuranceCard />
+          <BadLuck />
+        </>
+      ) : (
+        <Outfitters />
+      );
+  else
+    body =
+      at === "wanted" ? (
+        <WantedBoard />
+      ) : at === "hoaxes" ? (
+        <>
+          <Credibility />
+          <HoaxWorkshop />
+        </>
+      ) : at === "night" ? (
+        <NightRecordings />
+      ) : (
+        <ContractsBoard />
+      );
   return (
     <>
-      <div className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-line p-1" role="tablist" aria-label="Money or Critter">
-        {(["money", "critter"] as const).map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => pick(v)} className={"flex h-8 items-center justify-center gap-1.5 rounded-full text-[13px] font-semibold " + (view === v ? "bg-ink text-bg" : "text-muted")}>
-            {v === "money" ? "Money & markets" : <><Glyph name="critter-logo" emoji="🦗" size={16} /> Critter</>}
+      <div className="mt-3 grid grid-cols-6 gap-1" role="tablist" aria-label="Money screens">
+        {MONEY_VIEWS.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            role="tab"
+            aria-selected={view === v.id}
+            onClick={() => pick(v.id)}
+            className={"flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold " + (view === v.id ? "bg-ink text-bg" : "border border-line text-muted")}
+          >
+            {v.glyph ? <Glyph name={v.glyph} emoji={v.emoji} size={18} /> : <span aria-hidden className="text-base leading-none">{v.emoji}</span>}
+            {v.label}
           </button>
         ))}
       </div>
-      {view === "critter" ? <Critter bag={bag} onBag={onBag} /> : <WalletPanel bag={bag} onBag={onBag} />}
+      {subs ? (
+        <div className="mt-2 flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label={`${MONEY_VIEWS.find((v) => v.id === view)!.label} screens`}>
+          {subs.map((s) => (
+            <button key={s.id} type="button" role="tab" aria-selected={at === s.id} onClick={() => pickSub(s.id)} className={"h-8 shrink-0 rounded-full px-3 text-[12px] font-semibold " + (at === s.id ? "bg-accent text-accent-ink" : "text-muted")}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {view === "critter" ? body : <section className="mt-3 grid min-w-0 max-w-full grid-cols-1 gap-3">{body}</section>}
+      <WealthTax />
     </>
   );
 }
 
-function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBag) => void }) {
+function WalletPanel() {
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void loadWallet();
-  }, []);
   async function run(what: "buy" | "sell" | "coupon") {
     if (busy) return;
     setBusy(true);
@@ -113,7 +236,7 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
   const move = wallet.filmBuy - yesterday;
   const low = Math.min(...prices);
   return (
-    <section className="mt-4 grid min-w-0 max-w-full grid-cols-1 gap-3">
+    <>
       <div className="grid min-w-0 grid-cols-2 gap-2">
         <div className="min-w-0 rounded-card border border-line bg-surface p-3">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{CASH}</p>
@@ -132,13 +255,6 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
         </div>
       </div>
       <Credibility />
-      <Exchange bag={bag} onBag={onBag} />
-      <HedgeFunds />
-      <CryptidIndex />
-      <ContractsBoard />
-      <WantedBoard />
-      <InsuranceCard />
-      <HoaxWorkshop />
       <div className="rounded-card border border-line bg-surface p-3">
         <div className="flex min-w-0 items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -175,19 +291,12 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
         </div>
       ) : null}
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
-      <NightRecordings />
-      <PetShop />
-      <PetSupplies />
-      <FriendsMarket />
-      <BrandDesk />
-      <Outfitters />
-      <BadLuck />
       <MoneyHistory />
       <DailyToggle />
       <ShareAlertsToggle />
       <EconomyAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
-    </section>
+    </>
   );
 }
 
@@ -651,7 +760,7 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
     try {
       const { listPhoto } = await import("@/lib/bounty");
       await listPhoto({ data: { id: specimenId, clear, price: Number(price), image: photo.url, thumb: await thumbOf(photo.url) } });
-      setNote(`Listed for ${money(Number(price))}. Your friends can buy it from their Money tab. The Bureau takes 5%.`);
+      setNote(`Listed for ${money(Number(price))}. Your friends can buy it under Money › Friends. The Bureau takes 5%.`);
       setCard((c) => (c ? { ...c, listed: true } : c));
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't list.");
@@ -688,7 +797,7 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
         </>
       ) : (
         <>
-          <p className="text-center text-xs text-white/60">Sell it to a friend at your price. They see it in their Money tab. The Bureau takes 5%.</p>
+          <p className="text-center text-xs text-white/60">Sell it to a friend at your price. They see it under Money › Friends. The Bureau takes 5%.</p>
           <div className="flex gap-2">
             <label className="flex h-11 flex-1 items-center gap-1 rounded-xl border border-white/40 px-3">
               <span className="text-white/60">$</span>
@@ -784,7 +893,7 @@ function FriendsMarket() {
     ) : l.what === "item" ? (
       <>
         <span className="block truncate text-[15px] font-medium">{spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
-        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
+        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money › Shops › Brand desk)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
       </>
     ) : l.photo ? (
       <>
@@ -1620,7 +1729,7 @@ export function StationView({ friendId }: { friendId: string }) {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (Money tab).</p>
+              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (Money › Shops).</p>
             </div>
           ) : null}
         </>

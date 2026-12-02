@@ -365,8 +365,8 @@ export const customizePet = createServerFn({ method: "POST" })
     const others = den.pets.filter((p) => p.id !== data.id);
     const has = (kind: "coat" | "acc", id: string) =>
       (kind === "coat" ? COATS : ACCESSORIES).find((x) => x.id === id)?.price === 0 || (den.styles[styleItem(kind, id)] ?? 0) > wearing(others, styleItem(kind, id));
-    if (!has("coat", data.coat)) throw new Error("You need that coat from the market (Money tab).");
-    if (!has("acc", data.accessory)) throw new Error("You need that accessory from the market (Money tab).");
+    if (!has("coat", data.coat)) throw new Error("You need that coat from the market (Money › Shops › Pets).");
+    if (!has("acc", data.accessory)) throw new Error("You need that accessory from the market (Money › Shops › Pets).");
     await sql`
       update hunt_pets set name = coalesce(nullif(${data.name}, ''), name), coat = ${data.coat}, accessory = ${data.accessory}
       where id = ${data.id} and user_id = ${context.userId}

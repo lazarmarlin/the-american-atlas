@@ -198,7 +198,7 @@ export async function fieldMishap(input: { lat: number; lon: number; spotKind: H
   const text = pick(lines, random)(named) + fake;
   // The weather's doing: covered, if you're insured. Kit that isn't goes to the repair bench.
   if (await lose(victim.item, text, byWeather, brandId)) return `${text} Sasquatch Mutual replaced it.`;
-  return victim.item.startsWith("kit:") ? `${text} It's on the repair bench in Money.` : text;
+  return victim.item.startsWith("kit:") ? `${text} It's on the repair bench (Money › Shops › Brand desk).` : text;
 }
 
 // --- Trail cams in the weather

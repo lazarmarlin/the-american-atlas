@@ -596,7 +596,7 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
     const r = recallOf(week);
     if (r && r.day === day) {
       const at = dayStart + REPORT_MIN * 60_000 + 2 * 60_000;
-      push({ id: `rc${week}`, at, who: BUREAU_DESK, text: `RECALL: ${r.brand.name} is pulling its gear after reports ${recallWhy(week)}. Hunters can send theirs back for a full refund this week (Money). $${r.brand.sym}`, sym: r.brand.sym, kind: "market", ...engagement(`rc${week}`, 30) });
+      push({ id: `rc${week}`, at, who: BUREAU_DESK, text: `RECALL: ${r.brand.name} is pulling its gear after reports ${recallWhy(week)}. Hunters can send theirs back for a full refund this week (Money › Shops › Brand desk). $${r.brand.sym}`, sym: r.brand.sym, kind: "market", ...engagement(`rc${week}`, 30) });
       const who = pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("gear") || a.kinds.includes("skeptic")), `rcw|${week}`);
       push({ id: `rc${week}b`, at: at + 25 * 60_000, who, text: pick([`I KNEW something was off about my ${r.brand.name} stuff. I thought it was me.`, `Sending my ${r.brand.name} gear back. Keeping the box. It's a good box.`, `${r.brand.name} recall? I've used mine for a year. That explains a lot of my photos.`], `rct|${week}`), kind: "sighting", ...engagement(`rc${week}b`, 12) });
     }
