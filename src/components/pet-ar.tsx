@@ -12,9 +12,15 @@ import { GLYPH_NAMES } from "@/lib/glyph-names";
 import { ACCESSORIES, breedOf, coatFilter, petGlyph, PETS, type Pet } from "@/lib/station";
 
 const PAGE_BG = "#121410";
+/** The picture's height over the pet's shoulder height (the head sits above the shoulders). */
+const HEAD_ROOM = 1.2;
 
-/** The pet as a transparent PNG: its picture in its coat, and its accessory. */
-async function petPng(pet: Pick<Pet, "species" | "breed" | "coat" | "accessory">, size = 512): Promise<string> {
+/**
+ * The pet as a transparent PNG: its picture in its coat, and its accessory. With `trim`, cut down
+ * to just the animal (no empty square around it): real AR sizes the whole picture to the pet's
+ * height, so a long, low dog in a square used to come out a fraction of its size.
+ */
+async function petPng(pet: Pick<Pet, "species" | "breed" | "coat" | "accessory">, size = 512, trim = false): Promise<string> {
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
@@ -50,7 +56,35 @@ async function petPng(pet: Pick<Pet, "species" | "breed" | "coat" | "accessory">
     g.textBaseline = "middle";
     g.fillText(acc, size * 0.72, size * 0.3);
   }
-  return c.toDataURL("image/png");
+  return trim ? trimmed(c) : c.toDataURL("image/png");
+}
+
+/** The canvas cut down to what's drawn on it (a few pixels to spare). */
+function trimmed(c: HTMLCanvasElement): string {
+  const g = c.getContext("2d")!;
+  const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+  let top = height, left = width, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3]! > 12) {
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+  }
+  if (right < 0) return c.toDataURL("image/png");
+  const pad = 2;
+  left = Math.max(0, left - pad);
+  top = Math.max(0, top - pad);
+  right = Math.min(width - 1, right + pad);
+  bottom = Math.min(height - 1, bottom + pad);
+  const out = document.createElement("canvas");
+  out.width = right - left + 1;
+  out.height = bottom - top + 1;
+  out.getContext("2d")!.drawImage(c, left, top, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
 }
 
 async function share(pet: Pet, dataUrl: string, setNote: (s: string) => void) {
@@ -98,11 +132,12 @@ function RealPet({ pet, onClose, onFallback }: { pet: Pet; onClose: () => void; 
     void (async () => {
       try {
         await allowCamera();
-        const image = await petPng(pet);
+        const image = await petPng(pet, 512, true);
         handles.push(RealAr.addListener("floor", (e) => setFloor(e.found)));
         handles.push(RealAr.addListener("tracking", (e) => setLost(trackingNote(e.reason))));
         handles.push(RealAr.addListener("failed", () => live && onFallback()));
-        await RealAr.start({ image, tall: breedOf(pet.species, pet.breed)?.tall ?? PETS[pet.species]?.tall ?? 0.4, up: 0, restoreColor: PAGE_BG, fuzz: 0 });
+        // The heights in station.ts are to the shoulder; the picture goes to the top of the head.
+        await RealAr.start({ image, tall: (breedOf(pet.species, pet.breed)?.tall ?? PETS[pet.species]?.tall ?? 0.4) * HEAD_ROOM, up: 0, restoreColor: PAGE_BG, fuzz: 0 });
         if (!live) {
           void RealAr.stop();
           return;
