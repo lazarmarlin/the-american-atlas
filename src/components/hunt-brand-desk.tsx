@@ -5,14 +5,14 @@
 import { Picker } from "@/components/picker";
 import { useEffect, useState } from "react";
 import { Glyph } from "@/components/glyph";
-import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { hasGlyph } from "@/lib/live-glyphs";
 import { badgeOf, brandById, type BrandId, type EquipKind } from "@/lib/brands";
 import { brandedName, emojiOf, earningsOf, weekOf, stipendOf } from "@/lib/brand-events";
 import { marketDay, money } from "@/lib/photo-market";
 import { useWallet } from "@/lib/hunt-wallet";
 import type { Desk } from "@/lib/brand-life";
 
-const has = (n: string) => GLYPH_NAMES.has(n);
+const has = (n: string) => hasGlyph(n);
 const Badge = ({ id, size = 32 }: { id: BrandId; size?: number }) => {
   const b = brandById.get(id)!;
   return <Glyph name={badgeOf(b, has)} emoji={b.emoji} size={size} />;

@@ -1,4 +1,5 @@
-import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { hasGlyph, useLiveGlyphs } from "@/lib/live-glyphs";
+import { useLiveContent } from "@/lib/content-sync";
 /**
  * Critter (Basecamp → Money → Critter): the hunt's social feed. Sightings from across the country,
  * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
@@ -7,7 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BadgeCheck, Heart, MessageCircle, Repeat2, Tv } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { CritterThread } from "@/components/hunt-critter-thread";
-import { accountByHandle, ago, chipResult, DEBATE_MIN, feed, hoaxDebate, localClues, type Post } from "@/lib/critter";
+import { accountByHandle, ago, chipResult, DEBATE_MIN, feed, hoaxDebate, localClues, storyPosts, type Post } from "@/lib/critter";
 import { useDen } from "@/lib/hunt-den";
 import { WINDOW_MS } from "@/lib/cryptids";
 import { localNow } from "@/lib/hunt-local";
@@ -18,6 +19,7 @@ import type { HuntBag } from "@/lib/hunt";
 const FILTERS = [
   ["all", "For you"],
   ["near", "Near you"],
+  ["town", "Hollow Creek"],
   ["sighting", "Sightings"],
   ["market", "Markets"],
   ["chip", "Bucks Wild!"],
@@ -48,10 +50,12 @@ function Badge({ kind }: { kind?: Post["who"]["badge"] }) {
 
 function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym: string) => void; onOpen?: (p: Post) => void }) {
   const result = chipResult(p, now);
+  // A live ad's picture can arrive after the app opens.
+  useLiveGlyphs((s) => s.live);
   return (
     <li className="flex min-w-0 gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">
-        {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" /> : p.who.emoji}
+        {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" paper={p.who.glyph.startsWith("cast-")} /> : p.who.emoji}
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-1 text-[14px]">
@@ -60,13 +64,14 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
           <span className="truncate text-muted">@{p.who.handle}{p.ad ? "" : ` · ${ago(p.at, now)}`}</span>
         </p>
         {p.ad ? <p className="text-[11px] font-medium text-muted">Promoted</p> : null}
-        {p.ad && GLYPH_NAMES.has(`ad-${p.ad}`) ? <Glyph name={`ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
+        {p.ad && hasGlyph(p.adImage ?? `ad-${p.ad}`) ? <Glyph name={p.adImage ?? `ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
         <p className="mt-0.5 break-words text-[15px] leading-snug">
           <Text text={p.text} onSym={onSym} />
         </p>
         {p.debate ? (
           <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium " + (p.debate === "real" ? "bg-[#4caf6e]/15 text-[#4caf6e]" : "bg-[#e2553f]/15 text-[#e2553f]")}>{p.debate === "real" ? "Team real" : "Team fake"} · the photo you sold</p>
         ) : null}
+        {p.story ? <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#a8852f]">📖 {p.story} · Town › Story</p> : null}
         {p.near != null ? (
           <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11px] font-medium text-accent">📍 {p.near < 0.1 ? "Right by you" : `${p.near} mi from you`} · unconfirmed</p>
         ) : p.roam ? (
@@ -101,6 +106,8 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
 
 export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBag) => void }) {
   const now = useNow(20_000);
+  // Live posts, accounts and ads (content.ts) redraw the feed when they arrive.
+  useLiveContent((s) => s.v);
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("all");
   const [sym, setSym] = useState<string | null>(null);
   const holdings = useHoldings(bag, now);
@@ -170,7 +177,8 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
     if (!m || (m[1] === "pz" && !/^pz\d+$/.test(p.id))) return false;
     return aiFund.has(`${m[2]}-${m[1] === "fd" || m[1] === "pz" ? "evening" : "morning"}`);
   };
-  const posts = (filter === "near" ? near : [...near, ...debate, ...reviews, ...aiPosts.filter((p) => p.at <= now), ...feed(now).filter((p) => !canned(p))].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || p.kind === filter);
+  // Hollow Creek: the whole running story so far, not just the last few hours.
+  const posts = (filter === "town" ? storyPosts(now - 30 * 86_400_000, now).sort((a, b) => b.at - a.at) : filter === "near" ? near : [...near, ...debate, ...reviews, ...aiPosts.filter((p) => p.at <= now), ...feed(now).filter((p) => !canned(p))].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || filter === "town" || p.kind === filter);
   return (
     <section className="mt-4 min-w-0" aria-label="Critter">
       <div className="flex items-center gap-2">
@@ -194,7 +202,7 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
           ))}
         </ul>
       ) : (
-        <p className="mt-6 text-center text-sm text-muted">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : filter === "near" ? "Nobody near you is posting yet. Open the hunt map so Critter knows where you are, and check back: new tips come in through every two-hour window." : "Quiet out there. Check back in a few minutes."}</p>
+        <p className="mt-6 text-center text-sm text-muted">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : filter === "town" ? "Nothing going on in Hollow Creek right now. The next story starts soon." : filter === "near" ? "Nobody near you is posting yet. Open the hunt map so Critter knows where you are, and check back: new tips come in through every two-hour window." : "Quiet out there. Check back in a few minutes."}</p>
       )}
       {thread ? <CritterThread post={thread} onClose={() => setThread(null)} /> : null}
       {sym ? <TickerSheet sym={sym} holdings={holdings} onSold={(_, next) => next && onBag?.(next)} onClose={() => setSym(null)} /> : null}

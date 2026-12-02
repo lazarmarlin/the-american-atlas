@@ -13,6 +13,8 @@ import { ACCESSORIES, BREEDS, breedOf, COATS, styleItem, wearing, petShopPrice, 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
 async function openSql() {
+  // Live content (content.ts) first: trophies from live stories, accounts added since this build.
+  await (await import("@/lib/content.server")).ensureLive();
   const { getSql } = await import("@/lib/db");
   return getSql();
 }

@@ -9,6 +9,7 @@
  * (treats are cheap). Name it, pick its coat and an accessory, and see it in the app or in AR.
  * Shared by the phone and the server.
  */
+import { STORIES } from "@/lib/storylines";
 
 export type DecorSlot = "wall" | "floor" | "desk";
 export const SLOTS: Record<DecorSlot, number> = { wall: 2, floor: 2, desk: 1 };
@@ -115,6 +116,18 @@ export const DECOR: Decor[] = [
   { id: "great-lens", name: "Fresnel lens", emoji: "💡", slot: "floor", price: 0, comfort: 3, how: "station", earn: "lighthouse" },
 ];
 export const decorById = new Map(DECOR.map((d) => [d.id, d]));
+const BASE_DECOR = DECOR.length;
+/** A trophy from each Hollow Creek story (storylines.ts), for the right theory. Again after live stories load. */
+export function syncStoryDecor() {
+  for (const d of DECOR.splice(BASE_DECOR)) decorById.delete(d.id);
+  for (const s of STORIES) {
+    if (decorById.has(s.trophy.id)) continue;
+    const d: Decor = { id: s.trophy.id, name: s.trophy.name, emoji: s.trophy.emoji, slot: s.trophy.slot, price: 0, comfort: 2, how: "trophy", earn: `Work out what happened in "${s.title}" (Town › Story).` };
+    DECOR.push(d);
+    decorById.set(d.id, d);
+  }
+}
+syncStoryDecor();
 
 export type Room = Record<DecorSlot, (string | null)[]>;
 export const EMPTY_ROOM: Room = { wall: [null, null], floor: [null, null], desk: [null] };

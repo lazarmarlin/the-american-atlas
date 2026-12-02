@@ -37,8 +37,9 @@ import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { HedgeFunds } from "@/components/hunt-funds";
 import { AlertsButton } from "@/components/alerts-screen";
+import { LiveContentAdmin } from "@/components/live-content-admin";
 import { spareInfo } from "@/lib/brand-events";
-import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { hasGlyph } from "@/lib/live-glyphs";
 import type { KitKind } from "@/lib/photo-market";
 import type { GearKind } from "@/lib/hunt-supplies";
 
@@ -242,6 +243,7 @@ function WalletPanel() {
       <MoneyHistory />
       <AlertsButton />
       <EconomyAdmin />
+      <LiveContentAdmin />
       <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
     </>
   );
@@ -386,7 +388,7 @@ function Outfitters() {
     return (
       <div key={b.id} data-brand={b.id} className="border-t border-line">
         <div className="flex items-center gap-3 px-3 pt-3">
-          <Glyph name={badgeOf(b, (n) => GLYPH_NAMES.has(n))} emoji={b.emoji} size={36} />
+          <Glyph name={badgeOf(b, (n) => hasGlyph(n))} emoji={b.emoji} size={36} />
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold">{b.name} {b.sym ? <span className="font-mono text-xs text-faint">{b.sym}</span> : null}</span>
             <span className="block text-xs text-muted italic">{b.tagline}</span>
@@ -1162,6 +1164,7 @@ const REASONS: Record<string, string> = {
   "stock-buy": "Bought shares",
   "stock-sell": "Sold shares",
   "wealth-tax": "Wealth tax",
+  story: "Solved a Hollow Creek story",
 };
 
 function lineText(l: LedgerLine) {

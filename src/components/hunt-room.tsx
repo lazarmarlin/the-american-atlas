@@ -10,7 +10,7 @@ import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { RoomWindow, type Quad } from "@/components/hunt-window";
 import { PetPortrait } from "@/components/hunt-station";
-import { GLYPH_NAMES } from "@/lib/glyph-names";
+import { glyphSrc } from "@/lib/live-glyphs";
 import { moodOf, isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
@@ -26,7 +26,8 @@ const LOOKS: Record<string, Look> = {
   "gold-leaf": { floor: ["#c9a54a", "#b8943b"], line: "#7d6322", wallL: "#b8943b", wallR: "#d4b257", trim: "#6e561c" },
   lighthouse: { floor: ["#85827a", "#7c7972"], line: "#5d5b55", wallL: "#cbc6ba", wallR: "#d8d4ca", trim: "#8f8a7e" },
 };
-const glyphUrl = (name: string) => (GLYPH_NAMES.has(name) ? `/hunt-glyphs/${name}.webp` : null);
+// A picture that came with the app, or a live one (live-glyphs.ts; null until it has arrived).
+const glyphUrl = (name: string) => glyphSrc(name);
 /** The floor and wall textures, once their art is in (floor-cabin, wall-cabin…). */
 const texture = (kind: "floor" | "wall", station: string) => glyphUrl(`${kind}-${station}`);
 /** A thing's picture: its slanted room art when there is some (iso-rocker), else its icon. */

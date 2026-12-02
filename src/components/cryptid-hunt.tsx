@@ -2,10 +2,11 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
+import { TownTab } from "@/components/hunt-town";
 import { Picker } from "@/components/picker";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Cctv, Coins, FlaskRound, Footprints, Hammer, House, Loader2, Newspaper, Tent, X } from "lucide-react";
+import { Backpack, BookOpen, Cctv, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -127,6 +128,10 @@ export function CryptidHunt({
   const [clipping, setClipping] = useState<StrangeDay | null>(null);
   const [drift, setDrift] = useState<string | null>(null);
   const [strangeBusy, setStrangeBusy] = useState(false);
+  // Live content (content.ts): posts, stories, ads and pictures added since this build.
+  useEffect(() => {
+    void import("@/lib/content-sync").then(({ startLiveContent }) => startLiveContent());
+  }, []);
   useEffect(() => {
     let live = true;
     void import("@/lib/strange")
@@ -1484,7 +1489,7 @@ function BagSheet({
   onClose: () => void;
 }) {
   useBackClose(onClose);
-  const [tab, setTab] = useState<"bag" | "craft" | "money" | "station">("bag");
+  const [tab, setTab] = useState<"bag" | "craft" | "money" | "station" | "town">("bag");
   const cams = useTrailCams();
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
@@ -1521,16 +1526,18 @@ function BagSheet({
         </button>
       </div>
       <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
-        {(["bag", "craft", "money", "station"] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
-            {t === "bag" ? <Backpack className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "craft" ? <Hammer className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "money" ? <Coins className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : <House className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden />}
-            <span className="truncate">{t === "bag" ? "Bag" : t === "craft" ? "Crafting" : t === "money" ? "Money" : "Station"}</span>
+        {(["bag", "craft", "money", "station", "town"] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} aria-label={t === "craft" ? "Crafting" : undefined} onClick={() => setTab(t)} className={"flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
+            {t === "bag" ? <Backpack className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "craft" ? <Hammer className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "money" ? <Coins className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : t === "station" ? <House className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden /> : <Landmark className="size-3.5 shrink-0 max-[359px]:hidden" aria-hidden />}
+            <span className="truncate">{t === "bag" ? "Bag" : t === "craft" ? "Craft" : t === "money" ? "Money" : t === "station" ? "Station" : "Town"}</span>
           </button>
         ))}
       </div>
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
-        {!bag && tab !== "money" && tab !== "station" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
-        {tab === "station" ? (
+        {!bag && tab !== "money" && tab !== "station" && tab !== "town" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
+        {tab === "town" ? (
+          <TownTab />
+        ) : tab === "station" ? (
           <StationTab onBag={onBag} />
         ) : tab === "money" ? (
           <MoneyPanel bag={bag} onBag={onBag} />

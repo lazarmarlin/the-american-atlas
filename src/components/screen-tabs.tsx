@@ -61,7 +61,7 @@ export function goToScreen(key: string, view: string, sub?: string) {
 }
 
 export function ScreenTabs<T extends string>({ label, screens, view, onPick, subs, sub, onSub }: { label: string; screens: Screen<T>[]; view: T; onPick: (v: T) => void; subs?: { id: string; label: string }[]; sub?: string; onSub: (id: string) => void }) {
-  const cols = { 4: "grid-cols-4", 5: "grid-cols-5", 6: "grid-cols-6" }[screens.length] ?? "grid-cols-6";
+  const cols = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5", 6: "grid-cols-6" }[screens.length] ?? "grid-cols-6";
   return (
     <>
       <div className={`mt-3 grid ${cols} gap-1`} role="tablist" aria-label={`${label} screens`}>
