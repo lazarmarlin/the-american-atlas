@@ -71,7 +71,7 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
   const Row = ({ c, depth }: { c: Comment; depth: number }) => (
     <li className="min-w-0">
       <div className="flex min-w-0 gap-2 py-2" style={{ paddingLeft: Math.min(depth, 3) * 18 }}>
-        <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-base">{c.glyph ? <Glyph name={c.glyph} emoji={c.emoji} size={32} className="rounded-full" /> : c.emoji}</span>
+        <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-base">{c.glyph ? <Glyph name={c.glyph} emoji={c.emoji} size={32} className="rounded-full" paper={c.glyph.startsWith("cast-")} /> : c.emoji}</span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px]">
             <b>{c.mine ? "You" : c.name}</b> <span className="text-muted">{c.mine ? "" : `@${c.who} · `}{ago(c.at)}</span>
@@ -103,15 +103,21 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3">
-        <div className="flex gap-3 border-b border-line py-3">
-          <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">{post.who.glyph ? <Glyph name={post.who.glyph} emoji={post.who.emoji} size={40} className="rounded-full" /> : post.who.emoji}</span>
+        {/* The post itself, set apart from the comments under it. */}
+        <article className="mt-3 flex gap-3 rounded-card border border-line bg-surface p-3" aria-label="The post">
+          <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">
+            {post.who.glyph ? <Glyph name={post.who.glyph} emoji={post.who.emoji} size={44} className="rounded-full" paper={post.who.glyph.startsWith("cast-")} /> : post.who.emoji}
+          </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[14px]">
               <b>{post.who.name}</b> <span className="text-muted">@{post.who.handle}</span>
             </p>
-            <p className="break-words text-[15px] leading-snug">{post.text}</p>
+            <p className="mt-0.5 break-words text-[16px] leading-snug">{post.text}</p>
           </div>
-        </div>
+        </article>
+        <p className="mt-4 flex items-center gap-2 border-b border-line pb-2 text-xs font-semibold tracking-widest text-faint uppercase">
+          {thread?.comments.length ? `${thread.comments.length} comment${thread.comments.length === 1 ? "" : "s"}` : "Comments"}
+        </p>
         {!thread ? (
           <p className="py-6 text-center text-sm text-muted">Loading the comments…</p>
         ) : thread.comments.length ? (
