@@ -19,6 +19,7 @@ import { CONTENT_ACCOUNTS, CONTENT_POSTS } from "@/lib/critter-content";
 import { marketDay } from "@/lib/photo-market";
 import { AD_LINES, BRANDS, type Brand, type BrandId, type StockBrandId } from "@/lib/brands";
 import { dropOf, earningsOf, recallOf, recallWhy, weekdayOf, weekOf } from "@/lib/brand-events";
+import { eraOf, FUNDS, FUNDS_START, navClose, ponziName, type FundId } from "@/lib/hedge-funds";
 import { earningsResult, CLOSE_MIN, demandOn, headlines, isReportDay, marketMinute, OPEN_MIN, priceAt, quote, REPORT_MIN, reportOf, SECTOR_NAMES, TICKERS, fieldIndexAt, fieldIndexPrev, type Ticker } from "@/lib/exchange";
 
 export const POST_MS = 7 * 60_000;
@@ -33,6 +34,9 @@ export type Account = { handle: string; name: string; emoji: string; glyph?: str
 export type Kind = "sighting" | "skeptic" | "local" | "hoax" | "gear" | "bait" | "meta";
 
 export const CHIP: Account = { handle: "BucksWildChip", name: "Chip Hollister", emoji: "📣", glyph: "critter-chip", bio: "Host of BUCKS WILD! weeknights. I've never been wrong about anything. BOOYAH-ish.", badge: "tv", kinds: [] };
+/** The house hedge funds (hedge-funds.ts), each with its own account. */
+export const FUND_ACCOUNTS: Account[] = FUNDS.map((f) => ({ handle: f.handle, name: f.name, emoji: f.emoji, glyph: `fund-${f.id}`, bio: `${f.pitch} Managed by ${f.manager}.`, badge: "analyst" as const, kinds: [] }));
+const fundAccount = (id: FundId) => FUND_ACCOUNTS[FUNDS.findIndex((f) => f.id === id)]!;
 export const ANALYSTS: Account[] = [
   { handle: "DougPemberton", name: "Doug Pemberton, CFA", emoji: "🧐", glyph: "analyst-doug", bio: "Cryptid Financial Analyst. Yes, that Doug. The profit-taking was one time.", badge: "analyst", kinds: [] },
   { handle: "MFenwickBureau", name: "Marjorie Fenwick", emoji: "📊", bio: "Chief economist, Cryptozoological Authentication Bureau. Views my own, and the Bureau's.", badge: "bureau", kinds: [] },
@@ -91,7 +95,7 @@ export const POSTS: Template[] = [
 const ALL_POSTS: Template[] = [...POSTS, ...CONTENT_POSTS];
 const ALL_ACCOUNTS: Account[] = [...ACCOUNTS, ...CONTENT_ACCOUNTS.filter((a) => !ACCOUNTS.some((b) => b.handle.toLowerCase() === a.handle.toLowerCase()))];
 /** An account by its handle (for posts and comments the AI writes: critter-ai.ts). */
-export const accountByHandle = (handle: string): Account | null => [...ALL_ACCOUNTS, ...ANALYSTS, CHIP].find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
+export const accountByHandle = (handle: string): Account | null => [...ALL_ACCOUNTS, ...ANALYSTS, CHIP, ...FUND_ACCOUNTS].find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
 
 const PLACES = ["the old quarry", "the county fairgrounds", "the boat ramp", "Riverside Park", "the cemetery on Hill Road", "the fire tower trail", "the train trestle overlook", "the reservoir", "the picnic shelter", "the covered bridge", "the state park campground", "the rest stop on 41", "the marina", "the abandoned drive-in", "the cranberry bogs", "the ridge trail"];
 const TOWNS = ["Millbrook", "Cedar Falls", "Point Pleasant", "Harlan", "Fouke", "Willow Bend", "Bluff City", "Lake Ellis", "Granite Gap", "Two Rivers", "Hollow Creek", "Pine Ridge", "Shady Grove", "Fox Lake", "Clearwater", "Bear Run"];
@@ -423,6 +427,100 @@ function roamPost(slot: number): Post | null {
   return { id: `r${slot}`, at, who, text: fill(pick(last ? ROAM_LEAVING : ROAM_SEEN, `${seed}|t`)), kind: "sighting", roam: true, ...engagement(seed, 15) };
 }
 
+// --- The hedge funds' own posts (hedge-funds.ts): their day after the close, the odd thought in
+// the morning, brand news, and Ponzi Pines: bragging, the warning signs, the collapse, the comeback.
+
+const FUND_UP: Record<FundId, string[]> = {
+  sasquatch: ["Up {pct} today. Momentum is a state of mind, and our mind is rich.", "Another green day at Sasquatch Capital: {pct}. We bought what went up and it kept going up. Genius is simple.", "{pct} today. Brock here. I don't want to say I'm a visionary, but my assistant does."],
+  inverse: ["{pct} today. Chip said sell, we bought. Thank you for your service, Chip.", "Up {pct}. Our entire research department is a TV set on mute, and it's never been better.", "Chip was wrong again and we're {pct} richer. A beautiful system."],
+  arb: ["{pct} today. Thad says it's the spreadsheet. Chad says it's Chad.", "Up {pct}. Two brothers, one spreadsheet, one more yacht deposit.", "{pct} on the brands today. We'd explain the strategy but Thad lost the password."],
+  lazy: ["Gus woke up long enough to note the fund's up {pct}. He's back asleep now.", "Up {pct} doing absolutely nothing. As intended.", "{pct}. Bought everything, sold nothing, napped. Recommended."],
+  ponzi: [],
+};
+const FUND_DOWN: Record<FundId, string[]> = {
+  sasquatch: ["Down {pct}. A rare buying opportunity, which we already bought, which is why we're down.", "{pct} today. Momentum is temporarily resting. Like a sasquatch. In a cave. Briefly.", "Down {pct}. Brock is 'taking some calls.' Brock is on the golf course."],
+  inverse: ["Down {pct}. Chip was RIGHT today. We're reviewing the footage.", "{pct}. Chip had a good day, which means we didn't. This happens about one day in three. We're fine.", "Down {pct}. Note to self: Chip is occasionally a stopped clock."],
+  arb: ["Down {pct}. Chad and Thad are not speaking. Thad is still updating the spreadsheet.", "{pct} today. The arbitrage was there. Then it wasn't. Classic arbitrage.", "Down {pct}. In our defense, there were a lot of tabs."],
+  lazy: ["Down {pct}. Gus didn't notice. Gus is asleep. Gus will be fine.", "{pct} today. The whole market dipped and so did we, because we are the whole market. Zzz.", "Down {pct}. If you're worried, try a nap. Works for Gus."],
+  ponzi: [],
+};
+const FUND_MORNING: Record<FundId, string[]> = {
+  sasquatch: ["Good morning to everyone who buys what's going up and no one else.", "Reminder: past performance is the only performance. Up is up."],
+  inverse: ["Chip's on air at 6. Our analysts are ready. (Our analysts are a coin and a mirror.)", "Morning! Whatever Chip says today, we've already disagreed with it."],
+  arb: ["Earnings season never ends if you squint at the calendar. Morning from the Bros.", "Chad's at the gym. Thad's at the spreadsheet. The fund is in good hands. Two of them."],
+  lazy: ["Gus says good morning. (Gus has said nothing. We're paraphrasing.)", "Low fees, no drama. Our biggest risk is Gus rolling over onto the keyboard."],
+  ponzi: ["Another day, another 0.45%. Like clockwork. Don't think about the clock.", "We're often asked our secret. The secret is: don't ask. Have a lovely morning!", "Steady returns aren't a strategy. They're a lifestyle. Our lifestyle. Paid for by you!"],
+};
+const PONZI_DAILY_POST = ["Up {pct} today. Up yesterday, too. Up tomorrow, probably. Who's counting? (We are. Carefully.)", "{pct} today. Smooth as a pine plank. Join the {n} days in a row club.", "Day {n} of never having a down day. Volatility is for other funds."];
+/** Days before the collapse (6 … 1): the warning signs, and who posts them. */
+const PONZI_WARN: Record<number, { who: "fund" | "skeptic" | "bureau" | "analyst"; text: string }> = {
+  6: { who: "fund", text: "Some news: our auditor, Gary, has decided to pursue other opportunities. In Belize. We wish Gary well. Nothing else has changed." },
+  5: { who: "skeptic", text: "Ponzi Pines has been up {n} days in a row. Not one red day. Has anyone ever seen a single trade they made? Asking for everyone." },
+  4: { who: "fund", text: "Thrilled to unveil our new office! (It floats.) Investor money hard at work. 🛥️" },
+  3: { who: "bureau", text: "The Bureau of Cryptid Commerce confirms it has 'a few routine questions' for Ponzi Pines Capital. Routine. Very routine." },
+  2: { who: "fund", text: "Rumors about this fund are false, irresponsible and frankly hurtful. The fund has never been stronger. Please stop calling Gary." },
+  1: { who: "fund", text: "Quick note: redemptions are paused today while we rebalance. Totally normal. Nothing to see. New money also paused. Also normal." },
+};
+
+function fundPosts(day: number, dayStart: number, push: (p: Post) => void) {
+  if (day < FUNDS_START) return;
+  const close = dayStart + 22 * 3_600_000 + 10 * 60_000;
+  const morning = dayStart + 7 * 3_600_000 + 20 * 60_000;
+  const pct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
+  // Each house fund's day, after the close (Ponzi Pines its own way, below).
+  for (const f of FUNDS) {
+    if (f.id === "ponzi") continue;
+    const r = navClose(f.id, day) / navClose(f.id, day - 1) - 1;
+    const id = `fd${day}${f.id}`;
+    push({ id, at: close + FUNDS.indexOf(f) * 4 * 60_000, who: fundAccount(f.id), text: pick(r >= 0 ? FUND_UP[f.id] : FUND_DOWN[f.id], id).replace("{pct}", pct(r)), kind: "market", ...engagement(id, 14) });
+    if (hash01(`fm|${day}|${f.id}`) < 0.35) {
+      const mid = `fm${day}${f.id}`;
+      push({ id: mid, at: morning + FUNDS.indexOf(f) * 9 * 60_000, who: fundAccount(f.id), text: pick(FUND_MORNING[f.id], mid), kind: "market", ...engagement(mid, 8) });
+    }
+  }
+  // The Bros on brand news.
+  const e = earningsOf(weekOf(day));
+  if (e && e.day === day) {
+    const id = `fa${day}`;
+    push({ id, at: dayStart + 10 * 3_600_000 + 20 * 60_000, who: fundAccount("arb"), text: `Earnings day for $${e.brand.sym}. We loaded up on ${e.brand.name} all week. Chad is doing breathing exercises. Thad is refreshing.`, sym: e.brand.sym, kind: "market", ...engagement(id, 12) });
+  }
+  const rc = recallOf(weekOf(day));
+  if (rc && rc.day === day) {
+    const id = `fr${day}`;
+    push({ id, at: dayStart + 10 * 3_600_000 + 35 * 60_000, who: fundAccount("arb"), text: `We sold our $${rc.brand.sym} the second the recall hit. (We sold it this morning. Thad, how did you know?) (Thad, please answer.)`, sym: rc.brand.sym, kind: "market", ...engagement(id, 12) });
+  }
+  // Ponzi Pines.
+  const era = eraOf(day);
+  const pz = fundAccount("ponzi");
+  const toGo = era.collapse - day;
+  const streak = day - era.start + 1;
+  const name = ponziName(era.n);
+  if (day >= era.start && toGo >= 1) {
+    const id = `pz${day}`;
+    if (toGo > 1) push({ id, at: close + 30 * 60_000, who: pz, text: pick(PONZI_DAILY_POST, id).replace("{pct}", pct(navClose("ponzi", day, era.n) / navClose("ponzi", day - 1, era.n) - 1)).replace("{n}", String(streak)), kind: "market", ...engagement(id, 18) });
+    if (hash01(`pzm|${day}`) < 0.5) push({ id: `pzm${day}`, at: morning + 50 * 60_000, who: pz, text: pick(FUND_MORNING.ponzi, `pzm${day}`), kind: "market", ...engagement(`pzm${day}`, 10) });
+    const w = PONZI_WARN[toGo];
+    if (w) {
+      const who = w.who === "fund" ? pz : w.who === "bureau" ? BUREAU_DESK : w.who === "analyst" ? ANALYSTS[0]! : pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("skeptic")), `pzw|${day}`);
+      push({ id: `pzw${day}`, at: dayStart + 12 * 3_600_000 + Math.floor(hash01(`pzwt|${day}`) * 4 * 3_600_000), who, text: w.text.replace("{n}", String(streak - 1)), kind: "market", ...engagement(`pzw${day}`, 30) });
+    }
+  }
+  if (day === era.collapse) {
+    const at = dayStart + 10 * 3_600_000;
+    push({ id: `pzc${day}a`, at, who: BUREAU_DESK, text: `${name.toUpperCase()} COLLAPSES. The fund's "returns" were, in the Bureau's words, "made up, every one, going back to day one." Investors will get about 8 cents on the dollar.`, kind: "market", ...engagement(`pzc${day}a`, 80) });
+    push({ id: `pzc${day}b`, at: at + 12 * 60_000, who: pz, text: "Effective today I'm stepping away from the fund to spend more time with my family. Somewhere warm. Without phones. Or treaties. — Bernard", kind: "market", ...engagement(`pzc${day}b`, 90) });
+    push({ id: `pzc${day}c`, at: at + 40 * 60_000, who: CHIP, text: "For the record, I NEVER recommended Ponzi Pines. (I recommended it eleven times. Those clips are taken out of context.) BOOYAH.", kind: "chip", ...engagement(`pzc${day}c`, 60) });
+    push({ id: `pzc${day}d`, at: at + 75 * 60_000, who: fundAccount("lazy"), text: "Gus woke up, heard about Ponzi Pines, said 'called it,' and went back to sleep. He did not call it. He was asleep.", kind: "market", ...engagement(`pzc${day}d`, 40) });
+    push({ id: `pzc${day}e`, at: at + 2 * 3_600_000, who: pick(ALL_ACCOUNTS.filter((a) => a.kinds.includes("skeptic")), `pzce|${day}`), text: `Up every single day for ${streak - 1} days and nobody thought that was weird? I thought it was weird. I said so. Five days ago.`, kind: "market", ...engagement(`pzc${day}e`, 50) });
+  }
+  // The comeback: a week after the collapse, a new numeral.
+  const prev = era.n > 1 && day === era.start ? era.n : 0;
+  if (prev) {
+    const id = `pzr${day}`;
+    push({ id, at: dayStart + 8 * 3_600_000, who: pz, text: `Introducing ${ponziName(era.n)}! New fund, new name, same great steady returns. Under new management. (Bernard's cousin, also Bernard.) Doors open now.`, kind: "market", ...engagement(id, 50) });
+  }
+}
+
 /** Ads: one slot every 40 minutes, about half of them filled by a gear brand. */
 export const AD_MS = 40 * 60_000;
 const brandAccount = (b: Brand): Account => ({ handle: b.name.replace(/[^A-Za-z]/g, ""), name: b.name, emoji: b.emoji, glyph: `brand-${b.id}`, bio: b.tagline, kinds: [] });
@@ -494,6 +592,7 @@ export function feed(now = Date.now(), hours = FEED_HOURS): Post[] {
       push({ id: `er${week}`, at, who: ANALYSTS[0]!, text: beat ? `$${e.brand.sym} BEATS. ${e.brand.name} sold more gear than last quarter and is paying shareholders a fat dividend. Hunters are buying. I said so. (I didn't, but I would have.)` : `$${e.brand.sym} misses. ${e.brand.name} sold less gear than last quarter; the dividend's a token. Someone at ${e.brand.name} is having a long lunch.`, sym: e.brand.sym, kind: "market", ...engagement(`er${week}`, 25) });
       push({ id: `er${week}p`, at: dayStart + 9 * 3_600_000, who: ANALYSTS[2]!, text: `Earnings today at 10 AM: $${e.brand.sym} (${e.brand.name}). My model says it depends on whether you all bought their stuff. Did you?`, sym: e.brand.sym, kind: "market", ...engagement(`er${week}p`, 10) });
     }
+    fundPosts(day, dayStart, push);
     if (weekdayOf(day) === 4) {
       const d = dropOf(week);
       const at = dayStart + 4 * 3_600_000;

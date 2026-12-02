@@ -269,6 +269,10 @@ export const sellShares = createServerFn({ method: "POST" })
 
 // Development only (browser tests): trade outside market hours, and bring on the tax.
 let devOpen = false;
+/** The market's open (or opened for a browser test): for funds.ts. */
+export async function marketIsOpen() {
+  return (await import("@/lib/exchange")).marketOpen() || devOpen;
+}
 export const devMarket = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => ({ open: (input as { open?: unknown })?.open === true }))

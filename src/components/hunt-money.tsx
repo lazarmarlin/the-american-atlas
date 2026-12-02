@@ -32,6 +32,7 @@ import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
 import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
 import { BrandDesk } from "@/components/hunt-brand-desk";
+import { HedgeFunds } from "@/components/hunt-funds";
 import { spareInfo } from "@/lib/brand-events";
 import { GLYPH_NAMES } from "@/lib/glyph-names";
 import type { KitKind } from "@/lib/photo-market";
@@ -132,6 +133,7 @@ function WalletPanel({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: HuntBa
       </div>
       <Credibility />
       <Exchange bag={bag} onBag={onBag} />
+      <HedgeFunds />
       <CryptidIndex />
       <ContractsBoard />
       <WantedBoard />

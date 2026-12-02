@@ -90,9 +90,9 @@ Rules for everything you write:
 - Plain text only: no hashtags unless it fits the character, no emoji walls, no markdown.`;
 
 async function accounts() {
-  const { ACCOUNTS, ANALYSTS, CHIP } = await import("@/lib/critter");
+  const { ACCOUNTS, ANALYSTS, CHIP, FUND_ACCOUNTS } = await import("@/lib/critter");
   const { CONTENT_ACCOUNTS } = await import("@/lib/critter-content");
-  return [...ACCOUNTS, ...ANALYSTS, CHIP, ...CONTENT_ACCOUNTS];
+  return [...ACCOUNTS, ...ANALYSTS, CHIP, ...CONTENT_ACCOUNTS, ...FUND_ACCOUNTS];
 }
 async function accountOf(handle: string) {
   const all = await accounts();
