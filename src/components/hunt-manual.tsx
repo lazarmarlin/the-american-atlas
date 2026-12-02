@@ -640,6 +640,7 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "The hunt map keeps up with you now, with a compass (top left) and a beam showing which way you're facing.", chapter: "start" },
   { text: "Hollow Creek: meet the townsfolk, and solve the first story, The Lights Over the Quarry.", chapter: "town" },
   { text: "Every alert on one screen, each with its own switch: Alerts, in Money › Wallet or Settings.", chapter: "sky" },
   { text: "Hedge funds: put money in a fund (or start your own), and watch out for Ponzi Pines.", chapter: "exchange" },
