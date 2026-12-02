@@ -32,13 +32,15 @@ import type { Supply } from "@/lib/hunt-supplies";
 import { huntFix } from "@/lib/hunt-fix";
 import { huntTile } from "@/lib/cryptids";
 import { useLiveContent } from "@/lib/content-sync";
+import { JOB_FEET, TOWN_PLACES, jobOf, rumorOf, type PlaceId, type TownPlace } from "@/lib/town-places";
 
 const PAPER = "#f3ecdc";
 const INK = "#1f1c17";
 
-export type TownView = "story" | "people";
+export type TownView = "story" | "places" | "people";
 const TOWN_VIEWS: Screen<TownView>[] = [
   { id: "story", label: "Story", emoji: "📖" },
+  { id: "places", label: "Places", emoji: "🏘️" },
   { id: "people", label: "People", emoji: "🧑‍🌾" },
 ];
 export const openTown = (view: TownView, sub?: string) => goToScreen("town", view, sub);
@@ -150,7 +152,7 @@ export function TownTab({ bag = null, nearest = null, onBag }: Partial<TownCtx>)
     <Town.Provider value={{ bag, nearest, onBag }}>
       <ScreenTabs label="Town" screens={TOWN_VIEWS} view={view} onPick={pick} onSub={() => {}} />
       <section className="mt-3 grid gap-3">
-        {view === "story" ? <StoryView story={story} now={now} s={s} onPerson={setPerson} /> : <PeopleView onPerson={setPerson} />}
+        {view === "story" ? <StoryView story={story} now={now} s={s} onPerson={setPerson} /> : view === "places" ? <PlacesView story={story} now={now} onPerson={setPerson} /> : <PeopleView onPerson={setPerson} />}
       </section>
       {person ? <PersonSheet id={person} story={story} now={now} s={s} onPerson={setPerson} onClose={() => setPerson(null)} /> : null}
     </Town.Provider>
@@ -363,6 +365,172 @@ function Portrait({ p, size }: { p: Person; size: number }) {
     <span className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-elevated" style={{ width: size, height: size, fontSize: size * 0.5 }}>
       <Glyph name={castGlyph(p.id)} emoji={p.emoji} size={size} className="rounded-full object-cover" alt={p.name} paper />
     </span>
+  );
+}
+
+// --- Places
+
+function PlacesView({ story, now, onPerson }: { story: Story | null; now: number; onPerson: (id: CastId) => void }) {
+  const [done, setDone] = useState<PlaceId[] | null>(null);
+  const [said, setSaid] = useState<Partial<Record<PlaceId, string>>>({});
+  const [note, setNote] = useState<Partial<Record<PlaceId, string>>>({});
+  const [busy, setBusy] = useState<PlaceId | null>(null);
+  const { onBag } = useContext(Town);
+  useEffect(() => {
+    void import("@/lib/town-jobs")
+      .then(({ myTownJobs }) => myTownJobs())
+      .then((r) => setDone(r.done))
+      .catch(() => setDone([]));
+  }, []);
+  // What the townsfolk said in the latest chapter, for the regulars to be talking about.
+  const latest = story && storyStartAt(story) <= now && !storyOver(story, now) ? chaptersOut(story, now).at(-1) ?? null : null;
+  const work = (place: TownPlace) => {
+    setBusy(place.id);
+    setNote((n) => ({ ...n, [place.id]: undefined }));
+    const fix = huntFix(5 * 60_000);
+    const where = fix ? { lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy ?? 0, tile: huntTile(fix.lat, fix.lon) } : {};
+    void import("@/lib/town-jobs")
+      .then(({ doTownJob }) => doTownJob({ data: { place: place.id, ...where } }))
+      .then((r) => {
+        setDone((d) => [...(d ?? []), place.id]);
+        setSaid((x) => ({ ...x, [place.id]: `${r.thanks} (+$${r.pay})` }));
+        void import("@/lib/hunt").then(({ huntBag }) => huntBag().then((b) => onBag?.(b))).catch(() => {});
+      })
+      .catch((e) => setNote((n) => ({ ...n, [place.id]: e instanceof Error ? e.message : "That didn't work." })))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <div className="grid gap-3">
+      <p className="px-1 text-sm text-muted">Where {TOWN} spends its day. Who's there, what they're saying, and a job a day at each for a few dollars.</p>
+      {TOWN_PLACES.map((place) => (
+        <PlaceCard
+          key={place.id}
+          place={place}
+          now={now}
+          latest={latest ? latest.posts.find((p) => p.who !== "chip" && place.regulars.some((r) => r.who === p.who)) ?? null : null}
+          headline={latest?.headline ?? null}
+          done={done == null ? null : done.includes(place.id)}
+          said={said[place.id] ?? null}
+          note={note[place.id] ?? null}
+          busy={busy === place.id}
+          onWork={() => work(place)}
+          onPerson={onPerson}
+        />
+      ))}
+    </div>
+  );
+}
+
+function PlaceCard({
+  place,
+  now,
+  latest,
+  headline,
+  done,
+  said,
+  note,
+  busy,
+  onWork,
+  onPerson,
+}: {
+  place: TownPlace;
+  now: number;
+  latest: { who: string; text: string } | null;
+  headline: string | null;
+  done: boolean | null;
+  said: string | null;
+  note: string | null;
+  busy: boolean;
+  onWork: () => void;
+  onPerson: (id: CastId) => void;
+}) {
+  const { bag, nearest } = useContext(Town);
+  const rumor = rumorOf(place, now);
+  const talker = castById.get((latest?.who as CastId | undefined) ?? rumor.who)!;
+  const job = jobOf(place, now);
+  const boss = castById.get(job.who)!;
+  const here = place.at && nearest && place.at.includes(nearest.sup[1]) && nearest.feet <= JOB_FEET ? nearest.sup : null;
+  const atOk = !place.at || !!here;
+  const got = hasItem(bag, job.wants);
+  return (
+    <article className="overflow-hidden rounded-card border border-line bg-surface" aria-label={place.name}>
+      <div className="p-3">
+        <div className="flex items-center gap-2">
+          <span className="text-2xl" aria-hidden>
+            {place.emoji}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-serif text-lg leading-tight">{place.name}</h3>
+            <p className="text-xs text-muted">{place.hours}</p>
+          </div>
+        </div>
+        <p className="mt-2 text-sm leading-snug">{place.blurb}</p>
+        <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted">Regulars</p>
+        <ul className="mt-1 flex gap-2 overflow-x-auto pb-1" aria-label={`Regulars at ${place.name}`}>
+          {place.regulars.map((r) => {
+            const p = castById.get(r.who)!;
+            return (
+              <li key={r.who} className="w-20 shrink-0">
+                <button type="button" onClick={() => onPerson(p.id)} className="flex w-full flex-col items-center text-center" aria-label={`${p.name}: ${r.where}`}>
+                  <Portrait p={p} size={44} />
+                  <span className="mt-1 text-xs font-semibold leading-tight">{first(p)}</span>
+                  <span className="text-[11px] leading-tight text-muted">{r.where}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-3 flex gap-2 rounded-lg bg-elevated p-2.5 text-sm" aria-label="Overheard">
+          <button type="button" onClick={() => onPerson(talker.id)} aria-label={`About ${talker.name}`} className="shrink-0 self-start">
+            <Portrait p={talker} size={34} />
+          </button>
+          <div className="min-w-0 leading-snug">
+            <p className="text-xs font-semibold text-muted">Overheard today{latest && headline ? ", about this morning's Courier" : ""}</p>
+            <p className="mt-0.5">
+              “{latest?.text ?? rumor.text}” <span className="text-muted">— {first(talker)}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="border-t border-line bg-elevated/50 p-3 text-sm" aria-label={`Today's job at ${place.name}`}>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Today's job</p>
+          <p className="text-xs font-semibold">${job.pay}</p>
+        </div>
+        <div className="mt-1 flex gap-2">
+          <button type="button" onClick={() => onPerson(boss.id)} aria-label={`About ${boss.name}`} className="shrink-0 self-start">
+            <Portrait p={boss} size={34} />
+          </button>
+          <p className="min-w-0 leading-snug">
+            “{job.text}” <span className="text-muted">— {first(boss)}</span>
+          </p>
+        </div>
+        {done ? (
+          <p className="mt-2 rounded-lg bg-surface p-2 text-xs" role="status">
+            ✅ {said ?? "Done for today. There'll be another job tomorrow."}
+          </p>
+        ) : (
+          <>
+            <div className="mt-2 text-xs leading-snug">
+              <p>
+                <span aria-hidden>{atOk ? "📍" : "🧭"}</span> {!place.at ? `Do it from ${place.atWords}.` : here ? `You're at ${here[2] || "the right kind of place"}.` : `Go to ${place.atWords} near you.`}
+              </p>
+              <p className="mt-0.5">
+                <span aria-hidden>{got ? "✅" : "🎒"}</span> {got ? `You've got ${job.wantsWords}.` : `Bring ${job.wantsWords}.`}
+              </p>
+            </div>
+            {note ? (
+              <p className="mt-2 rounded-lg bg-surface px-2 py-1.5 text-xs" role="alert">
+                {note}
+              </p>
+            ) : null}
+            <button type="button" onClick={onWork} disabled={busy || done == null} className="mt-2 h-10 w-full rounded-full bg-accent text-sm font-semibold text-accent-ink disabled:opacity-60">
+              {busy ? "…" : `Help ${first(boss)} out`}
+            </button>
+          </>
+        )}
+      </div>
+    </article>
   );
 }
 
