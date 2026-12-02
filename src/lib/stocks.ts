@@ -117,7 +117,7 @@ async function quoteFor(sql: Sql, sym: string) {
   const ex = await import("@/lib/exchange");
   const t = ex.tickerBySym.get(sym);
   if (!t || sym === "FILM") throw new Error("Film's bought by the roll, at the counter.");
-  if (!ex.marketOpen() && !devOpen) throw new Error(`The market's closed. It opens at ${ex.OPEN_MIN / 60} AM Eastern.`);
+  if (!ex.marketOpen() && !g.__devMarketOpen) throw new Error(`The market's closed. It opens at ${ex.OPEN_MIN / 60} AM Eastern.`);
   return ex.priceAt(t);
 }
 
@@ -268,18 +268,19 @@ export const sellShares = createServerFn({ method: "POST" })
   });
 
 // Development only (browser tests): trade outside market hours, and bring on the tax.
-let devOpen = false;
+// (Kept on globalThis: in development a module can be loaded more than once.)
+const g = globalThis as { __devMarketOpen?: boolean };
 /** The market's open (or opened for a browser test): for funds.ts. */
 export async function marketIsOpen() {
-  return (await import("@/lib/exchange")).marketOpen() || devOpen;
+  return (await import("@/lib/exchange")).marketOpen() || Boolean(g.__devMarketOpen);
 }
 export const devMarket = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => ({ open: (input as { open?: unknown })?.open === true }))
   .handler(async ({ data }) => {
     if (!import.meta.env.DEV) throw new Error("Not here.");
-    devOpen = data.open;
-    return { open: devOpen };
+    g.__devMarketOpen = data.open;
+    return { open: data.open };
   });
 export const devTax = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

@@ -202,7 +202,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
             </button>
           ))}
         </div>
-        <p className="mt-3 text-xs text-muted">Coats and accessories are bought, sold and traded on the market (Money tab).</p>
+        <p className="mt-3 text-xs text-muted">Coats and accessories are bought, sold and traded on the market (Money › Shops › Pets).</p>
         <div className="mt-4 mb-[calc(env(safe-area-inset-bottom)+20px)] grid gap-2">
           <button
             type="button"
@@ -369,7 +369,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       </div>
       <PairsCard pets={pets} />
       <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
-        New pets are at the <b>Pet shop</b> on the market (Money tab). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
+        New pets are at the <b>Pet shop</b> (Money › Shops › Pets). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
       </p>
       {den?.gifts?.length ? <GiftsCard gifts={den.gifts} setNote={setNote} /> : null}
       {den ? (

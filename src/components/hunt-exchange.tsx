@@ -333,13 +333,12 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
       <p className="mt-2 text-[11px] leading-snug text-faint">Prices move all day and are the same for everyone. Goods sell at the bid, a little under the price. Film here is the film counter's price.</p>
       {open ? <TickerSheet sym={open} holdings={holdings} onSold={onSold} onClose={() => setOpen(null)} /> : null}
       <BureauNotice />
-      <WealthTax />
     </div>
   );
 }
 
-/** The wealth tax: a quick fortune on the Exchange, and a newly elected official who noticed. */
-function WealthTax() {
+/** The wealth tax: a quick fortune on the Exchange, and a newly elected official who noticed. Shown on every Money screen. */
+export function WealthTax() {
   const tax = useExchange((s) => s.tax);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
