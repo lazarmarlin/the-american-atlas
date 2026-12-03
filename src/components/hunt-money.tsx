@@ -36,6 +36,7 @@ import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type Sh
 import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { HedgeFunds } from "@/components/hunt-funds";
+import { Brokers } from "@/components/hunt-brokers";
 import { AlertsButton } from "@/components/alerts-screen";
 import { LiveContentAdmin } from "@/components/live-content-admin";
 import { spareInfo } from "@/lib/brand-events";
@@ -77,6 +78,7 @@ const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
   markets: [
     { id: "stocks", label: "Exchange" },
     { id: "funds", label: "Hedge funds" },
+    { id: "brokers", label: "Brokers" },
     { id: "index", label: "Cryptid Index" },
   ],
   shops: [
@@ -115,7 +117,7 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
   if (view === "critter") body = <Critter bag={bag} onBag={onBag} />;
   else if (view === "wallet") body = <WalletPanel />;
   else if (view === "friends") body = <FriendsMarket />;
-  else if (view === "markets") body = at === "funds" ? <HedgeFunds /> : at === "index" ? <CryptidIndex /> : <Exchange bag={bag} onBag={onBag} />;
+  else if (view === "markets") body = at === "funds" ? <HedgeFunds /> : at === "brokers" ? <Brokers /> : at === "index" ? <CryptidIndex /> : <Exchange bag={bag} onBag={onBag} />;
   else if (view === "shops")
     body =
       at === "brands" ? (

@@ -2,7 +2,7 @@
 // the check (npm run stories:check). Plain JavaScript so the check runs with plain Node.
 
 /** The townsfolk (src/lib/cast.ts). */
-export const CAST_IDS = ["luann", "dale", "bev", "halvorsen", "pam", "terry", "nancy", "otis", "hal", "sue", "pete", "bernard"];
+export const CAST_IDS = ["luann", "dale", "bev", "halvorsen", "pam", "terry", "nancy", "otis", "hal", "sue", "pete", "bernard", "vance"];
 /** Who can post in a story: the townsfolk, and Chip Hollister of Bucks Wild!. */
 export const POSTERS = [...CAST_IDS, "chip"];
 export const CLUE_WAYS = ["free", "ask", "night", "cam"];

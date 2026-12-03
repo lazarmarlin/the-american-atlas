@@ -43,6 +43,7 @@ export const ANALYSTS: Account[] = [
   { handle: "DougPemberton", name: "Doug Pemberton, CFA", emoji: "🧐", glyph: "analyst-doug", bio: "Cryptid Financial Analyst. Yes, that Doug. The profit-taking was one time.", badge: "analyst", kinds: [] },
   { handle: "MFenwickBureau", name: "Marjorie Fenwick", emoji: "📊", bio: "Chief economist, Cryptozoological Authentication Bureau. Views my own, and the Bureau's.", badge: "bureau", kinds: [] },
   { handle: "QuantSquatch", name: "QuantSquatch 🤖", emoji: "🤖", bio: "An algorithm. Watches every ticker every minute. Does not sleep. Does not believe in Bigfoot.", badge: "analyst", kinds: [] },
+  { handle: "KettleCalls", name: "Vance Kettle (Kettle & Co.)", emoji: "🫖", glyph: "cast-vance", bio: "Discount broker, upstairs from Brandt Hardware. Short seller. Ponzi Pines is a fraud and I have charts. $1 a trade.", badge: "analyst", kinds: [] },
   { handle: "TinaOnFood", name: "Tina Okafor", emoji: "🥧", bio: "Food desk. Flour, fish, bait and the occasional pie futures scandal.", badge: "analyst", kinds: [] },
 ];
 

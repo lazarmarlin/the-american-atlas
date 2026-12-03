@@ -7,7 +7,7 @@
  */
 import type { SupplyKind } from "@/lib/hunt-supplies";
 
-export type CastId = "luann" | "dale" | "bev" | "halvorsen" | "pam" | "terry" | "nancy" | "otis" | "hal" | "sue" | "pete" | "bernard";
+export type CastId = "luann" | "dale" | "bev" | "halvorsen" | "pam" | "terry" | "nancy" | "otis" | "hal" | "sue" | "pete" | "bernard" | "vance";
 
 export type Person = {
   id: CastId;
@@ -234,9 +234,28 @@ export const CAST: Person[] = [
       { who: "luann", how: "His favorite booth. She's his least favorite potential investor." },
       { who: "pam", how: "She's denied seven of his permits. He sends her flowers anyway." },
       { who: "halvorsen", how: "Offered to \"donate\" the Bureau a drone. She declined, in writing." },
+      { who: "vance", how: "Vance Kettle has bet against him since the day he arrived. Bernard calls him \"the Grinch of Main Street.\" They argue on Critter daily." },
     ],
     quote: "Steady returns. Every single day. Don't ask how.",
     ask: { at: ["sugar"], atWords: "a café", wants: "ing:sugar", wantsWords: "a bag of sugar", line: "He holds meetings in cafés. A gift (sugar) opens the conversation." },
+  },
+  {
+    id: "vance",
+    name: "Vance Kettle",
+    handle: "KettleCalls",
+    emoji: "🫖",
+    role: "Runs Kettle & Co., a discount brokerage",
+    haunt: "Upstairs from Brandt Hardware, at a desk with three monitors and a kettle",
+    bio: "Vance traded on the floor in Chicago for twenty years, retired to Hollow Creek for the quiet, and lasted six weeks before he opened a brokerage over the hardware store. He's a short seller: he bets on things going down, and he's usually right. He's been betting against Ponzi Pines Capital since the day Bernard Pines rolled into town, and he will tell you why, at length, with charts.",
+    history: ["Was right about the last Ponzi Pines collapse, and the one before. Has the screenshots framed.", "Charges a dollar a trade and tells you exactly what you're paying. Considers this a personality.", "Drinks tea, not coffee, at Luann's. Brings his own kettle. Luann has asked him to stop."],
+    ties: [
+      { who: "bernard", how: "His nemesis. He's shorted Ponzi Pines through every era. They argue on Critter every single day." },
+      { who: "hal", how: "His landlord. Pays rent on the first, and complains about the bell on the door downstairs." },
+      { who: "luann", how: "She won't let him plug the kettle in. He won't stop bringing it." },
+      { who: "pam", how: "Files a public records request about Bernard every month. She processes every one, with a straight face." },
+    ],
+    quote: "Everything goes down eventually. I just like to be there when it does.",
+    ask: { at: ["plaster-kit", "trail-cam", "newspaper"], atWords: "a hardware store or a post office", wants: "gear:newspaper", wantsWords: "an old newspaper", line: "He reads the business pages of every paper he can find. Bring him one." },
   },
 ];
 
