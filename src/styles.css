@@ -22,6 +22,70 @@
   --radius-card: 1rem;
 }
 
+/* Light mode (Settings › Look; theme.ts puts data-theme on <html>): field-guide paper and ink. */
+:root[data-theme="light"] {
+  --color-bg: #f4efe4;
+  --color-surface: #fffcf5;
+  --color-elevated: #ebe4d4;
+  --color-ink: #1e2019;
+  --color-muted: #5d594e;
+  --color-faint: #8d887b;
+  --color-line: #d8d0bf;
+  --color-accent: #cf3320;
+  --color-accent-ink: #fff8f2;
+  --color-interstate: #2f6aa3;
+  --color-usroute: #2b2e26;
+  --color-state: #5f7d43;
+  --color-place: #b07f22;
+  --color-ghost: #3f6b8a;
+}
+
+/* The colored themes (theme.ts PALETTES): Lake, Pine and Dusk on dark, Desert on light. */
+:root[data-palette="lake"] {
+  --color-bg: #0e1620;
+  --color-surface: #15202c;
+  --color-elevated: #1e2b39;
+  --color-ink: #eef3f7;
+  --color-muted: #9aa9b6;
+  --color-faint: #64727e;
+  --color-line: #2a3846;
+  --color-accent: #3b9cf0;
+  --color-accent-ink: #04121f;
+}
+:root[data-palette="pine"] {
+  --color-bg: #0f1812;
+  --color-surface: #16221a;
+  --color-elevated: #1f2e24;
+  --color-ink: #eef4ec;
+  --color-muted: #9db09f;
+  --color-faint: #66786a;
+  --color-line: #2a3a2e;
+  --color-accent: #4fbf74;
+  --color-accent-ink: #06180c;
+}
+:root[data-palette="dusk"] {
+  --color-bg: #15121c;
+  --color-surface: #1d1927;
+  --color-elevated: #272234;
+  --color-ink: #f2eef8;
+  --color-muted: #a79fb6;
+  --color-faint: #6f6880;
+  --color-line: #342d44;
+  --color-accent: #b07cf0;
+  --color-accent-ink: #160a24;
+}
+:root[data-palette="desert"] {
+  --color-bg: #f6ecdc;
+  --color-surface: #fffaf1;
+  --color-elevated: #efe0c8;
+  --color-ink: #2a1f14;
+  --color-muted: #6d5a45;
+  --color-faint: #9a8670;
+  --color-line: #e1cfb3;
+  --color-accent: #c8641e;
+  --color-accent-ink: #fff8f0;
+}
+
 @layer base {
   html,
   body {
@@ -607,4 +671,12 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes parrot-bob {
   0%, 100% { translate: 0 0; }
   50% { translate: 0 -6px; }
+}
+
+/* Engraved glyphs (glyph.tsx): lifted to read on the dark pages; on light pages, as drawn. */
+.glyph-lit {
+  filter: brightness(1.65) contrast(1.08) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+:root[data-theme="light"] .glyph-lit {
+  filter: contrast(1.05);
 }

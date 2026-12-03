@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useTheme } from "@/lib/theme";
 import { DateField, todayIso } from "@/components/date-field";
 import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
@@ -651,6 +652,9 @@ function AtlasShell() {
   const ghostHours = useSettings((s) => s.ghostHours);
   const setGhostHours = useSettings((s) => s.setGhostHours);
   const ghostColor = useSettings((s) => s.ghostColor);
+  // Light or dark (Settings › Look): the map follows.
+  const theme = useTheme((t) => t.theme);
+  const themePref = useTheme((t) => t.pref);
   const setGhostColor = useSettings((s) => s.setGhostColor);
   const ghostLive = useLiveTrailOnScreen();
   const ghostSaved = useGhost((s) => s.saved);
@@ -3045,6 +3049,8 @@ function AtlasShell() {
         {meta ? (
           <Suspense fallback={<div className="grid h-full place-items-center text-muted">Opening the map…</div>}>
             <AtlasMap
+              // A new theme (Settings › Look): a fresh map in the matching light or dark base.
+              key={themePref}
               states={meta.states}
               marks={marks}
               preview={preview}
@@ -3055,7 +3061,7 @@ function AtlasShell() {
               hiddenKinds={hiddenKinds}
               useIcons={useIcons}
               visitedOnly={visitedOnly}
-              stateBorder={stateBorder}
+              stateBorder={theme === "light" && stateBorder.toLowerCase() === "#f3f0e6" ? "#2b2e26" : stateBorder}
               countyColor={countyColor}
               showParks={showParks}
               bestiary={bestiary}
@@ -3072,7 +3078,7 @@ function AtlasShell() {
               ghostSaved={ghostSavedLines}
               ghostFocus={ghostFocus}
               ghostLook={ghostLook}
-              ghostColor={ghostColor}
+              ghostColor={theme === "light" && ghostColor === "#d5e2ea" ? "#3f6b8a" : ghostColor}
               friendLines={friendLines}
               friendLook={friendLook}
               friendLive={friendLive != null}

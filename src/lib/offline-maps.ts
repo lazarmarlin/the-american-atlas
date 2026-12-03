@@ -13,6 +13,9 @@ import { create } from "zustand";
 import type { StateInfo } from "@/lib/atlas-model";
 
 export const BASE_STYLE = "https://tiles.openfreemap.org/styles/dark";
+/** The light map (light mode, theme.ts): the same tiles, drawn light. */
+export const LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron";
+export const styleFor = (theme: "light" | "dark") => (theme === "light" ? LIGHT_STYLE : BASE_STYLE);
 const DB = "atlas-map-tiles";
 /** At most this many tiles per state: the deepest zoom that fits is chosen. */
 const TILE_BUDGET = 3000;
@@ -162,9 +165,10 @@ async function jsonWithCopy(url: string) {
  * The base style with its tiles, fonts and icons pointed at "atlas://".
  * Returns the plain style URL if neither the network nor a saved copy has it.
  */
-export async function offlineReadyStyle(): Promise<Style | string> {
-  const style = (await jsonWithCopy(BASE_STYLE)) as Style | null;
-  if (!style) return BASE_STYLE;
+export async function offlineReadyStyle(theme: "light" | "dark" = "dark"): Promise<Style | string> {
+  // The light map's style might not be saved yet offline: the dark one is, if any is.
+  const style = ((await jsonWithCopy(styleFor(theme))) ?? (theme === "light" ? await jsonWithCopy(BASE_STYLE) : null)) as Style | null;
+  if (!style) return styleFor(theme);
   const out: Style = { ...style, sources: { ...(style.sources ?? {}) } };
   for (const [id, source] of Object.entries(out.sources ?? {})) {
     if (source.url && /^https?:/.test(source.url)) {

@@ -647,6 +647,8 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Tap tracks on the map to follow those ones: the dashed line goes to them (tap again for the nearest). The line and the hunt card now agree: both say how far to the edge of the tracks.", chapter: "start" },
+  { text: "The camera points up or down too when it's above or below you, and only says \"Hold steady\" when it's really in the shot.", chapter: "start" },
   { text: "Brokers: short a ticker or a hedge fund (three levels of risk), or buy a put. Vance Kettle and Bernard Pines will each tell you the other's a crook.", chapter: "exchange" },
   { text: "Hollow Creek has places now: the diner, the hardware store and the quarry, with regulars, today's talk and a job a day at each.", chapter: "town" },
   { text: "When you're hunting, a dashed line on the map points to the nearest tracks, with how far.", chapter: "start" },

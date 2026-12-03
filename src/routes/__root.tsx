@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { startTheme, THEME_BOOT } from "@/lib/theme";
 import { createRootRoute, HeadContent, Outlet, Scripts, useRouter } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { restoreBearerToken } from "@/lib/auth/token";
@@ -47,6 +48,7 @@ export const Route = createRootRoute({
 
 function RootShell() {
   const [ready, setReady] = useState(!nativeApp);
+  useEffect(startTheme, []);
   useEffect(() => {
     if (!nativeApp) return;
     void restoreBearerToken().finally(() => setReady(true));
@@ -54,6 +56,8 @@ function RootShell() {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Light or dark before anything draws (theme.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
         <HeadContent />
       </head>
       <body>
