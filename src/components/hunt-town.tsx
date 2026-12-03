@@ -457,7 +457,7 @@ function PlaceCard({
       <div className="p-3">
         <div className="flex items-center gap-2">
           <span className="text-2xl" aria-hidden>
-            {place.emoji}
+            <Glyph name={`place-${place.id}`} emoji={place.emoji} size={44} />
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="font-serif text-lg leading-tight">{place.name}</h3>

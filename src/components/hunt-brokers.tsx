@@ -152,6 +152,13 @@ function DeskView({ id, busy, act }: { id: BrokerId; busy: boolean; act: (fn: ()
   const options = ASSETS.map((a) => ({ value: a.key, label: a.fund ? `${a.sym} ${assetName(a.key)} (hedge fund)` : `${a.sym} · ${assetName(a.key)}` }));
   return (
     <section className="grid gap-3 rounded-card border border-line bg-surface p-3" aria-label={`At ${b.name}`}>
+      <div className="flex items-center gap-2">
+        <Glyph name={`broker-${b.id}`} emoji={b.emoji} size={40} />
+        <div className="min-w-0">
+          <p className="font-serif text-lg leading-tight">{b.name}</p>
+          <p className="text-xs text-muted">{b.tagline}</p>
+        </div>
+      </div>
       <Says who={b.who}>{b.hello}</Says>
       <Says who={b.who}>
         <span className="text-muted">About {castById.get(rival.who)!.name.split(" ")[0]}: </span>
