@@ -94,9 +94,18 @@ Rules for everything you write:
 async function accounts() {
   const { ACCOUNTS, ANALYSTS, BRAND_ACCOUNTS, CHIP, FUND_ACCOUNTS } = await import("@/lib/critter");
   const { CONTENT_ACCOUNTS } = await import("@/lib/critter-content");
-  return [...ACCOUNTS, ...ANALYSTS, CHIP, ...CONTENT_ACCOUNTS, ...FUND_ACCOUNTS, ...BRAND_ACCOUNTS];
+  const { castByHandle } = await import("@/lib/cast");
+  // The Hollow Creek townsfolk reply with their portraits, as they post (critter.ts).
+  return [...ACCOUNTS, ...ANALYSTS, CHIP, ...CONTENT_ACCOUNTS, ...FUND_ACCOUNTS, ...BRAND_ACCOUNTS].map((a) => {
+    const person = castByHandle.get(a.handle.toLowerCase());
+    return person && !a.glyph ? { ...a, glyph: `cast-${person.id}` } : a;
+  });
 }
 async function accountOf(handle: string) {
+  // The feed's own lookup first: it has live accounts (content.ts) and the portraits.
+  const { accountByHandle } = await import("@/lib/critter");
+  const live = accountByHandle(handle);
+  if (live) return live;
   const all = await accounts();
   return all.find((a) => a.handle.toLowerCase() === handle.toLowerCase()) ?? null;
 }
