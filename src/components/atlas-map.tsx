@@ -2434,18 +2434,89 @@ export function AtlasMap({
     const id = friendOrder.current[friendAt.current];
     if (locateRef.current === "friend" && id) propsRef.current.onFriend(id);
   };
+  // Hunting: a dashed line from you to the nearest tracks (fresh ones first), with how far, so you know
+  // which way to walk. It goes once you're inside the area to search.
+  const huntMarksRef = useRef(huntMarks);
+  huntMarksRef.current = huntMarks;
+  const drawNav = useCallback((coords: [number, number] | null) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const marks = huntRef.current && coords ? huntMarksRef.current.filter((m) => m.kind === "fresh" || m.kind === "tracks") : [];
+    const feet = (m: { lat: number; lon: number }) => {
+      const dLat = (m.lat - coords![1]) * 364_000;
+      const dLon = (m.lon - coords![0]) * 364_000 * Math.cos((m.lat * Math.PI) / 180);
+      return Math.hypot(dLat, dLon);
+    };
+    const pick = (kind: string) => marks.filter((m) => m.kind === kind).map((m) => ({ m, ft: feet(m) })).sort((a, b) => a.ft - b.ft)[0];
+    // Fresh tracks win unless plain ones are a lot closer.
+    const fresh = pick("fresh");
+    const old = pick("tracks");
+    const to = fresh && (!old || fresh.ft < old.ft * 3) ? fresh : old;
+    const data: GeoJSON.FeatureCollection =
+      to && coords && to.ft > to.m.feet / 2 && to.ft < 5280 * 30
+        ? {
+            type: "FeatureCollection",
+            features: [
+              { type: "Feature", properties: { kind: to.m.kind }, geometry: { type: "LineString", coordinates: [coords, [to.m.lon, to.m.lat]] } },
+              {
+                type: "Feature",
+                properties: { kind: to.m.kind, label: to.ft < 1000 ? `${Math.round(to.ft / 10) * 10} ft` : `${(to.ft / 5280).toFixed(to.ft < 52_800 ? 1 : 0)} mi` },
+                geometry: { type: "Point", coordinates: [(coords[0] + to.m.lon) / 2, (coords[1] + to.m.lat) / 2] },
+              },
+            ],
+          }
+        : { type: "FeatureCollection", features: [] };
+    const src = map.getSource("hunt-nav") as GeoJSONSource | undefined;
+    if (src) {
+      src.setData(data);
+      return;
+    }
+    if (!data.features.length || !map.getLayer("you-beam")) return;
+    map.addSource("hunt-nav", { type: "geojson", data });
+    map.addLayer(
+      {
+        id: "hunt-nav-line",
+        type: "line",
+        source: "hunt-nav",
+        filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round" },
+        paint: {
+          "line-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 4],
+          "line-dasharray": [1.5, 1.5],
+          "line-opacity": 0.85,
+        },
+      },
+      "you-beam",
+    );
+    map.addLayer(
+      {
+        id: "hunt-nav-label",
+        type: "symbol",
+        source: "hunt-nav",
+        filter: ["==", ["geometry-type"], "Point"],
+        layout: { "text-field": ["get", "label"], "text-size": 12, "text-font": ["Noto Sans Regular"], "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": "#ffffff", "text-halo-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#6b4423"], "text-halo-width": 2 },
+      },
+      "you-beam",
+    );
+  }, []);
   const placeDot = useCallback((coords: [number, number] | null) => {
     const map = mapRef.current;
     const source = map?.getSource("you") as GeoJSONSource | undefined;
     if (!source) return;
     dotShown.current = coords;
+    drawNav(coords);
     source.setData(
       coords
         ? { type: "FeatureCollection", features: [{ type: "Feature", properties: { k: youK.current, o: youO.current, ...(youH.current != null ? { h: youH.current } : {}) }, geometry: { type: "Point", coordinates: coords } }] }
         : { type: "FeatureCollection", features: [] },
     );
     spreadSoon.current();
-  }, []);
+  }, [drawNav]);
+  useEffect(() => {
+    if (ready) drawNav(dotShown.current);
+  }, [huntMarks, huntMode, ready, drawNav]);
   const glideTo = useCallback(
     (lon: number, lat: number) => {
       const map = mapRef.current;
