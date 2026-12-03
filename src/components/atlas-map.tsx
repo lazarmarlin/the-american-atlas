@@ -2,7 +2,8 @@ import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
-import { BASE_STYLE, loadAtlasResource, offlineReadyStyle } from "@/lib/offline-maps";
+import { loadAtlasResource, offlineReadyStyle, styleFor } from "@/lib/offline-maps";
+import { currentTheme } from "@/lib/theme";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -440,6 +441,8 @@ export function AtlasMap({
   const hiderRef = useRef<LayerHider | null>(null);
   const badgeLoading = useRef(new Set<string>());
   const lastHuntData = useRef<GeoJSON.FeatureCollection | null>(null);
+  /** Hunting: the tracks you tapped to follow (the navigation line goes to them), or null for the nearest. */
+  const navPick = useRef<string | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
   const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop });
@@ -523,9 +526,11 @@ export function AtlasMap({
         protocolAdded = true;
         maplibregl.addProtocol("atlas", loadAtlasResource);
       }
+      // Light mode: the light map (the AtlasMap is remade when the theme changes).
+      const theme = currentTheme();
       const style = await Promise.race([
-        offlineReadyStyle().catch(() => BASE_STYLE),
-        new Promise<string>((resolve) => window.setTimeout(() => resolve(BASE_STYLE), 6000)),
+        offlineReadyStyle(theme).catch(() => styleFor(theme)),
+        new Promise<string>((resolve) => window.setTimeout(() => resolve(styleFor(theme)), 6000)),
       ]);
       if (dead || !host.current) return;
       map = new maplibregl.Map({
@@ -946,7 +951,7 @@ export function AtlasMap({
           id: "trip-line",
           type: "line",
           source: "trip",
-          paint: { "line-color": "#f3f0e6", "line-width": 2, "line-opacity": 0.9, "line-dasharray": [1.2, 1.2] },
+          paint: { "line-color": ink, "line-width": 2, "line-opacity": 0.9, "line-dasharray": [1.2, 1.2] },
           layout: { "line-cap": "round", "line-join": "round" },
         });
         // Ghost trail: a thin bright line with a soft, narrow glow. The live
@@ -1284,6 +1289,15 @@ export function AtlasMap({
             if (dot && dot.geometry.type === "Point") {
               const [lon, lat] = dot.geometry.coordinates as [number, number];
               openInGoogleMaps(String(dot.properties!.name), lat, lon);
+              return;
+            }
+          }
+          // Hunting: tap tracks (their area or a print) to follow those ones (tap again to go back to the nearest).
+          if (huntRef.current && map.getLayer("hunt-areas")) {
+            const hit = map.queryRenderedFeatures(area, { layers: ["hunt-prints", "hunt-areas"] }).find((f) => typeof (f.properties?.of ?? f.properties?.id) === "string");
+            if (hit) {
+              const id = String(hit.properties!.of ?? hit.properties!.id);
+              pickTracks(navPick.current === id ? null : id);
               return;
             }
           }
@@ -1748,7 +1762,7 @@ export function AtlasMap({
         type: "line",
         source: "trip-routes",
         filter: ["==", ["geometry-type"], "LineString"],
-        paint: { "line-color": "#121410", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7], "line-opacity": 0.7 },
+        paint: { "line-color": tokenColor("--color-bg", "#121410"), "line-width": ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7], "line-opacity": 0.7 },
         layout: { "line-cap": "round", "line-join": "round" },
       });
       map.addLayer({
@@ -1764,7 +1778,7 @@ export function AtlasMap({
         type: "circle",
         source: "trip-routes",
         filter: ["==", ["geometry-type"], "Point"],
-        paint: { "circle-radius": 4.5, "circle-color": ["get", "color"], "circle-stroke-width": 1.5, "circle-stroke-color": "#121410" },
+        paint: { "circle-radius": 4.5, "circle-color": ["get", "color"], "circle-stroke-width": 1.5, "circle-stroke-color": tokenColor("--color-bg", "#121410") },
       });
     }
     const features = tripRoutes.flatMap((route) => [
@@ -1811,7 +1825,7 @@ export function AtlasMap({
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 3, 9, 4.5, 14, 7],
           "circle-color": ["get", "color"],
           "circle-stroke-width": 2,
-          "circle-stroke-color": "#121410",
+          "circle-stroke-color": tokenColor("--color-bg", "#121410"),
         },
       });
     }
@@ -1847,6 +1861,10 @@ export function AtlasMap({
           "circle-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
           "circle-opacity": ["match", ["get", "kind"], "fresh", 0.1, 0.06],
           "circle-pitch-alignment": "map",
+          // The tracks you picked to follow: ringed.
+          "circle-stroke-width": ["case", ["==", ["get", "picked"], true], 2.5, 0],
+          "circle-stroke-color": ["match", ["get", "kind"], "fresh", "#c2410c", "#8a5a2b"],
+          "circle-stroke-opacity": 0.9,
         },
         filter: ["match", ["get", "kind"], ["tracks", "fresh"], true, false],
       });
@@ -1917,7 +1935,7 @@ export function AtlasMap({
     for (const m of huntMarks) {
       features.push({
         type: "Feature" as const,
-        properties: { id: m.id, kind: m.kind, ...(m.name ? { name: m.name } : {}), r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
+        properties: { id: m.id, kind: m.kind, picked: m.id === navPick.current, ...(m.name ? { name: m.name } : {}), r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
         geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
       });
       if (m.kind !== "tracks" && m.kind !== "fresh") continue;
@@ -1939,7 +1957,7 @@ export function AtlasMap({
         const east = along * Math.sin(rad) + off * Math.cos(rad);
         features.push({
           type: "Feature" as const,
-          properties: { kind: m.kind, print: true, rot: heading, s: m.kind === "fresh" ? 0.8 : 1 },
+          properties: { kind: m.kind, print: true, of: m.id, rot: heading, s: m.kind === "fresh" ? 0.8 : 1 },
           geometry: { type: "Point" as const, coordinates: [m.lon + east * ftLon, m.lat + north * ftLat] },
         });
       }
@@ -2451,17 +2469,23 @@ export function AtlasMap({
     // Fresh tracks win unless plain ones are a lot closer.
     const fresh = pick("fresh");
     const old = pick("tracks");
-    const to = fresh && (!old || fresh.ft < old.ft * 3) ? fresh : old;
+    // The tracks you tapped, if they're still there; otherwise the nearest (fresh ones first).
+    const chosen = marks.find((m) => m.id === navPick.current);
+    if (!chosen && navPick.current && marks.length) navPick.current = null;
+    const to = chosen ? { m: chosen, ft: feet(chosen) } : fresh && (!old || fresh.ft < old.ft * 3) ? fresh : old;
+    // The line ends at the edge of the tracks' area, and says how far that is (the hunt card says the same).
+    const edge = to ? to.ft - to.m.feet : 0;
+    const end: [number, number] | null = to && coords && edge > 15 ? [to.m.lon + (coords[0] - to.m.lon) * (to.m.feet / to.ft), to.m.lat + (coords[1] - to.m.lat) * (to.m.feet / to.ft)] : null;
     const data: GeoJSON.FeatureCollection =
-      to && coords && to.ft > to.m.feet / 2 && to.ft < 5280 * 30
+      to && coords && end && to.ft < 5280 * 30
         ? {
             type: "FeatureCollection",
             features: [
-              { type: "Feature", properties: { kind: to.m.kind }, geometry: { type: "LineString", coordinates: [coords, [to.m.lon, to.m.lat]] } },
+              { type: "Feature", properties: { kind: to.m.kind }, geometry: { type: "LineString", coordinates: [coords, end] } },
               {
                 type: "Feature",
-                properties: { kind: to.m.kind, label: to.ft < 1000 ? `${Math.round(to.ft / 10) * 10} ft` : `${(to.ft / 5280).toFixed(to.ft < 52_800 ? 1 : 0)} mi` },
-                geometry: { type: "Point", coordinates: [(coords[0] + to.m.lon) / 2, (coords[1] + to.m.lat) / 2] },
+                properties: { kind: to.m.kind, label: edge < 1000 ? `${Math.round(edge / 50) * 50} ft` : `${(edge / 5280).toFixed(1)} mi` },
+                geometry: { type: "Point", coordinates: [(coords[0] + end[0]) / 2, (coords[1] + end[1]) / 2] },
               },
             ],
           }
@@ -2501,6 +2525,17 @@ export function AtlasMap({
       "you-beam",
     );
   }, []);
+  /** Follow these tracks (or null: the nearest again): ring them and point the line at them. */
+  const pickTracks = (id: string | null) => {
+    navPick.current = id;
+    const map = mapRef.current;
+    const data = lastHuntData.current;
+    if (map && data) {
+      for (const f of data.features) if (f.properties && !f.properties.print && typeof f.properties.id === "string") f.properties.picked = f.properties.id === id;
+      (map.getSource("hunt-marks") as GeoJSONSource | undefined)?.setData(data);
+    }
+    drawNav(dotShown.current);
+  };
   const placeDot = useCallback((coords: [number, number] | null) => {
     const map = mapRef.current;
     const source = map?.getSource("you") as GeoJSONSource | undefined;
@@ -2515,6 +2550,7 @@ export function AtlasMap({
     spreadSoon.current();
   }, [drawNav]);
   useEffect(() => {
+    if (!huntMode) navPick.current = null;
     if (ready) drawNav(dotShown.current);
   }, [huntMarks, huntMode, ready, drawNav]);
   const glideTo = useCallback(

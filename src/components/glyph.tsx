@@ -16,8 +16,7 @@ export function Glyph({ name, emoji = "", size = 24, className = "", alt = "", p
         width={size}
         height={size}
         draggable={false}
-        className={"inline-block shrink-0 object-contain align-middle " + className}
-        style={paper ? undefined : { filter: "brightness(1.65) contrast(1.08) drop-shadow(0 1px 1px rgba(0,0,0,0.5))" }}
+        className={"inline-block shrink-0 object-contain align-middle " + (paper ? "" : "glyph-lit ") + className}
       />
     );
   }

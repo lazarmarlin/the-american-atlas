@@ -799,15 +799,7 @@ export function CryptidHunt({
   // Gear and bait places nearby, and your bait out, as dots.
   useEffect(() => {
     // The nearest eight (a city park cluster could otherwise cover the map in circles).
-    const tracks: HuntMark[] = near.slice(0, 8).map((s) => {
-      const area = tracksArea(s);
-      if (s.feet < 800) {
-        const lat = s.spot[3] + (area.lat - s.spot[3]) * 0.3;
-        const lon = s.spot[4] + (area.lon - s.spot[4]) * 0.3;
-        return { id: s.spot[0], kind: "fresh" as const, lat, lon, feet: 260 };
-      }
-      return { id: s.spot[0], kind: "tracks" as const, lat: area.lat, lon: area.lon, feet: area.feet };
-    });
+    const tracks: HuntMark[] = near.slice(0, 8).map(trackMark);
     // Each place with an icon for what it hands out (a hardware store's a hammer: trail cams and lenses are built there).
     const dots: HuntMark[] = supplies.slice(0, 30).map((s) => ({
       id: `sup:${s.sup[0]}`,
@@ -946,12 +938,12 @@ export function CryptidHunt({
   else if (here || baitHere) status = "Something's here…";
   else if (mapping) status = "Mapping this area for the first time…";
   else if (loading && !closest) status = "Looking for hunt spots around you…";
-  else if (closest) status = `${warmth(closest.feet)} · tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}`;
+  else if (closest) status = `${warmth(closest.feet)} · tracks ${tracksAway(fix, closest)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
   // Hot, warm or cold, big and colored, with how far and which way.
   const closestWarmth =
     closest && fix && status.startsWith(warmth(closest.feet))
-      ? { word: warmth(closest.feet), rest: `Tracks ${distanceText(closest.feet)} ${bearing(fix, closest.spot)}` }
+      ? { word: warmth(closest.feet), rest: `Tracks ${tracksAway(fix, closest)}` }
       : null;
 
   return (
@@ -1829,6 +1821,29 @@ function distanceText(feet: number) {
   return feet < 1000 ? `${Math.round(feet / 50) * 50} ft` : `${(feet / 5280).toFixed(1)} mi`;
 }
 
+/** The tracks drawn on the map for a spot: a wide area a little off it, and a tighter one once you're close. */
+function trackMark(s: Parameters<typeof tracksArea>[0] & { feet: number }): HuntMark {
+  const area = tracksArea(s);
+  if (s.feet < 800) {
+    const lat = s.spot[3] + (area.lat - s.spot[3]) * 0.3;
+    const lon = s.spot[4] + (area.lon - s.spot[4]) * 0.3;
+    return { id: s.spot[0], kind: "fresh", lat, lon, feet: 260 };
+  }
+  return { id: s.spot[0], kind: "tracks", lat: area.lat, lon: area.lon, feet: area.feet };
+}
+
+/**
+ * How far to the tracks, as the map shows them: to the edge of their area while you're outside it (the
+ * same as the line on the map), and to the spot itself once you're in it. With which way.
+ */
+function tracksAway(fix: { lat: number; lon: number }, s: Parameters<typeof tracksArea>[0] & { feet: number }) {
+  const m = trackMark(s);
+  // (A mark's feet is the area's radius.)
+  const edge = feetBetween(fix.lat, fix.lon, m.lat, m.lon) - m.feet;
+  if (edge > 0) return `${distanceText(edge)} ${bearing(fix, [m.id, "", "", m.lat, m.lon] as unknown as HuntSpot)}`;
+  return `${distanceText(s.feet)} ${bearing(fix, s.spot)}`;
+}
+
 function bearing(from: { lat: number; lon: number }, spot: HuntSpot) {
   const dy = spot[3] - from.lat;
   const dx = (spot[4] - from.lon) * Math.cos((from.lat * Math.PI) / 180);
@@ -1854,12 +1869,14 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
   const creature = creatureById.get(specimen.kind);
   if (!creature) return null;
   return createPortal(
-    <div role="dialog" aria-label={creature.sacred ? `You encountered ${creature.name}` : `You caught a ${creature.name}`} className="fixed inset-0 z-[70] grid place-items-center bg-black/55 p-6" onClick={onClose}>
+    <div role="dialog" aria-label={creature.sacred ? `You encountered ${creature.name}` : `You caught a ${creature.name}`} className="fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-black/55" onClick={onClose}>
+      {/* Scrolls when it's taller than the screen (a phone still on its side after the binoculars). */}
+      <div className="flex min-h-full items-center justify-center p-6 short:py-3">
       <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border-4 bg-surface p-4 shadow-2xl" style={{ borderColor: creature.color }} onClick={(e) => e.stopPropagation()}>
         <p className="text-center text-xs font-semibold tracking-wide text-muted uppercase">{TIER_NAMES[creature.tier]}</p>
         {photo ? (
           <figure className="mt-2">
-            <img src={photo.url} alt={`Your photo of the ${creature.name}`} className="mx-auto max-h-56 w-full rounded-xl object-cover" />
+            <img src={photo.url} alt={`Your photo of the ${creature.name}`} className="mx-auto max-h-56 w-full rounded-xl object-cover short:max-h-36" />
             <figcaption className="mt-1.5 text-center text-xs text-muted">
               {photo.clear ? (
                 <span className="font-semibold" style={{ color: creature.color }}>
@@ -1900,6 +1917,7 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
         <button type="button" onClick={onClose} className="mt-4 h-11 w-full rounded-full bg-accent text-[15px] font-semibold text-accent-ink">
           Into the field guide
         </button>
+      </div>
       </div>
     </div>,
     document.body,

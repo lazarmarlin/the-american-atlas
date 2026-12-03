@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from "lucide-react";
 import { sizeTraitFor, type Creature } from "@/lib/cryptids";
 import { useCreatureArt } from "@/lib/cryptid-art";
 import { blobShape, grainTiles, loadImage, outlineSprite, stampText, type Sprite } from "@/lib/cryptid-sprite";
@@ -202,7 +202,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   const [note, setNote] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const [developing, setDeveloping] = useState(false);
-  const [hint, setHint] = useState<"left" | "right" | "steady" | null>(null);
+  const [hint, setHint] = useState<"left" | "right" | "up" | "down" | "steady" | null>(null);
   // Before it's seen: look down for tracks, follow them, look up (then it's there).
   // (Through binoculars it's already in sight: no tracks to follow.)
   const [tracking, setTracking] = useState<"down" | "tracks" | "stop" | "up" | null>(binoculars ? null : "down");
@@ -386,7 +386,9 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
         it.heading = norm(it.heading + Math.sin(t * 0.35) * 0.08);
         if (frame % 180 === 0) clarity.current = shiftClarity(clarity.current);
       }
-      if (moves.current === "dash" && frame % 60 === 0 && Math.random() < 0.12 * (1 - steadyRef.current)) {
+      // A dasher bolts when it's spotted (in view and out of hiding), not while you're still turning to find it,
+      // so the arrows don't send you left, then right, then left again.
+      if (moves.current === "dash" && frame % 60 === 0 && it.shown > 0.5 && Math.abs(norm(it.heading - aim.current.heading)) < viewDeg.current * 0.6 && Math.random() < 0.12 * (1 - steadyRef.current)) {
         it.heading = norm(it.heading + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 45));
         it.dist = 4 + Math.random() * 6;
         it.shown = 0;
@@ -483,7 +485,26 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       // Which way to turn (once it's had a moment to be found), or "hold steady" when it's close.
       if (frame % 10 === 0) {
         const off = Math.abs(dx) > viewDeg.current * 0.4;
-        const next = t < 2.5 || trackRef.current.step === "down" ? null : off ? (dx < 0 ? "left" : "right") : Math.abs(dx) < viewDeg.current / 4 && it.shown > 0.5 ? "steady" : null;
+        // Up or down: where its middle is on screen (up a tree, flying, or you're still looking at the ground).
+        const at = placeOf(it, dims, { heading, pitch }, w, h, viewDeg.current, img ? (img.width || 1) / (img.height || 1) : 0.6);
+        const midY = at.feetY - at.ih / 2;
+        const vert = midY < h * 0.08 ? "up" : midY > h * 0.92 ? "down" : null;
+        // Right behind you, left and right are a coin toss: keep the way it was already pointing.
+        const prev = lastHint.current;
+        const side = Math.abs(dx) > 150 && (prev === "left" || prev === "right") ? prev : dx < 0 ? "left" : "right";
+        const next =
+          t < 2.5 || trackRef.current.step === "down" || trackRef.current.step === "tracks" || trackRef.current.step === "stop"
+            ? off && trackRef.current.step === "tracks"
+              ? side
+              : null
+            : off
+              ? side
+              : vert
+                ? vert
+                : // "Hold steady" only when a shot now would have it in the frame (the same test the shutter uses).
+                  Math.abs(dx) < viewDeg.current / 4 && it.shown > 0.5 && inFrame()
+                  ? "steady"
+                  : null;
         if (next !== lastHint.current) {
           lastHint.current = next;
           setHint(next);
@@ -564,7 +585,21 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
         window.setTimeout(onFled, 1400);
       } else {
         const it = where.current;
-        setNote(trackRef.current.step && trackRef.current.step !== "up" ? "Nothing yet. Follow the tracks." : it && it.shown < 0.45 && Math.abs(norm(it.heading - aim.current.heading)) < viewDeg.current / 2 ? "It ducked out of sight." : "Just trees. It's not in the frame.");
+        const lo = view.current;
+        const at = it && lo ? placeOf(it, dims, aim.current, lo.width, lo.height, viewDeg.current, sprite.current ? (sprite.current.width || 1) / (sprite.current.height || 1) : 0.6) : null;
+        const midY = at ? at.feetY - at.ih / 2 : 0;
+        const across = it ? Math.abs(norm(it.heading - aim.current.heading)) < viewDeg.current / 2 : false;
+        setNote(
+          trackRef.current.step && trackRef.current.step !== "up"
+            ? "Nothing yet. Follow the tracks."
+            : it && it.shown < 0.45 && across
+              ? "It ducked out of sight."
+              : at && lo && across && midY <= 0
+                ? "Too low: it's higher up. Tilt up."
+                : at && lo && across && midY >= lo.height
+                  ? "Too high: tilt down."
+                  : "Just trees. It's not in the frame.",
+        );
       }
       return;
     }
@@ -658,6 +693,12 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
         <div className={"pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1 font-mono text-sm text-white/85 " + (hint === "left" ? "left-2" : "right-2 flex-row-reverse")}>
           {hint === "left" ? <ChevronLeft className="size-8 animate-pulse" /> : <ChevronRight className="size-8 animate-pulse" />}
           <span>{tracking === "tracks" ? "This way" : "Something moved"}</span>
+        </div>
+      ) : null}
+      {hint === "up" || hint === "down" ? (
+        <div className={"pointer-events-none absolute inset-x-0 flex flex-col items-center gap-0.5 font-mono text-sm text-white/85 " + (hint === "up" ? "top-[16%]" : "bottom-[30%] flex-col-reverse")}>
+          {hint === "up" ? <ChevronUp className="size-8 animate-pulse" /> : <ChevronDown className="size-8 animate-pulse" />}
+          <span>{hint === "up" ? "Higher" : "Lower"}</span>
         </div>
       ) : null}
       {hint === "steady" && !developing ? <p className="pointer-events-none absolute inset-x-0 top-[38%] text-center font-mono text-sm text-white/85">Hold steady…</p> : null}

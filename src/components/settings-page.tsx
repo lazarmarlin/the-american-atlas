@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PALETTES, useTheme, type ThemePref } from "@/lib/theme";
 import { Picker } from "@/components/picker";
 import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
 import { useDrive } from "@/lib/drive-settings";
@@ -181,7 +182,7 @@ export function SettingsPage({
               ["account", "Account", "Sync and profile"],
               ["tracking", "Tracking", "Travel tracking, ghost trail, your marker, and fast add"],
               ["alerts", "Alerts", "Every notification the app can send, atlas and hunt, each with a switch"],
-              ["map", "Map", "Markers, borders, and overlays"],
+              ["map", "Map & look", "Light or dark, markers, borders, and overlays"],
               ["photos", "Photos", "The camera, camera roll and the map"],
               ["chats", "Chats", "Names, bubbles, wallpapers, and quiet"],
               ["atlas", "Atlas", nativeApp ? "Offline maps and the tour" : "Offline maps, offline atlas, and the tour"],
@@ -556,6 +557,8 @@ export function SettingsPage({
 
       {page === "map" ? (
       <>
+      <LookSettings />
+
       <section className="mt-8">
         <h2 className="font-serif text-2xl">Map markers</h2>
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -752,6 +755,38 @@ function shrinkPhoto(file: File) {
 }
 
 /** Save a state's base map on the device for driving without a signal. */
+/** Light, dark or a colored theme (theme.ts). */
+function LookSettings() {
+  const pref = useTheme((t) => t.pref);
+  const setPref = useTheme((t) => t.setPref);
+  const swatch = (bg: string, accent: string) => (
+    <span className="relative size-6 shrink-0 overflow-hidden rounded-full border border-line" style={{ background: bg }} aria-hidden>
+      <span className="absolute bottom-0 right-0 size-3 rounded-tl-full" style={{ background: accent }} />
+    </span>
+  );
+  const choices: { id: ThemePref; label: string; bg: string; accent: string }[] = [
+    { id: "system", label: "Match phone", bg: "linear-gradient(135deg, #f4efe4 50%, #121410 50%)", accent: "#e23d2b" },
+    { id: "light", label: "Light", bg: "#f4efe4", accent: "#cf3320" },
+    { id: "dark", label: "Dark", bg: "#121410", accent: "#e23d2b" },
+    ...PALETTES.map((p) => ({ id: p.id, label: p.name, bg: p.bg, accent: p.accent })),
+  ];
+  return (
+    <section className="mt-8">
+      <h2 className="font-serif text-2xl">Look</h2>
+      <p className="mt-1 text-sm text-muted">Light, dark (or whatever your phone is set to), or a color.</p>
+      <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Look">
+        {choices.map((c) => (
+          <button key={c.id} type="button" role="radio" aria-checked={pref === c.id} onClick={() => setPref(c.id)} className={"flex h-12 items-center gap-2 rounded-lg border px-3 text-left text-sm " + (pref === c.id ? "border-ink bg-elevated" : "border-line")}>
+            {swatch(c.bg, c.accent)}
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-faint">This device only.</p>
+    </section>
+  );
+}
+
 function OfflineMapsSection() {
   const maps = useOfflineMaps();
   const { mapsAhead, set: setDrive } = useDrive();
