@@ -54,6 +54,7 @@ export const GLYPH_NAMES = new Set([
   "cast-pete",
   "cast-sue",
   "cast-terry",
+  "cast-vance",
   "claw",
   "costume",
   "critter-bureau-desk",
