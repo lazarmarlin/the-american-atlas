@@ -487,6 +487,9 @@ const SECTIONS: Section[] = [
         <p>
           <b>Stories.</b> Every so often something happens in Hollow Creek, and it plays out over about two weeks, the same for everyone. Each chapter comes out at 8 AM Eastern with a clipping from the <i>Hollow Creek Courier</i>, and the townsfolk argue about it on Critter (the <b>Hollow Creek</b> tab there has the whole story so far). <b>Clues</b> turn up as you play: some are in the paper, some you get by asking the right person, and some by going out: a catch after dark, or a trail cam put out while the story's on. <b>Asking someone</b> means finding them: each has a kind of place (Luann at a diner, café or bakery, Hal at a hardware store, Pam at a post office, Otis at a pier…), and you go to one near you. They also want something from your bag (sugar for Luann's pies, an old newspaper for Dr. Halvorsen, fish for Hal's bait counter), which they keep. Their page in People says where and what. Nothing like that near you? After two days, word gets around and you can ask from anywhere (still bringing what they want). A notification tells you when each chapter comes out (switch it off in Alerts). Near the end, <b>pick your theory</b> (you can change it until the last chapter). Get it right for a trophy for your station and some cash, and a bonus for finding every clue. Once the last chapter is out, asking around is over, so don't wait too long.
         </p>
+        <p>
+          <b>Places.</b> Town › Places has the spots everybody ends up at: <b>Luann's Diner</b>, <b>Brandt Hardware</b> and <b>the old quarry</b>. See who's a regular, what's being said there today (the latest chapter, when a story's on), and pick up <b>a job a day</b> at each: somebody needs something from your bag, and you bring it to that kind of real place near you (a diner, café or bakery for Luann's; a hardware or outdoors store for Brandt's; anywhere for the quarry) for a few dollars. New jobs every morning.
+        </p>
       </>
     ),
   },
@@ -630,7 +633,7 @@ const SUMMARIES: Record<string, string> = {
   jobs: "Wanted posters and Bureau contracts: catch what's asked for, get paid (and maybe a trophy).",
   shops: "Three shops sell gear from gag-named brands that really differ, plus the brand desk: sponsors, recalls, repairs, reviews.",
   exchange: "A stock market that moves all day, the same for everyone, plus hedge funds (and one that's a scam).",
-  town: "Hollow Creek's twelve townsfolk, and the running stories: chapters, clues to find and a theory to pick.",
+  town: "Hollow Creek's twelve townsfolk, its places and their daily jobs, and the running stories: chapters, clues to find and a theory to pick.",
   critter: "The hunt's social feed: sightings, the market, brand news, Chip's terrible calls, and the funds bragging.",
   sky: "The real weather and the night sky change what's out and how your gear holds up.",
   group: "Hunt with friends for creatures you can't catch alone, and close case files together.",
@@ -641,6 +644,8 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Hollow Creek has places now: the diner, the hardware store and the quarry, with regulars, today's talk and a job a day at each.", chapter: "town" },
+  { text: "When you're hunting, a dashed line on the map points to the nearest tracks, with how far.", chapter: "start" },
   { text: "Hollow Creek: asking someone now means finding them at their kind of place and bringing what they want. And a notification for each new chapter.", chapter: "town" },
   { text: "Can't reach a spot (a fenced dock, across water)? Spot it from up to 500 feet with binoculars.", chapter: "camera" },
   { text: "The hunt map keeps up with you now, with a compass (top left) and a beam showing which way you're facing.", chapter: "start" },
