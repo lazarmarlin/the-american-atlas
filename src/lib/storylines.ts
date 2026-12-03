@@ -54,6 +54,10 @@ export type Story = {
 };
 
 const DAY = 86_400_000;
+/** Asking someone (story.ts): within this many feet of their kind of place. */
+export const ASK_FEET = 150;
+/** After this long from its chapter, word gets around: ask from anywhere (still with what they want). */
+export const ASK_ANYWHERE_MS = 2 * DAY;
 const marketDayOf = (y: number, m: number, d: number) => Math.floor((Date.UTC(y, m - 1, d, 12) - 5 * 3_600_000) / DAY);
 /** When a chapter comes out: 8 AM Eastern (13:00 UTC) on its day. */
 export const chapterAt = (story: Story, ch: Chapter) => (story.start + ch.day) * DAY + 13 * 3_600_000;

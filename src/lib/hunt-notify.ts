@@ -5,7 +5,7 @@
 import { alertOn, huntKindOf, type AlertKind } from "@/lib/alert-prefs";
 import { nativeApp } from "@/lib/native";
 
-export type HuntOpen = { open: "trailcam"; cam: string } | { open: "newspaper"; issue: string } | { open: "radar" } | { open: "hunt" };
+export type HuntOpen = { open: "trailcam"; cam: string } | { open: "newspaper"; issue: string } | { open: "radar" } | { open: "hunt" } | { open: "town" };
 
 const CHANNEL = "cryptid-hunt";
 let channelMade = false;

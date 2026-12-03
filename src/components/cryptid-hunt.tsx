@@ -136,6 +136,8 @@ export function CryptidHunt({
   // Live content (content.ts): posts, stories, ads and pictures added since this build.
   useEffect(() => {
     void import("@/lib/content-sync").then(({ startLiveContent }) => startLiveContent());
+    // Hollow Creek: a notification for each chapter still to come.
+    void import("@/lib/story-alerts").then(({ scheduleStoryAlerts }) => scheduleStoryAlerts()).catch(() => {});
   }, []);
   useEffect(() => {
     let live = true;
@@ -253,6 +255,12 @@ export function CryptidHunt({
     const show = (open: HuntOpen) => {
       if (open.open === "trailcam") setCamsOpen({ id: open.cam });
       else if (open.open === "newspaper") setPapersOpen({ id: open.issue });
+      else if (open.open === "town") {
+        // A new chapter: Basecamp › Town › Story.
+        void import("@/components/hunt-town").then(({ openTown }) => openTown("story"));
+        setBagTab("town");
+        setBagOpen(true);
+      }
     };
     const first = takeHuntOpen();
     if (first) show(first);
@@ -606,6 +614,8 @@ export function CryptidHunt({
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
+  /** Basecamp opened on a tab (a new chapter's notification opens Town). */
+  const [bagTab, setBagTab] = useState<"town" | null>(null);
   const refreshBag = useCallback(() => {
     void import("@/lib/hunt")
       .then(({ huntBag }) => huntBag())
@@ -1260,7 +1270,11 @@ export function CryptidHunt({
           level={level.level}
           onBuildCam={(sup) => void buildCam(sup)}
           onBag={setBag}
-          onClose={() => setBagOpen(false)}
+          startTab={bagTab ?? undefined}
+          onClose={() => {
+            setBagOpen(false);
+            setBagTab(null);
+          }}
         />
       ) : null}
       {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onManual={() => setManualOpen(true)} onClose={() => setGuide(false)} /> : null}
@@ -1514,6 +1528,7 @@ function BagSheet({
   onBuildCam,
   onBag,
   onClose,
+  startTab,
 }: {
   bag: HuntBag | null;
   spotName: string | null;
@@ -1529,9 +1544,11 @@ function BagSheet({
   /** After selling on the Exchange: the bag as it is now. */
   onBag: (bag: HuntBag) => void;
   onClose: () => void;
+  /** Open on this tab (a tapped notification: a new chapter opens Town). */
+  startTab?: "bag" | "craft" | "money" | "station" | "town";
 }) {
   useBackClose(onClose);
-  const [tab, setTab] = useState<"bag" | "craft" | "money" | "station" | "town">("bag");
+  const [tab, setTab] = useState<"bag" | "craft" | "money" | "station" | "town">(startTab ?? "bag");
   const cams = useTrailCams();
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);
@@ -1578,7 +1595,7 @@ function BagSheet({
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {!bag && tab !== "money" && tab !== "station" && tab !== "town" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
         {tab === "town" ? (
-          <TownTab />
+          <TownTab bag={bag} nearest={nearest} onBag={onBag} />
         ) : tab === "station" ? (
           <StationTab onBag={onBag} />
         ) : tab === "money" ? (

@@ -27,6 +27,8 @@ async function check() {
     }
     const bundle = fromWire(res);
     applyLive(bundle);
+    // A live story's chapters get their notifications too.
+    void import("@/lib/story-alerts").then(({ scheduleStoryAlerts }) => scheduleStoryAlerts()).catch(() => {});
     useLiveContent.setState({ v: bundle.v, checked: Date.now() });
     await store.put("bundle", bundle).catch(() => {});
   } catch {

@@ -5,6 +5,7 @@
  *
  * Portraits are glyphs named cast-<id> (art/glyphs); until one's drawn, their emoji stands in.
  */
+import type { SupplyKind } from "@/lib/hunt-supplies";
 
 export type CastId = "luann" | "dale" | "bev" | "halvorsen" | "pam" | "terry" | "nancy" | "otis" | "hal" | "sue" | "pete" | "bernard";
 
@@ -26,6 +27,11 @@ export type Person = {
   ties: { who: CastId; how: string }[];
   /** Something they'd say. */
   quote: string;
+  /**
+   * Asking them about a story (storylines.ts): where to find them (a kind of real place near you,
+   * one of the hunt's supply places) and what they want for it (an item from your bag, used up).
+   */
+  ask: { at: SupplyKind[]; atWords: string; wants: string; wantsWords: string; line: string };
 };
 
 export const TOWN = "Hollow Creek";
@@ -46,6 +52,7 @@ export const CAST: Person[] = [
       { who: "bernard", how: "He keeps trying to get her to \"invest the diner.\" She keeps refilling his cup slower." },
     ],
     quote: "Tell me what you saw and I'll tell you if it's on the menu.",
+    ask: { at: ["meat", "flour", "sugar"], atWords: "a diner, café or bakery", wants: "ing:sugar", wantsWords: "a bag of sugar", line: "Her regulars are in every diner in the county. Bring sugar: she's baking for the whole town." },
   },
   {
     id: "dale",
@@ -62,6 +69,7 @@ export const CAST: Person[] = [
       { who: "halvorsen", how: "The Bureau's report on Route 9 has his name in it eleven times." },
     ],
     quote: "That was ONE time.",
+    ask: { at: ["meat"], atWords: "a restaurant", wants: "ing:meat", wantsWords: "some meat", line: "He's at the end of a counter somewhere, hungry. He talks better fed." },
   },
   {
     id: "bev",
@@ -78,6 +86,7 @@ export const CAST: Person[] = [
       { who: "sue", how: "They agree it was usually an elk. They disagree loudly about the rest." },
     ],
     quote: "Most of the time it's an elk. I'll tell you when it isn't.",
+    ask: { at: ["night-vision", "binoculars"], atWords: "a ranger station, visitor center or lookout", wants: "ing:produce", wantsWords: "some fresh produce", line: "She still checks in with the rangers. Bring something for the trail." },
   },
   {
     id: "halvorsen",
@@ -94,6 +103,7 @@ export const CAST: Person[] = [
       { who: "pete", how: "Pete brings her plaster casts weekly. She has a whole shelf labelled \"Pete (cracked).\"" },
     ],
     quote: "I'll need it in writing, in triplicate, and in focus.",
+    ask: { at: ["newspaper"], atWords: "a post office or newsstand", wants: "gear:newspaper", wantsWords: "an old newspaper", line: "The Bureau's office is over a post office. Bring an old newspaper for the archive." },
   },
   {
     id: "pam",
@@ -109,6 +119,7 @@ export const CAST: Person[] = [
       { who: "bernard", how: "He's filed nine permits this year. She has denied seven of them, beautifully." },
     ],
     quote: "I just process the permits. Why is there a permit for this.",
+    ask: { at: ["newspaper"], atWords: "a post office or newsstand", wants: "ing:flour", wantsWords: "a bag of flour", line: "County business goes through the post office. She bakes for Friday lunch; flour helps." },
   },
   {
     id: "terry",
@@ -125,6 +136,7 @@ export const CAST: Person[] = [
       { who: "nancy", how: "They compare night notes: her truck stop, his cams." },
     ],
     quote: "Forty thousand deer. One that isn't.",
+    ask: { at: ["trail-cam"], atWords: "an outdoor, hunting or farm store", wants: "ing:meat", wantsWords: "some meat (jerky for the stakeout)", line: "He's buying batteries, always. Bring jerky for the long nights." },
   },
   {
     id: "nancy",
@@ -140,6 +152,7 @@ export const CAST: Person[] = [
       { who: "terry", how: "Night-shift friends. She tells him where to point the cams." },
     ],
     quote: "Nothing good comes in after 2. Something interesting does.",
+    ask: { at: ["meat", "sugar"], atWords: "a restaurant or café", wants: "ing:sugar", wantsWords: "a bag of sugar", line: "Her night-shift friends are in every coffee shop. Sugar for the coffee." },
   },
   {
     id: "otis",
@@ -155,6 +168,7 @@ export const CAST: Person[] = [
       { who: "bev", how: "She's the only one who's read his notes. She took him seriously." },
     ],
     quote: "You don't believe me, that's fine. The river does.",
+    ask: { at: ["fish"], atWords: "a pier or seafood place", wants: "ing:produce", wantsWords: "some fresh produce", line: "He's down by the water. He'll trade a story for something from the market." },
   },
   {
     id: "hal",
@@ -171,6 +185,7 @@ export const CAST: Person[] = [
       { who: "dale", how: "Owed $41 since 2019." },
     ],
     quote: "Tell me what's selling and I'll tell you what's out there.",
+    ask: { at: ["plaster-kit"], atWords: "a hardware or craft store", wants: "ing:fish", wantsWords: "some fish (for the bait counter)", line: "Every hardware store is Hal's kind of place. His bait counter is running low." },
   },
   {
     id: "sue",
@@ -187,6 +202,7 @@ export const CAST: Person[] = [
       { who: "bev", how: "Allies on elk. Rivals on everything else." },
     ],
     quote: "It was an owl. Or a bear. Or Dale.",
+    ask: { at: ["binoculars"], atWords: "a lookout, bird blind or visitor center", wants: "ing:produce", wantsWords: "some fresh produce (for the birds)", line: "She's birdwatching, of course. Bring something for the feeders." },
   },
   {
     id: "pete",
@@ -203,6 +219,7 @@ export const CAST: Person[] = [
       { who: "sue", how: "His old teacher and his harshest critic. He wants her approval more than anything." },
     ],
     quote: "It's a perfect print. Give me twenty minutes and a bucket.",
+    ask: { at: ["plaster-kit"], atWords: "a hardware or craft store", wants: "gear:plaster-kit", wantsWords: "a plaster cast kit", line: "He's stocking up on plaster. Bring him a kit and he'll talk all day." },
   },
   {
     id: "bernard",
@@ -219,6 +236,7 @@ export const CAST: Person[] = [
       { who: "halvorsen", how: "Offered to \"donate\" the Bureau a drone. She declined, in writing." },
     ],
     quote: "Steady returns. Every single day. Don't ask how.",
+    ask: { at: ["sugar"], atWords: "a café", wants: "ing:sugar", wantsWords: "a bag of sugar", line: "He holds meetings in cafés. A gift (sugar) opens the conversation." },
   },
 ];
 
