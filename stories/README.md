@@ -144,6 +144,10 @@ For the first story: `decor-quarry-drone.png`: *a small four-armed drone with pr
 dark craft feathers duct-taped underneath, an LED light on each arm, and a little pine-tree sticker on
 its side; one touch of muted red on the lights.*
 
+For the second story: `decor-pinecone-ornament.png`: *a large pinecone hanging from a twist of dry
+grass tied in a careful knot, a few strands of silver tinsel wound through its scales and one small
+glass bead caught in it; one touch of muted blue on the bead (like Luann's bluebird).*
+
 **A townsperson's portrait** (`cast-<id>.png`):
 
 > An old naturalist engraving, a head-and-shoulders portrait of [the person, described], looking

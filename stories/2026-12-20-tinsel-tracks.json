@@ -1,0 +1,205 @@
+{
+  "id": "tinsel-tracks",
+  "title": "The Tinsel Tracks",
+  "blurb": "Someone is taking the ornaments off the town tree at night and leaving pinecones in their place. The tracks in the snow are very, very big.",
+  "start": "2026-12-20",
+  "theories": [
+    {
+      "id": "bigfoot",
+      "label": "A real Bigfoot",
+      "line": "Prints too deep for a man, hair Dr. Halvorsen can't place, and gifts left in return. Something on the ridge is celebrating too."
+    },
+    {
+      "id": "dale",
+      "label": "Dale, in big boots",
+      "line": "Dale bought the biggest boots Hal sells on the 19th. He's done this before, and he wants back on Critter's good side."
+    },
+    {
+      "id": "raccoons",
+      "label": "Raccoons, obviously",
+      "line": "Shiny things vanish at night and the bins are tipped over. Sue's been saying it since day one."
+    },
+    {
+      "id": "bernard",
+      "label": "Bernard's ornament scheme",
+      "line": "Ponzi Pines just launched Ornament Futures. A shortage of ornaments would be very good for business."
+    }
+  ],
+  "answer": "bigfoot",
+  "trophy": { "id": "pinecone-ornament", "name": "Pinecone in tinsel", "emoji": "🎄", "slot": "desk" },
+  "reward": 25,
+  "allClues": 15,
+  "ending": {
+    "right": "You called it: a young Bigfoot, swapping pinecones for tinsel. One of its pinecones is on its way to your station, tinsel and all.",
+    "wrong": "Not this time: it was a real Bigfoot all along, trading pinecones for ornaments. Bev knew. Better luck with the next one."
+  },
+  "chapters": [
+    {
+      "day": 0,
+      "title": "The tree's been picked",
+      "headline": "TOWN TREE LOSES ORNAMENTS, GAINS PINECONES",
+      "clipping": "Residents arriving for the Saturday cocoa social found the town Christmas tree outside the post office missing eleven ornaments and most of its tinsel. In their place, hung neatly on the branches, were pinecones. Large footprints in the fresh snow led from the tree toward the ridge before disappearing into the pines. The sheriff's office called it \"a decorations matter.\" Luann's Diner has already added a Pinecone Pie to the board.",
+      "posts": [
+        { "who": "luann", "min": 4, "text": "Pinecone Pie is ON. It's pecan, don't worry. First slice goes to whoever brings back the glass bluebird, that was my mother's." },
+        { "who": "sue", "min": 18, "text": "Shiny objects. Gone at night. Raccoons. I will be accepting apologies at the library through Friday." },
+        { "who": "dale", "min": 35, "text": "It wasn't me. Before anyone asks. I was home watching the Yule Log channel ALL night." },
+        { "who": "pete", "min": 70, "text": "Prints by the tree are 17 inches. Snow's too powdery to cast. Going back at dawn with the good plaster." }
+      ],
+      "clues": [
+        {
+          "id": "neat-hanging",
+          "title": "Hung with care",
+          "text": "Each pinecone was hung by a twist of dry grass, tied around the stem in the same careful little knot. Whoever did it took their time, and didn't knock off a single needle.",
+          "how": { "by": "free" }
+        },
+        {
+          "id": "big-boots",
+          "title": "Hal's biggest boots",
+          "text": "\"Dale bought a pair of size-16 snow boots on the 19th, sure. Paid cash, which is new. But those boots leave a waffle tread, plain as day. Pete's photos show toes.\"",
+          "how": { "by": "ask", "who": "hal" }
+        }
+      ]
+    },
+    {
+      "day": 2,
+      "title": "The prints get deeper",
+      "headline": "TRACKER: PRINTS \"TOO DEEP FOR A MAN\"",
+      "clipping": "Local tracker Pete Kowalski cast a print behind the post office on Monday and pronounced it \"the best one yet, and it only cracked a little.\" Kowalski says the print sank nearly three inches into packed snow where his own boot sank less than one. Meanwhile, a second round of ornaments has vanished from the porch of Brandt Hardware, replaced, again, with pinecones.",
+      "posts": [
+        { "who": "pete", "min": 6, "text": "THREE INCHES DEEP in packed snow. I'm 190 pounds and I made a dent you'd lose a dime in. Bringing it to the Doc on Monday." },
+        { "who": "hal", "min": 25, "text": "Somebody took the light-up wrench off my porch and left four pinecones. Fair trade? Honestly, kind of." },
+        { "who": "bernard", "min": 48, "text": "Ornaments are scarce. Ornaments are VALUABLE. Ponzi Pines Ornament Futures, now open to all. Pine-green, like the money." },
+        { "who": "chip", "min": 80, "text": "ORNAMENT SHORTAGE, folks! Buy tinsel! Buy tinsel stocks! Is there a tinsel stock? Find it and BUY it!" }
+      ],
+      "clues": [
+        {
+          "id": "deep-print",
+          "title": "Weight of the thing",
+          "text": "\"I stood next to it and jumped. Jumped! Barely matched it. Whatever made this weighs four, five hundred pounds and walks on bare feet. In December.\"",
+          "how": { "by": "ask", "who": "pete" }
+        },
+        {
+          "id": "after-dark-ridge",
+          "title": "Something glints",
+          "text": "Out after dark yourself, you see a glint high on the ridge: something shiny catching the moon, then another beside it, as if someone's hung tinsel in the trees up there.",
+          "how": { "by": "night" }
+        }
+      ]
+    },
+    {
+      "day": 4,
+      "title": "Raccoon theory, examined",
+      "headline": "SKEPTIC'S RACCOON THEORY GAINS, LOSES GROUND",
+      "clipping": "Retired biology teacher Sue Marsh presented her raccoon theory at Tuesday's library hour with diagrams. Her case was strengthened by tipped-over bins on Mill Street and weakened when audience members pointed out that raccoons rarely hang pinecones. \"They are clever animals,\" Marsh replied. The Bureau's Dr. Halvorsen confirmed she has received \"a hair sample, a cast, and a pie,\" and is reviewing two of them.",
+      "posts": [
+        { "who": "sue", "min": 8, "text": "Raccoons have hands. Hands can tie knots. I said what I said." },
+        { "who": "halvorsen", "min": 30, "text": "The Bureau has received a hair sample. The Bureau has also received a pie. The Bureau will be eating one of them." },
+        { "who": "nancy", "min": 55, "text": "3:10 AM, something big crossed Route 9 by the pumps. Didn't hurry. Carrying something that jingled. Wrote it on a receipt." }
+      ],
+      "clues": [
+        {
+          "id": "bins",
+          "title": "The Mill Street bins",
+          "text": "\"Yes, the Mill Street bins were raccoons. I watched them myself, three of them, very proud. But not one of them went near the tree. They went for the pizza boxes. Fine. FINE.\"",
+          "how": { "by": "ask", "who": "sue" }
+        },
+        {
+          "id": "receipt",
+          "title": "Nancy's receipt",
+          "text": "On the back of a gas receipt: \"3:10, big, upright, walked like it had somewhere to be. Jingling. Went up the old logging road toward Bev's side of the ridge. Not Dale, Dale runs.\"",
+          "how": { "by": "ask", "who": "nancy" }
+        }
+      ]
+    },
+    {
+      "day": 6,
+      "title": "The hair comes back",
+      "headline": "BUREAU HAIR RESULT: \"NOT BEAR, NOT DOG, NOT DALE\"",
+      "clipping": "Dr. Eleanor Halvorsen released a brief statement Christmas Eve: the hair sample recovered from the town tree is \"not bear, not dog, not deer, and not synthetic.\" When asked whether it might belong to a local resident with a history, she said the Bureau \"compared it against the obvious candidate\" and it did not match. Ponzi Pines Ornament Futures rose 40% on the news, for reasons no one could explain.",
+      "posts": [
+        { "who": "halvorsen", "min": 5, "text": "The sample is not bear. Not dog. Not deer. Not synthetic. We also checked it against a certain flannel shirt. Not that either." },
+        { "who": "dale", "min": 12, "text": "THANK YOU, Dr. Halvorsen. Vindicated. On Christmas Eve! Merry Christmas to everyone except the people who doubted me." },
+        { "who": "bernard", "min": 40, "text": "Ornament Futures UP 40%. I don't know why either. Nobody does. That's the beauty of it." },
+        { "who": "otis", "min": 90, "text": "My grandmother left a ribbon on the fence every Christmas Eve for the folk on the ridge. Some years she got a pinecone back." }
+      ],
+      "clues": [
+        {
+          "id": "hair",
+          "title": "The hair sample",
+          "text": "\"Coarse, dark, with a reddish tip. Unlike anything in our reference set, except for one sample in the Bureau's files, collected on this ridge in 1994 by a park ranger who declined to say where she found it.\"",
+          "how": { "by": "ask", "who": "halvorsen" }
+        },
+        {
+          "id": "ribbons",
+          "title": "Otis remembers",
+          "text": "\"They like the shiny things in winter. Always have. My grandmother said if you leave them something, they leave you something back. Fair folk, she called them. Mind you, she also put salt on grapefruit.\"",
+          "how": { "by": "ask", "who": "otis" }
+        }
+      ]
+    },
+    {
+      "day": 8,
+      "title": "A Christmas morning surprise",
+      "headline": "CHRISTMAS MORNING: GLASS BLUEBIRD RETURNED TO DINER",
+      "clipping": "Luann Pruitt opened her diner Christmas morning to find her late mother's glass bluebird ornament sitting on the step, unbroken, nested in a ring of pine needles. No footprints led to the door; the snow had fallen fresh overnight. \"I cried into the coffee,\" Pruitt said. \"Don't print that.\" The Pinecone Pie is now free on Christmas Day for anyone who promises to stop asking about Dale.",
+      "posts": [
+        { "who": "luann", "min": 3, "text": "My mother's bluebird came home. Somebody, or something, has manners. Pie's free today. Don't ask me about Dale." },
+        { "who": "terry", "min": 26, "text": "Cam 6 on the ridge caught something at 2:14 AM Christmas Eve. 31 frames. 30 are snow. One isn't. Still zooming." },
+        { "who": "bev", "min": 60, "text": "Merry Christmas, everybody. Leave the ridge alone for a few days. It's cold up there and nobody needs company." }
+      ],
+      "clues": [
+        {
+          "id": "nest",
+          "title": "The bluebird's nest",
+          "text": "\"It was sitting in a ring of white pine needles. White pine. There's no white pine in town, honey. The nearest stand is way up past the old fire tower on the ridge.\"",
+          "how": { "by": "ask", "who": "luann" }
+        },
+        {
+          "id": "cam-frame",
+          "title": "Frame 22",
+          "text": "Your own trail cam picks up a single frame at the treeline: a tall dark shape, bent over, gently setting down something that glints in the flash. In the next frame, it's gone.",
+          "how": { "by": "cam" }
+        }
+      ]
+    },
+    {
+      "day": 10,
+      "title": "Bev won't talk",
+      "headline": "RETIRED RANGER: \"MOST OF THE TIME IT'S AN ELK\"",
+      "clipping": "With the town divided into Bigfoot, Dale, raccoon and Ponzi camps, the Courier asked retired ranger Bev Calloway, 31 years on the ridge, for her view. \"Most of the time it's an elk,\" she said, then went quiet. Asked about 1994, she said she had pies to deliver. County clerk Pam Whitlock confirmed that a permit for \"one large holiday display, ridge, unspecified\" was filed and withdrawn the same day. Readers may now send the Courier their theories.",
+      "theories": true,
+      "posts": [
+        { "who": "bev", "min": 10, "text": "I said most of the time. Leave the fire tower road alone. That's all." },
+        { "who": "pam", "min": 34, "text": "A permit was filed and withdrawn. I can't say by whom. I can say they used green ink, and that only one person in town owns green ink." },
+        { "who": "sue", "min": 50, "text": "Still raccoons. Smart raccoons. I've updated the diagrams." },
+        { "who": "chip", "min": 85, "text": "BIGFOOT STOCKS are UP! Is that a thing? It should be! Somebody list it! BOOYAH!" }
+      ],
+      "clues": [
+        {
+          "id": "green-ink",
+          "title": "The withdrawn permit",
+          "text": "\"Mr. Pines filed for a 'holiday display' on the ridge, then withdrew it an hour later. He wrote on the form, in green ink, 'Never mind, somebody already beat me to it.'\"",
+          "how": { "by": "ask", "who": "pam" }
+        },
+        {
+          "id": "nineteen-ninety-four",
+          "title": "Bev, finally",
+          "text": "\"Winter of '94, I found my missing flashlight up by the fire tower, hung in a white pine with a ribbon. A pinecone left in my truck. I never told anyone because nobody needed to go up there and bother it. Still don't.\"",
+          "how": { "by": "ask", "who": "bev" }
+        }
+      ]
+    },
+    {
+      "day": 14,
+      "title": "The ridge, decorated",
+      "headline": "MYSTERY SOLVED: SOMETHING ON THE RIDGE HAD A MERRY CHRISTMAS",
+      "clipping": "Led by Bev Calloway, a small party climbed to the old fire tower on New Year's Eve and found a stand of white pines hung with all forty missing ornaments, the light-up wrench and three hundred feet of tinsel. Beneath it, a ring of pinecones and a bed of moss. Dr. Halvorsen confirmed fresh hair matching the town tree sample and declared it \"the Bureau's finest Christmas.\" No one saw the decorator. Everyone agreed to leave the tree up.",
+      "posts": [
+        { "who": "halvorsen", "min": 5, "text": "The Bureau confirms: a large, unidentified primate has a better-decorated tree than the Bureau. We will not be disturbing it." },
+        { "who": "dale", "min": 20, "text": "I TOLD YOU. Not me. Real. Real real. Hal, I'll pay you the $41 now, out of sheer joy." },
+        { "who": "bernard", "min": 60, "text": "Ornament Futures closed down 100%. Lesson learned. Introducing: Pinecone Futures." },
+        { "who": "terry", "min": 2880, "text": "Took the cams off the ridge like Bev asked. Kept one on the quarry road, though. Something's been chewing the lights out there." }
+      ]
+    }
+  ]
+}
