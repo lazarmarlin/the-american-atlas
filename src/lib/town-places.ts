@@ -58,6 +58,7 @@ export const TOWN_PLACES: TownPlace[] = [
     rumors: [
       { who: "luann", text: "Somebody ordered six plain pancakes to go at 4 AM and paid in quarters. Wouldn't say who for." },
       { who: "dale", text: "I'm not saying what I saw on the ridge road. I'm saying I'll be at the end stool if anybody wants to hear it." },
+      { who: "bernard", text: "Pines Brokerage: zero commission, friend! Unlike certain kettle-based competitors upstairs from a hardware store." },
       { who: "bernard", text: "Ponzi Pines is opening a fund for diner regulars only. Very exclusive. Minimum investment: one slice of pie." },
       { who: "otis", text: "Fog's coming off the river early this year. Last time it did that was 1961. Pass the creamer." },
       { who: "sue", text: "Reading the new Critter posts aloud. Somebody's \"Bigfoot\" is a stump with a hat on. Again." },
@@ -85,6 +86,7 @@ export const TOWN_PLACES: TownPlace[] = [
       { who: "pete", where: "Aisle 7, reading plaster bags" },
       { who: "terry", where: "By the batteries, again" },
       { who: "dale", where: "Near the door, avoiding the tab book" },
+      { who: "vance", where: "Coming down from his office upstairs, complaining about the bell" },
     ],
     rumors: [
       { who: "hal", text: "Sold out of 9-volt batteries for the third week running. Terry swears it's not all him." },
@@ -92,6 +94,7 @@ export const TOWN_PLACES: TownPlace[] = [
       { who: "terry", text: "One of my cams up past the fire tower keeps getting turned to face the tree. Nobody's going up there but me. I think." },
       { who: "hal", text: "Somebody bought every flashlight in the store and paid in crisp new bills. Pine-green wallet. I'm just saying." },
       { who: "dale", text: "I'll pay the $41 Friday. Which Friday is between me and Hal." },
+      { who: "vance", text: "Bernard's \"zero commission\" desk filled a kid at a dollar worse than the market. Zero commission. Write that down." },
       { who: "hal", text: "Bev came in for rope and bird seed. A lot of bird seed. Said it was for birds. Okay, Bev." },
     ],
     jobs: [

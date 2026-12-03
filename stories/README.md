@@ -65,7 +65,8 @@ them.
 > - `hal`: Hal Brandt, owns Brandt Hardware. Knows what the town's buying (plaster, batteries, flashlights). Dale still owes him $41.
 > - `sue`: Sue Marsh, retired biology teacher, the town skeptic. "It was an owl. Or a bear. Or Dale."
 > - `pete`: Plaster Pete Kowalski. Casts every print. Most crack. Brings the best ones to Dr. Halvorsen on Mondays.
-> - `bernard`: Bernard Pines, runs Ponzi Pines Capital, a hedge fund that goes up every day (don't ask how). Pine-green blazer, always has an opportunity.
+> - `bernard`: Bernard Pines, runs Ponzi Pines Capital, a hedge fund that goes up every day (don't ask how), and Pines Brokerage ("zero commission!"). Pine-green blazer, always has an opportunity.
+> - `vance`: Vance Kettle, ex-Chicago short seller, runs Kettle & Co. upstairs from Brandt Hardware. Dry, sarcastic, drinks tea. Thinks Ponzi Pines is a fraud. He and Bernard can't stand each other.
 > - `chip` (posts only): Chip Hollister, loud host of the TV show *Bucks Wild!*, always wrong about stocks.
 >
 > **Stories so far** (don't repeat these answers): [list each story's title and what the answer was,
@@ -156,7 +157,7 @@ glass bead caught in it; one touch of muted blue on the bead (like Luann's blueb
 > a circle-friendly composition (the head in the middle, shoulders cut off by the bottom third), plenty
 > of empty paper around it, nothing touching the edges. No border, no frame, no text.
 
-The twelve:
+The thirteen:
 
 - `cast-luann`: a woman in her fifties, diner owner, hair pinned up with a pencil through it, apron, a coffee pot in hand; warm, knowing half-smile. Color: the red of a checked apron.
 - `cast-dale`: a scruffy bearded man in his forties in a flannel shirt and a trucker cap, holding a blurry photo; indignant. Color: the faded red flannel.
@@ -169,4 +170,5 @@ The twelve:
 - `cast-hal`: a broad, cheerful man in his fifties in a hardware store apron with a tape measure, a pencil behind his ear; amused. Color: the orange of the apron.
 - `cast-sue`: a sharp woman in her sixties with short gray hair and half-moon glasses, a field guide to owls under her arm; arms crossed, smug. Color: the guide's green cover.
 - `cast-pete`: a lanky man in his thirties, kneeling posture, holding up a cracked plaster cast of a footprint, plaster on his hands; hopeful. Color: none on him, a touch of blue on the bucket handle.
+- `cast-vance`: a lean, sharp-featured man in his sixties with close-cropped gray hair and reading glasses pushed up on his forehead, shirtsleeves rolled up, holding a steaming tea mug, a stock ticker tape curling over his shoulder; one eyebrow up, unimpressed. Color: a touch of muted copper on the kettle-shaped mug.
 - `cast-bernard`: a smooth man in his fifties with slicked hair and a big smile in a pine-green blazer with a pine-tree lapel pin, holding out a business card. Color: the pine-green blazer.
