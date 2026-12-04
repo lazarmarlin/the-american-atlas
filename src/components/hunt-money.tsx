@@ -252,7 +252,8 @@ function WalletPanel() {
 }
 
 function Why({ price }: { price: Price }) {
-  return <span className="block text-[11px] text-white/55">{price.parts.join(" · ")}</span>;
+  // Wraps: the Bureau's reasons can be a long line.
+  return <span className="block text-[11px] break-words text-white/55">{price.parts.join(" · ")}</span>;
 }
 
 /** Selling a catch's photo, from the photo viewer. */
@@ -297,22 +298,22 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
   if (!offers) return <p className="mt-3 text-xs text-white/60">Asking the buyers…</p>;
   if (offers.notForSale) return <p className="mt-3 text-xs text-white/70">{offers.notForSale}</p>;
   return (
-    <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
+    <div className="mx-auto mt-3 grid w-full max-w-sm min-w-0 grid-cols-1 gap-2 text-left">
       <p className="text-center text-xs text-white/60">You sell the photo. The creature stays in your guide.</p>
       {offers.bounties.map((b) => (
-        <button key={b.id} type="button" disabled={busy} onClick={() => void sell("bounty", b.id)} className="rounded-xl border-2 border-dashed border-[#e7c96a] bg-[#e7c96a]/10 px-4 py-2.5 disabled:opacity-60">
+        <button key={b.id} type="button" disabled={busy} onClick={() => void sell("bounty", b.id)} className="min-w-0 rounded-xl border-2 border-dashed border-[#e7c96a] bg-[#e7c96a]/10 px-4 py-2.5 disabled:opacity-60">
           <span className="flex items-center justify-between gap-2 text-sm font-semibold">
-            <span className="truncate">WANTED · {b.title}</span>
-            <span>{money(b.reward)}</span>
+            <span className="min-w-0 truncate">WANTED · {b.title}</span>
+            <span className="shrink-0">{money(b.reward)}</span>
           </span>
           <span className="block text-[11px] text-white/55">{b.from === "paper" ? `${paper || "Your local paper"}'s poster` : "The Bureau's poster"} · pays once</span>
         </button>
       ))}
       {offers.paper ? (
-        <button type="button" disabled={busy} onClick={() => void sell("paper")} className="rounded-xl bg-white px-4 py-2.5 text-black disabled:opacity-60">
+        <button type="button" disabled={busy} onClick={() => void sell("paper")} className="min-w-0 rounded-xl bg-white px-4 py-2.5 text-black disabled:opacity-60">
           <span className="flex items-center justify-between gap-2 text-sm font-semibold">
-            <span className="truncate">{paper || "Your local paper"} · front page</span>
-            <span>{money(offers.paper.amount)}</span>
+            <span className="min-w-0 truncate">{paper || "Your local paper"} · front page</span>
+            <span className="shrink-0">{money(offers.paper.amount)}</span>
           </span>
           <span className="block text-[11px] text-black/55">One photo a day, clear ones only</span>
         </button>
@@ -320,10 +321,10 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
         <p className="text-center text-[11px] text-white/55">{offers.paperNote}</p>
       ) : null}
       {offers.bureau ? (
-        <button type="button" disabled={busy} onClick={() => void sell("bureau")} className="rounded-xl border border-white/40 px-4 py-2.5 disabled:opacity-60">
+        <button type="button" disabled={busy} onClick={() => void sell("bureau")} className="min-w-0 rounded-xl border border-white/40 px-4 py-2.5 disabled:opacity-60">
           <span className="flex items-center justify-between gap-2 text-sm font-semibold">
             <span>The Bureau</span>
-            <span>{money(offers.bureau.amount)}</span>
+            <span className="shrink-0">{money(offers.bureau.amount)}</span>
           </span>
           <Why price={offers.bureau} />
         </button>
