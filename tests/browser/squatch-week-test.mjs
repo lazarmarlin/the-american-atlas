@@ -50,6 +50,21 @@ const pets = await call(S, "sqBoard", { section: "pets" });
 check("and this week's pet", pets.ok?.posts?.some((p) => /Waffles/.test(p.title)), pets.ok?.posts?.map((p) => p.title));
 const rec = await call(S, "sqBoard", { section: "recipes" });
 check("and this week's recipes", ["Porch Light", "Sad Desk", "Maybe Meatballs"].every((f) => rec.ok?.posts?.some((p) => p.title.includes(f))), rec.ok?.posts?.map((p) => p.title));
+// On the screen: the lamp's listing shows Grok's picture, small in the list and big in the post.
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
+{ const g = page.getByRole("dialog", { name: /Delivery System/ }); if (await g.count()) await g.getByRole("button").last().click(); }
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(600);
+await page.getByRole("tab", { name: "Town" }).click(); await page.waitForTimeout(400);
+await page.getByRole("tab", { name: /Squatchslist/ }).click(); await page.waitForTimeout(1500);
+await page.getByRole("button", { name: /^furniture/ }).click(); await page.waitForTimeout(2500);
+const row = page.getByRole("list", { name: "furniture & decor listings" }).getByRole("button", { name: /Moose antler/ });
+check("the list shows the lamp's picture", (await row.locator("img").count()) === 1, await row.innerHTML().catch(() => "no row"));
+await row.click(); await page.waitForTimeout(1500);
+await page.screenshot({ path: "tests/browser/.run/sc/squatch-week-post.png" });
+const big = page.getByLabel(/A picture of the/);
+check("the post shows it big", (await big.locator("img").count()) === 1 && /hunt-glyphs|blob:|http/.test((await big.locator("img").getAttribute("src")) ?? ""));
 // Buy the lamp: into the room.
 await call("/src/lib/bounty.ts", "devCash", { cash: 500 });
 const b = await call(S, "sqBuy", { id: lamp.id });
