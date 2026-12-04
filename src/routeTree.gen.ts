@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiNotifyRouteImport } from './routes/api/notify'
 import { Route as ApiPushStatusRouteImport } from './routes/api/push-status'
+import { Route as ApiSquatchWeeklyRouteImport } from './routes/api/squatch-weekly'
 import { Route as ApiTrackRouteImport } from './routes/api/track'
 import { Route as AuthNativeRouteImport } from './routes/auth/native'
 import { Route as AuthNativeExchangeRouteImport } from './routes/auth/native-exchange'
@@ -36,6 +37,11 @@ const ApiNotifyRoute = ApiNotifyRouteImport.update({
 const ApiPushStatusRoute = ApiPushStatusRouteImport.update({
   id: '/api/push-status',
   path: '/api/push-status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSquatchWeeklyRoute = ApiSquatchWeeklyRouteImport.update({
+  id: '/api/squatch-weekly',
+  path: '/api/squatch-weekly',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTrackRoute = ApiTrackRouteImport.update({
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
   '/api/push-status': typeof ApiPushStatusRoute
+  '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
   '/api/push-status': typeof ApiPushStatusRoute
+  '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
   '/api/push-status': typeof ApiPushStatusRoute
+  '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/notify'
     | '/api/push-status'
+    | '/api/squatch-weekly'
     | '/api/track'
     | '/auth/native'
     | '/auth/native-exchange'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/notify'
     | '/api/push-status'
+    | '/api/squatch-weekly'
     | '/api/track'
     | '/auth/native'
     | '/auth/native-exchange'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/notify'
     | '/api/push-status'
+    | '/api/squatch-weekly'
     | '/api/track'
     | '/auth/native'
     | '/auth/native-exchange'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ApiNotifyRoute: typeof ApiNotifyRoute
   ApiPushStatusRoute: typeof ApiPushStatusRoute
+  ApiSquatchWeeklyRoute: typeof ApiSquatchWeeklyRoute
   ApiTrackRoute: typeof ApiTrackRoute
   AuthNativeRoute: typeof AuthNativeRoute
   AuthNativeExchangeRoute: typeof AuthNativeExchangeRoute
@@ -162,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/api/push-status'
       fullPath: '/api/push-status'
       preLoaderRoute: typeof ApiPushStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/squatch-weekly': {
+      id: '/api/squatch-weekly'
+      path: '/api/squatch-weekly'
+      fullPath: '/api/squatch-weekly'
+      preLoaderRoute: typeof ApiSquatchWeeklyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/track': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ApiNotifyRoute: ApiNotifyRoute,
   ApiPushStatusRoute: ApiPushStatusRoute,
+  ApiSquatchWeeklyRoute: ApiSquatchWeeklyRoute,
   ApiTrackRoute: ApiTrackRoute,
   AuthNativeRoute: AuthNativeRoute,
   AuthNativeExchangeRoute: AuthNativeExchangeRoute,

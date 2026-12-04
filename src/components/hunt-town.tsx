@@ -3,6 +3,7 @@
  * your theory) and People (the cast, cast.ts: who they are, their history, their posts).
  */
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { Squatchslist } from "@/components/hunt-squatchslist";
 import { Glyph } from "@/components/glyph";
 import { BottomSheet } from "@/components/sheet";
 import { ScreenTabs, useScreens, goToScreen, type Screen } from "@/components/screen-tabs";
@@ -37,10 +38,11 @@ import { JOB_FEET, TOWN_PLACES, jobOf, rumorOf, type PlaceId, type TownPlace } f
 const PAPER = "#f3ecdc";
 const INK = "#1f1c17";
 
-export type TownView = "story" | "places" | "people";
+export type TownView = "story" | "places" | "list" | "people";
 const TOWN_VIEWS: Screen<TownView>[] = [
   { id: "story", label: "Story", emoji: "📖" },
   { id: "places", label: "Places", emoji: "🏘️" },
+  { id: "list", label: "Squatchslist", emoji: "🦶" },
   { id: "people", label: "People", emoji: "🧑‍🌾" },
 ];
 export const openTown = (view: TownView, sub?: string) => goToScreen("town", view, sub);
@@ -152,7 +154,7 @@ export function TownTab({ bag = null, nearest = null, onBag }: Partial<TownCtx>)
     <Town.Provider value={{ bag, nearest, onBag }}>
       <ScreenTabs label="Town" screens={TOWN_VIEWS} view={view} onPick={pick} onSub={() => {}} />
       <section className="mt-3 grid gap-3">
-        {view === "story" ? <StoryView story={story} now={now} s={s} onPerson={setPerson} /> : view === "places" ? <PlacesView story={story} now={now} onPerson={setPerson} /> : <PeopleView onPerson={setPerson} />}
+        {view === "story" ? <StoryView story={story} now={now} s={s} onPerson={setPerson} /> : view === "places" ? <PlacesView story={story} now={now} onPerson={setPerson} /> : view === "list" ? <Squatchslist /> : <PeopleView onPerson={setPerson} />}
       </section>
       {person ? <PersonSheet id={person} story={story} now={now} s={s} onPerson={setPerson} onClose={() => setPerson(null)} /> : null}
     </Town.Provider>

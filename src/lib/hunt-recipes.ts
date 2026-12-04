@@ -146,3 +146,43 @@ export const RECIPES: Record<string, Recipe> = {
 export const COOK_MS = 20 * 60_000;
 /** The most you can carry of each ingredient and each specialty. */
 export const INGREDIENT_CAP = 9;
+
+/**
+ * Secret recipes: sold only on Squatchslist (squatch-shops.ts), one copy each. Some work, some don't,
+ * and the listing won't tell you which:
+ *  - any: calls whatever could turn up at that spot (habitat, hour, season, state), whatever it eats.
+ *  - rare: the same, but only regional creatures come.
+ *  - sometimes: like "any", half the time. The other half, nothing comes (and the bait's gone).
+ *  - dud: nothing comes, ever (and the bait's gone).
+ * Cook them like any bait (Crafting), once you've learned one ("recipe:<id>" in your bag).
+ */
+export type SecretEffect = "any" | "rare" | "sometimes" | "dud";
+export type SecretRecipe = { id: string; food: string; needs: Partial<Record<Ingredient, number>>; effect: SecretEffect; blurb: string; fail: string };
+export const SECRET_RECIPES: SecretRecipe[] = [
+  { id: "midnight-meatloaf", food: "Marge's Midnight Meatloaf", needs: { meat: 1, flour: 1, produce: 1 }, effect: "any", blurb: "Grandma's. Brought every creature in the county to the back porch in '79.", fail: "" },
+  { id: "hex-pie", food: "Huckleberry Hex Pie", needs: { flour: 1, sugar: 1, produce: 1 }, effect: "rare", blurb: "Family recipe. Only the unusual ones come for it. Don't ask how we know.", fail: "" },
+  { id: "potluck-casserole", food: "Hollow Creek Potluck Casserole", needs: { meat: 1, flour: 1, sugar: 1 }, effect: "any", blurb: "Won the church potluck 11 years running. Something always shows up for seconds.", fail: "" },
+  { id: "gas-station-gumbo", food: "Gas Station Gumbo", needs: { fish: 1, meat: 1, produce: 1 }, effect: "sometimes", blurb: "From the Route 9 Gas-N-Go. Works great. Mostly. Depends on the day.", fail: "Something sniffed the gumbo, thought better of it, and left. It happens with gas station gumbo." },
+  { id: "cant-miss-jerky", food: "Dale's Can't-Miss Trail Jerky", needs: { meat: 2 }, effect: "sometimes", blurb: "Dale swears by it. Dale swears a lot of things.", fail: "Nothing came for the jerky. Dale says you did it wrong." },
+  { id: "kale-chips", food: "Organic Cryptid Kale Chips", needs: { produce: 2 }, effect: "dud", blurb: "Clean eating for the discerning cryptid. Gluten free, guilt free, monster approved!", fail: "You set out the kale chips. Nothing came. Nothing was ever going to come. They're kale chips." },
+  { id: "bigfoot-chili", food: "Bigfoot's Own Chili (as told to me)", needs: { meat: 1, produce: 1 }, effect: "dud", blurb: "He told me himself. At a campfire. He was very tall and I was very tired.", fail: "The chili sat there all night. Whoever told them this recipe, it wasn't Bigfoot." },
+  { id: "plaster-pancakes", food: "Pete's Plaster Pancakes", needs: { flour: 2 }, effect: "dud", blurb: "Pete's breakfast. He says they 'set up nice.' Highly attractive to cryptids, says Pete.", fail: "The pancakes set up nice. Like plaster. Nothing will eat them. Pete's not answering." },
+  { id: "lamp-oil-glaze", food: "Moth-Light Glazed Salmon", needs: { fish: 1, sugar: 1 }, effect: "rare", blurb: "The glaze catches the porch light just right. Some things can't resist it.", fail: "" },
+  { id: "diner-surprise", food: "Luann's Blue Plate Surprise", needs: { meat: 1, produce: 1, sugar: 1 }, effect: "sometimes", blurb: "Off the old menu. The surprise is whether it works.", fail: "Surprise: nothing came. Luann says it was always more of a lunch thing." },
+];
+export const secretById = new Map(SECRET_RECIPES.map((r) => [r.id, r]));
+export const secretByFood = new Map(SECRET_RECIPES.map((r) => [r.food, r]));
+const BASE_SECRETS = SECRET_RECIPES.length;
+/** Secret recipes from live Squatchslist packs (squatch-shops.ts setLiveSquatch), after the built-in ones. */
+export function setLiveRecipes(list: SecretRecipe[]) {
+  for (const r of SECRET_RECIPES.splice(BASE_SECRETS)) {
+    secretById.delete(r.id);
+    secretByFood.delete(r.food);
+  }
+  for (const r of list) {
+    if (secretById.has(r.id) || secretByFood.has(r.food)) continue;
+    SECRET_RECIPES.push(r);
+    secretById.set(r.id, r);
+    secretByFood.set(r.food, r);
+  }
+}

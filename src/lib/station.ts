@@ -35,6 +35,8 @@ export type Decor = {
   chest?: number;
   /** Luxury: only for hunters at this level and up. */
   level?: number;
+  /** Only sold on Squatchslist (squatch-shops.ts), by the folks there: not in the shop. */
+  only?: "squatch";
 };
 export type SetId = "night" | "kitchen";
 export const SETS: Record<SetId, { name: string; bonus: string }> = {
@@ -114,6 +116,17 @@ export const DECOR: Decor[] = [
   { id: "dinette", name: "Chrome dinette", emoji: "🍽️", slot: "floor", price: 0, comfort: 2, how: "station", earn: "airstream" },
   { id: "fire-finder", name: "Fire finder", emoji: "🧭", slot: "floor", price: 0, comfort: 2, how: "station", earn: "lookout" },
   { id: "great-lens", name: "Fresnel lens", emoji: "💡", slot: "floor", price: 0, comfort: 3, how: "station", earn: "lighthouse" },
+  // Only on Squatchslist (squatch-shops.ts), from Estate Sale Ethel and Grandpa's Garage. Price: what they ask, roughly.
+  { id: "grandfather-clock", name: "Haunted grandfather clock", emoji: "🕰️", slot: "floor", price: 140, comfort: 3, only: "squatch" },
+  { id: "fox-in-hat", name: "Taxidermy fox in a hat", emoji: "🦊", slot: "floor", price: 75, comfort: 2, only: "squatch" },
+  { id: "velvet-bigfoot", name: "Velvet painting of Bigfoot", emoji: "🖼️", slot: "wall", price: 60, comfort: 2, only: "squatch" },
+  { id: "lava-lamp", name: "Green lava lamp", emoji: "🧪", slot: "desk", price: 30, comfort: 1, only: "squatch" },
+  { id: "beaded-curtain", name: "Beaded curtain", emoji: "🎐", slot: "wall", price: 25, comfort: 1, only: "squatch" },
+  { id: "tub-planter", name: "Clawfoot tub planter", emoji: "🛁", slot: "floor", price: 120, comfort: 3, only: "squatch" },
+  { id: "spirit-table", name: "Spirit-board coffee table", emoji: "🔮", slot: "floor", price: 90, comfort: 2, only: "squatch" },
+  { id: "open-sign", name: "Neon OPEN sign (always open)", emoji: "🪧", slot: "wall", price: 55, comfort: 2, only: "squatch" },
+  { id: "lumber-recliner", name: "Lumberjack's recliner", emoji: "🛋️", slot: "floor", price: 110, comfort: 3, only: "squatch" },
+  { id: "bowling-trophy", name: "Somebody's bowling trophy", emoji: "🏆", slot: "desk", price: 20, comfort: 1, only: "squatch" },
 ];
 export const decorById = new Map(DECOR.map((d) => [d.id, d]));
 const BASE_DECOR = DECOR.length;
@@ -126,6 +139,18 @@ export function syncStoryDecor() {
     DECOR.push(d);
     decorById.set(d.id, d);
   }
+  // Squatchslist pieces from live packs (squatch-shops.ts setLiveSquatch).
+  for (const d of liveSquatchDecor) {
+    if (decorById.has(d.id)) continue;
+    DECOR.push(d);
+    decorById.set(d.id, d);
+  }
+}
+let liveSquatchDecor: Decor[] = [];
+/** Squatchslist pieces from live packs (squatch-shops.ts): only sold there. */
+export function setSquatchDecor(list: { id: string; name: string; emoji: string; slot: DecorSlot; comfort: number; price: number }[]) {
+  liveSquatchDecor = list.map((d) => ({ ...d, only: "squatch" as const }));
+  syncStoryDecor();
 }
 syncStoryDecor();
 
@@ -393,6 +418,24 @@ export const BREEDS: Partial<Record<Species, Breed[]>> = {
  * German shepherd guards your gear like a raven, a Siamese hears like an owl), or more of their
  * own kind's (a bloodhound's nose). Fed and along, same as any boost.
  */
+/**
+ * Quirks: the pets on Squatchslist (squatch-shops.ts) each come with one, for life. A quirk is a bit
+ * of another kind's knack, on top of its own (a cat that thinks it's a dog has some of a dog's nose).
+ */
+export const QUIRKS: Record<string, { name: string; like: Species; share: number; line: string }> = {
+  "dog-at-heart": { name: "Thinks it's a dog", like: "hound", share: 0.4, line: "Some of a dog's nose: specimen jars turn up more often." },
+  haggler: { name: "Haggler", like: "ferret", share: 0.4, line: "Talks prices up: buyers pay you a little more." },
+  "pack-rat": { name: "Pack rat", like: "raccoon", share: 0.4, line: "Now and then a shot doesn't use film." },
+  lucky: { name: "Lucky", like: "jackalope", share: 0.25, line: "Film and the outfitters cost you a little less." },
+  "kitchen-help": { name: "Kitchen help", like: "goat", share: 0.4, line: "Bait cooks faster." },
+  "knows-the-way": { name: "Knows the way", like: "bat", share: 0.4, line: "You pick up tracks from farther away." },
+  "moon-howler": { name: "Moon howler", like: "owl", share: 0.35, line: "Your night recordings pick up more." },
+  "tall-tales": { name: "Tall tales", like: "parrot", share: 0.35, line: "Honest sales build credibility faster." },
+  "storm-chaser": { name: "Storm chaser", like: "raven", share: 0.4, line: "Your gear breaks less." },
+  "night-vision": { name: "Glow-in-the-dark eyes", like: "cat", share: 0.4, line: "A better chance at a clear photo after dark." },
+};
+export const quirkOf = (id: string | null | undefined) => (id ? (QUIRKS[id] ?? null) : null);
+
 export const BREED_PERK: Record<string, { like: Species; share: number; perk: string }> = {
   bloodhound: { like: "hound", share: 0.5, perk: "The best nose there is: finds specimen jars even more often." },
   beagle: { like: "bat", share: 0.6, perk: "Nose to the ground: picks up tracks from farther away." },
@@ -416,7 +459,7 @@ export const BREED_PERK: Record<string, { like: Species; share: number; perk: st
 
 /** How strong a kind of boost is from the pet along: its own kind's, plus its breed's talent. */
 export function boostOf(
-  pet: { species: string | null; breed?: string | null; strength: number; extra?: Partial<Record<Species, number>>; research?: Partial<Record<Species, number>> } | null | undefined,
+  pet: { species: string | null; breed?: string | null; quirk?: string | null; strength: number; extra?: Partial<Record<Species, number>>; research?: Partial<Record<Species, number>> } | null | undefined,
   kind: Species,
 ): number {
   if (!pet) return 0;
@@ -426,6 +469,9 @@ export function boostOf(
     if (pet.species === kind) s += pet.strength;
     const talent = pet.breed ? BREED_PERK[breedOf(pet.species as Species, pet.breed)?.id ?? ""] : undefined;
     if (talent?.like === kind) s += pet.strength * talent.share;
+    // Its quirk (a Squatchslist pet): a bit of another kind's knack.
+    const quirk = quirkOf(pet.quirk);
+    if (quirk?.like === kind) s += pet.strength * quirk.share;
   }
   // Research (research.ts) doesn't stack with pets: whichever is stronger.
   return Math.max(s, pet.research?.[kind] ?? 0);
@@ -500,6 +546,8 @@ export type Pet = {
   playedAt?: number;
   /** A rare look it was born with (strays and deliveries only): it keeps it for life, even sold on. */
   variant?: string | null;
+  /** Its quirk (Squatchslist pets only, QUIRKS): for life, even sold on. */
+  quirk?: string | null;
 };
 
 // --- Moods and bonding: play with a pet (once every PLAY_MS), feed it and take it hunting and the

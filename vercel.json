@@ -6,5 +6,11 @@
       "**": false,
       "main": true
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/squatch-weekly",
+      "schedule": "0 13 * * 1"
+    }
+  ]
 }

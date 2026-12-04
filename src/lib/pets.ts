@@ -32,7 +32,7 @@ async function ensureWallet(sql: Sql, userId: string) {
   await sql`insert into hunt_wallet (user_id, cash, film) values (${userId}, 0, 36) on conflict (user_id) do nothing`;
 }
 
-type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean; xp: number; listed: boolean; bond?: number; played_at?: unknown; variant?: string | null };
+type PetRow = { id: string; species: string; breed: string | null; name: string; coat: string; accessory: string; fed_at: unknown; active: boolean; xp: number; listed: boolean; bond?: number; played_at?: unknown; variant?: string | null; quirk?: string | null };
 const toPet = (r: PetRow): Pet => ({
   id: r.id,
   species: r.species as Species,
@@ -48,11 +48,12 @@ const toPet = (r: PetRow): Pet => ({
   bond: bondNow(Number(r.bond ?? BOND_START), Math.max(ms(r.fed_at), ms(r.played_at))),
   playedAt: ms(r.played_at),
   variant: r.variant && variantById.has(r.variant) ? r.variant : null,
+  quirk: r.quirk ?? null,
 });
 
 /** Some attention for a pet: settle the bond as of now, then add to it. */
 async function bondUp(sql: Sql, userId: string, id: string, by: number, play = false) {
-  const r = (await sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed, bond, played_at, variant from hunt_pets where id = ${id} and user_id = ${userId}`)[0];
+  const r = (await sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed, bond, played_at, variant, quirk from hunt_pets where id = ${id} and user_id = ${userId}`)[0];
   if (!r) return;
   const next = Math.min(100, (toPet(r).bond ?? BOND_START) + by);
   if (play) await sql`update hunt_pets set bond = ${next}, played_at = now() where id = ${id} and user_id = ${userId}`;
@@ -80,7 +81,7 @@ export type Den = { pets: Pet[]; room: Room; /** Where everything is (the isomet
 async function denFor(sql: Sql, userId: string): Promise<Den> {
   await ensureWallet(sql, userId);
   const [pets, w, bag] = await Promise.all([
-    sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed, bond, played_at, variant from hunt_pets where user_id = ${userId} order by adopted_at`,
+    sql<PetRow>`select id, species, breed, name, coat, accessory, fed_at, active, xp, listed, bond, played_at, variant, quirk from hunt_pets where user_id = ${userId} order by adopted_at`,
     sql<{ room: unknown; cash: number; station: string | null }>`select room, cash, station from hunt_wallet where user_id = ${userId}`,
     sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and (item like 'decor:%' or item like 'petcoat:%' or item like 'petacc:%' or item like 'finish:%' or item like 'station:%') and n > 0`,
   ]);
@@ -121,7 +122,7 @@ async function denFor(sql: Sql, userId: string): Promise<Den> {
 }
 
 /** The pet that came along, and how strong its boost is (0: hungry, or none). For the server's own checks. */
-export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; strength: number; extra: Partial<Record<Species, number>>; research: Partial<Record<Species, number>> }> {
+export async function petBoost(sql: Sql, userId: string): Promise<{ species: Species | null; breed: string | null; quirk: string | null; strength: number; extra: Partial<Record<Species, number>>; research: Partial<Record<Species, number>> }> {
   const den = await denFor(sql, userId).catch(() => null);
   const pet = den?.pets.find((p) => p.active) ?? null;
   // Its own furniture in the room (a scratching post for a cat…) counts as a little more comfort.
@@ -130,6 +131,7 @@ export async function petBoost(sql: Sql, userId: string): Promise<{ species: Spe
   return {
     species: pet?.species ?? null,
     breed: pet?.breed ?? null,
+    quirk: pet?.quirk ?? null,
     strength: pet ? petStrength(pet, comfort) : 0,
     extra: den ? pairExtras(den.pets) : {},
     // Research: the stronger of it and your pet, kind by kind (research.ts).
@@ -441,6 +443,7 @@ export const buyDecor = createServerFn({ method: "POST" })
     if (!d) throw new Error("They don't sell that.");
     if (d.how === "trophy") throw new Error(`That one's earned, not bought: ${d.earn}`);
     if (d.how === "station") throw new Error("That one comes with its station look.");
+    if (d.only === "squatch") throw new Error("That one's only on Squatchslist.");
     return id;
   })
   .handler(async ({ context, data: id }): Promise<Den> => {
@@ -458,6 +461,32 @@ export const buyDecor = createServerFn({ method: "POST" })
     } else await saveLayout(sql, context.userId, autoPlace(den.layout, id, roomSize(den.station)));
     return denFor(sql, context.userId);
   });
+
+/**
+ * A piece from Squatchslist (squatch-desk.ts pickups): into your room, or the storage unit if home's
+ * full. False if you already have one.
+ */
+export async function giveDecor(sql: Sql, userId: string, id: string): Promise<boolean> {
+  if (!decorById.get(id)) return false;
+  const den = await denFor(sql, userId);
+  if (den.owned.includes(id)) return false;
+  await sql`insert into cryptid_bag (user_id, item, n) values (${userId}, ${`decor:${id}`}, 1) on conflict (user_id, item) do update set n = 1`;
+  if (takesRoom(id) && den.atHome >= den.holds) {
+    await sql`insert into hunt_storage (user_id, decor) values (${userId}, ${id}) on conflict do nothing`;
+    await startBill(sql, userId);
+  } else await saveLayout(sql, userId, autoPlace(den.layout, id, roomSize(den.station)));
+  return true;
+}
+
+/** A pet from Squatchslist (squatch-desk.ts pickups), with its quirk and look. False if your station's full. */
+export async function giveSquatchPet(sql: Sql, userId: string, pet: { species: Species; breed: string | null; name: string; variant: string | null; quirk: string }): Promise<boolean> {
+  await ensureWallet(sql, userId);
+  const have = Number((await sql<{ n: number }>`select count(*)::int as n from hunt_pets where user_id = ${userId}`)[0]?.n ?? 0);
+  if (have >= 6) return false;
+  await sql`insert into hunt_pets (id, user_id, species, breed, name, fed_at, active, origin, variant, quirk)
+    values (${`pt-${crypto.randomUUID()}`}, ${userId}, ${pet.species}, ${pet.breed}, ${pet.name}, now(), ${have === 0}, 'squatchslist', ${pet.variant}, ${pet.quirk})`;
+  return true;
+}
 
 /** Put something you own in a slot (or clear it with null). */
 export const placeDecor = createServerFn({ method: "POST" })
