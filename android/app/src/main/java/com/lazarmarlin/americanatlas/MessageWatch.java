@@ -205,14 +205,14 @@ final class MessageWatch {
             if (list != null) {
                 for (int i = 0; i < list.length(); i++) {
                     JSONObject m = list.getJSONObject(i);
-                    String text = m.optString("body");
+                    String said = m.optString("body");
                     // Encrypted: opened with this phone's key (ChatKeys), if it has it.
                     JSONObject sealed = m.optJSONObject("sealed");
                     if (sealed != null) {
                         String opened = ChatKeys.open(app, sealed);
-                        if (opened != null) text = opened;
+                        if (opened != null) said = opened;
                     }
-                    items.add(new String[] { m.optString("id"), m.optString("title"), text, m.optString("thread") });
+                    items.add(new String[] { m.optString("id"), m.optString("title"), said, m.optString("thread") });
                     all.add(m.optString("id"));
                 }
             }
