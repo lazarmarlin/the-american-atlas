@@ -132,6 +132,8 @@ export type ChatMessage = {
   read?: boolean;
   /** When they last opened the chat, if they've seen this message. */
   readAt?: number | null;
+  /** Photos sent together: the album they're in (shown as one bubble). */
+  album?: string | null;
 };
 
 export type Thread = { kind: "friend" | "group"; id: string };
@@ -369,6 +371,7 @@ type Row = {
   taken_at: number | null;
   reply_to: string | null;
   created_at: unknown;
+  album?: string | null;
 };
 
 const MARKS = ["up", "heart", "cry", "pin", "wave", "been", "car"] as const;
@@ -534,7 +537,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
     if (before && !anchor) return [];
     return anchor
       ? sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
           from group_messages m
           where group_id = ${thread.id}
             and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -543,7 +546,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
           limit ${PAGE_SIZE}
         `
       : sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
           from group_messages m
           where group_id = ${thread.id}
             and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -562,7 +565,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
   if (before && !anchor) return [];
   return anchor
     ? sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -571,7 +574,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
         limit ${PAGE_SIZE}
       `
     : sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -699,6 +702,7 @@ export const listThread = createServerFn({ method: "POST" })
         lat: row.lat ?? null,
         lon: row.lon ?? null,
         takenAt: row.taken_at ?? null,
+        album: kind === "photo" ? (row.album ?? null) : null,
         place: kind === "place" ? readPlace(row.body) : null,
         trip: kind === "trip" ? readTrip(row.body) : null,
         trail: kind === "trail" ? readTrail(row.body) : null,
@@ -739,11 +743,14 @@ function parseSend(input: unknown) {
     lon: null as number | null,
     takenAt: null as number | null,
     replyTo: row.replyTo ? parseMessageId(row.replyTo) : "",
+    album: "",
   };
   if (kind === "photo") {
     const taken = num(row.takenAt, 1e13);
+    const album = String(row.album ?? "");
     return {
       ...base,
+      album: /^al-[a-z0-9]{6,32}$/.test(album) ? album : "",
       thumb: jpeg(row.thumb, 120000, "That thumbnail is too large"),
       image: jpeg(row.image, 700000, "Use a smaller photo"),
       lat: num(row.lat, 90),
@@ -889,9 +896,9 @@ export const sendToThread = createServerFn({ method: "POST" })
     }
     if (data.thread.kind === "group") {
       const made = await sql<{ id: string }>`
-        insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to)
+        insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
         values (${data.id}, ${data.thread.id}, ${context.userId}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null})
+          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
         on conflict (id) do nothing
         returning id
       `;
@@ -899,9 +906,9 @@ export const sendToThread = createServerFn({ method: "POST" })
       if (!made.length && files && image && fresh) await files.dropFiles([image]);
     } else {
       const made = await sql<{ id: string }>`
-        insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to)
+        insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
         values (${data.id}, ${context.userId}, ${data.thread.id}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null})
+          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
         on conflict (id) do nothing
         returning id
       `;
