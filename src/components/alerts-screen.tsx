@@ -89,6 +89,7 @@ export function AlertsList() {
         <KindRow kind="paper" label="The local paper" hint="When a new issue of the local paper comes out." />
         <KindRow kind="critter" label="Critter replies" hint="When someone answers you on Critter." />
         <KindRow kind="story" label="Hollow Creek stories" hint="When a new chapter of the story comes out (8 AM Eastern)." />
+        <KindRow kind="squatch" label="New on Squatchslist" hint="Mondays, when the week's new pets, furniture and secret recipes go up." />
         <ShareAlertsToggle />
         <FundAlertsToggle />
       </Group>

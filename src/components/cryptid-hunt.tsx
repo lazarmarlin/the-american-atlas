@@ -137,7 +137,7 @@ export function CryptidHunt({
   useEffect(() => {
     void import("@/lib/content-sync").then(({ startLiveContent }) => startLiveContent());
     // Hollow Creek: a notification for each chapter still to come.
-    void import("@/lib/story-alerts").then(({ scheduleStoryAlerts }) => scheduleStoryAlerts()).catch(() => {});
+    void import("@/lib/story-alerts").then(({ scheduleStoryAlerts, scheduleSquatchAlerts }) => Promise.all([scheduleStoryAlerts(), scheduleSquatchAlerts()])).catch(() => {});
   }, []);
   useEffect(() => {
     let live = true;
