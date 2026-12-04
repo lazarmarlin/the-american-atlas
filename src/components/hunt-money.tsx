@@ -41,6 +41,7 @@ import { AlertsButton } from "@/components/alerts-screen";
 import { LiveContentAdmin } from "@/components/live-content-admin";
 import { hasGlyph } from "@/lib/live-glyphs";
 import type { KitKind } from "@/lib/photo-market";
+import { kitLifeText, seasonOf } from "@/lib/kit-life";
 import type { GearKind } from "@/lib/hunt-supplies";
 
 /** Fourteen days of film prices, as a little line. */
@@ -407,7 +408,10 @@ function Outfitters() {
             const name = isKit ? KIT[k as KitKind].name : GEAR_NAMES[k as GearKind];
             const emoji = isKit ? KIT[k as KitKind].emoji : GEAR_GLYPHS[k as GearKind];
             const ownsKit = isKit && wallet.kit.includes(k as KitKind);
-            const have = isKit ? (mine ? "You have this one" : ownsKit ? "Swaps out the one you have" : null) : `In your bag: ${mine} ${b.name}, ${wallet.gear[k as GearKind] ?? 0} of ${wallet.gearCap} in all`;
+            const life = isKit ? wallet.kitLife?.[k] : undefined;
+            // An older model of this one: this season's can replace it (yours goes in your spares).
+            const tradeUp = Boolean(isKit && mine && life && life.model < seasonOf());
+            const have = isKit ? (mine ? `Yours: ${life ? kitLifeText(life) : "this one"}${tradeUp ? ". This season's model is out" : ""}` : ownsKit ? "Swaps out the one you have (it goes in your spares)" : null) : `In your bag: ${mine} ${b.name}, ${wallet.gear[k as GearKind] ?? 0} of ${wallet.gearCap} in all`;
             const full = !isKit && (wallet.gear[k as GearKind] ?? 0) >= wallet.gearCap;
             return (
               <li key={item} className="flex items-center gap-3 px-3 py-2.5">
@@ -416,8 +420,8 @@ function Outfitters() {
                   <span className="block text-sm font-medium">{b.name} {low(name)}</span>
                   {have ? <span className="block text-xs text-faint">{have}</span> : null}
                 </span>
-                <button type="button" disabled={(isKit && mine > 0) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
-                  {isKit && mine ? "Owned" : money(price)}
+                <button type="button" disabled={(isKit && mine > 0 && !tradeUp) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
+                  {isKit && mine && !tradeUp ? "Owned" : tradeUp ? `New: ${money(price)}` : money(price)}
                 </button>
               </li>
             );
@@ -437,12 +441,13 @@ function Outfitters() {
         ))}
       </div>
       <p className="px-3 pt-2 text-xs text-muted italic">{here.tagline}</p>
-      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more.</p>
+      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more. It wears with every catch, and a new model comes out each season: an old or worn piece works worse, so trade up and sell the old one on Squatchslist.</p>
       {shop === "ridgeway" ? (
       <ul className="mt-1 divide-y divide-line">
         {KIT_KINDS.map((k) => {
           const owned = wallet.kit.includes(k);
-          return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
+          const life = wallet.kitLife?.[k];
+          return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? (life ? `Yours: ${kitLifeText(life)}` : "You have one") : null, !owned);
         })}
         {STATION_KINDS.filter((st) => STATIONS[st].price).map((st) => {
           const owned = wallet.stations.includes(st);

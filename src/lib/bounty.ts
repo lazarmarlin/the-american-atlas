@@ -68,6 +68,8 @@ const ledgerId = () => `hl-${crypto.randomUUID()}`;
 const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
 
 export type Wallet = {
+  /** Each piece of kit's model and wear (kit-life.ts). */
+  kitLife?: Record<string, import("@/lib/kit-life").KitLife>;
   cash: number;
   /** Pennies on top of `cash` (from trading shares, which goes to the cent). */
   cents?: number;
@@ -216,8 +218,10 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   }
   // Brands: what you carry, labeled (kept to what you have), and today's branded prices.
   const brands = await labelsOf(sql, userId, bag);
+  const kitLife = await kitLifeOf(sql, userId, bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4)), brands);
   const brandPrices = await brandPricesFor(sql, userId, prices);
   return {
+    kitLife,
     brands,
     brandPrices,
     cred: w.cred,
@@ -240,6 +244,47 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     paperAt: last && Date.now() - last < PAPER_EVERY_MS ? last + PAPER_EVERY_MS : 0,
     coupon: w.film === 0 && w.cash < filmPrice(day) && (!w.couponAt || Date.now() - w.couponAt >= COUPON_EVERY_MS),
   };
+}
+
+// --- Kit wear and model years (kit-life.ts)
+
+/**
+ * Each piece of kit's life. A piece with no row yet (from before, or just got) starts as this season's
+ * model, unused; a piece whose brand changed (swapped) starts over too.
+ */
+async function kitLifeOf(sql: Sql, userId: string, kinds: string[], brands: Partial<Record<string, Partial<Record<string, number>>>>) {
+  const { seasonOf } = await import("@/lib/kit-life");
+  const rows = await sql<{ kind: string; model: number; uses: number; brand: string | null }>`select kind, model, uses, brand from kit_life where user_id = ${userId}`.catch(() => [] as { kind: string; model: number; uses: number; brand: string | null }[]);
+  const have = new Map(rows.map((r) => [r.kind, r]));
+  const out: Record<string, import("@/lib/kit-life").KitLife> = {};
+  for (const kind of kinds) {
+    const brand = Object.keys(brands[kind] ?? {})[0] ?? null;
+    const r = have.get(kind);
+    if (r && (r.brand ?? null) === brand) {
+      out[kind] = { model: Number(r.model), uses: Number(r.uses), brand };
+      continue;
+    }
+    out[kind] = { model: seasonOf(), uses: 0, brand };
+    await sql`
+      insert into kit_life (user_id, kind, model, uses, brand) values (${userId}, ${kind}, ${seasonOf()}, 0, ${brand})
+      on conflict (user_id, kind) do update set model = excluded.model, uses = 0, brand = excluded.brand
+    `.catch(() => undefined);
+  }
+  return out;
+}
+
+/** A catch filed: a use on each piece of kit you own. */
+export async function wearKit(sql: Sql, userId: string) {
+  await sql`update kit_life set uses = uses + 1 where user_id = ${userId} and kind in (select substr(item, 5) from cryptid_bag where user_id = ${userId} and item like 'kit:%' and n > 0)`.catch(() => undefined);
+}
+
+/** New kit of a kind (bought, this season's model): its life starts over. */
+async function freshKit(sql: Sql, userId: string, kind: string, brand: string | null) {
+  const { seasonOf } = await import("@/lib/kit-life");
+  await sql`
+    insert into kit_life (user_id, kind, model, uses, brand) values (${userId}, ${kind}, ${seasonOf()}, 0, ${brand})
+    on conflict (user_id, kind) do update set model = excluded.model, uses = 0, brand = excluded.brand
+  `.catch(() => undefined);
 }
 
 // --- Brands (brands.ts)
@@ -347,7 +392,10 @@ export const buyBranded = createServerFn({ method: "POST" })
     const price = before.brandPrices?.[`${data.item}|${data.brand}`];
     if (!price) throw new Error("They don't sell that.");
     const had = kit && before.kit.includes(kind as KitKind);
-    if (had && before.brands?.[kind]?.[data.brand]) throw new Error(`You already have a ${brandById.get(data.brand)!.name} one.`);
+    // The same brand again: only to trade up to this season's model (yours goes in your spares).
+    const { seasonOf } = await import("@/lib/kit-life");
+    const mine = before.kitLife?.[kind];
+    if (had && before.brands?.[kind]?.[data.brand] && (!mine || mine.model >= seasonOf())) throw new Error(`You already have this season's ${brandById.get(data.brand)!.name} one.`);
     // What you had of that kind (swapped out) goes in your bag as a spare.
     const old = had ? ((Object.keys(before.brands?.[kind] ?? {})[0] as BrandId | undefined) ?? null) : null;
     const cap = kit ? 1 : await gearCapFor(sql, context.userId, true);
@@ -368,6 +416,7 @@ export const buyBranded = createServerFn({ method: "POST" })
     if (!rows[0]) throw new Error(before.cash < price ? "Not enough Bounty Bucks for that." : `Your bag can't hold more.`);
     if (had) await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${spareItem(kind as KitKind, old)}, 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
     await addLabel(sql, context.userId, kind, data.brand, kit);
+    if (kit) await freshKit(sql, context.userId, kind, data.brand);
     // (A rival brand's kit and your sponsor calls it off: the brand desk tells you, brand-life.ts.)
     return walletFor(sql, context.userId);
   });
@@ -509,6 +558,8 @@ async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
     values (${id}, ${userId}, ${row.kind}, ${quality}, ${facts.clear})
     on conflict (specimen_id) do nothing returning specimen_id
   `;
+  // A catch filed just now: a use on your kit (kit-life.ts).
+  if (filed[0] && fresh) await wearKit(sql, userId);
   // A clear shot just now: your pet along earns a little XP.
   if (filed[0] && fresh && facts.clear) await (await import("@/lib/pets")).petXp(sql, userId, (await import("@/lib/station")).PET_XP.clear).catch(() => null);
   return { row, creature };
@@ -2043,6 +2094,18 @@ export const myLastHoax = createServerFn({ method: "GET" })
   });
 
 /** Development only (browser tests): give yourself Bounty Bucks. */
+/** For browser tests in development: set a piece of kit's model (seasons back) and uses. */
+export const devKitLife = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { kind: string; back?: number; uses?: number }) => d)
+  .handler(async ({ data, context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    const { seasonOf } = await import("@/lib/kit-life");
+    await sql`update kit_life set model = ${seasonOf() - Math.floor(data.back ?? 0)}, uses = coalesce(${data.uses ?? null}::int, uses) where user_id = ${context.userId} and kind = ${data.kind}`;
+    return walletFor(sql, context.userId);
+  });
+
 export const devCash = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((d: { cash: number; film?: number }) => d)

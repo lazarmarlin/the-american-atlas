@@ -422,6 +422,9 @@ const SECTIONS: Section[] = [
           <b>Brands.</b> The same kind of gear comes from different companies, and they aren't the same. A brand can work better or worse than plain (a stronger kit effect; bag gear that sometimes isn't used up), be tougher or flimsier when bad luck strikes, and cost more or less. Each shop row says which. You own one of each kit: buying another brand swaps out the one you have. Real places on the map hand out gear from the brands they stock. Every brand has its own stock in the <b>Brands</b> sector of the Exchange, and its prices move with it. Own 10, 25 or 50 shares and its gear costs you 5%, 10% or 15% less. A better costume brand gets caught less. The brands advertise on Critter, marked <b>Promoted</b>. Watch out for <b>Squatchmastr</b>: cheap at Cheapskate Outdoors and handed out at a few places, it's a knockoff, and it gives itself away when it breaks.
         </p>
         <p>
+          <b>Wear and model years.</b> Kit gets old. Every catch you file puts a use on each piece you own, and past its life (about 90 catches; a flimsy brand fewer, a tough one more) it works at three quarters of its best. A new model of everything comes out each season, too, and last season's works a bit worse than this one's (older still, worse still). The shops show each piece's model and how much it has left. When yours is out of date you can buy this season's of the same brand; the old one goes in your spares, to sell on Squatchslist (used kit, under for sale) or back to the shop.
+        </p>
+        <p>
           <b>The brand desk</b> (Money › Shops: <b>Brand deals</b>, <b>Repairs</b> and <b>Reviews</b>):
         </p>
         <ul className="list-disc space-y-1 pl-5">

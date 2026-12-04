@@ -1,5 +1,6 @@
 import { boostOf, type Species } from "@/lib/station";
 import { brandById, type BrandId } from "@/lib/brands";
+import { kitLifeX, type KitLife } from "@/lib/kit-life";
 /** The kit you own (tripod, telephoto…), as last heard from the server: read by the camera's dice. */
 let owned = new Set<string>();
 
@@ -14,11 +15,16 @@ let labels: Partial<Record<string, Partial<Record<string, number>>>> = {};
 export function setLabels(next: typeof labels | undefined) {
   labels = next ?? {};
 }
-/** A kit you own: its brand's quality (plain: 1), or 0 if you don't have it. */
+/** Each piece's model and wear (kit-life.ts), as last heard from the server. */
+let lives: Record<string, KitLife> = {};
+export function setKitLife(next: Record<string, KitLife> | undefined) {
+  lives = next ?? {};
+}
+/** A kit you own: its brand's quality (plain: 1), less for wear and an old model; 0 if you don't have it. */
 export function kitQ(kind: string): number {
   if (!owned.has(kind)) return 0;
   const brand = Object.keys(labels[kind] ?? {})[0];
-  return brand ? (brandById.get(brand as BrandId)?.quality ?? 1) : 1;
+  return (brand ? (brandById.get(brand as BrandId)?.quality ?? 1) : 1) * kitLifeX(lives[kind]);
 }
 /** One of what you carry of a kind, picked by how many of each brand: its brand, or null (plain). */
 export function brandOfOne(kind: string, total: number, roll = Math.random()): BrandId | null {
