@@ -58,6 +58,7 @@ import {
   setsOut,
   petFurnitureOut,
   PET_FURNITURE_COMFORT,
+  quirkOf,
 } from "@/lib/station";
 
 const SLOT_NAMES: Record<DecorSlot, string> = { wall: "On the wall", floor: "On the floor", desk: "Small, for a corner or a desk" };
@@ -281,6 +282,11 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
             <div className="h-full bg-accent" style={{ width: `${lv >= PET_MAX_LEVEL ? 100 : Math.round(((pet.xp - from) / (to - from)) * 100)}%` }} />
           </div>
           {pet.variant && variantById.get(pet.variant) ? <p className="text-xs font-medium text-[#c9a54a]">✨ {variantById.get(pet.variant)!.name} (rare): boost +10%</p> : null}
+          {quirkOf(pet.quirk) ? (
+            <p className="text-xs font-medium text-[#a66bd3]">
+              🦶 {quirkOf(pet.quirk)!.name}: {quirkOf(pet.quirk)!.line}
+            </p>
+          ) : null}
           <PetMood pet={pet} />
           <p className="mt-1 text-sm">{kind.boost}</p>
           {BREED_PERK[breedOf(pet.species, pet.breed)?.id ?? ""] && BREEDS[pet.species] ? <p className="mt-0.5 text-sm text-accent">{petLabel(pet.species, pet.breed)}: {BREED_PERK[breedOf(pet.species, pet.breed)!.id]!.perk}</p> : null}
@@ -541,11 +547,11 @@ function GiftsCard({ gifts, setNote }: { gifts: NonNullable<Den["gifts"]>; setNo
 }
 
 const GROUPS: { id: string; short: string; title: string; note?: string; pick: (d: (typeof DECOR)[number]) => boolean }[] = [
-  { id: "furniture", short: "Furniture", title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest && !d.level },
-  { id: "sets", short: "Sets", title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) },
-  { id: "pets", short: "For pets", title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) },
-  { id: "luxury", short: "Luxury", title: "Luxury", note: "For the well-off at higher levels. Mostly for show: comfort tops out at 10, so they won't make pets stronger than ordinary furniture can.", pick: (d) => Boolean(d.level) },
-  { id: "chests", short: "Chests", title: "Chests", note: "Keep what you can't carry. Put one in your room and tap it to open it, at home only.", pick: (d) => Boolean(d.chest) },
+  { id: "furniture", short: "Furniture", title: "Furniture and decorations", pick: (d) => !d.how && !d.set && !d.pets && !d.chest && !d.level && !d.only },
+  { id: "sets", short: "Sets", title: "Sets", note: "Put every piece of a set out in the room for its bonus.", pick: (d) => Boolean(d.set) && !d.only },
+  { id: "pets", short: "For pets", title: "For your pets", note: "Pets use their own furniture, and it makes them a little stronger.", pick: (d) => Boolean(d.pets) && !d.only },
+  { id: "luxury", short: "Luxury", title: "Luxury", note: "For the well-off at higher levels. Mostly for show: comfort tops out at 10, so they won't make pets stronger than ordinary furniture can.", pick: (d) => Boolean(d.level) && !d.only },
+  { id: "chests", short: "Chests", title: "Chests", note: "Keep what you can't carry. Put one in your room and tap it to open it, at home only.", pick: (d) => Boolean(d.chest) && !d.only },
 ];
 
 /** Buying furniture: plain pieces, the sets (and whether yours is complete), and pet furniture. */

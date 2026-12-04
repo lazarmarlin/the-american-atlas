@@ -31,6 +31,7 @@ import {
   type Notable,
   type Specimen,
   type Traits,
+  hash,
 } from "@/lib/cryptids";
 import {
   BAIT_ARRIVES_MS,
@@ -55,7 +56,7 @@ import {
 } from "@/lib/hunt-supplies";
 import { CHARM_MS, charmSlots, effectsOf, FIND_ON_BOLT, FIND_ON_CATCH, FIND_ON_SEARCH } from "@/lib/hunt-charms";
 import { gearCap, levelInfo, perksFor, SIGHTING_XP_A_DAY, XP_FOR, XP_FOR_TIER, xpParts, xpTotal, type LevelInfo, type XpSource } from "@/lib/hunt-level";
-import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
+import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, secretByFood, type Ingredient, type Recipe } from "@/lib/hunt-recipes";
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
 const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
@@ -481,6 +482,8 @@ export type HuntBag = {
   /** Places you've picked up at today, and today (UTC days). */
   picked: string[];
   day: number;
+  /** Secret recipes you've learned (Squatchslist, hunt-recipes.ts SECRET_RECIPES ids). */
+  recipes: string[];
 };
 
 async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
@@ -507,7 +510,7 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
       where user_id = ${userId} and collected_at is null order by started_at desc limit 1
     `,
   ]);
-  const bag: HuntBag = { gear: {}, ingredients: {}, specials: {}, bait: {}, cooking: null, out: out ? baitOut(out, now) : null, picked: picks.map((p) => p.supply_id), day };
+  const bag: HuntBag = { gear: {}, ingredients: {}, specials: {}, bait: {}, cooking: null, out: out ? baitOut(out, now) : null, picked: picks.map((p) => p.supply_id), day, recipes: [] };
   for (const { item, n } of items) {
     const [kind, ...rest] = item.split(":");
     const name = rest.join(":");
@@ -515,6 +518,7 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
     else if (kind === "ing") bag.ingredients[name as Ingredient] = Number(n);
     else if (kind === "spec") bag.specials[name] = Number(n);
     else if (kind === "bait") bag.bait[name] = Number(n);
+    else if (kind === "recipe") bag.recipes.push(name);
   }
   if (stove[0]) bag.cooking = { food: stove[0].food, readyAt: Number(stove[0].at) + Number(stove[0].ms ?? COOK_MS) };
   return bag;
@@ -624,7 +628,7 @@ export const cookBait = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const food = String((input as { food?: unknown })?.food ?? "");
-    if (!RECIPES[food]) throw new Error("Unknown recipe");
+    if (!RECIPES[food] && !secretByFood.has(food)) throw new Error("Unknown recipe");
     return { food };
   })
   .handler(async ({ context, data }): Promise<HuntBag> => {
@@ -632,7 +636,10 @@ export const cookBait = createServerFn({ method: "POST" })
     const bag = await bagFor(sql, context.userId);
     if (bag.cooking) throw new Error(`${bag.cooking.food} is still cooking.`);
     if ((bag.bait[data.food] ?? 0) >= BAIT_CAP) throw new Error(`You've got all the ${data.food.toLowerCase()} you can carry (${BAIT_CAP}).`);
-    const recipe = RECIPES[data.food]!;
+    // A secret recipe (Squatchslist): only once you've learned it.
+    const secret = secretByFood.get(data.food);
+    if (secret && !bag.recipes.includes(secret.id)) throw new Error("You don't know that recipe. It's on Squatchslist, sometimes.");
+    const recipe: Recipe = secret ? { special: null, needs: secret.needs } : RECIPES[data.food]!;
     const needs: [string, number, string][] = Object.entries(recipe.needs).map(([k, n]) => [ingItem(k as Ingredient), n!, INGREDIENT_NAMES[k as Ingredient]]);
     if (recipe.special) needs.push([specItem(recipe.special), 1, recipe.special]);
     // Take it all, or none.
@@ -688,7 +695,16 @@ export const setBait = createServerFn({ method: "POST" })
     const state = huntStateOf(spot[3], spot[4]);
     const id = `cb-${crypto.randomUUID()}`;
     const callers = baitCallers(data.food, spot, state, Date.now() + BAIT_ARRIVES_MS, (c) => isLegendSpot(c, spot, spots));
-    const pick = baitPick(callers, id);
+    // A secret recipe that doesn't work (a dud, or a "sometimes" on an off day): it's set out, and nothing comes.
+    const secret = secretByFood.get(data.food);
+    const flop = secret && (secret.effect === "dud" || (secret.effect === "sometimes" && hash(`${id}|works`) % 2 === 0));
+    const pick = flop ? null : baitPick(callers, id);
+    if (!pick && secret && (flop || !callers.length)) {
+      const used = await sql`update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${baitItem(data.food)} and n > 0 returning n`;
+      if (!used[0]) throw new Error(`You're out of ${data.food.toLowerCase()}.`);
+      await sql`delete from cryptid_bag where user_id = ${context.userId} and item = ${baitItem(data.food)} and n <= 0`;
+      throw new Error(flop ? secret.fail : "You set it out. Nothing around here wanted it. Try somewhere with more going on.");
+    }
     if (!pick) throw new Error(baitHint(data.food));
     const used = await sql`update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${baitItem(data.food)} and n > 0 returning n`;
     if (!used[0]) throw new Error(`You're out of ${data.food.toLowerCase()}.`);

@@ -17,26 +17,38 @@
  */
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
 import { INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, type Ingredient } from "@/lib/hunt-recipes";
+import { specialEmoji, specialName } from "@/lib/squatch-shops";
 
-export type Section = "sale" | "wanted" | "free" | "missed" | "community";
-export const SECTIONS: { id: Section; name: string; blurb: string; item: boolean }[] = [
+export type Section = "sale" | "furniture" | "pets" | "recipes" | "wanted" | "free" | "missed" | "community";
+export const SECTIONS: { id: Section; name: string; blurb: string; item: boolean; shops?: boolean }[] = [
   { id: "sale", name: "for sale", blurb: "gear, ingredients, junk", item: true },
+  { id: "furniture", name: "furniture & decor", blurb: "estate sales, garages, nobody's sure whose", item: true, shops: true },
+  { id: "pets", name: "pets", blurb: "rescues and exotics, each one a character", item: true, shops: true },
+  { id: "recipes", name: "recipes", blurb: "secret bait recipes. some even work.", item: true, shops: true },
   { id: "wanted", name: "wanted", blurb: "what people will pay for", item: true },
   { id: "free", name: "free", blurb: "curb alert", item: true },
   { id: "missed", name: "missed connections", blurb: "you: tall. me: also there.", item: false },
   { id: "community", name: "community", blurb: "sightings, lost & found, bake sales", item: false },
 ];
 export const sectionById = new Map(SECTIONS.map((s) => [s.id, s]));
+/** Where a sale goes: the shops' own sections for their things, for sale for the rest. */
+export const saleSection = (item: string | null): Section => (item?.startsWith("decor:") ? "furniture" : item?.startsWith("pet:") ? "pets" : item?.startsWith("recipe:") ? "recipes" : "sale");
+/** Sections where things are bought (as opposed to wanted, or words). */
+export const BUY_SECTIONS: Section[] = ["sale", "furniture", "pets", "recipes", "free"];
 
 /** What can change hands: gear and ingredients (bag items). */
 export const TRADE_ITEMS: string[] = [...GEAR_KINDS.map((k) => `gear:${k}`), ...INGREDIENTS.map((k) => `ing:${k}`)];
 export const tradeable = (item: string) => TRADE_ITEMS.includes(item);
 export function itemName(item: string) {
+  const special = specialName(item);
+  if (special) return special;
   if (item.startsWith("gear:")) return GEAR_NAMES[item.slice(5) as GearKind] ?? item;
   if (item.startsWith("ing:")) return INGREDIENT_NAMES[item.slice(4) as Ingredient] ?? item;
   return item;
 }
 export function itemEmoji(item: string) {
+  const special = specialEmoji(item);
+  if (special) return special;
   if (item.startsWith("gear:")) return GEAR_GLYPHS[item.slice(5) as GearKind] ?? "📦";
   if (item.startsWith("ing:")) return INGREDIENT_GLYPHS[item.slice(4) as Ingredient] ?? "📦";
   return "📦";

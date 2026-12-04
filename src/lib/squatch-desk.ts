@@ -20,13 +20,16 @@ import {
   TITLE_MAX,
   TRADE_ITEMS,
   adminPostOn,
+  BUY_SECTIONS,
   itemName,
+  saleSection,
   sectionById,
   sqDay,
   textProblem,
   tradeable,
   type Section,
 } from "@/lib/squatch";
+import { isSpecial, shopListingsOn, specialDetail, sqPetById } from "@/lib/squatch-shops";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 async function openSql(): Promise<Sql> {
@@ -58,6 +61,8 @@ export type SqPost = {
   filled: boolean;
   /** Can't be bought or filled (SQ_admin's things, words-only posts). */
   joke: boolean;
+  /** What a shop item is (a pet's quirk, a piece's comfort, a recipe's ingredients), or null. */
+  detail: string | null;
 };
 export type SqPickup = { id: string; item: string; qty: number; what: string; at: number; mailAt: number };
 export type SqBoard = { posts: SqPost[]; mine: SqPost[]; pickups: SqPickup[]; cash: number; note?: string };
@@ -114,6 +119,9 @@ async function addPickup(sql: Sql, userId: string, item: string, qty: number, wh
 async function nameOf(who: string | null, userId: string | null, me: string) {
   if (who === SQ_ADMIN.handle) return { name: SQ_ADMIN.name, emoji: SQ_ADMIN.emoji };
   if (!userId) {
+    const { sellerByHandle } = await import("@/lib/squatch-shops");
+    const seller = sellerByHandle.get((who ?? "").toLowerCase());
+    if (seller) return { name: seller.handle, emoji: seller.emoji };
     const { castByHandle } = await import("@/lib/cast");
     const p = castByHandle.get((who ?? "").toLowerCase());
     return { name: p ? p.handle : (who ?? "someone"), emoji: p?.emoji ?? "👤" };
@@ -144,6 +152,7 @@ async function view(r: Row, me: string, filled: Set<string>): Promise<SqPost> {
     npc,
     filled: filled.has(r.id),
     joke: !r.item || !sectionById.get(r.section as Section)?.item,
+    detail: r.item ? specialDetail(r.item) : null,
   };
 }
 
@@ -153,7 +162,7 @@ async function expireMine(sql: Sql, userId: string) {
   for (const r of gone) await giveBack(sql, userId, r);
 }
 async function giveBack(sql: Sql, userId: string, r: Row) {
-  if ((r.section === "sale" || r.section === "free") && r.item) await addPickup(sql, userId, r.item, r.qty, `Back from your listing: ${r.title}`);
+  if (BUY_SECTIONS.includes(r.section as Section) && r.item) await addPickup(sql, userId, r.item, r.qty, `Back from your listing: ${r.title}`);
   if (r.section === "wanted") await credit(sql, userId, Number(r.price_cents), `wanted back ${r.id}`);
 }
 
@@ -230,6 +239,7 @@ export const sqPost = createServerFn({ method: "POST" })
     const row = (d ?? {}) as Record<string, unknown>;
     const section = readSection(row.section);
     if (!section) throw new Error("Pick a section.");
+    if (sectionById.get(section)!.shops) throw new Error("Only the shops list there. Try for sale.");
     const title = clean(row.title, TITLE_MAX).replace(/\n/g, " ");
     const body = clean(row.body, BODY_MAX);
     if (title.length < 3) throw new Error("Give it a title.");
@@ -283,13 +293,20 @@ export const sqBuy = createServerFn({ method: "POST" })
     const sql = await openSql();
     const r = (await sql<Row>`select * from sq_posts where id = ${data.id}`)[0];
     if (!r || r.status !== "open" || ms(r.expires_at) < clock()) throw new Error("That listing's gone.");
-    if (r.section !== "sale" && r.section !== "free") throw new Error("That's not for sale.");
+    if (!BUY_SECTIONS.includes(r.section as Section)) throw new Error("That's not for sale.");
     if (!r.item) throw new Error(r.who === SQ_ADMIN.handle ? "SQ_admin hasn't answered. He never does." : "Not that one.");
     if (r.user_id === context.userId) throw new Error("That's your own listing.");
     const { guardTrade } = await import("@/lib/bounty");
     await guardTrade(sql, context.userId);
     const npc = !r.user_id;
     if (npc && (await sql`select 1 from sq_fills where post_id = ${r.id} and user_id = ${context.userId}`)[0]) throw new Error("You already got that one.");
+    // Shop things (a piece of furniture, a pet, a recipe): one of each, ever.
+    if (isSpecial(r.item)) {
+      const had = await sql`select 1 from sq_fills f join sq_posts p on p.id = f.post_id where f.user_id = ${context.userId} and p.item = ${r.item} limit 1`;
+      if (had[0]) throw new Error(r.item.startsWith("pet:") ? "You already gave that one a home." : r.item.startsWith("recipe:") ? "You already bought that recipe." : "You already have one of those.");
+      if (r.item.startsWith("recipe:") && (await sql`select 1 from cryptid_bag where user_id = ${context.userId} and item = ${r.item} and n > 0`)[0]) throw new Error("You already know that recipe.");
+      if (r.item.startsWith("decor:") && (await sql`select 1 from cryptid_bag where user_id = ${context.userId} and item = ${r.item} and n > 0`)[0]) throw new Error("You already have one of those.");
+    }
     const price = Number(r.price_cents);
     if (!(await charge(sql, context.userId, price, `buy ${r.id}`))) throw new Error(`That's $${(price / 100).toFixed(2)}. Not enough Bounty Bucks.`);
     if (npc) {
@@ -398,6 +415,31 @@ export const sqPickUp = createServerFn({ method: "POST" })
     const got: string[] = [];
     const full: string[] = [];
     for (const p of due) {
+      if (isSpecial(p.item)) {
+        // A shop thing: a pet to your station (if there's room), a piece to your room, a recipe learned.
+        const [kind, id] = p.item.split(":");
+        if (kind === "pet") {
+          const pet = sqPetById.get(id ?? "");
+          if (!pet) continue;
+          const pets = await import("@/lib/pets");
+          const room = Number((await sql<{ n: number }>`select count(*)::int as n from hunt_pets where user_id = ${context.userId}`)[0]?.n ?? 0) < 6;
+          if (!room) {
+            full.push(`${pet.name} (your station has six pets already)`);
+            continue;
+          }
+          const mark = await sql`update sq_pickups set picked_at = ${new Date(now)} where id = ${p.id} and picked_at is null returning id`;
+          if (!mark[0]) continue;
+          await pets.giveSquatchPet(sql, context.userId, { species: pet.species, breed: pet.breed, name: pet.name, variant: pet.variant, quirk: pet.quirk });
+          got.push(`${pet.name} (say hi at your station)`);
+          continue;
+        }
+        const mark = await sql`update sq_pickups set picked_at = ${new Date(now)} where id = ${p.id} and picked_at is null returning id`;
+        if (!mark[0]) continue;
+        if (kind === "decor") await (await import("@/lib/pets")).giveDecor(sql, context.userId, id ?? "");
+        else await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${p.item}, 1) on conflict (user_id, item) do update set n = 1`;
+        got.push(itemName(p.item));
+        continue;
+      }
       if ((await roomFor(sql, context.userId, p.item)) < p.qty) {
         full.push(itemName(p.item));
         continue;
@@ -407,7 +449,7 @@ export const sqPickUp = createServerFn({ method: "POST" })
       await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${p.item}, ${p.qty}) on conflict (user_id, item) do update set n = cryptid_bag.n + ${p.qty}`;
       got.push(`${p.qty > 1 ? `${p.qty} × ` : ""}${itemName(p.item)}`);
     }
-    const note = [got.length ? `Picked up: ${got.join(", ")}.` : "", full.length ? `No room in your bag for: ${[...new Set(full)].join(", ")}. It'll wait.` : ""].filter(Boolean).join(" ");
+    const note = [got.length ? `Picked up: ${got.join(", ")}.` : "", full.length ? `No room for: ${[...new Set(full)].join(", ")}. It'll wait.` : ""].filter(Boolean).join(" ");
     return boardOf(sql, context.userId, null, note);
   });
 
@@ -456,6 +498,13 @@ async function ensureDay(sql: Sql, day: number) {
     const at = start + 2 * 3_600_000 + ((i++ * 97) % 12) * 3_600_000;
     await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at)
       values (${`sq-${crypto.randomUUID()}`}, ${null}, ${person.handle}, ${p.section}, ${clean(p.title, TITLE_MAX)}, ${clean(p.body, BODY_MAX)}, ${item}, ${Math.max(1, Math.min(3, Math.floor(p.qty ?? 1)))}, ${p.section === "free" || !item ? 0 : Math.max(100, Math.min(4000, Math.round((p.price ?? 5) * 100)))}, ${day}, ${new Date(at)}, ${new Date(at + 3 * 86_400_000)})
+      on conflict do nothing`;
+  }
+  // The shops: furniture, pets and recipes you can't get anywhere else, a few a day.
+  for (const [k, l] of shopListingsOn(day).entries()) {
+    const at = start + (1 + k * 2) * 3_600_000;
+    await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at)
+      values (${`sq-${crypto.randomUUID()}`}, ${null}, ${l.who}, ${saleSection(l.item)}, ${l.title}, ${l.body}, ${l.item}, 1, ${l.price * 100}, ${day}, ${new Date(at)}, ${new Date(at + 2 * 86_400_000)})
       on conflict do nothing`;
   }
   const admin = adminPostOn(day);

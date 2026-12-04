@@ -87,7 +87,7 @@ import {
   type Supply,
 } from "@/lib/hunt-supplies";
 import { MIGRATION, type MigrationLeg } from "@/lib/cryptid-migration";
-import { COOK_MS, INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, INGREDIENT_WHERE, RECIPES, type Ingredient } from "@/lib/hunt-recipes";
+import { COOK_MS, INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, INGREDIENT_WHERE, RECIPES, SECRET_RECIPES, type Ingredient, type Recipe } from "@/lib/hunt-recipes";
 import { useBackClose } from "@/lib/sheet-back";
 import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
@@ -1559,14 +1559,20 @@ function BagSheet({
   // Recipes worth showing: ones you have the specialty for, and the foods from anywhere.
   // Every recipe: what you can cook now first, then what's closest.
   const [allRecipes, setAllRecipes] = useState(false);
-  const recipes = Object.entries(RECIPES)
+  // Secret recipes you've learned on Squatchslist, first.
+  const secrets = SECRET_RECIPES.filter((x) => bag?.recipes?.includes(x.id)).map((x) => {
+    const r: Recipe = { special: null, needs: x.needs };
+    const short = Object.entries(r.needs).reduce((n, [k, need]) => n + Math.max(0, need! - have(k as Ingredient)), 0);
+    return { food: x.food, r, hasSpecial: true, short, ready: short === 0, secret: true };
+  });
+  const recipes = [...secrets, ...Object.entries(RECIPES)
     .map(([food, r]) => {
       const hasSpecial = r.special ? (bag?.specials[r.special] ?? 0) > 0 : true;
       const short = Object.entries(r.needs).reduce((n, [k, need]) => n + Math.max(0, need! - have(k as Ingredient)), 0) + (hasSpecial ? 0 : 1);
-      return { food, r, hasSpecial, short, ready: short === 0 };
+      return { food, r, hasSpecial, short, ready: short === 0, secret: false };
     })
     .filter((x) => allRecipes || x.hasSpecial)
-    .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food));
+    .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food))];
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
     <div role="dialog" aria-label="Basecamp" className="fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg">
@@ -1753,10 +1759,13 @@ function BagSheet({
             </p>
           ) : null}
           <ul className="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
-            {recipes.map(({ food, r, ready }) => (
+            {recipes.map(({ food, r, ready, secret }) => (
               <li key={food} className="flex items-center gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-medium">{food}</p>
+                  <p className="text-[15px] font-medium">
+                    {food}
+                    {secret ? <span className="ml-1.5 rounded-full bg-elevated px-1.5 py-0.5 align-middle text-[10px] font-semibold text-muted">🦶 secret recipe</span> : null}
+                  </p>
                   <p className="text-xs text-muted">
                     {[
                       ...(r.special ? [`${r.special}${hasSpecial(r.special) ? "" : ` (from ${(BAIT_STATES.get(food) ?? []).join(", ") || "anywhere"})`}`] : []),

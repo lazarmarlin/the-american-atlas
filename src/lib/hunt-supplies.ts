@@ -15,6 +15,7 @@
  * Used the same way on the phone and on the server.
  */
 import { RECIPES, type Ingredient } from "@/lib/hunt-recipes";
+import { secretByFood } from "@/lib/hunt-recipes";
 import { CREATURES, creatureById, feetBetween, LEGEND_MILES, monthOk, statesNow, sunHour, whenOk, type Creature, type HuntSpot } from "@/lib/cryptids";
 
 export type GearKind = "binoculars" | "night-vision" | "thermal" | "trail-cam" | "plaster-kit" | "newspaper";
@@ -166,9 +167,13 @@ export type BaitOut = {
  */
 export function baitCallers(food: string, spot: HuntSpot, state: string | null, arriveAt: number, legendSpot: (c: Creature) => boolean): Creature[] {
   const hour = sunHour(arriveAt, spot[4]);
+  // A secret recipe from Squatchslist (hunt-recipes.ts): whatever's around, only the rare ones, or nothing.
+  const secret = secretByFood.get(food);
+  if (secret?.effect === "dud") return [];
   return CREATURES.filter((c) => {
     // Not one that isn't released yet (bait never calls a preview creature).
-    if (c.bait !== food || c.sacred || c.preview) return false;
+    if (c.sacred || c.preview) return false;
+    if (secret ? c.tier === "legendary" || (secret.effect === "rare" && c.tier !== "regional") : c.bait !== food) return false;
     if (!whenOk(c.when, hour) || !monthOk(c.months, arriveAt)) return false;
     if (c.tier === "legendary") return legendSpot(c);
     if (!c.habitats.includes(spot[1])) return false;

@@ -8,7 +8,7 @@ import { huntTile } from "@/lib/cryptids";
 import { huntFix } from "@/lib/hunt-fix";
 import type { HuntBag } from "@/lib/hunt";
 import { loadWallet } from "@/lib/hunt-wallet";
-import { BODY_MAX, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, textProblem, type Section } from "@/lib/squatch";
+import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, textProblem, type Section } from "@/lib/squatch";
 import type { SqBoard, SqPost } from "@/lib/squatch-desk";
 
 const PAGE = "#f6f1e3";
@@ -113,7 +113,7 @@ export function Squatchslist() {
             posts={(board?.posts ?? []).filter((p) => p.section === screen.section)}
             loading={!board}
             onOpen={(p) => setScreen({ at: "post", post: p })}
-            onNew={() => setScreen({ at: "new", section: screen.section })}
+            onNew={sectionById.get(screen.section)!.shops ? undefined : () => setScreen({ at: "new", section: screen.section })}
             onBack={() => setScreen({ at: "home" })}
           />
         ) : screen.at === "mine" ? (
@@ -210,7 +210,7 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus }: 
 
 function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }: { post: SqPost; busy: boolean; have: number; onBack: () => void; onBuy: () => void; onFill: () => void; onDown: () => void; onReport: () => void }) {
   const btn = "h-10 rounded border px-3 text-sm font-bold disabled:opacity-50";
-  const sale = post.section === "sale" || post.section === "free";
+  const sale = BUY_SECTIONS.includes(post.section);
   return (
     <article aria-label={`Post: ${post.title}`}>
       <button type="button" onClick={onBack} className="text-sm underline underline-offset-2" style={{ color: LINK }}>
@@ -231,6 +231,7 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }:
         </p>
       ) : null}
       <p className="mt-2 whitespace-pre-wrap">{post.body}</p>
+      {post.detail ? <p className="mt-2 rounded border bg-white px-2 py-1.5 text-sm" style={{ borderColor: RULE }}>{post.detail}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {post.mine ? (
           post.status === "open" ? (
@@ -244,7 +245,7 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }:
           <p className="text-sm italic">{post.who === "SQ_admin" ? "SQ_admin hasn't answered your reply. He never does." : "reply? it's not that kind of post. but they'll know you read it."}</p>
         ) : sale ? (
           <button type="button" disabled={busy || post.filled} onClick={onBuy} className={btn} style={{ borderColor: "#7a1fa2", color: "#7a1fa2" }}>
-            {post.filled ? "you got one" : post.price ? `buy it (${money(post.price)})` : "take it"}
+            {post.filled ? "you got one" : post.section === "pets" ? `give them a home (${money(post.price)})` : post.price ? `buy it (${money(post.price)})` : "take it"}
           </button>
         ) : post.section === "wanted" ? (
           <button type="button" disabled={busy || post.filled || have < post.qty} onClick={onFill} className={btn} style={{ borderColor: "#7a1fa2", color: "#7a1fa2" }}>
@@ -292,7 +293,7 @@ function NewPost({ section: start, bag, busy, onBack, onPost }: { section: Secti
       <label className="grid gap-0.5 text-sm">
         section
         <select value={section} onChange={(e) => setSection(e.target.value as Section)} className={field} style={{ borderColor: RULE }}>
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => !s.shops).map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
