@@ -33,7 +33,7 @@ export type ImportRow = {
 };
 
 function parseRows(input: unknown): ImportRow[] {
-  if (!Array.isArray(input) || !input.length || input.length > 60) throw new Error("Send 1 to 60 messages at a time.");
+  if (!Array.isArray(input) || !input.length || input.length > 500) throw new Error("Send 1 to 500 messages at a time.");
   return input.map((raw) => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const id = String(row.id ?? "");
@@ -88,31 +88,56 @@ export const importToThread = createServerFn({ method: "POST" })
       if (await chatIsSealed(sql, me, thread.id)) throw new Error("This chat is encrypted: open encryption on this phone first.");
     }
     const files = await import("@/lib/files.server");
+    // Already here (the same backup again): skipped before anything's uploaded.
+    const ids = rows.map((r) => r.id);
+    const have = new Set(
+      (thread.kind === "group"
+        ? await sql<{ id: string }>`select id from group_messages where id = any(${ids}::text[])`
+        : await sql<{ id: string }>`select id from messages where id = any(${ids}::text[])`
+      ).map((r) => r.id),
+    );
+    const fresh = rows.filter((r, i) => !have.has(r.id) && rows.findIndex((x) => x.id === r.id) === i);
+    // Photos and their previews go to R2 (a few at a time); the row keeps just where they are.
+    const stored = new Map<string, { image: string | null; thumb: string | null }>();
+    const photos = fresh.filter((r) => r.kind === "photo");
+    for (let i = 0; i < photos.length; i += 6) {
+      await Promise.all(
+        photos.slice(i, i + 6).map(async (r) => {
+          const [image, thumb] = await Promise.all([r.image ? files.keepFile("chat", r.image) : null, r.thumb ? files.keepFile("thumb", r.thumb) : null]);
+          stored.set(r.id, { image, thumb });
+        }),
+      );
+    }
     let added = 0;
-    for (const r of rows) {
-      const image = r.kind === "photo" && r.image ? await files.keepFile("chat", r.image) : null;
-      const at = new Date(r.at).toISOString();
+    if (fresh.length) {
+      const col = <T,>(f: (r: ImportRow) => T) => fresh.map(f);
       const made =
         thread.kind === "group"
           ? await sql<{ id: string }>`
               insert into group_messages (id, group_id, from_id, kind, body, thumb, image, created_at, imported_by, orig_name)
-              values (${r.id}, ${thread.id}, ${r.from}, ${r.kind}, ${r.body}, ${r.thumb || null}, ${image}, ${at}, ${me}, ${r.name || null})
+              select id, ${thread.id}, from_id, kind, body, thumb, image, created_at, ${me}, orig_name
+              from unnest(${col((r) => r.id)}::text[], ${col((r) => r.from)}::text[], ${col((r) => r.kind)}::text[], ${col((r) => r.body)}::text[],
+                ${col((r) => stored.get(r.id)?.thumb ?? null)}::text[], ${col((r) => stored.get(r.id)?.image ?? null)}::text[],
+                ${col((r) => new Date(r.at).toISOString())}::timestamptz[], ${col((r) => r.name || null)}::text[])
+                as t(id, from_id, kind, body, thumb, image, created_at, orig_name)
               on conflict (id) do nothing
               returning id
             `
           : await sql<{ id: string }>`
               insert into messages (id, from_id, to_id, kind, body, thumb, image, created_at, enc, imported_by, orig_name)
-              values (${r.id}, ${r.from}, ${r.from === me ? thread.id : me}, ${r.kind}, ${r.body}, ${r.thumb || null}, ${image}, ${at}, ${Boolean(r.enc)}, ${me}, ${r.name || null})
+              select id, from_id, case when from_id = ${me} then ${thread.id} else ${me} end, kind, body, thumb, image, created_at, enc, ${me}, orig_name
+              from unnest(${col((r) => r.id)}::text[], ${col((r) => r.from)}::text[], ${col((r) => r.kind)}::text[], ${col((r) => r.body)}::text[],
+                ${col((r) => stored.get(r.id)?.thumb ?? null)}::text[], ${col((r) => stored.get(r.id)?.image ?? null)}::text[],
+                ${col((r) => new Date(r.at).toISOString())}::timestamptz[], ${col((r) => Boolean(r.enc))}::boolean[], ${col((r) => r.name || null)}::text[])
+                as t(id, from_id, kind, body, thumb, image, created_at, enc, orig_name)
               on conflict (id) do nothing
               returning id
             `;
-      if (made.length) {
-        added++;
-        if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
-      } else if (image && files.isRef(image)) {
-        // Already imported (the same backup again): keep the first one's photo only.
-        await files.dropFiles([image]);
-      }
+      added = made.length;
+      // Lost a race with the same import running twice: that one's files are the ones kept.
+      const kept = new Set(made.map((m) => m.id));
+      const lost = [...stored.entries()].filter(([id]) => !kept.has(id)).flatMap(([, f]) => [f.image, f.thumb]);
+      if (lost.length) await files.dropFiles(lost);
     }
     return { added, skipped: rows.length - added };
   });
@@ -127,14 +152,14 @@ export const removeImported = createServerFn({ method: "POST" })
     const sql = await openThread(me, thread);
     const gone =
       thread.kind === "group"
-        ? await sql<{ id: string; image: string | null }>`delete from group_messages where group_id = ${thread.id} and imported_by = ${me} returning id, image`
-        : await sql<{ id: string; image: string | null }>`
+        ? await sql<{ id: string; image: string | null; thumb: string | null }>`delete from group_messages where group_id = ${thread.id} and imported_by = ${me} returning id, image, thumb`
+        : await sql<{ id: string; image: string | null; thumb: string | null }>`
             delete from messages
             where imported_by = ${me} and ((from_id = ${me} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${me}))
-            returning id, image
+            returning id, image, thumb
           `;
     if (gone.length) {
-      await (await import("@/lib/files.server")).dropFiles(gone.map((g) => g.image));
+      await (await import("@/lib/files.server")).dropFiles(gone.flatMap((g) => [g.image, g.thumb]));
       await sql`delete from message_hidden where message_id = any(${gone.map((g) => g.id)}::text[])`;
     }
     return { removed: gone.length };

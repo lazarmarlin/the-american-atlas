@@ -624,6 +624,13 @@ export const listThread = createServerFn({ method: "POST" })
       on conflict (user_id, thread) do update set read_at = now()
     `;
     const readThrough = await readThroughAt(sql, context.userId, thread);
+    // Previews kept on R2 (imported photos): a link each (the same one all day), unless the phone has it.
+    const thumbLinks = new Map<string, string>();
+    const onR2 = rows.filter((row) => row.thumb?.startsWith("r2:") && !have.has(row.id));
+    if (onR2.length) {
+      const { fileLink } = await import("@/lib/files.server");
+      for (const row of onR2) thumbLinks.set(row.id, await fileLink(row.thumb!).catch(() => ""));
+    }
     const ids = rows.map((row) => row.id);
     const reactionRows = ids.length
       ? await sql<{ message_id: string; user_id: string; mark: string }>`
@@ -717,7 +724,7 @@ export const listThread = createServerFn({ method: "POST" })
         kind,
         body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" ? "" : row.body || "",
         sealed: Boolean(row.enc),
-        thumb: have.has(row.id) ? "" : row.thumb || "",
+        thumb: have.has(row.id) ? "" : thumbLinks.get(row.id) ?? row.thumb ?? "",
         at,
         lat: row.lat ?? null,
         lon: row.lon ?? null,
@@ -931,6 +938,14 @@ export const sendToThread = createServerFn({ method: "POST" })
     const files = data.image || data.ref ? await import("@/lib/files.server") : null;
     let image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
     if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
+    // The preview goes to R2 too (the row keeps just where it is); inline if R2's down.
+    if (data.thumb && data.thumb.startsWith("data:")) {
+      const f = files ?? (await import("@/lib/files.server"));
+      if (f.filesOn()) {
+        const kept = await f.keepFile("thumb", data.thumb);
+        if (f.isRef(kept)) data = { ...data, thumb: kept };
+      }
+    }
     // Made just now for this message (so a repeat send drops it); a video's or file's upload is the phone's.
     const fresh = Boolean(image && files?.isRef(image));
     if (files && data.ref && (data.kind === "video" || data.kind === "file")) {
@@ -957,6 +972,7 @@ export const sendToThread = createServerFn({ method: "POST" })
       `;
       // Sent twice (the phone retried): the first one's file is the one kept.
       if (!made.length && files && image && fresh) await files.dropFiles([image]);
+      if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
     } else {
       const made = await sql<{ id: string }>`
         insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album, enc)
@@ -966,6 +982,7 @@ export const sendToThread = createServerFn({ method: "POST" })
         returning id
       `;
       if (!made.length && files && image && fresh) await files.dropFiles([image]);
+      if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
     }
     // Sending counts as reading what came before.
     await sql`
@@ -1050,10 +1067,10 @@ export const deleteMessage = createServerFn({ method: "POST" })
     const sql = await openThread(context.userId, data.thread);
     const mine =
       data.thread.kind === "group"
-        ? await sql<{ id: string; image: string | null }>`delete from group_messages where id = ${data.id} and group_id = ${data.thread.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) returning id, image`
-        : await sql<{ id: string; image: string | null }>`delete from messages where id = ${data.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) and ((from_id = ${context.userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${context.userId})) returning id, image`;
+        ? await sql<{ id: string; image: string | null; thumb: string | null }>`delete from group_messages where id = ${data.id} and group_id = ${data.thread.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) returning id, image, thumb`
+        : await sql<{ id: string; image: string | null; thumb: string | null }>`delete from messages where id = ${data.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) and ((from_id = ${context.userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${context.userId})) returning id, image, thumb`;
     if (mine.length) {
-      await (await import("@/lib/files.server")).dropFiles(mine.map((row) => row.image));
+      await (await import("@/lib/files.server")).dropFiles(mine.flatMap((row) => [row.image, row.thumb]));
       await sql`delete from message_hidden where message_id = ${data.id}`;
       await sql`delete from message_reactions where message_id = ${data.id}`;
       await sql`delete from thread_pins where message_id = ${data.id}`;

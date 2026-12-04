@@ -99,7 +99,7 @@ if (prep.video) check("the video is stored at its shrunk size", vidKey && vidKey
 const rows = (await B.call(M, "listThread", { thread: toA, media: true })).ok ?? [];
 const vRow = rows.find((r) => r.kind === "video"), fRow = rows.find((r) => r.kind === "file");
 check("the file arrives as a file, with its name and size", fRow && fRow.media?.name === "trip-log.csv" && fRow.media?.gz === true && fRow.media?.size === prep.doc.orig && fRow.media?.bytes === prep.doc.size, fRow);
-if (prep.video) check("the video arrives with its still and length", vRow && vRow.thumb.startsWith("data:image/jpeg") && vRow.media?.seconds >= 2, vRow && { ...vRow, thumb: vRow.thumb.slice(0, 30) });
+if (prep.video) check("the video arrives with its still and length", vRow && (vRow.thumb.startsWith("data:image/jpeg") || /^https?:\/\//.test(vRow.thumb)) && vRow.media?.seconds >= 2, vRow && { ...vRow, thumb: vRow.thumb.slice(0, 30) });
 const oldRows = (await B.call(M, "listThread", { thread: toA })).ok ?? [];
 check("an older app gets a line of text instead", oldRows.some((r) => r.kind === "text" && /trip-log\.csv.*update the app/.test(r.body)) && !oldRows.some((r) => r.kind === "file"), oldRows.map((r) => [r.kind, r.body]));
 if (prep.video) check("…and for the video too", oldRows.some((r) => r.kind === "text" && /video.*update the app/i.test(r.body)) && !oldRows.some((r) => r.kind === "video"));

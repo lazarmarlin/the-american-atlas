@@ -71,7 +71,9 @@ const gotP = await B.call(M, "loadThreadPhoto", { thread: bThread, id: mid }), g
 check("the friend opens the photo and plays the voice note: the same as sent", gotP.ok?.image === pics.chat && gotV.ok?.image === pics.voice, { p: gotP.err, v: gotV.err, vlen: gotV.ok?.image?.slice(0, 50) });
 const list = await B.call(M, "listThread", { thread: bThread });
 const rowP = (list.ok?.messages ?? list.ok ?? []).find?.((m) => m.id === mid);
-check("the chat list still carries the small preview (from the database)", !list.err && (!rowP || rowP.thumb === pics.thumb || rowP.thumb === ""), { err: list.err });
+// The preview is on R2 too now: the list carries a link to it (the same picture).
+const thumbBack = rowP?.thumb?.startsWith("http") ? await B.page.evaluate(async (url) => { const r = await fetch(url); const b = await r.blob(); return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.readAsDataURL(b); }); }, rowP.thumb) : rowP?.thumb;
+check("the chat list carries the small preview (a link to it on R2, the same picture)", !list.err && (!rowP || thumbBack === pics.thumb || rowP.thumb === ""), { err: list.err, thumb: rowP?.thumb?.slice(0, 40), back: String(thumbBack).slice(0, 40) });
 await A.call(M, "sendToThread", { thread, id: mid, kind: "photo", thumb: pics.thumb, image: pics.chat });
 check("sent twice (a retry): still one file", (await keysOf("chat/")).length === 1);
 await A.call(M, "deleteMessage", { thread, id: mid });

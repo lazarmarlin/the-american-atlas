@@ -330,7 +330,8 @@ export function ChatThread({
     setLoadingOlder(true);
     const list = rowsRef.current ?? [];
     // Pictures for saved messages from here back: already on the phone.
-    const have = list.filter((row) => row.thumb && earlier(row, upTo)).slice(-500).map((row) => row.id);
+    // Only previews kept here as pictures (a link would go stale).
+    const have = list.filter((row) => row.thumb?.startsWith("data:") && earlier(row, upTo)).slice(-500).map((row) => row.id);
     const job = listThread({ data: { thread, before: upTo.id, have, media: true } })
       .then((rows) => openSealed(rows))
       .then((page) => {
@@ -395,7 +396,10 @@ export function ChatThread({
   const plainOf = (id: string, got: string, blob = false) => import("@/lib/e2e-client").then(({ chatFile }) => chatFile(meId, thread, id, got, blob));
   /** Encrypted messages (e2e-client.ts), opened on this device before they're shown. */
   const openSealed = (rows: ChatMessage[]) =>
-    thread.kind === "friend" && rows.some((r) => r.sealed) ? import("@/lib/e2e-client").then(({ openRows }) => openRows(meId, thread.id, rows)) : Promise.resolve(rows);
+    (thread.kind === "friend" && rows.some((r) => r.sealed) ? import("@/lib/e2e-client").then(({ openRows }) => openRows(meId, thread.id, rows)) : Promise.resolve(rows)).then((open) =>
+      // Previews kept on R2 come as links: fetched once into the picture, so the chat works offline.
+      open.some((r) => /^https?:\/\//.test(r.thumb ?? "")) ? import("@/lib/thumb-inline").then(({ inlineThumbs }) => inlineThumbs(open)) : open,
+    );
 
   useEffect(() => {
     let dead = false;
@@ -413,7 +417,7 @@ export function ChatThread({
       inFlight = true;
       const known = new Map((rowsRef.current ?? []).filter((row) => row.thumb).map((row) => [row.id, row.thumb]));
       // Only the newest messages come back, so only their pictures need mentioning.
-      const recentHave = (rowsRef.current ?? []).slice(-PAGE_SIZE * 2).filter((row) => row.thumb).map((row) => row.id);
+      const recentHave = (rowsRef.current ?? []).slice(-PAGE_SIZE * 2).filter((row) => row.thumb?.startsWith("data:")).map((row) => row.id);
       listThread({ data: { thread, have: recentHave, media: true } })
         .then((rows) => openSealed(rows))
         .then((fresh) => {

@@ -76,7 +76,7 @@ check("Ana sees her own message", (await A.page.getByText("meet at the quarry, b
 const raw = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId } })).ok;
 const t = raw.find((m) => m.kind === "text" && m.sealed);
 const p = raw.find((m) => m.kind === "photo" && m.sealed);
-check("on the server: locked (no words, no picture)", t && /^\{"e":1,"s":"[0-9a-f]{16}","r":"[0-9a-f]{16}","d":/.test(t.body) && !JSON.stringify(raw).includes("quarry") && p && p.thumb.startsWith("data:application/octet-stream;base64,"), raw.map((m) => ({ k: m.kind, s: m.sealed, b: m.body.slice(0, 40) })));
+check("on the server: locked (no words, no picture)", t && /^\{"e":1,"s":"[0-9a-f]{16}","r":"[0-9a-f]{16}","d":/.test(t.body) && !JSON.stringify(raw).includes("quarry") && p && (p.thumb.startsWith("data:application/octet-stream;base64,") || (/^https?:\/\//.test(p.thumb) && (await (await fetch(p.thumb)).arrayBuffer()).byteLength > 0 && !Buffer.from(await (await fetch(p.thumb)).arrayBuffer()).subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))), raw.map((m) => ({ k: m.kind, s: m.sealed, b: m.body.slice(0, 40) })));
 check("the plain one from before stays plain", raw.some((m) => m.body === "before it's on" && !m.sealed));
 // Plain refused now.
 r = await B.call(M, "sendToThread", { thread: { kind: "friend", id: aId }, id: `m-${stamp}bb1`, kind: "text", body: "sneaky plain" });

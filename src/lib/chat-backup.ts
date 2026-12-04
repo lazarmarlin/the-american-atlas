@@ -12,10 +12,12 @@
  *    its 30-digit passphrase. What's in it is kept on this phone as read-only
  *    history (Settings › Chats › Backups); nothing goes to the server.
  */
-import { zipSync } from "fflate";
 import { kvStore } from "@/lib/idb-kv";
+import { keepAwake } from "@/lib/keep-awake";
 import { PAGE_SIZE, listThread, loadThreadPhoto, type ChatMessage, type Thread } from "@/lib/messages";
-import { hex, mediaFileOf, newRecoveryKey, openMediaFile, readBackup, readRecoveryKey, sha256, writeBackup, type BackupItem, type BackupRecipient } from "@/lib/signal-backup";
+import { hex, mediaFileOf, newRecoveryKey, openMediaFile, readRecoveryKey, sha256, type BackupContents, type BackupRecipient } from "@/lib/signal-backup";
+import type { ByteSource } from "@/lib/signal-stream";
+import type { PickedFolder } from "@/lib/folder-pick";
 
 const store = kvStore("atlas-history");
 
@@ -71,7 +73,7 @@ function dataUrlBytes(url: string): { bytes: Uint8Array; type: string } {
   return { bytes, type };
 }
 
-async function photoBytes(meId: string, thread: Thread, m: ChatMessage): Promise<{ bytes: Uint8Array; type: string } | null> {
+async function photoBytes(meId: string, thread: Thread, m: { id: string; sealed: boolean }): Promise<{ bytes: Uint8Array; type: string } | null> {
   try {
     const { getFile } = await import("@/lib/file-get");
     let url = await getFile((link) => loadThreadPhoto({ data: { thread, id: m.id, link } }));
@@ -82,8 +84,8 @@ async function photoBytes(meId: string, thread: Thread, m: ChatMessage): Promise
     const blob = await res.blob();
     return { bytes: new Uint8Array(await blob.arrayBuffer()), type: blob.type || "image/jpeg" };
   } catch {
-    // The full photo is gone: its preview, if the message has one.
-    return m.thumb?.startsWith("data:image/") ? dataUrlBytes(m.thumb) : null;
+    // The full photo is gone: left out.
+    return null;
   }
 }
 
@@ -98,85 +100,102 @@ async function imageSize(bytes: Uint8Array, type: string): Promise<{ width?: num
   }
 }
 
-/** Every message in a chat, oldest first, opened if encrypted. */
-async function wholeChat(meId: string, thread: Thread): Promise<ChatMessage[]> {
-  const all: ChatMessage[] = [];
+/** What's kept of each message while a big chat is read (not its preview: that's fetched again if needed). */
+type Slim = { id: string; at: number; fromId: string; fromName: string; kind: ChatMessage["kind"]; text: string; sealed: boolean; locked: boolean };
+
+/**
+ * Every message in a chat, oldest first, opened if encrypted: a page (100) at a time from the newest,
+ * keeping only what the backup needs, so a chat of a hundred thousand messages fits.
+ */
+async function wholeChat(meId: string, thread: Thread, step: (n: number) => void): Promise<Slim[]> {
+  const pages: Slim[][] = [];
   let before: string | undefined;
-  for (let guard = 0; guard < 2000; guard++) {
-    const page = await listThread({ data: { thread, media: true, ...(before ? { before } : {}) } });
+  let n = 0;
+  for (let guard = 0; guard < 20_000; guard++) {
+    let page = await listThread({ data: { thread, media: true, ...(before ? { before } : {}) } });
     if (!page.length) break;
-    all.unshift(...page);
+    const oldest = page[0].id;
+    if (thread.kind === "friend" && page.some((m) => m.sealed)) page = await (await import("@/lib/e2e-client")).openRows(meId, thread.id, page);
+    pages.push(page.map((m) => ({ id: m.id, at: m.at, fromId: m.fromId, fromName: m.fromName, kind: m.kind, text: cardText(m), sealed: Boolean(m.sealed), locked: Boolean(m.locked) })));
+    n += page.length;
+    step(n);
     if (page.length < PAGE_SIZE) break;
-    before = page[0].id;
+    before = oldest;
   }
-  if (thread.kind === "friend" && all.some((m) => m.sealed)) {
-    const { openRows } = await import("@/lib/e2e-client");
-    return openRows(meId, thread.id, all);
-  }
-  return all;
+  return pages.reverse().flat();
 }
 
-export type ExportResult = { key: string; zip: Uint8Array; filename: string; messages: number; photos: number; locked: number };
+export type ExportResult = { key: string; blob: Blob; filename: string; messages: number; photos: number; locked: number };
 
+/** A .zip can't pass 4 GB (and a phone shouldn't be asked to hold more). */
+const ZIP_MAX = 3_900_000_000;
+
+/**
+ * Exports chats a piece at a time (signal-stream.ts › BackupStreamWriter): messages go through
+ * gzip and AES into the main file as they're read, photos straight into the zip, so neither a big
+ * chat nor lots of photos has to fit in memory. The screen's kept on meanwhile.
+ */
 export async function exportChats(meId: string, meName: string, chats: ExportChat[], step: (s: BackupStep) => void): Promise<ExportResult> {
-  const recipients: BackupRecipient[] = [{ id: 1, kind: "self" }];
-  const people = new Map<string, number>(); // user id → recipient id
-  const personFor = async (userId: string, name: string) => {
-    let id = people.get(userId);
-    if (!id) {
-      id = recipients.length + 1;
-      people.set(userId, id);
-      recipients.push({ id, kind: "contact", name: name || "Friend", aci: await aciOf(userId) });
-    }
-    return id;
-  };
-  const backupChats: { id: number; recipientId: number }[] = [];
-  const items: BackupItem[] = [];
-  let photos = 0;
-  let locked = 0;
-
-  for (const [i, chat] of chats.entries()) {
-    step({ label: `Reading ${chat.title}`, done: i, total: chats.length });
-    const rows = await wholeChat(meId, chat.thread);
-    const recipientId =
-      chat.thread.kind === "friend"
-        ? await personFor(chat.thread.id, chat.title)
-        : (() => {
-            const id = recipients.length + 1;
-            recipients.push({ id, kind: "group", name: chat.title || "Trip chat" });
-            return id;
-          })();
-    const chatId = backupChats.length + 1;
-    backupChats.push({ id: chatId, recipientId });
-    for (const [n, m] of rows.entries()) {
-      if (SKIPPED.has(m.kind)) continue;
-      if (m.locked) {
-        locked++;
-        continue;
+  const release = keepAwake();
+  try {
+    const { BackupStreamWriter } = await import("@/lib/signal-stream");
+    const key = newRecoveryKey();
+    const w = await BackupStreamWriter.open(key, await aciOf(meId), { selfName: meName, app: "The American Atlas" });
+    await w.recipient({ id: 1, kind: "self" });
+    let nextId = 2;
+    const people = new Map<string, number>(); // user id → recipient id (written already)
+    const personFor = async (userId: string, name: string) => {
+      let id = people.get(userId);
+      if (!id) {
+        id = nextId++;
+        people.set(userId, id);
+        await w.recipient({ id, kind: "contact", name: name || "Friend", aci: await aciOf(userId) });
       }
-      const mine = m.fromId === meId;
-      const authorId = mine ? 1 : await personFor(m.fromId, m.fromName);
-      const item: BackupItem = { chatId, authorId, at: m.at, outgoing: mine, text: cardText(m), photos: [] };
-      if (m.kind === "photo") {
-        step({ label: `Photos from ${chat.title}`, done: n, total: rows.length });
-        const got = await photoBytes(meId, chat.thread, m);
-        if (got) {
-          item.photos.push({ data: got.bytes, contentType: got.type, ...(await imageSize(got.bytes, got.type)) });
-          photos++;
+      return id;
+    };
+    let messages = 0;
+    let photos = 0;
+    let locked = 0;
+    for (const [i, chat] of chats.entries()) {
+      const rows = await wholeChat(meId, chat.thread, (n) => step({ label: `Reading ${chat.title} (${n.toLocaleString()})`, done: i, total: chats.length }));
+      let recipientId: number;
+      if (chat.thread.kind === "friend") recipientId = await personFor(chat.thread.id, chat.title);
+      else {
+        recipientId = nextId++;
+        await w.recipient({ id: recipientId, kind: "group", name: chat.title || "Trip chat" } satisfies BackupRecipient);
+      }
+      const chatId = i + 1;
+      await w.chat(chatId, recipientId);
+      for (const [n, m] of rows.entries()) {
+        if (SKIPPED.has(m.kind)) continue;
+        if (m.locked) {
+          locked++;
+          continue;
         }
+        if (n % 200 === 0) step({ label: `Writing ${chat.title} (${n.toLocaleString()} of ${rows.length.toLocaleString()})`, done: i + n / Math.max(1, rows.length), total: chats.length });
+        const mine = m.fromId === meId;
+        const authorId = mine ? 1 : await personFor(m.fromId, m.fromName);
+        const pointers = [];
+        if (m.kind === "photo") {
+          const got = await photoBytes(meId, chat.thread, m);
+          if (got) {
+            pointers.push(await w.photo(got.bytes, { contentType: got.type, ...(await imageSize(got.bytes, got.type)) }));
+            photos++;
+          }
+        }
+        if (!m.text && !pointers.length) continue;
+        await w.item({ chatId, chatRecipientId: recipientId, authorId, at: m.at, outgoing: mine, text: m.text, photos: pointers });
+        messages++;
+        if (w.size > ZIP_MAX) throw new Error("That's more than one backup file can hold (4 GB). Export the biggest chats one at a time, from each chat's menu.");
       }
-      if (item.text || item.photos.length) items.push(item);
     }
+    step({ label: "Finishing the backup file", done: chats.length, total: chats.length });
+    const blob = await w.finish();
+    const one = chats.length === 1 ? `-${chats[0].title.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "chat"}` : "";
+    return { key, blob, filename: `${w.folder}${one}.zip`, messages, photos, locked };
+  } finally {
+    release();
   }
-
-  step({ label: "Locking the backup", done: chats.length, total: chats.length });
-  const key = newRecoveryKey();
-  const { files, folder } = await writeBackup(key, await aciOf(meId), { selfName: meName, app: "The American Atlas", recipients, chats: backupChats, items });
-  const zipped: Record<string, [Uint8Array, { level: 0 }]> = {};
-  for (const [path, bytes] of Object.entries(files)) zipped[`SignalBackups/${path}`] = [bytes, { level: 0 }];
-  const zip = zipSync(zipped);
-  const one = chats.length === 1 ? `-${chats[0].title.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "chat"}` : "";
-  return { key, zip, filename: `${folder}${one}.zip`, messages: items.length, photos, locked };
 }
 
 // ---------- imported history (on this phone) ----------
@@ -191,7 +210,16 @@ export type HistoryImport = {
   photos: number;
 };
 
-export type HistoryItem = { at: number; mine: boolean; from: string; text: string; photos: string[]; quote?: string };
+export type HistoryItem = {
+  at: number;
+  mine: boolean;
+  from: string;
+  text: string;
+  photos: string[];
+  /** Photos in the backup that weren't brought in ("texts only"). */
+  photosLeft?: number;
+  quote?: string;
+};
 
 export async function listImports(): Promise<HistoryImport[]> {
   return (await store.get<HistoryImport[]>("index")) ?? [];
@@ -221,31 +249,203 @@ export async function deleteImport(id: string) {
 // ---------- import ----------
 
 /** A picked file or folder: paths (inside the folder or .zip) and a way to read each. */
-type Source = Map<string, { open: () => Promise<Uint8Array> }>;
+type Entry = { size: number; open: () => Promise<Uint8Array>; source: () => Promise<ByteSource> };
+type Source = Map<string, Entry>;
 
 export type ImportKind = "legacy" | "folder" | "unknown";
 
-/** What the picked files look like, so the right secret can be asked for. */
-export function kindOf(files: File[]): ImportKind {
+/** What the picked files look like, so the right secret can be asked for. A picked folder (the app): a newer backup. */
+export function kindOf(files: File[] | PickedFolder): ImportKind {
+  if (!Array.isArray(files)) return [...files.entries.keys()].some((p) => /(^|\/)main$/.test(p)) ? "folder" : "unknown";
   if (files.length === 1 && /\.backup$/i.test(files[0].name)) return "legacy";
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) return "folder";
   if (files.some((f) => /(^|\/)main$/.test(f.webkitRelativePath || f.name))) return "folder";
   return "unknown";
 }
 
-async function sourceOf(files: File[]): Promise<Source> {
+async function sourceOf(files: File[] | PickedFolder): Promise<Source> {
+  if (!Array.isArray(files)) return files.entries;
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
     const { readZip } = await import("@/lib/zip-read");
     return readZip(files[0]);
   }
+  const { blobSource } = await import("@/lib/signal-stream");
   const out: Source = new Map();
-  for (const f of files) out.set(f.webkitRelativePath || f.name, { open: async () => new Uint8Array(await f.arrayBuffer()) });
+  for (const f of files) out.set(f.webkitRelativePath || f.name, { size: f.size, open: async () => new Uint8Array(await f.arrayBuffer()), source: async () => blobSource(f) });
   return out;
 }
 
-export async function importBackup(files: File[], secret: string, step: (s: BackupStep) => void): Promise<HistoryImport> {
+/** A backup that's been read (texts) and can now be kept, with or without its photos. */
+export type PreparedImport = {
+  name: string;
+  kind: "legacy" | "folder";
+  messages: number;
+  chats: number;
+  photos: number;
+  /** About how much room the photos take. */
+  photoBytes: number;
+  /** Something to tell (the photos aren't in what was picked). */
+  note?: string;
+  keep: (withPhotos: boolean, step: (s: BackupStep) => void) => Promise<HistoryImport>;
+};
+
+/** Ask first when this many photos (or this much) would come in. */
+export const ASK_PHOTOS = 100;
+export const ASK_PHOTO_BYTES = 100 * 1024 * 1024;
+
+/** Free room on the phone for the app (where the browser says). */
+export async function roomLeft(): Promise<number | null> {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    return est && est.quota != null ? Math.max(0, est.quota - (est.usage ?? 0)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads a backup: its texts and who's who, and how many photos are in it (not opened yet).
+ * Newer backups are read a piece at a time, so a hundred thousand messages fit.
+ */
+export async function prepareImport(files: File[] | PickedFolder, secret: string, step: (s: BackupStep) => void): Promise<PreparedImport> {
   const kind = kindOf(files);
   if (kind === "unknown") throw new Error("Pick a Signal backup: the SignalBackups folder, a .zip of it, or a .backup file.");
+  const name = !Array.isArray(files) ? files.name : files.length === 1 ? files[0].name : files[0].webkitRelativePath.split("/")[0] || "SignalBackups";
+  const release = keepAwake();
+  try {
+    if (kind === "legacy" && Array.isArray(files)) {
+      const { readLegacyBackup } = await import("@/lib/signal-legacy");
+      step({ label: "Opening the backup (this takes a moment)", done: 0, total: files[0].size });
+      let last = 0;
+      const counted = await readLegacyBackup(files[0], secret, null, (p) => {
+        if (p.at - last < 2 << 20) return;
+        last = p.at;
+        step({ label: "Reading the backup", done: p.at, total: p.size });
+      });
+      const messages = counted.chats.reduce((n, c) => n + c.items.length, 0);
+      return {
+        name,
+        kind,
+        messages,
+        chats: counted.chats.length,
+        photos: counted.photoCount,
+        photoBytes: counted.photoBytes,
+        keep: async (withPhotos, keepStep) => {
+          const release2 = keepAwake();
+          try {
+            return await keepHistory(name, "signal-old", keepStep, async (keepPhoto) => {
+              if (!withPhotos) return counted.chats;
+              let l2 = 0;
+              return (
+                await readLegacyBackup(files[0], secret, keepPhoto, (p) => {
+                  if (p.at - l2 < 2 << 20) return;
+                  l2 = p.at;
+                  keepStep({ label: "Keeping the photos", done: p.at, total: p.size });
+                })
+              ).chats;
+            });
+          } finally {
+            release2();
+          }
+        },
+      };
+    }
+    const key = readRecoveryKey(secret);
+    if (!key) throw new Error("A recovery key is 64 letters and numbers.");
+    step({ label: "Finding the backup", done: 0, total: 1 });
+    const src = await sourceOf(files);
+    // The newest snapshot: …/signal-backup-YYYY-MM-DD-HH-MM-SS/main (not a half-written "-tmp" one).
+    const mains = [...src.keys()].filter((p) => /(^|\/)signal-backup-[^/]+\/main$/.test(p) && !/-tmp\/main$/i.test(p)).sort();
+    const mainPath = mains.at(-1);
+    if (!mainPath) throw new Error("There's no Signal backup in that. Pick the SignalBackups folder, or a .zip of it.");
+    const snapshot = mainPath.slice(0, -"main".length);
+    const root = snapshot.replace(/signal-backup-[^/]+\/$/, "");
+    const meta = src.get(`${snapshot}metadata`);
+    if (!meta) throw new Error("That backup is missing its metadata file.");
+    // Only a snapshot folder picked (not SignalBackups around it): its photos are in the "files" folder beside it.
+    const photosHere = [...src.keys()].some((p) => p.startsWith(`${root}files/`));
+    const { readBackupStream } = await import("@/lib/signal-stream");
+    const main = await src.get(mainPath)!.source();
+    const contents = await readBackupStream(key, await meta.open(), main, (done, total) => step({ label: "Reading the backup", done, total }));
+    const photos = contents.items.reduce((n, it) => n + it.photos.length, 0);
+    const photoBytes = contents.items.reduce((n, it) => n + it.photos.reduce((m, p) => m + (p.size ?? 0), 0), 0);
+    return {
+      name,
+      kind,
+      messages: contents.items.length,
+      chats: new Set(contents.items.map((it) => it.chatId)).size,
+      photos,
+      photoBytes,
+      ...(photos && !photosHere ? { note: "The photos are in the \"files\" folder beside this one: pick the SignalBackups folder to bring them in too." } : {}),
+      keep: async (withPhotos, keepStep) => {
+        const release2 = keepAwake();
+        try {
+          return await keepHistory(name, /american atlas/i.test(contents.app) ? "atlas" : "signal", keepStep, (keepPhoto) => chatsOf(contents, src, root, withPhotos ? keepPhoto : null, keepStep));
+        } finally {
+          release2();
+        }
+      },
+    };
+  } finally {
+    release();
+  }
+}
+
+type HistoryChat = { id: string; title: string; group: boolean; items: HistoryItem[] };
+
+/** A newer backup's messages as history, by chat (photos opened and kept, or counted as left out). */
+async function chatsOf(contents: BackupContents, src: Source, root: string, keepPhoto: ((bytes: Uint8Array, type: string) => Promise<string>) | null, step: (s: BackupStep) => void): Promise<HistoryChat[]> {
+  const titleOf = (rid: number) => {
+    const r = contents.recipients.get(rid);
+    if (!r) return "Chat";
+    if (r.kind === "self") return "Note to self";
+    if (r.kind === "contact" || r.kind === "group") return r.name;
+    return "Signal";
+  };
+  const byChat = new Map<number, HistoryItem[]>();
+  const total = contents.items.reduce((n, it) => n + it.photos.length, 0);
+  let seen = 0;
+  for (const it of contents.items) {
+    const photos: string[] = [];
+    let left = 0;
+    for (const p of it.photos) {
+      seen++;
+      if (!keepPhoto) {
+        left++;
+        continue;
+      }
+      if (seen % 5 === 0) step({ label: "Opening photos", done: seen, total });
+      const path = await mediaFileOf(p);
+      const file = path ? src.get(`${root}${path}`) : undefined;
+      if (!file) continue;
+      try {
+        photos.push(await keepPhoto(await openMediaFile(p, await file.open()), p.contentType));
+      } catch {
+        // That one didn't open: the rest still come in.
+      }
+    }
+    const author = contents.recipients.get(it.authorId);
+    const from = it.outgoing || author?.kind === "self" ? "You" : author && "name" in author ? author.name : "Someone";
+    const text = [it.text, ...it.photos.map((p) => p.caption).filter(Boolean)].filter(Boolean).join("\n");
+    if (!text && !photos.length && !left) continue;
+    const list = byChat.get(it.chatId) ?? [];
+    list.push({ at: it.at, mine: it.outgoing, from, text, photos, ...(left ? { photosLeft: left } : {}), ...(it.quote ? { quote: it.quote } : {}) });
+    byChat.set(it.chatId, list);
+  }
+  return [...byChat.entries()].map(([chatId, items]) => {
+    const chat = contents.chats.get(chatId);
+    const rec = chat ? contents.recipients.get(chat.recipientId) : undefined;
+    return { id: String(chatId), title: chat ? titleOf(chat.recipientId) : "Chat", group: rec?.kind === "group", items };
+  });
+}
+
+/** Keeps history on the phone: its photos as they're opened, then each chat, then the index. */
+async function keepHistory(
+  name: string,
+  source: HistoryImport["source"],
+  step: (s: BackupStep) => void,
+  read: (keepPhoto: (bytes: Uint8Array, type: string) => Promise<string>) => Promise<{ id: string; title: string; group: boolean; items: { at: number; mine: boolean; from: string; text: string; photos: string[]; photosLeft?: number; quote?: string }[] }[]>,
+): Promise<HistoryImport> {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   let photoCount = 0;
   const keepPhoto = async (bytes: Uint8Array, type: string) => {
@@ -254,71 +454,9 @@ export async function importBackup(files: File[], secret: string, step: (s: Back
     await store.put(key, new Blob([bytes.slice().buffer as ArrayBuffer], { type }));
     return key;
   };
-
-  let chats: { id: string; title: string; group: boolean; items: HistoryItem[] }[];
-  let source: HistoryImport["source"];
-  const name = files.length === 1 ? files[0].name : (files[0].webkitRelativePath.split("/")[0] || "SignalBackups");
-
+  let chats;
   try {
-    if (kind === "legacy") {
-      const { readLegacyBackup } = await import("@/lib/signal-legacy");
-      step({ label: "Opening the backup (this takes a moment)", done: 0, total: files[0].size });
-      const r = await readLegacyBackup(files[0], secret, keepPhoto, (p) => step({ label: "Reading the backup", done: p.at, total: p.size }));
-      chats = r.chats;
-      source = "signal-old";
-    } else {
-      const key = readRecoveryKey(secret);
-      if (!key) throw new Error("A recovery key is 64 letters and numbers.");
-      step({ label: "Finding the backup", done: 0, total: 1 });
-      const src = await sourceOf(files);
-      // The newest snapshot: …/signal-backup-YYYY-MM-DD-HH-MM-SS/main (not a half-written "-tmp" one).
-      const mains = [...src.keys()].filter((p) => /(^|\/)signal-backup-[^/]+\/main$/.test(p) && !/-tmp\/main$/i.test(p)).sort();
-      const mainPath = mains.at(-1);
-      if (!mainPath) throw new Error("There's no Signal backup in that. Pick the SignalBackups folder, or a .zip of it.");
-      const snapshot = mainPath.slice(0, -"main".length);
-      const root = snapshot.replace(/signal-backup-[^/]+\/$/, "");
-      const meta = src.get(`${snapshot}metadata`);
-      if (!meta) throw new Error("That backup is missing its metadata file.");
-      step({ label: "Opening the backup", done: 0, total: 1 });
-      const contents = await readBackup(key, await meta.open(), await src.get(mainPath)!.open());
-      source = /american atlas/i.test(contents.app) ? "atlas" : "signal";
-      const titleOf = (rid: number) => {
-        const r = contents.recipients.get(rid);
-        if (!r) return "Chat";
-        if (r.kind === "self") return "Note to self";
-        if (r.kind === "contact" || r.kind === "group") return r.name;
-        return "Signal";
-      };
-      const byChat = new Map<number, HistoryItem[]>();
-      const total = contents.items.reduce((n, it) => n + it.photos.length, 0);
-      let seen = 0;
-      for (const it of contents.items) {
-        const photos: string[] = [];
-        for (const p of it.photos) {
-          seen++;
-          if (seen % 5 === 0) step({ label: "Opening photos", done: seen, total });
-          const path = await mediaFileOf(p);
-          const file = path ? src.get(`${root}${path}`) : undefined;
-          if (!file) continue;
-          try {
-            photos.push(await keepPhoto(await openMediaFile(p, await file.open()), p.contentType));
-          } catch {
-            // That one didn't open: the rest still come in.
-          }
-        }
-        const author = contents.recipients.get(it.authorId);
-        const from = it.outgoing || author?.kind === "self" ? "You" : author && "name" in author ? author.name : "Someone";
-        const text = [it.text, ...it.photos.map((p) => p.caption).filter(Boolean)].filter(Boolean).join("\n");
-        const list = byChat.get(it.chatId) ?? [];
-        list.push({ at: it.at, mine: it.outgoing, from, text: text || (photos.length ? "" : "Photo"), photos, ...(it.quote ? { quote: it.quote } : {}) });
-        byChat.set(it.chatId, list);
-      }
-      chats = [...byChat.entries()].map(([chatId, items]) => {
-        const chat = contents.chats.get(chatId);
-        const rec = chat ? contents.recipients.get(chat.recipientId) : undefined;
-        return { id: String(chatId), title: chat ? titleOf(chat.recipientId) : "Chat", group: rec?.kind === "group", items };
-      });
-    }
+    chats = await read(keepPhoto);
   } catch (err) {
     // Nothing half-kept.
     const keys: string[] = [];
@@ -326,22 +464,37 @@ export async function importBackup(files: File[], secret: string, step: (s: Back
     await store.drop(keys);
     throw err;
   }
-
-  if (!chats.length) throw new Error("That backup has no texts or photos in it.");
+  // Photos counted but not kept (the older backup, read without them): "att:" stand-ins out.
+  const clean = chats
+    .map((c) => ({
+      ...c,
+      items: c.items
+        .map((it) => {
+          const stand = it.photos.filter((p) => p.startsWith("att:")).length;
+          return stand ? { ...it, photos: it.photos.filter((p) => !p.startsWith("att:")), photosLeft: (it.photosLeft ?? 0) + stand } : it;
+        })
+        .filter((it) => it.text || it.photos.length || it.photosLeft),
+    }))
+    .filter((c) => c.items.length);
+  if (!clean.length) throw new Error("That backup has no texts or photos in it.");
   step({ label: "Keeping it on this phone", done: 1, total: 1 });
-  for (const c of chats) await store.put(`chat:${id}:${c.id}`, c.items);
+  for (const c of clean) await store.put(`chat:${id}:${c.id}`, c.items);
   const record: HistoryImport = {
     id,
     name,
     source,
     at: Date.now(),
     photos: photoCount,
-    chats: chats
-      .map((c) => ({ id: c.id, title: c.title, group: c.group, count: c.items.length, last: c.items.at(-1)?.at ?? 0 }))
-      .sort((a, b) => b.last - a.last),
+    chats: clean.map((c) => ({ id: c.id, title: c.title, group: c.group, count: c.items.length, last: c.items.at(-1)?.at ?? 0 })).sort((a, b) => b.last - a.last),
   };
   await store.put("index", [record, ...(await listImports())]);
   return record;
+}
+
+/** Reads and keeps a backup in one go, photos and all (prepareImport, then keep). */
+export async function importBackup(files: File[] | PickedFolder, secret: string, step: (s: BackupStep) => void, withPhotos = true): Promise<HistoryImport> {
+  const prepared = await prepareImport(files, secret, step);
+  return prepared.keep(withPhotos, step);
 }
 
 // ---------- imported history into a chat here ----------
@@ -373,11 +526,46 @@ async function idFor(parts: string) {
   return `m-${hex(await sha256(new TextEncoder().encode(parts))).slice(0, 22)}`;
 }
 
+/** How far an import into a chat got (kept on the phone), so a stopped one can carry on. */
+export type IntoProgress = { done: number; total: number; photos: boolean };
+
+function progressKey(importId: string, chatId: string, threadKey: string) {
+  return `into:${importId}:${chatId}:${threadKey}`;
+}
+
+function threadKeyOf(meId: string, thread: Thread) {
+  return thread.kind === "group" ? `g:${thread.id}` : [meId, thread.id].sort().join(":");
+}
+
+export async function intoProgress(meId: string, importId: string, chatId: string, thread: Thread): Promise<IntoProgress | null> {
+  return (await store.get<IntoProgress>(progressKey(importId, chatId, threadKeyOf(meId, thread)))) ?? null;
+}
+
+export async function clearIntoProgress(meId: string, importId: string, chatId: string, thread: Thread) {
+  await store.drop([progressKey(importId, chatId, threadKeyOf(meId, thread))]);
+}
+
+/** How many messages and photos an imported chat would add, for these people. */
+export async function intoCounts(importId: string, chatId: string, who: Record<string, string | null>) {
+  let messages = 0;
+  let photos = 0;
+  let photoBytes = 0;
+  for (const it of await importedChat(importId, chatId)) {
+    if (!it.mine && !who[it.from]) continue;
+    if (it.text) messages++;
+    photos += it.photos.length;
+  }
+  // Each photo goes up shrunk (about 300 kB with its preview).
+  photoBytes = photos * 300_000;
+  return { messages, photos, photoBytes };
+}
+
 /**
- * Puts an imported chat's texts and photos into a chat here, for everyone in it
- * (chat-import.ts). `who` says which person here each Signal sender is (null: left out);
- * your own Signal messages are yours. Locked first if the chat is encrypted. The same
- * messages twice are only added once.
+ * Puts an imported chat's texts (and photos, if asked) into a chat here, for everyone in it
+ * (chat-import.ts): up to 500 messages a request. `who` says which person here each Signal sender
+ * is (null: left out); your own Signal messages are yours. Locked first if the chat is encrypted.
+ * The same messages twice are only added once, and how far it got is kept on the phone, so one
+ * that stopped (the app closed, no signal) carries on from there. The screen's kept on meanwhile.
  */
 export async function importIntoChat(
   meId: string,
@@ -386,59 +574,79 @@ export async function importIntoChat(
   thread: Thread,
   who: Record<string, string | null>,
   step: (s: BackupStep) => void,
+  opts: { photos?: boolean; resume?: boolean } = {},
 ): Promise<{ added: number; skipped: number; leftOut: number }> {
-  const items = await importedChat(importId, chatId);
-  const { importToThread } = await import("@/lib/chat-import");
-  const { chatPhotoData } = await import("@/lib/chat-photo");
-  const { sealForSend } = await import("@/lib/e2e-client");
-  const threadKey = thread.kind === "group" ? `g:${thread.id}` : [meId, thread.id].sort().join(":");
-  let batch: Record<string, unknown>[] = [];
-  let size = 0;
-  let added = 0;
-  let skipped = 0;
-  let leftOut = 0;
-  const flush = async () => {
-    if (!batch.length) return;
-    const r = await importToThread({ data: { thread, rows: batch } });
-    added += r.added;
-    skipped += r.skipped;
-    batch = [];
-    size = 0;
-  };
-  const push = async (row: { id: string; from: string; name: string; at: number; kind: "text" | "photo"; body: string; thumb?: string; image?: string }) => {
-    let out: Record<string, unknown> = { ...row };
-    if (thread.kind === "friend") {
-      const sealed = await sealForSend(meId, { ...row, thread });
-      out = { id: row.id, from: row.from, name: row.name, at: row.at, kind: row.kind, body: sealed.body, thumb: sealed.thumb, image: sealed.image, enc: sealed.enc === true };
-    }
-    const bytes = JSON.stringify(out).length;
-    if (batch.length >= 50 || (batch.length && size + bytes > 2_500_000)) await flush();
-    batch.push(out);
-    size += bytes;
-  };
-
-  for (const [n, it] of items.entries()) {
-    if (n % 10 === 0) step({ label: "Adding messages", done: n, total: items.length });
-    const from = it.mine ? meId : who[it.from] ?? null;
-    if (!from) {
-      leftOut++;
-      continue;
-    }
-    const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
-    const caption = it.text.length <= 500 ? it.text : "";
-    if (it.text && (!it.photos.length || !caption)) await push({ id: await idFor(`${base}|t`), from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
-    for (const [k, key] of it.photos.entries()) {
-      const blob = await importedPhoto(key);
-      if (!blob) continue;
-      try {
-        const { image, thumb } = await chatPhotoData(blob);
-        await push({ id: await idFor(`${base}|p${k}`), from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
-      } catch {
-        // A photo that won't shrink small enough: the rest still go.
+  const withPhotos = opts.photos !== false;
+  const release = keepAwake();
+  try {
+    const items = await importedChat(importId, chatId);
+    const { importToThread } = await import("@/lib/chat-import");
+    const { chatPhotoData } = await import("@/lib/chat-photo");
+    const { sealForSend } = await import("@/lib/e2e-client");
+    const threadKey = threadKeyOf(meId, thread);
+    const pKey = progressKey(importId, chatId, threadKey);
+    const from0 = opts.resume ? Math.min(items.length, (await store.get<IntoProgress>(pKey))?.done ?? 0) : 0;
+    let batch: Record<string, unknown>[] = [];
+    let size = 0;
+    let added = 0;
+    let skipped = 0;
+    let leftOut = 0;
+    // The item the current batch ends after: saved as done once that batch is in.
+    let upTo = from0;
+    const flush = async () => {
+      if (batch.length) {
+        const r = await importToThread({ data: { thread, rows: batch } });
+        added += r.added;
+        skipped += r.skipped;
+        batch = [];
+        size = 0;
       }
+      await store.put(pKey, { done: upTo, total: items.length, photos: withPhotos } satisfies IntoProgress);
+    };
+    const push = async (row: { id: string; from: string; name: string; at: number; kind: "text" | "photo"; body: string; thumb?: string; image?: string }) => {
+      let out: Record<string, unknown> = { ...row };
+      if (thread.kind === "friend") {
+        const sealed = await sealForSend(meId, { ...row, thread });
+        out = { id: row.id, from: row.from, name: row.name, at: row.at, kind: row.kind, body: sealed.body, thumb: sealed.thumb, image: sealed.image, enc: sealed.enc === true };
+      }
+      const bytes = JSON.stringify(out).length;
+      // Within what a request can carry (4.5 MB on Vercel).
+      if (batch.length >= 500 || (batch.length && size + bytes > 3_500_000)) await flush();
+      batch.push(out);
+      size += bytes;
+    };
+
+    for (let n = from0; n < items.length; n++) {
+      const it = items[n]!;
+      if (n % 50 === 0) step({ label: `Adding messages (${n.toLocaleString()} of ${items.length.toLocaleString()})`, done: n, total: items.length });
+      const from = it.mine ? meId : (who[it.from] ?? null);
+      if (!from) {
+        leftOut++;
+        upTo = n + 1;
+        continue;
+      }
+      const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
+      const photos = withPhotos ? it.photos : [];
+      const caption = it.text.length <= 500 ? it.text : "";
+      if (it.text && (!photos.length || !caption)) await push({ id: await idFor(`${base}|t`), from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
+      for (const [k, key] of photos.entries()) {
+        const blob = await importedPhoto(key);
+        if (!blob) continue;
+        try {
+          const { image, thumb } = await chatPhotoData(blob);
+          await push({ id: await idFor(`${base}|p${k}`), from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
+        } catch {
+          // A photo that won't shrink small enough: the rest still go.
+        }
+      }
+      // Done once whatever's in the batch now has gone (the next flush).
+      upTo = n + 1;
     }
+    await flush();
+    await store.drop([pKey]);
+    step({ label: "Done", done: items.length, total: items.length });
+    return { added, skipped, leftOut };
+  } finally {
+    release();
   }
-  await flush();
-  step({ label: "Done", done: items.length, total: items.length });
-  return { added, skipped, leftOut };
 }
