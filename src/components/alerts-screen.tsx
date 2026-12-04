@@ -79,6 +79,7 @@ export function AlertsList() {
       <Group label="Atlas">
         <KindRow kind="places" label="Places added" hint="When travel tracking adds a town, county, road or site you passed." />
         <KindRow kind="friends" label="Friends sharing" hint="When a friend starts sharing their location." />
+        <KindRow kind="streak" label="Chat streaks" hint="A few hours before a streak with a friend runs out, if you haven't sent them anything today." />
         <MemoriesRow />
         <p className="text-xs text-muted">Messages and thumbs-up: quiet a chat in Settings › Chats.</p>
       </Group>

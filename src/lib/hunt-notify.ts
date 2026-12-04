@@ -18,8 +18,11 @@ export type HuntOpen =
   | { open: "town"; screen?: string }
   | { open: "critter"; post?: string }
   | { open: "money"; view: string; sub?: string }
-  | { open: "atlas"; tab: string };
-const OPENS = ["trailcam", "newspaper", "radar", "hunt", "town", "critter", "money", "atlas"];
+  | { open: "atlas"; tab: string }
+  | { open: "chat"; thread: string };
+const OPENS = ["trailcam", "newspaper", "radar", "hunt", "town", "critter", "money", "atlas", "chat"];
+/** Opens the main app handles itself (not the hunt). */
+const ATLAS_OPENS = ["atlas", "chat"];
 
 const CHANNEL = "cryptid-hunt";
 let channelMade = false;
@@ -114,10 +117,11 @@ let watching = false;
 export async function watchHuntNotes(go: (open: HuntOpen) => void) {
   const tapped = (extra: HuntOpen | undefined) => {
     if (!extra || !OPENS.includes(extra.open)) return;
-    if (extra.open !== "atlas") pending = extra;
+    const hunt = !ATLAS_OPENS.includes(extra.open);
+    if (hunt) pending = extra;
     go(extra);
     // The hunt may be open already (the app was up): tell it now.
-    if (extra.open !== "atlas") listeners.forEach((fn) => fn(extra));
+    if (hunt) listeners.forEach((fn) => fn(extra));
   };
   // For browser tests in development: pretend a notification was tapped.
   if (import.meta.env.DEV && typeof window !== "undefined") (window as Window & { __tapNote?: typeof tapped }).__tapNote = tapped;

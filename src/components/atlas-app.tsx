@@ -447,6 +447,15 @@ function AtlasShell() {
   useEffect(() => {
     void import("@/lib/hunt-notify").then(({ watchHuntNotes }) =>
       watchHuntNotes((open) => {
+        if (open.open === "chat") {
+          // A streak about to run out: that chat.
+          const [kind, id] = open.thread.split(":");
+          if ((kind === "friend" || kind === "group") && id) {
+            setMailThread({ kind, id });
+            setMailOpen(true);
+          }
+          return;
+        }
         if (open.open === "atlas") {
           // Places added: Yours; a friend sharing: Friends.
           setMailOpen(false);
@@ -1224,6 +1233,19 @@ function AtlasShell() {
   useEffect(() => {
     if (!user?.id) return;
     return startChatChecks(user.id);
+  }, [user?.id]);
+  // Chat streak reminders: redone when the app opens, every so often, and when it goes to the background
+  // (just after you've sent something, so a reminder you've answered is taken back).
+  useEffect(() => {
+    if (!user?.id || !nativeApp) return;
+    const redo = () => void import("@/lib/streak-alerts").then(({ refreshStreakAlerts }) => refreshStreakAlerts()).catch(() => {});
+    redo();
+    const t = window.setInterval(redo, 15 * 60_000);
+    document.addEventListener("visibilitychange", redo);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", redo);
+    };
   }, [user?.id]);
   // A message notification tapped: straight into that chat (a thumbs-up one: the Friends tab).
   useEffect(() => {
