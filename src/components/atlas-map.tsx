@@ -220,7 +220,7 @@ function roundPhoto(url: string, ring: string) {
 const SPOT_HIDE = [
   "states-fill", "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
   "offer-halo", "offer-line", "route-halo", "route-line", "trip-line", "ghost-saved-haze", "ghost-saved-line", "ghost-haze", "ghost-line",
-  "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "friend-tip", "offer-dots", "offer-icons", "place-dots", "place-icons",
+  "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "offer-dots", "offer-icons", "place-dots", "place-icons",
   "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots",
 ];
 
@@ -624,7 +624,6 @@ export function AtlasMap({
         map.addSource("ghost-saved", { type: "geojson", data: empty });
         map.addSource("friend-trail", { type: "geojson", data: empty });
         map.addSource("friend-live", { type: "geojson", data: empty, lineMetrics: true });
-        map.addSource("friend-tip", { type: "geojson", data: empty });
         map.addSource("places", { type: "geojson", data: empty });
         map.addSource("offers", { type: "geojson", data: empty });
         map.addSource("offer-places", { type: "geojson", data: empty });
@@ -1109,18 +1108,6 @@ export function AtlasMap({
             ],
           },
           layout: { "line-cap": "round", "line-join": "round" },
-        });
-        map.addLayer({
-          id: "friend-tip",
-          type: "circle",
-          source: "friend-tip",
-          paint: {
-            "circle-radius": 6,
-            "circle-color": "#e2b15a",
-            "circle-stroke-color": "#f3f0e6",
-            "circle-stroke-width": 1.5,
-            "circle-opacity": 0.95,
-          },
         });
         map.addLayer({
           id: "offer-dots",
@@ -1745,15 +1732,9 @@ export function AtlasMap({
       properties: {},
       geometry: { type: "LineString" as const, coordinates: displayLine(coordinates) },
     }));
-    const tip = friendLive ? friendLines.at(-1)?.at(-1) : null;
     (map.getSource("friend-trail") as GeoJSONSource).setData({ type: "FeatureCollection", features });
     (map.getSource("friend-live") as GeoJSONSource).setData({ type: "FeatureCollection", features: liveFeatures });
-    (map.getSource("friend-tip") as GeoJSONSource).setData({
-      type: "FeatureCollection",
-      features: tip
-        ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: tip } }]
-        : [],
-    });
+    // No dot at the live trail's end: their avatar is there already (and shrinks when it's crowded).
   }, [friendLines, friendLive, ready]);
 
   // Trip routes: added on first use, on top of the other lines.
