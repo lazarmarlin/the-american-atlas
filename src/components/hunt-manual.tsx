@@ -331,7 +331,7 @@ const SECTIONS: Section[] = [
           </li>
           <li>Charms you're wearing (a boost on every catch)</li>
         </ul>
-        <p>Every level makes clear photos a little more likely and building and cooking a little quicker. Levels also open things up:</p>
+        <p>Every level makes clear photos a little more likely and building and cooking a little quicker. (Luck runs out, though: each clear photo you take makes the next one less likely for the rest of the day.) Levels also open things up:</p>
         <ul>
           <li>
             Creatures passing through or wandering over turn up from level {PASSING_LEVEL}. <b>Road trips:</b> every Interstate or US route in your Atlas is a corridor. Once you've added the same route in two or more states, regional legends from any of them can turn up now and then in the others, like ones passing through (also from level {PASSING_LEVEL}). <b>Home turf:</b> put every county in a state in your Atlas and that state is yours: tracks reach half again as far there, and you can catch half again as many of each kind a day. The hunt card says when you're on home turf. <b>The bestiary:</b> in Settings, Map, switch on <b>Cryptid bestiary</b> to shade each state on the Atlas map by how many of its own creatures (its regional legends and its legendary) you've caught. Legendaries turn up from level {LEGEND_LEVEL}.
@@ -366,7 +366,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Basecamp's <b>Money</b> tab is in screens: <b>Wallet</b> (cash, film, your money history and settings), <b>Markets</b> (the Exchange, hedge funds, the brokers, the Cryptid Index), <b>Shops</b> (gear, the brand desk, pets, insurance), <b>Jobs</b> (contracts, wanted posters, hoaxes, recordings), <b>Friends</b> (the friends market) and <b>Critter</b>. It remembers where you were.
+          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Basecamp's <b>Money</b> tab is in screens: <b>Wallet</b> (cash, film, your money history and settings), <b>Markets</b> (the Exchange, hedge funds, the brokers, the Cryptid Index), <b>Shops</b> (gear, the brand desk, pets, insurance), <b>Jobs</b> (contracts, wanted posters, hoaxes, recordings), <b>Collection</b> (photos you bought) and <b>Critter</b>. It remembers where you were.
         </p>
         <p>
           <b>Film.</b> You start with {START_ROLLS} free rolls of {ROLL} shots, and every press of the shutter uses a shot. After that you buy film. A roll's price changes every day (the same for everyone), and you can sell whole rolls back for a bit under the day's price, so buy on cheap days. Out of film and broke? The drugstore has a coupon now and then.
@@ -381,7 +381,7 @@ const SECTIONS: Section[] = [
           <b>Photo counters.</b> At a drugstore, big-box store or camera shop with a photo counter, the Grade panel offers a touch-up for a few bucks. Once per counter a day, and only so much per photo. Graded, it says <i>Enhanced</i>, which buyers like a little less, and it can never be a perfect 10.
         </p>
         <p>
-          <b>The friends market.</b> Tap <b>List</b> on a photo to sell it to friends at your price, or list rolls of film. Friends buy under Money › Friends; the Bureau keeps a small fee. A photo you buy goes in <b>Your collection</b>, where you can grade it, sell it or list it again.
+          <b>Selling to other hunters.</b> It's all on Squatchslist (Basecamp › Town): tap <b>List</b> on a photo and it goes up under <b>photos</b>; film, pet goods and used kit go under <b>for sale</b>, and pets you rehome under <b>pets</b>. Anyone can buy, and Squatchslist keeps 5%. Townsfolk take an interest too: now and then someone makes an offer (it lasts a day: take it or say no thanks), and something priced at about what it's worth sometimes just gets bought. A photo you buy goes in <b>Money › Collection</b>, where you can grade it, sell it or list it again.
         </p>
         <p>
           <b>Hoaxes and credibility.</b> A cheap costume lets you stage a hoax photo of anything. It passes for real… until someone notices: buyers sometimes do, graders usually do, and a friend who buys it and has it graded exposes you too. Caught, the photo's worthless and your <b>credibility</b> drops. Honest sales build it back, and credibility sets what buyers pay you. Sell a hoax that nobody catches and <b>Critter argues about it</b> for an hour and a half: believers and skeptics going back and forth over your photo, marked in the feed. A <b>parrot</b> (at the pet shop) helps your reputation: fed and along, it makes honest sales build credibility twice as fast, and a hoax that gets past the buyer earns credibility too. It flies around your room repeating your latest hoax to anyone who'll listen, and it'll chime in on Critter as well.
@@ -591,13 +591,13 @@ const SECTIONS: Section[] = [
           <b>Pairs.</b> Two pets kept at home together, both fed and neither sulking, pick up a knack between them, whichever pet you take hunting: a cat and an owl make a <i>Night shift</i> (clearer photos after dark), a dog and a cat find more specimen jars, a raven and a bat pick up tracks from farther, a raccoon and a possum save film, a ferret and a parrot charm buyers, and more. The Station tab shows the pairs you have and the ones you're one pet away from.
         </p>
         <p>
-          <b>Rare looks.</b> About one stray or Delivery System pet in twelve is born rare: albino, melanistic, moonlit, aurora or ember. A rare pet keeps its look for life, even sold on, and is 10% stronger. The pet shop never has them, so they're worth a lot on the friends market.
+          <b>Rare looks.</b> About one stray or Delivery System pet in twelve is born rare: albino, melanistic, moonlit, aurora or ember. A rare pet keeps its look for life, even sold on, and is 10% stronger. The pet shop never has them, so they're worth a lot on Squatchslist.
         </p>
         <p>
           <b>Levels.</b> The pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. A hungry pet's boost is off, and so is one that's listed for sale.
         </p>
         <p>
-          <b>Coats and accessories</b> (a gold coat, a top hat, goggles, a bandana…) are market goods like gear: buy them in Money › Shops › Pets, sell them back, or list them on the friends market. Dress your pet in what you own from its card in the Station tab. You can sell a pet to a friend on the friends market too; its level goes with it, its clothes stay with you. Tap <b>See in AR</b> to put your pet in the room with you.
+          <b>Coats and accessories</b> (a gold coat, a top hat, goggles, a bandana…) are market goods like gear: buy them in Money › Shops › Pets, sell them back, or list them on Squatchslist. Dress your pet in what you own from its card in the Station tab. You can rehome a pet on Squatchslist too; its level goes with it, its clothes stay with you. Tap <b>See in AR</b> to put your pet in the room with you.
         </p>
       </>
     ),

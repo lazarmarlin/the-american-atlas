@@ -7,13 +7,37 @@ import { Glyph } from "@/components/glyph";
 import { huntTile } from "@/lib/cryptids";
 import { huntFix } from "@/lib/hunt-fix";
 import type { HuntBag } from "@/lib/hunt";
-import { loadWallet } from "@/lib/hunt-wallet";
+import { loadWallet, useWallet } from "@/lib/hunt-wallet";
+import { saveHuntPhoto } from "@/lib/hunt-photos";
+import { PetPortrait } from "@/components/hunt-station";
+import { ROLL } from "@/lib/photo-market";
+import type { Species } from "@/lib/station";
 import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, textProblem, type Section } from "@/lib/squatch";
 import type { SqBoard, SqPost } from "@/lib/squatch-desk";
 import { sellerGlyph } from "@/lib/squatch-shops";
 
 const PAGE = "#f6f1e3";
 const LINK = "#0000cc";
+/** A listing you've opened, like a 2003 browser: purple for a few days (this device). */
+const VISITED = "#551a8b";
+const VISITED_KEY = "atlas.sq-visited";
+const VISITED_FOR = 3 * 86_400_000;
+function readVisited(): Record<string, number> {
+  try {
+    const all = JSON.parse(localStorage.getItem(VISITED_KEY) ?? "{}") as Record<string, number>;
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(all).filter(([, at]) => now - at < VISITED_FOR));
+  } catch {
+    return {};
+  }
+}
+function markVisited(id: string) {
+  try {
+    localStorage.setItem(VISITED_KEY, JSON.stringify({ ...readVisited(), [id]: Date.now() }));
+  } catch {
+    // Storage blocked: blue it stays.
+  }
+}
 const INK = "#222";
 const RULE = "#cfc6ae";
 const serif = { fontFamily: '"Times New Roman", Times, Georgia, serif' };
@@ -51,6 +75,9 @@ export function Squatchslist() {
     try {
       const b = await fn();
       setBoard(b);
+      // A market photo you bought: its picture onto this phone (your collection).
+      if (b.bought) await saveHuntPhoto(b.bought.specimenId, { url: b.bought.image, clear: b.bought.clear, odds: 0, at: Date.now(), bought: { from: b.bought.from, price: b.bought.price, at: Date.now(), kind: b.bought.kind } });
+      if (b.boughtPet) void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
       if (b.note) setNote(b.note);
       if (then) setScreen(then);
       void loadWallet();
@@ -113,8 +140,12 @@ export function Squatchslist() {
             title={sectionById.get(screen.section)!.name}
             posts={(board?.posts ?? []).filter((p) => p.section === screen.section)}
             loading={!board}
-            onOpen={(p) => setScreen({ at: "post", post: p })}
-            onNew={sectionById.get(screen.section)!.shops ? undefined : () => setScreen({ at: "new", section: screen.section })}
+            onOpen={(p) => {
+              markVisited(p.id);
+              setScreen({ at: "post", post: p });
+            }}
+            onNew={sectionById.get(screen.section)!.shops || sectionById.get(screen.section)!.listFrom ? undefined : () => setScreen({ at: "new", section: screen.section })}
+            hint={sectionById.get(screen.section)!.listFrom}
             onBack={() => setScreen({ at: "home" })}
           />
         ) : screen.at === "mine" ? (
@@ -129,6 +160,7 @@ export function Squatchslist() {
             onFill={() => void act(async () => (await desk()).sqFill({ data: { id: screen.post.id } }), { at: "section", section: "wanted" })}
             onDown={() => void act(async () => (await desk()).sqTakeDown({ data: { id: screen.post.id } }), { at: "mine" })}
             onReport={() => void act(async () => (await desk()).sqReport({ data: { id: screen.post.id } }), { at: "section", section: screen.post.section })}
+            onOffer={(id, take) => void act(async () => (await desk()).sqOffer({ data: { id, take } }), { at: "mine" })}
           />
         ) : (
           <NewPost
@@ -136,7 +168,15 @@ export function Squatchslist() {
             bag={bag}
             busy={busy}
             onBack={() => setScreen({ at: "section", section: screen.section })}
-            onPost={(d) => act(async () => (await desk()).sqPost({ data: d }), { at: "section", section: d.section })}
+            onPost={(d) =>
+              act(async () => {
+                if (d.item !== "film") return (await desk()).sqPost({ data: d });
+                // Film is the market's (it goes up straight away, no post office).
+                const { listFilm } = await import("@/lib/bounty");
+                useWallet.getState().set(await listFilm({ data: { rolls: d.qty, price: d.price } }));
+                return { ...(await (await desk()).sqBoard({ data: { section: "sale" } })), note: "Film listed." };
+              }, { at: "section", section: d.section })
+            }
           />
         )}
       </div>
@@ -174,7 +214,8 @@ function Home({ onSection, onNew, onMine }: { onSection: (s: Section) => void; o
   );
 }
 
-function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus }: { title: string; posts: SqPost[]; loading: boolean; onOpen: (p: SqPost) => void; onNew?: () => void; onBack: () => void; showStatus?: boolean }) {
+function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus, hint }: { title: string; posts: SqPost[]; loading: boolean; onOpen: (p: SqPost) => void; onNew?: () => void; onBack: () => void; showStatus?: boolean; hint?: string }) {
+  const [visited] = useState(readVisited);
   return (
     <div>
       <div className="flex items-center gap-3 text-sm">
@@ -188,18 +229,21 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus }: 
           </button>
         ) : null}
       </div>
+      {hint ? <p className="mt-1 text-xs italic">{hint}</p> : null}
       {loading ? <p className="mt-3 text-sm italic">loading…</p> : !posts.length ? <p className="mt-3 text-sm italic">nothing here yet. be the first.</p> : null}
       <ul className="mt-2 divide-y" style={{ borderColor: RULE }} aria-label={`${title} listings`}>
         {posts.map((p) => (
           <li key={p.id} className="py-1.5" style={{ borderColor: RULE }}>
             <button type="button" onClick={() => onOpen(p)} className="block w-full text-left" aria-label={p.title}>
+              {p.market?.thumb ? <img src={p.market.thumb} alt="" className="float-right ml-2 size-10 rounded-sm border object-cover" style={{ borderColor: RULE }} /> : null}
               <span className="mr-2 text-xs tabular-nums">{stamp(p.at)}</span>
-              <span className="underline underline-offset-2" style={{ color: LINK }}>
+              <span className="underline underline-offset-2" style={{ color: visited[p.id] ? VISITED : LINK }} data-visited={visited[p.id] ? "" : undefined}>
                 {p.title}
               </span>
               {sectionById.get(p.section)!.item ? <span className="ml-1 text-sm"> – {money(p.price)}</span> : null}
               <span className="ml-1 text-xs text-[#666]">
                 ({p.mine ? "you" : p.name}){showStatus && p.status !== "open" ? ` · ${p.status}` : ""}
+                {p.mine && p.market?.offers.length ? ` · ${p.market.offers.length} ${p.market.offers.length === 1 ? "offer" : "offers"}` : ""}
               </span>
             </button>
           </li>
@@ -209,7 +253,7 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus }: 
   );
 }
 
-function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }: { post: SqPost; busy: boolean; have: number; onBack: () => void; onBuy: () => void; onFill: () => void; onDown: () => void; onReport: () => void }) {
+function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, onOffer }: { post: SqPost; busy: boolean; have: number; onBack: () => void; onBuy: () => void; onFill: () => void; onDown: () => void; onReport: () => void; onOffer: (id: string, take: boolean) => void }) {
   const btn = "h-10 rounded border px-3 text-sm font-bold disabled:opacity-50";
   const sale = BUY_SECTIONS.includes(post.section);
   return (
@@ -238,8 +282,38 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }:
           {itemName(post.item)}
         </p>
       ) : null}
+      {post.market?.thumb ? <img src={post.market.thumb} alt="The photo (a preview)" className="mt-2 w-40 rounded-sm border" style={{ borderColor: RULE }} /> : null}
+      {post.market?.pet ? (
+        <span className="mt-2 inline-block rounded-sm border bg-white p-1" style={{ borderColor: RULE }}>
+          <PetPortrait pet={{ species: post.market.pet.species as Species, breed: post.market.pet.breed, coat: "natural", accessory: "none", variant: post.market.pet.variant }} size={72} />
+        </span>
+      ) : null}
       <p className="mt-2 whitespace-pre-wrap">{post.body}</p>
       {post.detail ? <p className="mt-2 rounded border bg-white px-2 py-1.5 text-sm" style={{ borderColor: RULE }}>{post.detail}</p> : null}
+      {post.mine && post.market?.offers.length ? (
+        <div className="mt-3 rounded border bg-white px-2 py-1.5" style={{ borderColor: RULE }} aria-label="Offers">
+          <p className="text-sm font-bold">offers</p>
+          <ul className="mt-1 grid gap-1.5">
+            {post.market.offers.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  {o.emoji} {o.name} offers <b>{money(o.price * 100)}</b>
+                  <span className="text-xs text-[#666]"> (till {new Date(o.expires).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })})</span>
+                </span>
+                <span className="ml-auto flex gap-2">
+                  <button type="button" disabled={busy} onClick={() => onOffer(o.id, true)} className="underline underline-offset-2" style={{ color: "#7a1fa2" }}>
+                    take it
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => onOffer(o.id, false)} className="underline underline-offset-2" style={{ color: LINK }}>
+                    no thanks
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {post.mine && post.market?.soldTo ? <p className="mt-2 text-sm italic">sold to {post.market.soldTo}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {post.mine ? (
           post.status === "open" ? (
@@ -260,13 +334,13 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }:
             {post.filled ? "you filled this" : have < post.qty ? `you have ${have} of ${post.qty}` : `sell them yours (${money(Math.round(post.price * 0.95))} after 5%)`}
           </button>
         ) : null}
-        {!post.mine && !post.npc ? (
+        {!post.mine && !post.npc && !post.market ? (
           <button type="button" disabled={busy} onClick={onReport} className="ml-auto text-xs underline underline-offset-2" style={{ color: "#a00" }}>
             report
           </button>
         ) : null}
       </div>
-      {sale && !post.mine && !post.joke ? <p className="mt-2 text-xs italic">Pickup's at a post office near you (or it's mailed after a day).</p> : null}
+      {sale && !post.mine && !post.joke ? <p className="mt-2 text-xs italic">{post.market ? (post.market.what === "photo" ? "It goes straight to your collection (Money). The seller keeps their catch; you get the picture." : "Yours straight away, no post office.") : "Pickup's at a post office near you (or it's mailed after a day)."}</p> : null}
     </article>
   );
 }
@@ -280,7 +354,8 @@ function NewPost({ section: start, bag, busy, onBack, onPost }: { section: Secti
   const [price, setPrice] = useState("5");
   const withItem = sectionById.get(section)!.item;
   // Selling: what you've got. Wanted: anything.
-  const items = TRADE_ITEMS.filter((i) => section === "wanted" || bagCount(bag, i) > 0);
+  const film = useWallet((w) => w.wallet?.film ?? 0);
+  const items = [...TRADE_ITEMS.filter((i) => section === "wanted" || bagCount(bag, i) > 0), ...(section === "sale" && film >= ROLL ? ["film"] : [])];
   const problem = textProblem(`${title}\n${body}`);
   const field = "w-full rounded border bg-white px-2 py-1.5 text-[15px]";
   const ready = title.trim().length >= 3 && !problem && (!withItem || (item && (section === "free" || Number(price) >= 1)));
@@ -301,7 +376,7 @@ function NewPost({ section: start, bag, busy, onBack, onPost }: { section: Secti
       <label className="grid gap-0.5 text-sm">
         section
         <select value={section} onChange={(e) => setSection(e.target.value as Section)} className={field} style={{ borderColor: RULE }}>
-          {SECTIONS.filter((s) => !s.shops).map((s) => (
+          {SECTIONS.filter((s) => !s.shops && !s.listFrom).map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
@@ -324,8 +399,8 @@ function NewPost({ section: start, bag, busy, onBack, onPost }: { section: Secti
               <option value="">pick one…</option>
               {items.map((i) => (
                 <option key={i} value={i}>
-                  {itemName(i)}
-                  {section !== "wanted" ? ` (you have ${bagCount(bag, i)})` : ""}
+                  {i === "film" ? `rolls of film (you have ${Math.floor(film / ROLL)})` : itemName(i)}
+                  {section !== "wanted" && i !== "film" ? ` (you have ${bagCount(bag, i)})` : ""}
                 </option>
               ))}
             </select>

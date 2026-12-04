@@ -237,7 +237,7 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
       await listPet({ data: { id: pet.id, price: Number(ask) } });
       await loadDen();
       setSelling(false);
-      setNote(`${pet.name} is up for sale on the friends market at ${money(Number(ask))}. Their coat and accessory stay with you.`);
+      setNote(`${pet.name} is up on Squatchslist (pets) at ${money(Number(ask))}. Their coat and accessory stay with you.`);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't list.");
     }
@@ -260,7 +260,7 @@ function PetCard({ pet, comfort, onEdit, onAr, setNote }: { pet: Pet; comfort: n
         <PetPortrait pet={pet} size={56} />
         <div className="min-w-0 flex-1">
           <p className="font-serif text-lg">{pet.name}</p>
-          <p className="text-xs text-muted">Level {lv} · up for sale on the friends market</p>
+          <p className="text-xs text-muted">Level {lv} · up on Squatchslist</p>
         </div>
         <button type="button" onClick={() => void takeDown()} className="h-10 rounded-full border border-line px-3 text-sm">
           Take it down

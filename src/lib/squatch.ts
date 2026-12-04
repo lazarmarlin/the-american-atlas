@@ -11,6 +11,10 @@
  * Townsfolk post too (an AI batch a day, squatch-desk.ts), and every few days SQ_admin, who is very
  * clearly Bigfoot, lists something of his own.
  *
+ * The market (it was Money › Friends) lives here too: photos (their own section), film, pet goods and
+ * used kit (for sale), and pets players rehome (pets). Anyone can buy, townsfolk make offers and
+ * sometimes buy (squatch-market.ts), and the Bureau's 5% applies.
+ *
  * Nobody meets anybody: what you buy waits for you at any post office place near you, or turns up at
  * Basecamp by mail after a day. Player posts go through a filter (no links, phone numbers, emails or
  * addresses, and an AI check where it's set up), can be reported, and expire after a week.
@@ -19,9 +23,10 @@ import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES, type GearKind } from "@/lib/hunt-s
 import { INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, type Ingredient } from "@/lib/hunt-recipes";
 import { specialEmoji, specialName } from "@/lib/squatch-shops";
 
-export type Section = "sale" | "furniture" | "pets" | "recipes" | "wanted" | "free" | "missed" | "community";
-export const SECTIONS: { id: Section; name: string; blurb: string; item: boolean; shops?: boolean }[] = [
-  { id: "sale", name: "for sale", blurb: "gear, ingredients, junk", item: true },
+export type Section = "sale" | "photos" | "furniture" | "pets" | "recipes" | "wanted" | "free" | "missed" | "community";
+export const SECTIONS: { id: Section; name: string; blurb: string; item: boolean; shops?: boolean; listFrom?: string }[] = [
+  { id: "sale", name: "for sale", blurb: "gear, ingredients, film, used kit, junk", item: true },
+  { id: "photos", name: "photos", blurb: "cryptid pictures, blurry and otherwise", item: true, listFrom: "List a photo from its viewer (List)." },
   { id: "furniture", name: "furniture & decor", blurb: "estate sales, garages, nobody's sure whose", item: true, shops: true },
   { id: "pets", name: "pets", blurb: "rescues and exotics, each one a character", item: true, shops: true },
   { id: "recipes", name: "recipes", blurb: "secret bait recipes. some even work.", item: true, shops: true },
@@ -34,7 +39,7 @@ export const sectionById = new Map(SECTIONS.map((s) => [s.id, s]));
 /** Where a sale goes: the shops' own sections for their things, for sale for the rest. */
 export const saleSection = (item: string | null): Section => (item?.startsWith("decor:") ? "furniture" : item?.startsWith("pet:") ? "pets" : item?.startsWith("recipe:") ? "recipes" : "sale");
 /** Sections where things are bought (as opposed to wanted, or words). */
-export const BUY_SECTIONS: Section[] = ["sale", "furniture", "pets", "recipes", "free"];
+export const BUY_SECTIONS: Section[] = ["sale", "photos", "furniture", "pets", "recipes", "free"];
 
 /** What can change hands: gear and ingredients (bag items). */
 export const TRADE_ITEMS: string[] = [...GEAR_KINDS.map((k) => `gear:${k}`), ...INGREDIENTS.map((k) => `ing:${k}`)];

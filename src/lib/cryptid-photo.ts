@@ -137,13 +137,38 @@ function spotlight() {
 }
 /** A telephoto lens (kit): a better chance at a clear one. */
 export const TELEPHOTO_BOOST = 1.3;
-/** This shot's odds: the creature's, by its clarity right now, a lens and your level. */
+/**
+ * Streaks: each clear photo today makes the next one this much as likely (so a lucky player still
+ * gets a good shot, but three in a day is rare). Counted on this phone, by its calendar day.
+ */
+export const STREAK_X = 0.5;
+const STREAK_KEY = "atlas.clears-today";
+const today = () => new Date().toLocaleDateString("en-CA");
+export function clearsToday(): number {
+  try {
+    const v = JSON.parse(localStorage.getItem(STREAK_KEY) ?? "null") as { day: string; n: number } | null;
+    return v && v.day === today() ? v.n : 0;
+  } catch {
+    return 0;
+  }
+}
+function countClear() {
+  try {
+    localStorage.setItem(STREAK_KEY, JSON.stringify({ day: today(), n: clearsToday() + 1 }));
+  } catch {
+    // Storage blocked: no streak kept.
+  }
+}
+
+/** This shot's odds: the creature's, by its clarity right now, a lens and your level (less after clear ones today). */
 export function rollOdds(creature: Creature, lens = false, clarity = 1) {
   // Higher levels: a little likelier.
   // Keen eyes (a charm): likelier still.
   const chance = Math.min(0.9, CLEAR_CHANCE[creature.tier] * clarity * (lens ? LENS_BOOST : 1) * (kitQ("telephoto") ? 1 + (TELEPHOTO_BOOST - 1) * kitQ("telephoto") : 1) * spotlight() * nightEyes() * clearMultiplier() * (1 + wornEffects().keen) * (knows("master") ? MASTER_CLEAR_X : 1));
-  const odds = Math.max(2, Math.round(1 / chance));
-  return { odds, clear: Math.random() < 1 / odds };
+  const odds = Math.max(2, Math.round(1 / (chance * STREAK_X ** clearsToday())));
+  const clear = Math.random() < 1 / odds;
+  if (clear) countClear();
+  return { odds, clear };
 }
 
 // --- Looks and frames (unlocked by level).
