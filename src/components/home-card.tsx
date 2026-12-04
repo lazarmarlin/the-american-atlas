@@ -1,5 +1,5 @@
 /**
- * Mark your home (the Yours tab and Settings → Atlas): where you are now, a pin on the map, or an
+ * Mark your home (Settings → Atlas): where you are now, a pin on the map, or an
  * address. Only you see it; Cryptid Hunt reads it (your chest opens only at home).
  */
 import { useEffect, useState } from "react";

@@ -1,6 +1,6 @@
 /**
  * The look (Settings › Map & look): follow the phone (light or dark), always light or dark, or one of
- * the colored themes (Lake blue, Pine green, Dusk purple, Desert sand). This device only.
+ * the colored themes (PALETTES: Lake, Pine, Dusk, Highway… on dark; Desert, Glacier… on light). This device only.
  * Put on <html data-theme="light|dark"> (light or dark underneath: the map, the glyphs) and
  * <html data-palette="…"> for a colored one (styles.css swaps the colors), in the browser's theme
  * color, and in the status bar on the phone.
@@ -8,7 +8,7 @@
 import { create } from "zustand";
 
 export type Theme = "light" | "dark";
-export type Palette = "lake" | "pine" | "dusk" | "desert";
+export type Palette = "lake" | "pine" | "dusk" | "desert" | "highway" | "redwood" | "aurora" | "neon" | "ocean" | "glacier" | "prairie" | "coral";
 export type ThemePref = "system" | Theme | Palette;
 
 /** The colored themes: what they're called, light or dark underneath, and their colors for the picker and the bars. */
@@ -17,6 +17,14 @@ export const PALETTES: { id: Palette; name: string; base: Theme; bg: string; acc
   { id: "pine", name: "Pine", base: "dark", bg: "#0f1812", accent: "#4fbf74" },
   { id: "dusk", name: "Dusk", base: "dark", bg: "#15121c", accent: "#b07cf0" },
   { id: "desert", name: "Desert", base: "light", bg: "#f6ecdc", accent: "#c8641e" },
+  { id: "highway", name: "Highway", base: "dark", bg: "#141516", accent: "#f2c230" },
+  { id: "redwood", name: "Redwood", base: "dark", bg: "#1a1210", accent: "#e2714b" },
+  { id: "aurora", name: "Aurora", base: "dark", bg: "#0d1718", accent: "#3fd6bf" },
+  { id: "neon", name: "Neon", base: "dark", bg: "#120d16", accent: "#ff4fa3" },
+  { id: "ocean", name: "Deep Sea", base: "dark", bg: "#0a1222", accent: "#f2a33a" },
+  { id: "glacier", name: "Glacier", base: "light", bg: "#eef4f8", accent: "#1d68a8" },
+  { id: "prairie", name: "Prairie", base: "light", bg: "#f3f2e2", accent: "#4a7118" },
+  { id: "coral", name: "Coral", base: "light", bg: "#fbf0ec", accent: "#bd3346" },
 ];
 const paletteOf = (pref: ThemePref) => PALETTES.find((p) => p.id === pref) ?? null;
 const PREFS: ThemePref[] = ["system", "light", "dark", ...PALETTES.map((p) => p.id)];

@@ -40,7 +40,7 @@
   --color-ghost: #3f6b8a;
 }
 
-/* The colored themes (theme.ts PALETTES): Lake, Pine and Dusk on dark, Desert on light. */
+/* The colored themes (theme.ts PALETTES): light or dark underneath as listed there. */
 :root[data-palette="lake"] {
   --color-bg: #0e1620;
   --color-surface: #15202c;
@@ -84,6 +84,95 @@
   --color-line: #e1cfb3;
   --color-accent: #c8641e;
   --color-accent-ink: #fff8f0;
+}
+
+:root[data-palette="highway"] {
+  --color-bg: #141516;
+  --color-surface: #1d1f21;
+  --color-elevated: #27292c;
+  --color-ink: #f1f1ee;
+  --color-muted: #a5a6a2;
+  --color-faint: #6c6e6b;
+  --color-line: #33363a;
+  --color-accent: #f2c230;
+  --color-accent-ink: #1c1503;
+}
+:root[data-palette="redwood"] {
+  --color-bg: #1a1210;
+  --color-surface: #241915;
+  --color-elevated: #2f221c;
+  --color-ink: #f6eee9;
+  --color-muted: #b5a299;
+  --color-faint: #7c6b63;
+  --color-line: #3d2c25;
+  --color-accent: #e2714b;
+  --color-accent-ink: #200b04;
+}
+:root[data-palette="aurora"] {
+  --color-bg: #0d1718;
+  --color-surface: #132123;
+  --color-elevated: #1b2c2e;
+  --color-ink: #ecf6f5;
+  --color-muted: #97b0ad;
+  --color-faint: #617876;
+  --color-line: #26393b;
+  --color-accent: #3fd6bf;
+  --color-accent-ink: #03191a;
+}
+:root[data-palette="neon"] {
+  --color-bg: #120d16;
+  --color-surface: #1b1420;
+  --color-elevated: #251c2c;
+  --color-ink: #f7eff9;
+  --color-muted: #ae9db6;
+  --color-faint: #76687e;
+  --color-line: #352a3d;
+  --color-accent: #ff4fa3;
+  --color-accent-ink: #22030f;
+}
+:root[data-palette="ocean"] {
+  --color-bg: #0a1222;
+  --color-surface: #111b2f;
+  --color-elevated: #18253d;
+  --color-ink: #eaf0fa;
+  --color-muted: #95a3bd;
+  --color-faint: #5f6c86;
+  --color-line: #22304b;
+  --color-accent: #f2a33a;
+  --color-accent-ink: #1d1002;
+}
+:root[data-palette="glacier"] {
+  --color-bg: #eef4f8;
+  --color-surface: #fbfdff;
+  --color-elevated: #dfe9f0;
+  --color-ink: #132230;
+  --color-muted: #4d6170;
+  --color-faint: #83939f;
+  --color-line: #ccdae4;
+  --color-accent: #1d68a8;
+  --color-accent-ink: #f4f9ff;
+}
+:root[data-palette="prairie"] {
+  --color-bg: #f3f2e2;
+  --color-surface: #fdfcf3;
+  --color-elevated: #e7e5cc;
+  --color-ink: #1f2414;
+  --color-muted: #585e43;
+  --color-faint: #8b8f74;
+  --color-line: #d6d4b8;
+  --color-accent: #4a7118;
+  --color-accent-ink: #f7fbef;
+}
+:root[data-palette="coral"] {
+  --color-bg: #fbf0ec;
+  --color-surface: #fffaf8;
+  --color-elevated: #f3e0d9;
+  --color-ink: #2b1814;
+  --color-muted: #6e524b;
+  --color-faint: #9e8079;
+  --color-line: #ead0c7;
+  --color-accent: #bd3346;
+  --color-accent-ink: #fff6f6;
 }
 
 @layer base {
