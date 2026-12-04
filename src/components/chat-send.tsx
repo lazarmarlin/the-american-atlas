@@ -344,7 +344,9 @@ export function SendImageSheet({ label, makeImage, onClose }: { label: string; m
       onClose={onClose}
       onSend={async (thread) => {
         const { image, thumb: small } = await picture.current!;
-        await sendToThread({ data: { thread, id: newId(), kind: "photo", body: "", thumb: small, image, lat: null, lon: null, takenAt: Date.now() } });
+        // Through the lock when that chat is encrypted.
+        const { send } = await import("@/lib/chat-outbox");
+        await send({ thread, id: newId(), kind: "photo", body: "", thumb: small, image, lat: null, lon: null, takenAt: Date.now() });
       }}
     />
   );

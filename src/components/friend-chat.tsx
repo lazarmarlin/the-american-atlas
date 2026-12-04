@@ -19,11 +19,12 @@ import { savePhoto } from "@/lib/save-photo";
 import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-trail";
 import { useSettings } from "@/lib/atlas-settings";
 import { trailCard } from "@/lib/trail-card";
-import { Clock, Copy, Download, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
+import { Clock, Copy, Download, Lock, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
 import { TripSketch } from "@/components/trip-recap";
 import { tripDates } from "@/lib/trips";
 import { Images, ImageIcon, Settings } from "lucide-react";
 import { WallpaperScreen } from "@/components/chat-wallpaper";
+import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { wallpaperFor } from "@/lib/wallpaper";
 import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
@@ -330,6 +331,7 @@ export function ChatThread({
     // Pictures for saved messages from here back: already on the phone.
     const have = list.filter((row) => row.thumb && earlier(row, upTo)).slice(-500).map((row) => row.id);
     const job = listThread({ data: { thread, before: upTo.id, have, media: true } })
+      .then((rows) => openSealed(rows))
       .then((page) => {
         if (key !== threadKeyRef.current) return;
         const toStart = page.length < PAGE_SIZE;
@@ -388,6 +390,11 @@ export function ChatThread({
     window.requestAnimationFrame(() => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" }));
   }
   const pullNow = useRef<() => void>(() => {});
+  /** A chat's full photo, voice note, video or file, opened when it's locked (as an object URL with `blob`). */
+  const plainOf = (id: string, got: string, blob = false) => import("@/lib/e2e-client").then(({ chatFile }) => chatFile(meId, thread, id, got, blob));
+  /** Encrypted messages (e2e-client.ts), opened on this device before they're shown. */
+  const openSealed = (rows: ChatMessage[]) =>
+    thread.kind === "friend" && rows.some((r) => r.sealed) ? import("@/lib/e2e-client").then(({ openRows }) => openRows(meId, thread.id, rows)) : Promise.resolve(rows);
 
   useEffect(() => {
     let dead = false;
@@ -407,6 +414,7 @@ export function ChatThread({
       // Only the newest messages come back, so only their pictures need mentioning.
       const recentHave = (rowsRef.current ?? []).slice(-PAGE_SIZE * 2).filter((row) => row.thumb).map((row) => row.id);
       listThread({ data: { thread, have: recentHave, media: true } })
+        .then((rows) => openSealed(rows))
         .then((fresh) => {
           if (dead) return;
           shown = true;
@@ -636,7 +644,11 @@ export function ChatThread({
     const patch = (text: string, edited: boolean) => setRows((cur) => cur?.map((row) => (row.id === target.row.id ? { ...row, body: text, edited } : row)) ?? cur);
     patch(body, true);
     try {
-      await editMessage({ data: { thread, id: target.row.id, body } });
+      // A locked message is changed locked.
+      if (target.row.sealed && thread.kind === "friend") {
+        const { sealText } = await import("@/lib/e2e-client");
+        await editMessage({ data: { thread, id: target.row.id, body: await sealText(meId, thread.id, body), enc: true } });
+      } else await editMessage({ data: { thread, id: target.row.id, body } });
     } catch (err) {
       patch(target.row.body, Boolean(target.row.edited));
       setNote(err instanceof Error ? err.message : "Couldn't edit that.");
@@ -726,7 +738,7 @@ export function ChatThread({
     setNote(null);
     try {
       const { image } = await loadThreadPhoto({ data: { thread, id: row.id, link: true } });
-      await openSentFile(image, row.media?.name ?? "file", row.media?.type ?? "", row.media?.gz === true);
+      await openSentFile(await plainOf(row.id, image, true), row.media?.name ?? "file", row.media?.type ?? "", row.media?.gz === true);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't open that file.");
     } finally {
@@ -1047,6 +1059,7 @@ export function ChatThread({
     setMenu(null);
     setViewing({ id: message.id, thumb: message.thumb, image: null });
     getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }))
+      .then((image) => plainOf(message.id, image))
       .then((image) => setViewing((cur) => (cur?.id === message.id ? { ...cur, image } : cur)))
       .catch(() => setNote("Couldn't open that photo."));
   }
@@ -1058,7 +1071,7 @@ export function ChatThread({
     setMenu(null);
     setNote(null);
     try {
-      const image = await getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }));
+      const image = await plainOf(message.id, await getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } })));
       await onAddToMap({ thumb: message.thumb, image, lat: message.lat, lon: message.lon, takenAt: message.takenAt }, place);
       setNote(`Added to ${place.name}. It stays private until you share it.`);
     } catch (err) {
@@ -1415,7 +1428,7 @@ export function ChatThread({
                     ) : null}
                   </div>
                 ) : null}
-                {row.kind === "voice" ? <VoiceNote thread={thread} id={row.id} seconds={Number(row.body) || 1} local={clips.current.get(row.id) ?? ""} /> : null}
+                {row.kind === "voice" ? <VoiceNote thread={thread} id={row.id} seconds={Number(row.body) || 1} local={clips.current.get(row.id) ?? ""} meId={meId} /> : null}
                 {row.kind === "board" && row.board ? (
                   <button type="button" onClick={() => onOpenBoard?.(row.board?.id ?? "")} className="flex w-full min-w-48 items-center gap-3 py-1 text-left">
                     <BoardKindIcon kind={row.board.kind} />
@@ -1695,7 +1708,7 @@ export function ChatThread({
           onSendVideo={(file) => sendMediaFile(file, "video")}
         />
       ) : null}
-      {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} onClose={() => setPlaying(null)} /> : null}
+      {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
 
       {pollOpen ? (
         <Sheet label="Quick poll" onClose={() => setPollOpen(false)}>
@@ -1936,6 +1949,7 @@ export function ChatThread({
                     const target = menu;
                     setMenu(null);
                     getFile((link) => loadThreadPhoto({ data: { thread, id: target.id, link } }))
+                      .then((image) => plainOf(target.id, image))
                       .then((image) => savePhoto(image || target.thumb))
                       .then(setNote)
                       .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
@@ -1971,7 +1985,8 @@ export function ChatThread({
                     const type = target.media?.type ?? "video/mp4";
                     const name = `${(target.media?.name ?? "video").replace(/\.[a-z0-9]+$/i, "")}.${type.includes("webm") ? "webm" : "mp4"}`;
                     loadThreadPhoto({ data: { thread, id: target.id, link: true } })
-                      .then(({ image }) => openSentFile(image, name, type, false))
+                      .then(({ image }) => plainOf(target.id, image, true))
+                      .then((image) => openSentFile(image, name, type, false))
                       .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
                   }}
                 />
@@ -2094,7 +2109,7 @@ export function ChatThread({
   );
 }
 
-function VoiceNote({ thread, id, seconds, local }: { thread: Thread; id: string; seconds: number; local: string }) {
+function VoiceNote({ thread, id, seconds, local, meId }: { thread: Thread; id: string; seconds: number; local: string; meId: string }) {
   const [src, setSrc] = useState(local);
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
@@ -2111,6 +2126,7 @@ function VoiceNote({ thread, id, seconds, local }: { thread: Thread; id: string;
     if (!url) {
       try {
         url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
+        url = await (await import("@/lib/e2e-client")).chatFile(meId, thread, id, url);
         setSrc(url);
       } catch {
         return;
@@ -2290,6 +2306,9 @@ export function ChatScreen({
   const [look, setLook] = useState<ChatLook>(LOOK_DEFAULT);
   const [streakOpen, setStreakOpen] = useState(false);
   const streak = usePulseFor(chat.thread)?.streak ?? null;
+  // Encrypted chats (between two people only).
+  const sealed = useChatSeal(chat.meId, chat.thread);
+  const [sealOpen, setSealOpen] = useState(false);
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -2323,6 +2342,14 @@ export function ChatScreen({
       return true;
     });
   }, [more]);
+  // Back closes the encryption sheet (not the chat under it).
+  useEffect(() => {
+    if (!sealOpen) return;
+    return pushBack(() => {
+      setSealOpen(false);
+      return true;
+    });
+  }, [sealOpen]);
   return createPortal(
     <div
       role="dialog"
@@ -2351,6 +2378,7 @@ export function ChatScreen({
         }
       />
       {note ? <p className="shrink-0 border-b border-line px-3 py-2 text-sm text-muted">{note}</p> : null}
+      {chat.thread.kind === "friend" ? <EncryptionLine name={title} seal={sealed.seal} status={sealed.status} onOpen={() => setSealOpen(true)} /> : null}
       <ChatThread {...chat} wallpaper={wallpaper} look={look} fill />
       {more ? (
         <Sheet label={title} onClose={() => setMore(false)}>
@@ -2379,6 +2407,16 @@ export function ChatScreen({
                 setSettingsOpen(true);
               }}
             />
+            {chat.thread.kind === "friend" ? (
+              <MenuRow
+                icon={<Lock className="size-[18px]" />}
+                label={sealed.seal?.on ? "Encryption: on" : sealed.seal?.waiting ? "Encryption: waiting" : "Encryption"}
+                onClick={() => {
+                  setMore(false);
+                  setSealOpen(true);
+                }}
+              />
+            ) : null}
           </div>
           {actions.length ? (
             <div className="mt-2 overflow-hidden rounded-xl border border-line">
@@ -2397,6 +2435,9 @@ export function ChatScreen({
             </div>
           ) : null}
         </Sheet>
+      ) : null}
+      {sealOpen && chat.thread.kind === "friend" ? (
+        <EncryptionSheet meId={chat.meId} friendId={chat.thread.id} name={title} seal={sealed.seal} status={sealed.status} onChanged={() => void sealed.refresh()} onClose={() => setSealOpen(false)} />
       ) : null}
       {streakOpen && streak ? <StreakSheet streak={streak} name={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)} onClose={() => setStreakOpen(false)} /> : null}
       {settingsOpen ? (
@@ -2825,7 +2866,9 @@ function ChatImage({ thread, meId, id, thumb }: { thread: Thread; meId: string; 
     let dead = false;
     const load = async () => {
       const saved = await cachedPhoto(meId, id);
-      const image = saved ?? (await getFile((link) => loadThreadPhoto({ data: { thread, id, link } })).catch(() => null));
+      const image = saved ?? (await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }))
+        .then(async (got) => (await import("@/lib/e2e-client")).chatFile(meId, thread, id, got))
+        .catch(() => null));
       if (!image || dead) return;
       sharpCache.set(id, image);
       if (!saved) void cachePhoto(meId, id, image);

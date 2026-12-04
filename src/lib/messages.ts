@@ -134,6 +134,10 @@ export type ChatMessage = {
   readAt?: number | null;
   /** Photos sent together: the album they're in (shown as one bubble). */
   album?: string | null;
+  /** End-to-end encrypted (e2e.ts): body, preview and file are locked; the phone opens them. */
+  sealed?: boolean;
+  /** Sealed, and this device couldn't open it (a key it doesn't have). Set on the phone. */
+  locked?: boolean;
 };
 
 export type Thread = { kind: "friend" | "group"; id: string };
@@ -198,6 +202,12 @@ const GROUP_RE = /^cg-[a-z0-9]{6,24}$/;
 const ID_RE = /^m-[a-z0-9]{6,24}$/;
 const PLACE_RE = /^[\w:._ -]{1,140}$/;
 const JPEG = /^data:image\/jpeg;base64,/;
+/** What an encrypted chat locks (e2e.ts). */
+const SEALABLE: string[] = ["text", "photo", "voice", "video", "file"];
+/** A locked message's body: {"e":1,"s":sender key,"r":recipient key,"d":…}. */
+const SEALED_BODY = /^\{"e":1,"s":"[0-9a-f]{16}","r":"[0-9a-f]{16}","d":"[A-Za-z0-9+/=]+"\}$/;
+/** A locked preview, photo or voice note: bytes nobody but the two phones can read. */
+const SEALED_FILE = /^data:application\/octet-stream;base64,[A-Za-z0-9+/=]+$/;
 const AUDIO = /^data:audio\/[a-z0-9.+-]+(?:;[^,]*)?;base64,/i;
 const PHOTO_LINK = /^https?:\/\/(?:photos\.app\.goo\.gl|photos\.google\.com|goo\.gl\/photos)\/[^\s]+$/i;
 
@@ -372,12 +382,17 @@ type Row = {
   reply_to: string | null;
   created_at: unknown;
   album?: string | null;
+  enc?: boolean;
 };
 
 const MARKS = ["up", "heart", "cry", "pin", "wave", "been", "car"] as const;
 type Mark = (typeof MARKS)[number];
 
+/** A locked message's body (e2e.ts): nothing here can read it. */
+const isSealedBody = (body: string) => body.startsWith('{"e":1,"s":');
+
 function quoteOf(kind: ChatMessage["kind"], body: string) {
+  if (isSealedBody(body)) return kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
   if (kind === "photo") return body.trim().slice(0, 80) || "Photo";
   if (kind === "voice") return "Voice note";
   if (kind === "video") return "Video";
@@ -537,7 +552,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
     if (before && !anchor) return [];
     return anchor
       ? sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc
           from group_messages m
           where group_id = ${thread.id}
             and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -546,7 +561,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
           limit ${PAGE_SIZE}
         `
       : sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc
           from group_messages m
           where group_id = ${thread.id}
             and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -565,7 +580,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
   if (before && !anchor) return [];
   return anchor
     ? sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -574,7 +589,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
         limit ${PAGE_SIZE}
       `
     : sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -688,7 +703,7 @@ export const listThread = createServerFn({ method: "POST" })
         ? {
             id: row.reply_to,
             name: source ? names.get(source.from_id) ?? "Friend" : "",
-            text: source ? quoteOf(kindOf(source.kind), source.body) : "Earlier message",
+            text: source ? (source.enc ? "Encrypted message" : quoteOf(kindOf(source.kind), source.body)) : "Earlier message",
           }
         : null;
       return {
@@ -696,7 +711,8 @@ export const listThread = createServerFn({ method: "POST" })
         fromId: row.from_id,
         fromName: names.get(row.from_id) ?? "Friend",
         kind,
-        body: kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" ? "" : row.body || "",
+        body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" ? "" : row.body || "",
+        sealed: Boolean(row.enc),
         thumb: have.has(row.id) ? "" : row.thumb || "",
         at,
         lat: row.lat ?? null,
@@ -712,7 +728,7 @@ export const listThread = createServerFn({ method: "POST" })
         poll: kind === "poll" ? pollOf(row) : null,
         where: kind === "where" ? whereOf(row) : null,
         sticker: kind === "sticker" ? readSticker(row.body) : null,
-        media: kind === "video" || kind === "file" ? readMedia(row.body) : null,
+        media: (kind === "video" || kind === "file") && !row.enc ? readMedia(row.body) : null,
         reply,
         reactions,
         pinned: row.id === pinId,
@@ -744,7 +760,33 @@ function parseSend(input: unknown) {
     takenAt: null as number | null,
     replyTo: row.replyTo ? parseMessageId(row.replyTo) : "",
     album: "",
+    enc: false,
   };
+  // End-to-end encrypted (e2e.ts): what's locked can't be checked here, only its shape and size.
+  if (row.enc === true) {
+    if (thread.kind !== "friend") throw new Error("Only chats between two people can be encrypted.");
+    if (!SEALABLE.includes(kind)) throw new Error("That can't be sent encrypted.");
+    const body = String(row.body ?? "");
+    if (!SEALED_BODY.test(body) || body.length > 20000) throw new Error("That encrypted message isn't right.");
+    const blob = (v: unknown, max: number) => {
+      const t = String(v ?? "");
+      if (!t) return "";
+      if (!SEALED_FILE.test(t) || t.length > max) throw new Error("That encrypted message is too big.");
+      return t;
+    };
+    const album = String(row.album ?? "");
+    const ref = String(row.ref ?? "");
+    if ((kind === "video" || kind === "file") && !MEDIA_REF[kind].test(ref)) throw new Error("That upload isn't right. Try again.");
+    return {
+      ...base,
+      enc: true,
+      body,
+      thumb: kind === "photo" || kind === "video" ? blob(row.thumb, 170000) : "",
+      image: kind === "photo" ? blob(row.image, 960000) : kind === "voice" ? blob(row.image, 560000) : "",
+      ref: kind === "video" || kind === "file" ? ref : "",
+      album: kind === "photo" && /^al-[a-z0-9]{6,32}$/.test(album) ? album : "",
+    };
+  }
   if (kind === "photo") {
     const taken = num(row.takenAt, 1e13);
     const album = String(row.album ?? "");
@@ -836,6 +878,11 @@ export const sendToThread = createServerFn({ method: "POST" })
   .validator(parseSend)
   .handler(async ({ context, data }) => {
     const sql = await openThread(context.userId, data.thread);
+    // An encrypted chat takes only locked messages of the kinds it locks (an older app can't send plain ones in).
+    if (data.thread.kind === "friend" && !data.enc && SEALABLE.includes(data.kind)) {
+      const { chatIsSealed } = await import("@/lib/e2e");
+      if (await chatIsSealed(sql, context.userId, data.thread.id)) throw new Error("This chat is encrypted. Update the app to send messages in it.");
+    }
     if (data.kind === "place") {
       // The atlas's own name, kind and points, not what the phone says.
       const card = JSON.parse(data.body) as ChatPlace;
@@ -892,7 +939,8 @@ export const sendToThread = createServerFn({ method: "POST" })
       // Each upload goes with one message (deleting it deletes the file).
       const taken = await sql<{ id: string }>`select id from messages where image = ${image} union select id from group_messages where image = ${image}`;
       if (taken.some((row) => row.id !== data.id)) throw new Error("That was sent already.");
-      data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
+      // (Locked: what it is, its name and size are inside the lock, so nothing to note here.)
+      if (!data.enc) data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
     }
     if (data.thread.kind === "group") {
       const made = await sql<{ id: string }>`
@@ -906,9 +954,9 @@ export const sendToThread = createServerFn({ method: "POST" })
       if (!made.length && files && image && fresh) await files.dropFiles([image]);
     } else {
       const made = await sql<{ id: string }>`
-        insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
+        insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album, enc)
         values (${data.id}, ${context.userId}, ${data.thread.id}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
+          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null}, ${data.enc})
         on conflict (id) do nothing
         returning id
       `;
@@ -1018,12 +1066,19 @@ export const editMessage = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    const body = String(row.body ?? "").trim().slice(0, 500);
+    const enc = row.enc === true;
+    const body = enc ? String(row.body ?? "") : String(row.body ?? "").trim().slice(0, 500);
     if (!body) throw new Error("Write something first.");
-    return { thread: parseThread(row.thread), id: parseMessageId(row.id), body };
+    if (enc && (!SEALED_BODY.test(body) || body.length > 20000)) throw new Error("That encrypted message isn't right.");
+    return { thread: parseThread(row.thread), id: parseMessageId(row.id), body, enc };
   })
   .handler(async ({ context, data }) => {
     const sql = await openThread(context.userId, data.thread);
+    // A locked message stays locked (and a plain one plain).
+    if (data.thread.kind === "friend") {
+      const was = (await sql<{ enc: boolean }>`select enc from messages where id = ${data.id} and from_id = ${context.userId}`)[0];
+      if (was && Boolean(was.enc) !== data.enc) throw new Error(was.enc ? "Update the app to edit encrypted messages." : "That message wasn't encrypted.");
+    }
     const changed =
       data.thread.kind === "group"
         ? await sql<{ id: string }>`
@@ -1191,6 +1246,7 @@ export type UnreadSummary = {
 };
 
 const preview = (kind: string, body: string) =>
+  isSealedBody(body) ? quoteOf(kindOf(kind), body) :
   kind === "day"
     ? `A day: ${readDay(body)?.day ?? ""}`.trim()
     : kind === "here"

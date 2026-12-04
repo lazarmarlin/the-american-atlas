@@ -122,14 +122,16 @@ export function UploadBubble({ upload }: { upload: Upload }) {
 }
 
 /** A video, full screen, streamed straight from where it's kept. */
-export function VideoViewer({ thread, id, thumb, onClose }: { thread: Thread; id: string; thumb: string; onClose: () => void }) {
+export function VideoViewer({ thread, id, thumb, onClose, meId }: { thread: Thread; id: string; thumb: string; onClose: () => void; meId?: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useBackClose(onClose);
   useEffect(() => {
     let live = true;
     loadThreadPhoto({ data: { thread, id, link: true } })
-      .then((row) => live && setSrc(row.image))
+      // An encrypted chat's video: fetched and opened here first (e2e-client.ts).
+      .then(async (row) => (meId ? (await import("@/lib/e2e-client")).chatFile(meId, thread, id, row.image, true) : row.image))
+      .then((url) => live && setSrc(url))
       .catch((err: unknown) => live && setNote(err instanceof Error ? err.message : "Couldn't open the video."));
     return () => {
       live = false;

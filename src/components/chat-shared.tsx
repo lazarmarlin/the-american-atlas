@@ -59,6 +59,8 @@ export function SharedInChat({
       if (!dead && saved?.length) setRows((cur) => cur ?? saved);
     });
     listThread({ data: { thread, media: true } })
+      // Encrypted ones opened on this device (e2e-client.ts).
+      .then(async (next) => (thread.kind === "friend" && next.some((r) => r.sealed) ? (await import("@/lib/e2e-client")).openRows(meId, thread.id, next) : next))
       .then((next) => {
         if (!dead) setRows(next);
       })
@@ -91,11 +93,11 @@ export function SharedInChat({
         {rows && !shown.length ? <p className="text-sm text-muted">Nothing here yet.</p> : null}
         <ul className="grid gap-2">
           {shown.map((row) => (
-            <SharedRow key={row.id} row={row} thread={thread} onPlay={setPlaying} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
+            <SharedRow key={row.id} row={row} thread={thread} meId={meId} onPlay={setPlaying} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
           ))}
         </ul>
       </div>
-      {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} onClose={() => setPlaying(null)} /> : null}
+      {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
     </div>,
     document.body,
   );
@@ -104,6 +106,7 @@ export function SharedInChat({
 function SharedRow({
   row,
   thread,
+  meId,
   onPlay,
   onNote,
   onOpenPlace,
@@ -114,6 +117,7 @@ function SharedRow({
 }: {
   row: ChatMessage;
   thread: Thread;
+  meId: string;
   onPlay: (row: ChatMessage) => void;
   onNote: (note: string | null) => void;
   onOpenPlace?: (place: ChatPlace) => void;
@@ -185,7 +189,8 @@ function SharedRow({
       setOpening(true);
       onNote(null);
       loadThreadPhoto({ data: { thread, id: row.id, link: true } })
-        .then(({ image }) => openSentFile(image, row.media?.name ?? "file", row.media?.type ?? "", row.media?.gz === true))
+        .then(async ({ image }) => (await import("@/lib/e2e-client")).chatFile(meId, thread, row.id, image, true))
+        .then((image) => openSentFile(image, row.media?.name ?? "file", row.media?.type ?? "", row.media?.gz === true))
         .catch((err) => onNote(err instanceof Error ? err.message : "Couldn't open that file."))
         .finally(() => setOpening(false));
     }
