@@ -168,7 +168,11 @@ async function giveBack(sql: Sql, userId: string, r: Row) {
 
 async function boardOf(sql: Sql, userId: string, section: Section | null, note?: string): Promise<SqBoard> {
   const now = clock();
+  await (await import("@/lib/content.server")).ensureLive();
   await ensureDay(sql, sqDay(now)).catch(() => {});
+  // This week's new things (squatch-gen.server.ts): the cron makes them on Monday; if it hasn't,
+  // the first visit after starts it (once), and it finishes in the background.
+  if (!import.meta.env.DEV) void weekFallback(sql, now);
   await expireMine(sql, userId);
   const rows = await sql<Row>`
     select p.* from sq_posts p
@@ -550,6 +554,52 @@ async function aiPosts(day: number): Promise<NpcPost[]> {
   const list = JSON.parse(text.slice(a, b + 1)) as NpcPost[];
   return Array.isArray(list) ? list.filter((p) => p && typeof p.title === "string" && typeof p.who === "string").slice(0, 9) : [];
 }
+
+let fallbackAt = 0;
+async function weekFallback(sql: Sql, now: number) {
+  if (now - fallbackAt < 10 * 60_000) return;
+  fallbackAt = now;
+  const { sqWeek } = await import("@/lib/squatch-shops");
+  const week = sqWeek(sqDay(now));
+  const gen = await import("@/lib/squatch-gen.server");
+  if (await gen.weekIsMade(sql, week).catch(() => true)) return;
+  const { waitUntil } = await import("@vercel/functions");
+  waitUntil(gen.runSquatchWeek().catch(() => undefined));
+}
+
+/** Admins: this week's batch's state, and make it now (again, after a failure). */
+async function requireAdmin(sql: Sql, userId: string) {
+  const { env } = await import("@/lib/env.server");
+  const list = (env("ADMIN_EMAILS") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const rows = list.length ? await sql<{ email: string }>`select email from "user" where id = ${userId}` : [];
+  if (!list.includes(String(rows[0]?.email ?? "").toLowerCase())) throw new Error("Admins only.");
+}
+export const sqWeekStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    await requireAdmin(sql, context.userId);
+    const rows = await sql<{ week: number; state: string; note: string | null; at: unknown }>`select week, state, note, at from sq_weeks order by week desc limit 6`;
+    const { env } = await import("@/lib/env.server");
+    return { weeks: rows.map((r) => ({ week: r.week, state: r.state, note: r.note ?? "", at: ms(r.at) })), grok: Boolean(env("XAI_API_KEY")), ai: Boolean(env("ANTHROPIC_API_KEY")) };
+  });
+export const sqMakeWeek = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    await requireAdmin(sql, context.userId);
+    const { runSquatchWeek } = await import("@/lib/squatch-gen.server");
+    return runSquatchWeek({ force: true });
+  });
+/** Development only (browser tests): make a week's batch from a given AI answer. */
+export const devSquatchWeek = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: unknown) => (d ?? {}) as { ai?: unknown; at?: number })
+  .handler(async ({ data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const { runSquatchWeek } = await import("@/lib/squatch-gen.server");
+    return runSquatchWeek({ force: true, ai: data.ai, now: data.at });
+  });
 
 /** Development only (browser tests): move Squatchslist's clock (null: real time). */
 export const devSquatchClock = createServerFn({ method: "POST" })

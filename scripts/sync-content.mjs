@@ -6,6 +6,7 @@
  *   critter/posts/*.json, critter/accounts/*.json   Critter posts and accounts
  *   stories/*.json                                   Hollow Creek stories
  *   content/ads/*.json                               gear ads
+ *   squatch/packs/*.json                             Squatchslist goods (sellers, furniture, pets, recipes)
  *   public/hunt-glyphs/*.webp                        every picture (so new art reaches old apps too)
  *
  * Packs and pictures are named by a hash of what's in them, so only new or changed ones are sent.
@@ -44,6 +45,7 @@ const SOURCES = [
   { dir: "critter/accounts", kind: "critter-accounts" },
   { dir: "stories", kind: "story" },
   { dir: "content/ads", kind: "ads" },
+  { dir: "squatch/packs", kind: "squatch" },
 ];
 
 function localPacks() {

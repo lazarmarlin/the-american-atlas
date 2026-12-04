@@ -139,6 +139,18 @@ export function syncStoryDecor() {
     DECOR.push(d);
     decorById.set(d.id, d);
   }
+  // Squatchslist pieces from live packs (squatch-shops.ts setLiveSquatch).
+  for (const d of liveSquatchDecor) {
+    if (decorById.has(d.id)) continue;
+    DECOR.push(d);
+    decorById.set(d.id, d);
+  }
+}
+let liveSquatchDecor: Decor[] = [];
+/** Squatchslist pieces from live packs (squatch-shops.ts): only sold there. */
+export function setSquatchDecor(list: { id: string; name: string; emoji: string; slot: DecorSlot; comfort: number; price: number }[]) {
+  liveSquatchDecor = list.map((d) => ({ ...d, only: "squatch" as const }));
+  syncStoryDecor();
 }
 syncStoryDecor();
 

@@ -10,6 +10,7 @@ import type { HuntBag } from "@/lib/hunt";
 import { loadWallet } from "@/lib/hunt-wallet";
 import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, textProblem, type Section } from "@/lib/squatch";
 import type { SqBoard, SqPost } from "@/lib/squatch-desk";
+import { sellerGlyph } from "@/lib/squatch-shops";
 
 const PAGE = "#f6f1e3";
 const LINK = "#0000cc";
@@ -220,8 +221,15 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport }:
         {post.title}
         {sectionById.get(post.section)!.item ? <span className="font-normal"> – {money(post.price)}</span> : null}
       </h3>
-      <p className="text-xs text-[#666]">
-        posted {stamp(post.at)} by {post.mine ? "you" : post.name} · {sectionById.get(post.section)!.name}
+      <p className="flex items-center gap-1.5 text-xs text-[#666]">
+        {post.npc ? (
+          <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-white">
+            <Glyph name={sellerGlyph(post.who)} emoji={post.emoji} size={28} paper />
+          </span>
+        ) : null}
+        <span>
+          posted {stamp(post.at)} by {post.mine ? "you" : post.name} · {sectionById.get(post.section)!.name}
+        </span>
       </p>
       {post.item ? (
         <p className="mt-2 inline-flex items-center gap-1.5 rounded border bg-white px-2 py-1 text-sm" style={{ borderColor: RULE }}>

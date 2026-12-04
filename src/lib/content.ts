@@ -19,10 +19,12 @@ import { setLiveAds, setLiveCritter, type Account, type Kind, type LiveAd, type 
 import { setLiveStories } from "@/lib/storylines";
 import { syncStoryDecor } from "@/lib/station";
 import { setLiveGlyphs } from "@/lib/live-glyphs";
+import { checkSquatchPack } from "../../squatch/rules.mjs";
+import { setLiveSquatch } from "@/lib/squatch-shops";
 
-export const PACK_KINDS = ["critter-posts", "critter-accounts", "story", "ads"] as const;
+export const PACK_KINDS = ["critter-posts", "critter-accounts", "story", "ads", "squatch"] as const;
 export type PackKind = (typeof PACK_KINDS)[number];
-export const PACK_NAMES: Record<PackKind, string> = { "critter-posts": "Critter posts", "critter-accounts": "Critter accounts", story: "A Hollow Creek story", ads: "Gear ads" };
+export const PACK_NAMES: Record<PackKind, string> = { "critter-posts": "Critter posts", "critter-accounts": "Critter accounts", story: "A Hollow Creek story", ads: "Gear ads", squatch: "Squatchslist goods" };
 export type Source = "repo" | "admin";
 export type Pack = { id: string; kind: PackKind; h: string; src: Source; at: number };
 export type Manifest = { v: number; packs: Pack[]; images: Record<string, { h: string; src: Source }> };
@@ -67,6 +69,10 @@ export function checkPack(kind: PackKind, body: unknown): { problems: string[]; 
     const { ads, problems } = checkAds(body);
     return { problems, count: ads.length };
   }
+  if (kind === "squatch") {
+    const { pack, problems } = checkSquatchPack(body);
+    return { problems, count: pack ? pack.sellers.length + pack.decor.length + pack.pets.length + pack.recipes.length : 0 };
+  }
   if (!Array.isArray(body)) return { problems: ["should be a JSON array [ … ]"], count: 0 };
   const problems: string[] = [];
   let count = 0;
@@ -87,8 +93,10 @@ export function applyLive(bundle: LiveBundle) {
   const accounts: Account[] = [];
   const stories: unknown[] = [];
   const ads: LiveAd[] = [];
+  const squatch: unknown[] = [];
   for (const p of bundle.packs) {
     if (p.kind === "story") stories.push(p.body);
+    else if (p.kind === "squatch") squatch.push(p.body);
     else if (p.kind === "ads") ads.push(...checkAds(p.body).ads);
     else if (Array.isArray(p.body))
       for (const row of p.body) {
@@ -104,6 +112,7 @@ export function applyLive(bundle: LiveBundle) {
   setLiveCritter(posts, accounts);
   setLiveStories(stories);
   syncStoryDecor();
+  setLiveSquatch(squatch);
   setLiveAds(ads);
   setLiveGlyphs(bundle.images, bundle.replace ?? []);
 }

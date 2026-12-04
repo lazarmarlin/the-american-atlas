@@ -172,3 +172,17 @@ export const SECRET_RECIPES: SecretRecipe[] = [
 ];
 export const secretById = new Map(SECRET_RECIPES.map((r) => [r.id, r]));
 export const secretByFood = new Map(SECRET_RECIPES.map((r) => [r.food, r]));
+const BASE_SECRETS = SECRET_RECIPES.length;
+/** Secret recipes from live Squatchslist packs (squatch-shops.ts setLiveSquatch), after the built-in ones. */
+export function setLiveRecipes(list: SecretRecipe[]) {
+  for (const r of SECRET_RECIPES.splice(BASE_SECRETS)) {
+    secretById.delete(r.id);
+    secretByFood.delete(r.food);
+  }
+  for (const r of list) {
+    if (secretById.has(r.id) || secretByFood.has(r.food)) continue;
+    SECRET_RECIPES.push(r);
+    secretById.set(r.id, r);
+    secretByFood.set(r.food, r);
+  }
+}

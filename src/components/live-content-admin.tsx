@@ -18,6 +18,7 @@ const HINTS: Record<PackKind, string> = {
   "critter-accounts": 'A JSON array of accounts: [{ "name", "handle", "bio", "emoji", "kinds": ["sighting"] }].',
   story: "One story as a JSON object (see stories/README.md). Same id as a live one replaces it.",
   ads: 'A JSON array of ads: [{ "id": "…", "brand": "nightowl", "text": "…", "image": "ad-…" }] (image optional: publish the picture below).',
+  squatch: 'One JSON object: { "sellers": [], "decor": [], "pets": [], "recipes": [] } (see squatch/README.md). Pictures: decor-<id> and sq-seller-<handle, lowercase>.',
 };
 
 /** A picked picture, at most 512 px, as a webp data URL. */
@@ -107,6 +108,7 @@ export function LiveContentAdmin() {
         <p className="mt-1 text-sm text-muted">Cloudflare R2 isn't set up on this server, so there's nowhere to publish to.</p>
       ) : (
         <>
+          <SquatchWeeks />
           <p className="mt-1 text-sm text-muted">
             New posts, accounts, stories, ads and pictures, live on every phone without an app update. {repo.length} pack{repo.length === 1 ? "" : "s"} from the app's own files, {admins.length} published here.
           </p>
@@ -179,6 +181,57 @@ export function LiveContentAdmin() {
         </>
       )}
       {confirm.sheet}
+    </div>
+  );
+}
+
+/** Squatchslist's weekly batch (squatch-gen.server.ts): how the last few went, and make this week's now. */
+function SquatchWeeks() {
+  const [st, setSt] = useState<{ weeks: { week: number; state: string; note: string; at: number }[]; grok: boolean; ai: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = () =>
+    void import("@/lib/squatch-desk")
+      .then(({ sqWeekStatus }) => sqWeekStatus())
+      .then(setSt)
+      .catch(() => setSt(null));
+  useEffect(load, []);
+  if (!st) return null;
+  return (
+    <div className="mt-2 rounded-lg bg-elevated p-2.5 text-sm">
+      <p className="font-semibold">Squatchslist weekly batch</p>
+      <p className="text-xs text-muted">
+        Every Monday the AI makes a new seller, furniture, pets and recipes{st.grok ? ", and Grok draws them" : " (no XAI_API_KEY set, so no pictures: the emoji stand in)"}. {st.ai ? "" : "No ANTHROPIC_API_KEY: it can't run."}
+      </p>
+      <ul className="mt-1 grid gap-0.5 text-xs">
+        {st.weeks.map((w) => (
+          <li key={w.week}>
+            <b>Week {w.week}</b> · {w.state}
+            {w.note ? ` · ${w.note}` : ""}
+          </li>
+        ))}
+        {!st.weeks.length ? <li className="text-muted">None made yet.</li> : null}
+      </ul>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setMsg("Making it (a minute or two)…");
+          void import("@/lib/squatch-desk")
+            .then(({ sqMakeWeek }) => sqMakeWeek())
+            .then((r) => setMsg(`${r.state}: ${r.note}`))
+            .catch((e) => setMsg(e instanceof Error ? e.message : "That didn't work."))
+            .finally(() => {
+              setBusy(false);
+              load();
+            });
+        }}
+        className="mt-2 h-9 rounded-full border border-line px-3 text-xs font-semibold disabled:opacity-50"
+      >
+        Make this week's batch now
+      </button>
+      {msg ? <p className="mt-1 text-xs">{msg}</p> : null}
     </div>
   );
 }

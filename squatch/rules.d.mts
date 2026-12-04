@@ -1,0 +1,27 @@
+export type SquatchSeller = { handle: string; name: string; emoji: string; bio: string; sells: "decor" | "pets" | "recipes"; art?: string };
+export type SquatchDecor = { id: string; name: string; emoji: string; slot: "wall" | "floor" | "desk"; comfort: number; price: number; seller: string; blurb: string; art?: string; accent?: string };
+export type SquatchPet = {
+  id: string;
+  name: string;
+  species: "hound" | "cat" | "raven" | "owl" | "ferret" | "bat" | "tortoise" | "possum" | "raccoon" | "skunk" | "goat" | "pig" | "jackalope" | "parrot";
+  breed: string | null;
+  variant: string | null;
+  quirk: string;
+  price: number;
+  seller: string;
+  blurb: string;
+};
+export type SquatchRecipe = { id: string; food: string; needs: Record<string, number>; effect: "any" | "rare" | "sometimes" | "dud"; blurb: string; fail: string; price: number; seller: string };
+export type SquatchPack = { week: number | null; sellers: SquatchSeller[]; decor: SquatchDecor[]; pets: SquatchPet[]; recipes: SquatchRecipe[] };
+export declare const SPECIES: string[];
+export declare const BREEDS: Record<string, string[]>;
+export declare const QUIRK_IDS: string[];
+export declare const VARIANT_IDS: string[];
+export declare const INGREDIENT_IDS: string[];
+export declare const EFFECTS: string[];
+export declare const SLOTS: string[];
+export declare const SELLS: string[];
+export declare const DECOR_PRICE: Record<number, [number, number]>;
+export declare const PET_PRICE: { plain: [number, number]; rare: [number, number] };
+export declare const RECIPE_PRICE: [number, number];
+export declare function checkSquatchPack(body: unknown): { pack: SquatchPack | null; problems: string[] };
