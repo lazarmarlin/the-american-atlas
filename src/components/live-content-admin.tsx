@@ -187,7 +187,7 @@ export function LiveContentAdmin() {
 
 /** Squatchslist's weekly batch (squatch-gen.server.ts): how the last few went, and make this week's now. */
 function SquatchWeeks() {
-  const [st, setSt] = useState<{ weeks: { week: number; state: string; note: string; at: number }[]; grok: boolean; ai: boolean } | null>(null);
+  const [st, setSt] = useState<{ weeks: { week: number; state: string; note: string; at: number; artLeft: number; artNote: string }[]; grok: boolean; ai: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const load = () =>
@@ -208,6 +208,7 @@ function SquatchWeeks() {
           <li key={w.week}>
             <b>Week {w.week}</b> · {w.state}
             {w.note ? ` · ${w.note}` : ""}
+            {w.artLeft ? <span className="block text-[#b3261e]">Pictures still to draw: {w.artLeft}{w.artNote ? ` · last problem: ${w.artNote}` : ""}</span> : w.artNote ? <span className="block text-muted">{w.artNote}</span> : null}
           </li>
         ))}
         {!st.weeks.length ? <li className="text-muted">None made yet.</li> : null}
@@ -231,6 +232,27 @@ function SquatchWeeks() {
       >
         Make this week's batch now
       </button>
+      {st.weeks[0]?.artLeft ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setMsg("Drawing (up to a minute)…");
+            void import("@/lib/squatch-desk")
+              .then(({ sqDrawWeekArt }) => sqDrawWeekArt())
+              .then((t) => setMsg(t))
+              .catch((e) => setMsg(e instanceof Error ? e.message : "That didn't work."))
+              .finally(() => {
+                setBusy(false);
+                load();
+              });
+          }}
+          className="mt-2 ml-2 h-9 rounded-full border border-line px-3 text-xs font-semibold disabled:opacity-50"
+        >
+          Draw the missing pictures now
+        </button>
+      ) : null}
       {msg ? <p className="mt-1 text-xs">{msg}</p> : null}
     </div>
   );

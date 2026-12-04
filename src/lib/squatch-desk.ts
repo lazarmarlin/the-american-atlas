@@ -708,8 +708,12 @@ async function weekFallback(sql: Sql, now: number) {
   const { sqWeek } = await import("@/lib/squatch-shops");
   const week = sqWeek(sqDay(now));
   const gen = await import("@/lib/squatch-gen.server");
-  if (await gen.weekIsMade(sql, week).catch(() => true)) return;
   const { waitUntil } = await import("@vercel/functions");
+  if (await gen.weekIsMade(sql, week).catch(() => true)) {
+    // Made, but pictures still to draw (a run stopped part way, or Grok failed): a few more now.
+    if ((await gen.weekArtLeft(sql, week)) > 0) waitUntil(gen.drawWeekArt(sql, week, 3).catch(() => undefined));
+    return;
+  }
   waitUntil(gen.runSquatchWeek().catch(() => undefined));
 }
 
@@ -725,9 +729,24 @@ export const sqWeekStatus = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sql = await openSql();
     await requireAdmin(sql, context.userId);
-    const rows = await sql<{ week: number; state: string; note: string | null; at: unknown }>`select week, state, note, at from sq_weeks order by week desc limit 6`;
+    const rows = await sql<{ week: number; state: string; note: string | null; at: unknown; art_left: unknown; art_note: string | null }>`select week, state, note, at, art_left, art_note from sq_weeks order by week desc limit 6`;
     const { env } = await import("@/lib/env.server");
-    return { weeks: rows.map((r) => ({ week: r.week, state: r.state, note: r.note ?? "", at: ms(r.at) })), grok: Boolean(env("XAI_API_KEY")), ai: Boolean(env("ANTHROPIC_API_KEY")) };
+    const count = (v: unknown) => ((typeof v === "string" ? JSON.parse(v) : v) as unknown[] | null)?.length ?? 0;
+    return { weeks: rows.map((r) => ({ week: r.week, state: r.state, note: r.note ?? "", at: ms(r.at), artLeft: count(r.art_left), artNote: r.art_note ?? "" })), grok: Boolean(env("XAI_API_KEY")), ai: Boolean(env("ANTHROPIC_API_KEY")) };
+  });
+/** Admins: draw this week's missing pictures now (and say what went wrong, if anything). */
+export const sqDrawWeekArt = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await openSql();
+    await requireAdmin(sql, context.userId);
+    const { sqWeek } = await import("@/lib/squatch-shops");
+    const gen = await import("@/lib/squatch-gen.server");
+    const week = sqWeek(sqDay(Date.now()));
+    // Whatever claimed it last, go now.
+    await sql`update sq_weeks set art_at = null where week = ${week}`;
+    const r = await gen.drawWeekArt(sql, week, 6);
+    return r.text || "Nothing left to draw this week.";
   });
 export const sqMakeWeek = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -745,6 +764,20 @@ export const devSquatchWeek = createServerFn({ method: "POST" })
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const { runSquatchWeek } = await import("@/lib/squatch-gen.server");
     return runSquatchWeek({ force: true, ai: data.ai, now: data.at });
+  });
+
+/** Development only (browser tests): queue pictures for this week and draw them (the admin button's path). */
+export const devSquatchArt = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: unknown) => (d ?? {}) as { jobs?: { name: string; cut: boolean; prompt: string }[]; week?: number })
+  .handler(async ({ data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    const { sqWeek } = await import("@/lib/squatch-shops");
+    const week = data.week ?? sqWeek(sqDay(Date.now()));
+    await sql`update sq_weeks set art_left = ${JSON.stringify(data.jobs ?? [])}::jsonb, art_at = null, art_note = null where week = ${week}`;
+    const gen = await import("@/lib/squatch-gen.server");
+    return gen.drawWeekArt(sql, week, 6);
   });
 
 /** Development only (browser tests): move Squatchslist's clock (null: real time). */

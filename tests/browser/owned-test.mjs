@@ -36,6 +36,7 @@ await P.getByRole("button", { name: /Everything I own/ }).click(); await P.waitF
 const dlg = P.getByRole("dialog", { name: "Everything I own" });
 await P.screenshot({ path: "tests/browser/.run/sc/owned-1.png" });
 const t = await dlg.innerText();
+check("no emoji anywhere on it", !/\p{Extended_Pictographic}/u.test(t), (t.match(/\p{Extended_Pictographic}/gu) ?? []).join(" "));
 check("money: cash and film, with a total worth", /Bounty Bucks/.test(t) && /Film/.test(t) && /Worth about \$[\d,]+ today/.test(t), t.slice(0, 400));
 check("kit: the Wobbleton tripod, its model and wear", /Wobbleton.*tripod/i.test(t) && /model · \d+% left/.test(t), t);
 check("pets: " + (pet.ok ? "the cat" : "(adopt failed: " + pet.err + ")"), !pet.ok || /level 1/.test(t), t);
@@ -47,6 +48,11 @@ await P.screenshot({ path: "tests/browser/.run/sc/owned-2.png" });
 await dlg.getByRole("region", { name: "Kit" }).getByRole("button", { name: /Shops/ }).click(); await P.waitForTimeout(1500);
 const sel = await P.evaluate(() => [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].map((x) => x.textContent.trim()));
 check("Kit › goes to Money › Shops (and the screen closes)", !(await P.getByRole("dialog", { name: "Everything I own" }).count()) && sel.some((s) => /Shops/.test(s)), sel);
+// Back (the back swipe) from there: Everything I own again; back once more closes it.
+await P.evaluate(async () => (await import("/src/lib/sheet-back.ts")).hideCoveringSheet()); await P.waitForTimeout(1200);
+check("back from there returns to Everything I own", (await P.getByRole("dialog", { name: "Everything I own" }).count()) === 1);
+await P.evaluate(async () => (await import("/src/lib/sheet-back.ts")).hideCoveringSheet()); await P.waitForTimeout(800);
+check("back again closes it (Basecamp still open)", !(await P.getByRole("dialog", { name: "Everything I own" }).count()) && (await P.getByRole("tab", { name: "Bag" }).count()) === 1);
 await P.getByRole("tab", { name: "Bag" }).click(); await P.waitForTimeout(500);
 await P.getByRole("button", { name: /Everything I own/ }).click(); await P.waitForTimeout(2500);
 await P.getByRole("dialog", { name: "Everything I own" }).getByRole("region", { name: "Waiting & listed" }).getByRole("button", { name: /Squatchslist/ }).click(); await P.waitForTimeout(2000);

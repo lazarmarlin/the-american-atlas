@@ -10,6 +10,13 @@ http.createServer((req, res) => {
   req.on("data", (c) => (body += c));
   req.on("end", async () => {
     fs.appendFileSync("tests/browser/.run/xai-calls.log", body + "\n");
+    // A prompt asking for trouble gets what a refusing API sends.
+    if (body.includes("GROK-FAIL-TEST")) {
+      res.statusCode = 400;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: "Model not found: grok-imagine-image-2.0" }));
+      return;
+    }
     const png = await sharp(Buffer.from(svg(n++ % 20))).png().toBuffer();
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ data: [{ b64_json: png.toString("base64") }] }));

@@ -188,7 +188,8 @@ export default defineConfig(({ command, isPreview }) => ({
             serverDir: "./server",
             // Server calls may run up to a minute (a first OpenStreetMap lookup can be slow);
             // without this, Vercel's default can be as short as 10 seconds.
-            vercel: { functions: { maxDuration: 60 } },
+            // 300: the weekly Squatchslist batch (an AI answer, then Grok's pictures) runs past a minute.
+            vercel: { functions: { maxDuration: 300 } },
           }),
         ]
       : []),

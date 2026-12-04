@@ -171,6 +171,10 @@ export function setLiveSquatch(bodies: unknown[]) {
   for (const p of SQ_PETS.splice(BASE.pets)) sqPetById.delete(p.id);
   for (const k of Object.keys(DECOR_SELLER)) if (!baseDecorSeller.has(k)) delete DECOR_SELLER[k];
   for (const k of Object.keys(RECIPE_SELLER)) if (!baseRecipeSeller.has(k)) delete RECIPE_SELLER[k];
+  // And the live furniture and recipes from last time out of the lists, so a second look (the
+  // manifest changed again: a picture drawn) finds them new again instead of skipping them as known.
+  setSquatchDecor([]);
+  setLiveRecipes([]);
   const decor: { id: string; name: string; emoji: string; slot: DecorSlot; comfort: number; price: number }[] = [];
   const recipes: { id: string; food: string; needs: Record<string, number>; effect: SecretEffect; blurb: string; fail: string }[] = [];
   for (const body of bodies) {

@@ -21,7 +21,7 @@ const week = await page.evaluate(async (d) => (await import("/src/lib/squatch-sh
 const made = await call(S, "devSquatchWeek", { at });
 check("the week's batch is made", made.ok?.state === "done" && made.ok.week === week, made);
 check("what broke the rules was dropped (1 seller, 2 furniture, 1 pet, 3 recipes)", /1 seller, 2 furniture, 1 pets, 3 recipes/.test(made.ok?.note ?? ""), made.ok?.note);
-check("Grok drew the furniture and the seller", /decor-w\d+-moose-lamp/.test(made.ok?.note ?? "") && /sq-seller-unclerays\d+/.test(made.ok?.note ?? ""), made.ok?.note);
+check("Grok drew the furniture and the seller (after the pack went up)", /Pictures to draw: 3/.test(made.ok?.note ?? "") && /Drawn 3\./.test(made.ok?.note ?? ""), made.ok?.note);
 const prompts = fs.readFileSync("tests/browser/.run/xai-calls.log", "utf8").trim().split("\n").map((l) => JSON.parse(l));
 check("in the house style, with the AI's description", prompts.length === 3 && prompts.every((p) => /naturalist engraving/.test(p.prompt) && p.model === "grok-imagine-image-2.0") && prompts.some((p) => /moose antlers/.test(p.prompt)), prompts.map((p) => p.prompt.slice(0, 80)));
 const again = await call(S, "devSquatchWeek", { at });
@@ -61,6 +61,11 @@ await call(S, "devSquatchClock", { at: null });
 // Admin status.
 const st = await call(S, "sqWeekStatus");
 check("admin sees the week", st.ok?.weeks?.some((w) => w.week === week && w.state === "done") && st.ok.grok && st.ok.ai, st);
+// Grok refusing: the week stays up, the reason is kept for the admin, and it's tried again later.
+const bad = await call(S, "devSquatchArt", { week, jobs: [{ name: "decor-test-fail", cut: true, prompt: "GROK-FAIL-TEST a lamp" }, { name: "decor-test-ok", cut: true, prompt: "a fine lamp" }] });
+check("one drawn, the refused one kept for later", bad.ok?.drawn === 1 && bad.ok.left === 1 && /Grok said 400/.test(bad.ok.text), bad);
+const st2 = (await call(S, "sqWeekStatus")).ok.weeks.find((w) => w.week === week);
+check("the admin panel shows what's left and why", st2?.artLeft === 1 && /Grok said 400: .*Model not found/.test(st2.artNote), st2);
 // The screen: the new piece's post with its picture.
 await call(S, "devSquatchClock", { at });
 await page.goto(BASE + "/"); await page.waitForTimeout(3000);
