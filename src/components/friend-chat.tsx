@@ -25,6 +25,7 @@ import { tripDates } from "@/lib/trips";
 import { Images, ImageIcon, Settings } from "lucide-react";
 import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
+import { ExportSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
 import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
@@ -2309,6 +2310,7 @@ export function ChatScreen({
   // Encrypted chats (between two people only).
   const sealed = useChatSeal(chat.meId, chat.thread);
   const [sealOpen, setSealOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -2417,6 +2419,14 @@ export function ChatScreen({
                 }}
               />
             ) : null}
+            <MenuRow
+              icon={<Download className="size-[18px]" />}
+              label="Export this chat"
+              onClick={() => {
+                setMore(false);
+                setExportOpen(true);
+              }}
+            />
           </div>
           {actions.length ? (
             <div className="mt-2 overflow-hidden rounded-xl border border-line">
@@ -2439,6 +2449,7 @@ export function ChatScreen({
       {sealOpen && chat.thread.kind === "friend" ? (
         <EncryptionSheet meId={chat.meId} friendId={chat.thread.id} name={title} seal={sealed.seal} status={sealed.status} onChanged={() => void sealed.refresh()} onClose={() => setSealOpen(false)} />
       ) : null}
+      {exportOpen ? <ExportSheet meId={chat.meId} meName="" chats={[{ thread: chat.thread, title }]} onClose={() => setExportOpen(false)} /> : null}
       {streakOpen && streak ? <StreakSheet streak={streak} name={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)} onClose={() => setStreakOpen(false)} /> : null}
       {settingsOpen ? (
         <ChatLookScreen
