@@ -534,15 +534,74 @@ export const huntBag = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<HuntBag> => bagFor(await openSql(), context.userId));
 
-type Where = { tile: string; lat: number; lon: number; accuracy: number | null; mocked: boolean };
+type Where = { tile: string; lat: number; lon: number; accuracy: number | null; mocked: boolean; /** How fast the phone says you were going. */ mph?: number | null };
 function readWhere(row: Record<string, unknown>): Where {
   const tile = String(row.tile ?? "");
   const lat = Number(row.lat);
   const lon = Number(row.lon);
   if (!TILE_RE.test(tile) || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Unknown spot");
   const accuracy = row.accuracy == null ? null : Number(row.accuracy);
-  return { tile, lat, lon, accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null, mocked: row.mocked === true };
+  const mph = row.mph == null ? null : Number(row.mph);
+  return { tile, lat, lon, accuracy: accuracy != null && Number.isFinite(accuracy) ? accuracy : null, mocked: row.mocked === true, mph: mph != null && Number.isFinite(mph) ? mph : null };
 }
+
+/** A place's pickup reach in feet (hunt-reach.ts): kept, or the plain 100 until it's been looked up. */
+async function reachOf(sql: Sql, sup: Supply): Promise<number> {
+  const { reachLookup } = await import("@/lib/hunt-reach");
+  if (!reachLookup(sup)) return PICKUP_FEET;
+  const rows = await sql<{ feet: number }>`select feet from cryptid_reach where supply_id = ${sup[0]}`;
+  return Number(rows[0]?.feet ?? PICKUP_FEET);
+}
+
+/**
+ * How far pickups reach at these places (feet): a big store's whole building. Looks up at most a
+ * few new ones per ask (from their outlines on OpenStreetMap); the rest come back as they're found.
+ */
+export const supplyReach = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { tile?: unknown; ids?: unknown };
+    const tile = String(row.tile ?? "");
+    if (!TILE_RE.test(tile)) throw new Error("Unknown area");
+    const ids = Array.isArray(row.ids) ? row.ids.map(String).filter((id) => SPOT_RE.test(id)).slice(0, 40) : [];
+    return { tile, ids };
+  })
+  .handler(async ({ data }): Promise<Record<string, number>> => {
+    const sql = await openSql();
+    const tile = await serverTile(sql, data.tile);
+    const sups = (tile?.supplies ?? []).filter((p) => data.ids.includes(p[0]));
+    const { reachLookup, reachQuery, reachFrom } = await import("@/lib/hunt-reach");
+    const out: Record<string, number> = {};
+    const kept = sups.length
+      ? await sql<{ supply_id: string; feet: number }>`select supply_id, feet from cryptid_reach where supply_id = any(${sups.map((p) => p[0])}::text[])`
+      : [];
+    for (const k of kept) out[k.supply_id] = Number(k.feet);
+    let looked = 0;
+    const started = Date.now();
+    for (const sup of sups) {
+      if (out[sup[0]] != null) continue;
+      if (!reachLookup(sup)) {
+        out[sup[0]] = PICKUP_FEET;
+        continue;
+      }
+      // A few per ask, and not past 25 seconds (a server call may run 60).
+      if (looked >= 4 || Date.now() - started > 25_000) continue;
+      looked++;
+      try {
+        const { askOverpass } = await import("@/lib/spots.server");
+        const shapes = (await askOverpass(reachQuery(sup), "pickup reach", 20_000)) as unknown as import("@/lib/hunt-reach").OsmShape[];
+        const feet = reachFrom(sup, shapes);
+        await sql`
+          insert into cryptid_reach (supply_id, feet) values (${sup[0]}, ${feet})
+          on conflict (supply_id) do update set feet = ${feet}, looked_at = now()
+        `;
+        out[sup[0]] = feet;
+      } catch {
+        // Overpass busy: the plain reach for now, asked again next time.
+      }
+    }
+    return out;
+  });
 
 /**
  * Pick up gear or ingredients: "start" when you get there, "finish" 20 seconds later (still there).
@@ -563,24 +622,33 @@ export const pickUp = createServerFn({ method: "POST" })
     const tile = await serverTile(sql, data.tile);
     const sup = tile?.supplies.find((p) => p[0] === data.supply);
     if (!sup) throw new Error("That place isn't on the map anymore.");
-    if (feetBetween(data.lat, data.lon, sup[3], sup[4]) > PICKUP_FEET + slackFeet(data.accuracy)) throw new Error("Get closer: it's within 100 feet.");
+    const reach = await reachOf(sql, sup);
+    if (feetBetween(data.lat, data.lon, sup[3], sup[4]) > reach + slackFeet(data.accuracy)) throw new Error(reach > PICKUP_FEET ? "Get closer: it's anywhere inside the ring." : "Get closer: it's within 100 feet.");
+    const { PICKUP_MAX_MPH } = await import("@/lib/hunt-reach");
+    if (data.mph != null && data.mph > PICKUP_MAX_MPH) throw new Error(`Slow down: you can pick up going ${PICKUP_MAX_MPH} mph or less.`);
     const now = Date.now();
     const day = pickupDay(now);
-    const had = await sql<{ started: number; done: number | null }>`
-      select (extract(epoch from started_at) * 1000)::float8 as started, (extract(epoch from done_at) * 1000)::float8 as done
+    const had = await sql<{ started: number; done: number | null; start_lat: number | null; start_lon: number | null }>`
+      select (extract(epoch from started_at) * 1000)::float8 as started, (extract(epoch from done_at) * 1000)::float8 as done, start_lat, start_lon
       from cryptid_pickups where user_id = ${context.userId} and supply_id = ${sup[0]} and day = ${day}
     `;
     if (had[0]?.done != null) throw new Error("You've picked up here today. Come back tomorrow.");
     if (data.phase === "start") {
       await sql`
-        insert into cryptid_pickups (user_id, supply_id, day) values (${context.userId}, ${sup[0]}, ${day})
-        on conflict (user_id, supply_id, day) do update set started_at = now() where cryptid_pickups.done_at is null
+        insert into cryptid_pickups (user_id, supply_id, day, start_lat, start_lon) values (${context.userId}, ${sup[0]}, ${day}, ${data.lat}, ${data.lon})
+        on conflict (user_id, supply_id, day) do update set started_at = now(), start_lat = ${data.lat}, start_lon = ${data.lon} where cryptid_pickups.done_at is null
       `;
       return { startedAt: now };
     }
     // Quick feet (a charm): quicker pickups.
     const pickupSecs = PICKUP_SECONDS * (1 - effectsOf(await wornKinds(sql, context.userId)).quick);
     if (!had[0] || now - Number(had[0].started) < (pickupSecs - 2) * 1000) throw new Error(`Hang on: it takes ${Math.round(pickupSecs)} seconds.`);
+    // Not driving past: from where it started to here, 15 mph or less on average (GPS wobble allowed for).
+    if (had[0].start_lat != null && had[0].start_lon != null) {
+      const feet = Math.max(0, feetBetween(Number(had[0].start_lat), Number(had[0].start_lon), data.lat, data.lon) - 2 * slackFeet(data.accuracy));
+      const secs = Math.max(1, (now - Number(had[0].started)) / 1000);
+      if ((feet / secs) * (3600 / 5280) > PICKUP_MAX_MPH) throw new Error(`Slow down: you can pick up going ${PICKUP_MAX_MPH} mph or less.`);
+    }
     // What it hands out: [item, cap, name].
     const gets: [string, number, string][] = [];
     if (isIngredient(sup[1])) {

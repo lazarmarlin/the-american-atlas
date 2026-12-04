@@ -1894,6 +1894,23 @@ export function AtlasMap({
         },
         filter: ["==", ["get", "print"], true],
       });
+      // Up close: each gear or food place's pickup ring (100 feet, or a big store's whole building), like home's.
+      map.addLayer({
+        id: "hunt-reach",
+        type: "circle",
+        source: "hunt-marks",
+        minzoom: 14,
+        paint: {
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, ["get", "r10"], 20, ["*", ["get", "r10"], 1024]],
+          "circle-color": ["match", ["get", "kind"], "food", "#b45309", "#0f766e"],
+          "circle-opacity": 0.07,
+          "circle-stroke-color": ["match", ["get", "kind"], "food", "#b45309", "#0f766e"],
+          "circle-stroke-width": 1.5,
+          "circle-stroke-opacity": 0.45,
+          "circle-pitch-alignment": "map",
+        },
+        filter: ["all", ["match", ["get", "kind"], ["gear", "food"], true, false], [">", ["get", "r10"], 0]],
+      });
       // Gear (teal) and bait (amber) to pick up, and your bait out (red): dots that keep a size you can see.
       map.addLayer({
         id: "hunt-supplies",

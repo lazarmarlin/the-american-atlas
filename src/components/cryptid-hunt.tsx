@@ -658,7 +658,51 @@ export function CryptidHunt({
     }
     return list.sort((a, b) => a.feet - b.feet);
   }, [tiles, fix, picked]);
-  const supplyHere = supplies.find((s) => s.feet <= PICKUP_FEET + slack) ?? null;
+  // How far each place's pickup reaches (hunt-reach.ts): a big store's whole building. Kept on the phone.
+  const [reach, setReach] = useState<Record<string, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("hunt-reach") ?? "{}") as Record<string, number>;
+    } catch {
+      return {};
+    }
+  });
+  const reachAsked = useRef(new Set<string>());
+  const reachOf = useCallback((sup: Supply) => reach[sup[0]] ?? PICKUP_FEET, [reach]);
+  useEffect(() => {
+    // The places within a quarter mile whose reach isn't known yet, by area (a few at a time).
+    const byTile = new Map<string, string[]>();
+    for (const s of supplies) {
+      if (s.feet > 1320 || reach[s.sup[0]] != null || reachAsked.current.has(s.sup[0])) continue;
+      const list = byTile.get(s.tile) ?? [];
+      if (list.length < 8) list.push(s.sup[0]);
+      byTile.set(s.tile, list);
+    }
+    if (!byTile.size) return;
+    for (const ids of byTile.values()) for (const id of ids) reachAsked.current.add(id);
+    void (async () => {
+      const { supplyReach } = await import("@/lib/hunt");
+      for (const [tile, ids] of byTile) {
+        try {
+          const got = await supplyReach({ data: { tile, ids } });
+          // Not looked up yet (Overpass was busy): ask again a bit later.
+          for (const id of ids) if (got[id] == null) window.setTimeout(() => reachAsked.current.delete(id), 60_000);
+          if (!Object.keys(got).length) continue;
+          setReach((cur) => {
+            const next = { ...cur, ...got };
+            try {
+              localStorage.setItem("hunt-reach", JSON.stringify(next));
+            } catch {
+              /* kept for now only */
+            }
+            return next;
+          });
+        } catch {
+          for (const id of ids) reachAsked.current.delete(id);
+        }
+      }
+    })();
+  }, [supplies, reach]);
+  const supplyHere = supplies.find((s) => s.feet <= reachOf(s.sup) + slack) ?? null;
   // Strays: now and then a dog or cat (or a possum) hangs around a diner or market for a while.
   const strayWin = windowOf(nowMs);
   const strays = useMemo(() => {
@@ -719,12 +763,16 @@ export function CryptidHunt({
   }, [picking]);
   useEffect(() => {
     if (!picking || !fix) return;
-    if (feetBetween(fix.lat, fix.lon, picking.sup[3], picking.sup[4]) > PICKUP_FEET + slack + 30) {
+    if (feetBetween(fix.lat, fix.lon, picking.sup[3], picking.sup[4]) > reachOf(picking.sup) + slack + 30) {
       setPicking(null);
       setScene(null);
       setNote("You walked off before you'd picked it up.");
+    } else if (fix.mph != null && fix.mph > HUNT_MAX_MPH) {
+      setPicking(null);
+      setScene(null);
+      setNote(`You sped up before you'd picked it up: ${HUNT_MAX_MPH} mph or less.`);
     }
-  }, [fix, picking, slack]);
+  }, [fix, picking, slack, reachOf]);
   useEffect(() => {
     if (!picking || !fix || finishing.current || clock - picking.startedAt < pickupSecs * 1000) return;
     finishing.current = true;
@@ -732,7 +780,7 @@ export function CryptidHunt({
     void (async () => {
       try {
         const { pickUp } = await import("@/lib/hunt");
-        const res = await pickUp({ data: { phase: "finish", supply: job.sup[0], tile: job.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
+        const res = await pickUp({ data: { phase: "finish", supply: job.sup[0], tile: job.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, mph: fix.mph } });
         if (res.bag) setBag(res.bag);
         // Gear comes in the brand this place stocks (brands.ts placeBrand): say which.
         const { placeBrand, brandById } = await import("@/lib/brands");
@@ -761,7 +809,7 @@ export function CryptidHunt({
     setNote(null);
     try {
       const { pickUp } = await import("@/lib/hunt");
-      await pickUp({ data: { phase: "start", supply: target.sup[0], tile: target.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
+      await pickUp({ data: { phase: "start", supply: target.sup[0], tile: target.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, mph: fix.mph } });
       const at = Date.now();
       setClock(at);
       setPicking({ ...target, startedAt: at });
@@ -814,7 +862,8 @@ export function CryptidHunt({
       kind: isIngredient(s.sup[1]) ? ("food" as const) : ("gear" as const),
       lat: s.sup[3],
       lon: s.sup[4],
-      feet: 0,
+      // Its pickup ring (the whole building for a big store), drawn for the nearer ones.
+      feet: s.feet <= 1320 ? reachOf(s.sup) : 0,
       glyph: supplyGlyphName(s.sup[1]),
       emoji: supplyGlyph(s.sup[1]),
       name: s.sup[2],
@@ -826,7 +875,7 @@ export function CryptidHunt({
     if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "bait", emoji: "🍽️" });
     if (paperPin) dots.push({ id: "paper-pin", kind: "paper", lat: paperPin.lat, lon: paperPin.lon, feet: 0, glyph: "newspaper", emoji: "📰" });
     onMarks([...tracks, ...dots]);
-  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin]);
+  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin, reachOf]);
   useEffect(() => () => onMarks([]), [onMarks]);
 
   const here = near.find((s) => s.feet <= SIGHT_FEET + slack);

@@ -23,6 +23,7 @@ const CORE = [
   "whats-new-test",
   "heading-test",
   "e2e-chat-test",
+  "reach-test",
   "backup-test",
 ];
 const args = process.argv.slice(2);
