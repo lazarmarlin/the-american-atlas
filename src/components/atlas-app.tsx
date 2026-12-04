@@ -446,7 +446,14 @@ function AtlasShell() {
   // A trail cam or newspaper notification tapped: open the hunt on it.
   useEffect(() => {
     void import("@/lib/hunt-notify").then(({ watchHuntNotes }) =>
-      watchHuntNotes(() => {
+      watchHuntNotes((open) => {
+        if (open.open === "atlas") {
+          // Places added: Yours; a friend sharing: Friends.
+          setMailOpen(false);
+          setTab(TABS.find(([id]) => id === open.tab)?.[0] ?? "yours");
+          setSheet((cur) => (cur < 40 ? 50 : cur));
+          return;
+        }
         setGameMap(false);
         setHunting(true);
       }),

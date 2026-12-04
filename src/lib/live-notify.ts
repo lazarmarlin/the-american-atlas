@@ -57,6 +57,7 @@ export async function notifyFriendLive(name: string) {
           channelId: CHANNEL_ID,
           smallIcon: "ic_stat_atlas",
           iconColor: "#e2b15a",
+          extra: { open: "atlas", tab: "friends" },
         },
       ],
     });

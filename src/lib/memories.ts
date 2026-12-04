@@ -129,6 +129,7 @@ export async function remindOnThisDay(marks: Mark[]) {
           channelId: "memories",
           smallIcon: "ic_stat_atlas",
           iconColor: "#e2b15a",
+          extra: { open: "atlas", tab: "recap" },
         },
       ],
     });

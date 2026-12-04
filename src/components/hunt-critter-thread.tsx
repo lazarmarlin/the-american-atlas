@@ -48,7 +48,7 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
   useEffect(() => {
     if (!thread?.pending.length) return;
     void import("@/lib/hunt-notify").then(({ scheduleHuntNotes }) =>
-      scheduleHuntNotes(thread.pending.map((r) => ({ key: `critter:${r.id}`, at: r.at, title: `${r.name} replied on Critter`, body: `@${r.who} answered you. Open Critter to see what they said.`, open: { open: "hunt" as const } }))),
+      scheduleHuntNotes(thread.pending.map((r) => ({ key: `critter:${r.id}`, at: r.at, title: `${r.name} replied on Critter`, body: `@${r.who} answered you. Open Critter to see what they said.`, open: { open: "critter" as const, post: JSON.stringify({ ...post, replies: 0, reposts: 0, likes: 0 }) } }))),
     );
   }, [thread?.pending]);
   const send = async () => {

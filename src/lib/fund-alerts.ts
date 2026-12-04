@@ -95,7 +95,7 @@ export async function scheduleFundAlerts(stakes: Stake[]) {
   await (await import("@/lib/exchange-store")).loadDemand().catch(() => {});
   const now = Date.now();
   const notes = fundNotes(stakes, now, stakes.some((s) => s.key.startsWith("ponzi")) ? await ponziWarnings(now) : []);
-  await scheduleHuntNotes(notes.map((n) => ({ ...n, open: { open: "hunt" as const } })));
+  await scheduleHuntNotes(notes.map((n) => ({ ...n, open: { open: "money" as const, view: "markets", sub: "funds" } })));
   try {
     localStorage.setItem(KEYS_KEY, JSON.stringify(notes.map((n) => n.key)));
   } catch {

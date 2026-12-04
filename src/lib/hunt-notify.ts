@@ -5,7 +5,21 @@
 import { alertOn, huntKindOf, type AlertKind } from "@/lib/alert-prefs";
 import { nativeApp } from "@/lib/native";
 
-export type HuntOpen = { open: "trailcam"; cam: string } | { open: "newspaper"; issue: string } | { open: "radar" } | { open: "hunt" } | { open: "town" };
+/**
+ * Where a tapped notification goes. The hunt's own: a trail cam, a paper, the radar, Basecamp › Town,
+ * a Critter thread (the post rides along, so it opens without asking the server), or a Money screen.
+ * The atlas's: a tab of the main app (Yours for places added, Friends for someone sharing).
+ */
+export type HuntOpen =
+  | { open: "trailcam"; cam: string }
+  | { open: "newspaper"; issue: string }
+  | { open: "radar" }
+  | { open: "hunt" }
+  | { open: "town"; screen?: string }
+  | { open: "critter"; post?: string }
+  | { open: "money"; view: string; sub?: string }
+  | { open: "atlas"; tab: string };
+const OPENS = ["trailcam", "newspaper", "radar", "hunt", "town", "critter", "money", "atlas"];
 
 const CHANNEL = "cryptid-hunt";
 let channelMade = false;
@@ -95,19 +109,36 @@ export function onHuntOpen(fn: (open: HuntOpen) => void) {
   return () => void listeners.delete(fn);
 }
 
-/** Listen for taps on our notifications (once, at start). `openHunt` brings the hunt up. */
-export async function watchHuntNotes(openHunt: () => void) {
-  if (!nativeApp) return;
+/** Listen for taps on our notifications (once, at start). `go` brings up the hunt or the atlas tab it asks for. */
+let watching = false;
+export async function watchHuntNotes(go: (open: HuntOpen) => void) {
+  const tapped = (extra: HuntOpen | undefined) => {
+    if (!extra || !OPENS.includes(extra.open)) return;
+    if (extra.open !== "atlas") pending = extra;
+    go(extra);
+    // The hunt may be open already (the app was up): tell it now.
+    if (extra.open !== "atlas") listeners.forEach((fn) => fn(extra));
+  };
+  // For browser tests in development: pretend a notification was tapped.
+  if (import.meta.env.DEV && typeof window !== "undefined") (window as Window & { __tapNote?: typeof tapped }).__tapNote = tapped;
+  if (!nativeApp || watching) return;
+  watching = true;
   try {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
-    await LocalNotifications.addListener("localNotificationActionPerformed", (action) => {
-      const extra = action.notification.extra as HuntOpen | undefined;
-      if (extra?.open !== "trailcam" && extra?.open !== "newspaper" && extra?.open !== "radar" && extra?.open !== "hunt") return;
-      pending = extra;
-      openHunt();
-      listeners.forEach((fn) => fn(extra));
-    });
+    await LocalNotifications.addListener("localNotificationActionPerformed", (action) => tapped(action.notification.extra as HuntOpen | undefined));
   } catch {
-    // No plugin.
+    watching = false;
   }
+}
+
+/** A Critter post to open (from a reply's notification), taken once by Critter. */
+let critterPost: string | null = null;
+export const setCritterOpen = (post: string | null) => {
+  critterPost = post;
+  window.dispatchEvent(new Event("critter-open"));
+};
+export function takeCritterOpen(): string | null {
+  const out = critterPost;
+  critterPost = null;
+  return out;
 }

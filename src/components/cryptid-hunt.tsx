@@ -43,7 +43,7 @@ import { PickupScene } from "@/components/hunt-pickup-scene";
 import { refreshShelf, useShelf } from "@/lib/hunt-shelf";
 import { PART_GLYPH, partName, wornEffects } from "@/lib/hunt-charms";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
-import { onHuntOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
+import { onHuntOpen, setCritterOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
 import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssues } from "@/lib/newspapers";
 import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
@@ -256,9 +256,15 @@ export function CryptidHunt({
       if (open.open === "trailcam") setCamsOpen({ id: open.cam });
       else if (open.open === "newspaper") setPapersOpen({ id: open.issue });
       else if (open.open === "town") {
-        // A new chapter: Basecamp › Town › Story.
-        void import("@/components/hunt-town").then(({ openTown }) => openTown("story"));
+        // A new chapter: Basecamp › Town › Story (or the screen it names).
+        void import("@/components/hunt-town").then(({ openTown }) => openTown((open.screen ?? "story") as never));
         setBagTab("town");
+        setBagOpen(true);
+      } else if (open.open === "critter" || open.open === "money") {
+        // A reply on Critter: Money › Critter, with the thread open. A fund or share alert: its Money screen.
+        void import("@/components/screen-tabs").then(({ goToScreen }) => goToScreen("money", open.open === "critter" ? "critter" : open.view, open.open === "money" ? open.sub : undefined));
+        if (open.open === "critter" && open.post) setCritterOpen(open.post);
+        setBagTab("money");
         setBagOpen(true);
       }
     };
@@ -615,7 +621,7 @@ export function CryptidHunt({
   const [bag, setBag] = useState<HuntBag | null>(null);
   const [bagOpen, setBagOpen] = useState(false);
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
-  const [bagTab, setBagTab] = useState<"town" | null>(null);
+  const [bagTab, setBagTab] = useState<"town" | "money" | null>(null);
   const refreshBag = useCallback(() => {
     void import("@/lib/hunt")
       .then(({ huntBag }) => huntBag())
@@ -1541,6 +1547,10 @@ function BagSheet({
 }) {
   useBackClose(onClose);
   const [tab, setTab] = useState<"bag" | "craft" | "money" | "station" | "town">(startTab ?? "bag");
+  // Already open on another tab when a notification asks for one: go there.
+  useEffect(() => {
+    if (startTab) setTab(startTab);
+  }, [startTab]);
   const cams = useTrailCams();
   const gadgets = useGadgets();
   const [craftNote, setCraftNote] = useState<string | null>(null);

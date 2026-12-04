@@ -53,6 +53,8 @@ export async function notifyPlacesAdded(added: Added[]): Promise<void> {
           smallIcon: "ic_stat_atlas",
           iconColor: "#e2b15a",
           group: CHANNEL_ID,
+          // Tapped: the Yours tab.
+          extra: { open: "atlas", tab: "yours" },
         },
       ],
     });
