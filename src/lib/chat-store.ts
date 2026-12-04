@@ -77,6 +77,15 @@ export const useChat = create<ChatState>((set, get) => ({
     saveSeen(seen);
     // The Android app notifies natively, sharing one "already notified" list
     // with its own background check (so a message never shows twice).
+    // Encrypted ones: opened here (this phone has the key), so the notification says what it says.
+    if (accountId && fresh.some((m) => m.sealed)) {
+      const { openPreview } = await import("@/lib/e2e-client");
+      for (const m of fresh) {
+        if (!m.sealed) continue;
+        const text = await openPreview(accountId, m.thread.id, m.sealed, m.kind ?? "text");
+        if (text != null) m.preview = text;
+      }
+    }
     const items = fresh.map((m) => ({ id: m.id, title: m.from, body: m.preview, thread: `${m.thread.kind}:${m.thread.id}` }));
     if (await showThroughWatch(items, summary.latest.map((m) => m.id), summary.likes)) {
       lastLikes = summary.likes;

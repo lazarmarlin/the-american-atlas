@@ -24,6 +24,21 @@ export const Route = createFileRoute("/api/notify")({
         // this every so often in the background, so it needs no scheduler. Nothing when R2 isn't set up.
         const { fileChores } = await import("@/lib/file-chores.server");
         const [summary, reactions] = await Promise.all([unreadFor(me), reactionNotices(me), fileChores(sql, 2000)]);
+        // Encrypted ones: the locked body and both keys' public halves, so the phone (which holds its
+        // private key) can say what it says. The server still can't read it.
+        const kids = new Set<string>();
+        for (const m of summary.latest) {
+          if (!m.sealed) continue;
+          try {
+            const env = JSON.parse(m.sealed) as { s?: string; r?: string };
+            if (env.s) kids.add(env.s);
+            if (env.r) kids.add(env.r);
+          } catch {
+            /* not one */
+          }
+        }
+        const pubs = kids.size ? await sql<{ kid: string; public_key: string }>`select kid, public_key from e2e_keys where kid = any(${[...kids]}::text[])` : [];
+        const pubOf = Object.fromEntries(pubs.map((k) => [k.kid, k.public_key]));
         return Response.json(
           {
             likes: summary.likes,
@@ -34,6 +49,7 @@ export const Route = createFileRoute("/api/notify")({
                 title: m.from,
                 body: m.preview,
                 thread: `${m.thread.kind}:${m.thread.id}`,
+                ...(m.sealed ? { sealed: { body: m.sealed, kind: m.kind ?? "text", keys: pubOf } } : {}),
               })),
             ].slice(0, 8),
           },

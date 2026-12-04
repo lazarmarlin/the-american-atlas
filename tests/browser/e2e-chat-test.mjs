@@ -77,7 +77,10 @@ const raw = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId }
 const t = raw.find((m) => m.kind === "text" && m.sealed);
 const p = raw.find((m) => m.kind === "photo" && m.sealed);
 check("on the server: locked (no words, no picture)", t && /^\{"e":1,"s":"[0-9a-f]{16}","r":"[0-9a-f]{16}","d":/.test(t.body) && !JSON.stringify(raw).includes("quarry") && p && (p.thumb.startsWith("data:application/octet-stream;base64,") || (/^https?:\/\//.test(p.thumb) && (await (await fetch(p.thumb)).arrayBuffer()).byteLength > 0 && !Buffer.from(await (await fetch(p.thumb)).arrayBuffer()).subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))), raw.map((m) => ({ k: m.kind, s: m.sealed, b: m.body.slice(0, 40) })));
-check("the plain one from before stays plain", raw.some((m) => m.body === "before it's on" && !m.sealed));
+// The one from before it was on: encrypted too, once both phones were set up (sealEarlier).
+let rawNow = raw;
+for (let i = 0; i < 10 && rawNow.some((m) => m.kind === "text" && !m.sealed); i++) { await A.page.waitForTimeout(1500); rawNow = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId }, media: true })).ok; }
+check("the plain one from before gets encrypted too", !JSON.stringify(rawNow).includes("before it's on") && rawNow.filter((m) => m.kind === "text").every((m) => m.sealed), rawNow.map((m) => [m.kind, m.sealed, m.body.slice(0, 20)]));
 // Plain refused now.
 r = await B.call(M, "sendToThread", { thread: { kind: "friend", id: aId }, id: `m-${stamp}bb1`, kind: "text", body: "sneaky plain" });
 check("a plain message is refused in an encrypted chat", /This chat is encrypted/.test(r.err ?? ""), r);
