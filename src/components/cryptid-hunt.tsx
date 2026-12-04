@@ -44,6 +44,7 @@ import { refreshShelf, useShelf } from "@/lib/hunt-shelf";
 import { PART_GLYPH, partName, wornEffects } from "@/lib/hunt-charms";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, setCritterOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
+import { EverythingOwned } from "@/components/hunt-owned";
 import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssues } from "@/lib/newspapers";
 import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
@@ -1547,6 +1548,7 @@ function BagSheet({
 }) {
   useBackClose(onClose);
   const [tab, setTab] = useState<"bag" | "craft" | "money" | "station" | "town">(startTab ?? "bag");
+  const [ownedOpen, setOwnedOpen] = useState(false);
   // Already open on another tab when a notification asks for one: go there.
   useEffect(() => {
     if (startTab) setTab(startTab);
@@ -1659,6 +1661,14 @@ function BagSheet({
         ) : null}
         {tab === "bag" ? (
           <>
+        <button type="button" onClick={() => setOwnedOpen(true)} className="mt-4 flex w-full items-center gap-3 rounded-card border border-line bg-surface px-3 py-3 text-left">
+          <span className="text-2xl" aria-hidden>🗃️</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-medium">Everything I own</span>
+            <span className="block text-xs text-muted">Money, gear, kit, food, pets, furniture, photos and more, in one place</span>
+          </span>
+          <span className="text-muted" aria-hidden>›</span>
+        </button>
         <section className="mt-4">
           <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Gear</h3>
           <p className="mt-1 text-sm text-muted">Most creatures can only be caught with the right gear, and a catch uses a piece up.</p>
@@ -1801,6 +1811,7 @@ function BagSheet({
         </section>
         ) : null}
       </div>
+      {ownedOpen ? <EverythingOwned bag={bag} onGo={(to) => setTab(to.tab)} onClose={() => setOwnedOpen(false)} /> : null}
     </div>,
     document.body,
   );
