@@ -9,7 +9,7 @@
  */
 import { backupIdOf, backupKeyOf, hex, mediaFileOf, messageKeysOf, newRecoveryKey, openMediaFile, readBackup, readRecoveryKey, showRecoveryKey, writeBackup } from "../src/lib/signal-backup";
 import { readLegacyBackup } from "../src/lib/signal-legacy";
-import { legacyBackup } from "./signal-legacy-fixture.mts";
+import { PHOTO, legacyBackup } from "./signal-legacy-fixture.mts";
 
 let failed = 0;
 function check(name: string, ok: boolean) {
@@ -80,7 +80,7 @@ const unhex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseI
   const camp = result.chats.find((c) => c.title === "Camping crew");
   check("legacy: chats and names", !!dana && !!camp && camp.group);
   check("legacy: texts in order, mine marked", dana?.items.map((i) => `${i.mine ? "me" : i.from}:${i.text}`).join("|") === "Dana Scully:The truth is out there|me:Here's the cabin");
-  check("legacy: photo kept with its message", kept.length === 1 && kept[0].join(",") === "255,216,255,217" && dana?.items[1].photos[0] === "p1");
+  check("legacy: photo kept with its message", kept.length === 1 && kept[0].join(",") === PHOTO.join(",") && dana?.items[1].photos[0] === "p1");
   check("legacy: older edit and call left out", camp?.items.length === 1 && camp.items[0].text === "Tents packed");
   let refused = "";
   try {

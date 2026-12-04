@@ -11,7 +11,11 @@ import { stretchPassphrase } from "../src/lib/signal-legacy";
 import { hkdf } from "../src/lib/signal-backup";
 import { pb, concat } from "../src/lib/signal-pb";
 
+/** A real (tiny, 24×16) JPEG, so it can be shown and re-sent. */
+export const PHOTO = Uint8Array.from(atob("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDNooor6o+ZCiiigD//2Q=="), (c) => c.charCodeAt(0));
+
 export async function legacyBackup(): Promise<Uint8Array> {
+  const T = Date.UTC(2024, 5, 1, 15, 0, 0); // dates in June 2024
   const passphrase = "123451234512345123451234512345";
   const salt = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(16));
@@ -57,14 +61,14 @@ export async function legacyBackup(): Promise<Uint8Array> {
   await sql("INSERT INTO groups VALUES (?,?,?,?)", [1, "__signal_group__abc", 3, "Camping crew"]);
   await sql("INSERT INTO thread VALUES (?,?,?)", [1, 5, 2]);
   await sql("INSERT INTO thread VALUES (?,?,?)", [2, 5, 3]);
-  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [1, 1000, 1000, 1, 2, 20 | 0x800000, "The truth is out there", null, 0]);
-  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [2, 2000, 2000, 1, 1, 23 | 0x800000, "Here's the cabin", null, 0]);
-  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [3, 3000, 3000, 1, 1, 2, null, null, 0]); // a call: skipped
-  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [4, 4000, 4000, 2, 2, 20, "Tents packed", null, 0]);
-  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [5, 5000, 5000, 2, 2, 20, "old edit", 6, 0]); // an older version: skipped
-  await sql("INSERT INTO attachment VALUES (?,?,?,?)", [10, 2, "image/jpeg", 4]);
-  await frame(pb().msg(4, pb().num(1, 10).num(2, 10).num(3, 4)).finish());
-  await file(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9));
+  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [1, T + 1000, T + 1000, 1, 2, 20 | 0x800000, "The truth is out there", null, 0]);
+  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [2, T + 2000, T + 2000, 1, 1, 23 | 0x800000, "Here's the cabin", null, 0]);
+  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [3, T + 3000, T + 3000, 1, 1, 2, null, null, 0]); // a call: skipped
+  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [4, T + 4000, T + 4000, 2, 2, 20, "Tents packed", null, 0]);
+  await sql("INSERT INTO message VALUES (?,?,?,?,?,?,?,?,?)", [5, T + 5000, T + 5000, 2, 2, 20, "old edit", 6, 0]); // an older version: skipped
+  await sql("INSERT INTO attachment VALUES (?,?,?,?)", [10, 2, "image/jpeg", PHOTO.length]);
+  await frame(pb().msg(4, pb().num(1, 10).num(2, 10).num(3, PHOTO.length)).finish());
+  await file(PHOTO);
   await sql("INSERT INTO attachment VALUES (?,?,?,?)", [11, 4, "audio/aac", 3]);
   await frame(pb().msg(4, pb().num(1, 11).num(2, 11).num(3, 3)).finish());
   await file(Uint8Array.of(1, 2, 3));

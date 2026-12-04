@@ -15,7 +15,7 @@
 import { zipSync } from "fflate";
 import { kvStore } from "@/lib/idb-kv";
 import { PAGE_SIZE, listThread, loadThreadPhoto, type ChatMessage, type Thread } from "@/lib/messages";
-import { mediaFileOf, newRecoveryKey, openMediaFile, readBackup, readRecoveryKey, sha256, writeBackup, type BackupItem, type BackupRecipient } from "@/lib/signal-backup";
+import { hex, mediaFileOf, newRecoveryKey, openMediaFile, readBackup, readRecoveryKey, sha256, writeBackup, type BackupItem, type BackupRecipient } from "@/lib/signal-backup";
 
 const store = kvStore("atlas-history");
 
@@ -342,4 +342,103 @@ export async function importBackup(files: File[], secret: string, step: (s: Back
   };
   await store.put("index", [record, ...(await listImports())]);
   return record;
+}
+
+// ---------- imported history into a chat here ----------
+
+/** The people (other than you) who wrote in an imported chat, by their Signal name. */
+export async function sendersOf(importId: string, chatId: string): Promise<{ name: string; count: number }[]> {
+  const counts = new Map<string, number>();
+  for (const it of await importedChat(importId, chatId)) if (!it.mine) counts.set(it.from, (counts.get(it.from) ?? 0) + 1);
+  return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}
+
+/**
+ * A best first guess at who's who: the same name (or first name). A Signal chat with one
+ * other person going into a chat with one friend: that friend.
+ */
+export function guessMatch(senders: string[], people: { id: string; name: string }[], oneOnOne = false): Record<string, string | null> {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const first = (s: string) => norm(s).split(/\s+/)[0] ?? "";
+  const out: Record<string, string | null> = {};
+  for (const s of senders) {
+    const hit = people.find((p) => norm(p.name) === norm(s)) ?? people.find((p) => first(p.name) && first(p.name) === first(s));
+    out[s] = hit?.id ?? null;
+  }
+  if (oneOnOne && senders.length === 1 && people.length === 1 && !out[senders[0]]) out[senders[0]] = people[0].id;
+  return out;
+}
+
+async function idFor(parts: string) {
+  return `m-${hex(await sha256(new TextEncoder().encode(parts))).slice(0, 22)}`;
+}
+
+/**
+ * Puts an imported chat's texts and photos into a chat here, for everyone in it
+ * (chat-import.ts). `who` says which person here each Signal sender is (null: left out);
+ * your own Signal messages are yours. Locked first if the chat is encrypted. The same
+ * messages twice are only added once.
+ */
+export async function importIntoChat(
+  meId: string,
+  importId: string,
+  chatId: string,
+  thread: Thread,
+  who: Record<string, string | null>,
+  step: (s: BackupStep) => void,
+): Promise<{ added: number; skipped: number; leftOut: number }> {
+  const items = await importedChat(importId, chatId);
+  const { importToThread } = await import("@/lib/chat-import");
+  const { chatPhotoData } = await import("@/lib/chat-photo");
+  const { sealForSend } = await import("@/lib/e2e-client");
+  const threadKey = thread.kind === "group" ? `g:${thread.id}` : [meId, thread.id].sort().join(":");
+  let batch: Record<string, unknown>[] = [];
+  let size = 0;
+  let added = 0;
+  let skipped = 0;
+  let leftOut = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    const r = await importToThread({ data: { thread, rows: batch } });
+    added += r.added;
+    skipped += r.skipped;
+    batch = [];
+    size = 0;
+  };
+  const push = async (row: { id: string; from: string; name: string; at: number; kind: "text" | "photo"; body: string; thumb?: string; image?: string }) => {
+    let out: Record<string, unknown> = { ...row };
+    if (thread.kind === "friend") {
+      const sealed = await sealForSend(meId, { ...row, thread });
+      out = { id: row.id, from: row.from, name: row.name, at: row.at, kind: row.kind, body: sealed.body, thumb: sealed.thumb, image: sealed.image, enc: sealed.enc === true };
+    }
+    const bytes = JSON.stringify(out).length;
+    if (batch.length >= 50 || (batch.length && size + bytes > 2_500_000)) await flush();
+    batch.push(out);
+    size += bytes;
+  };
+
+  for (const [n, it] of items.entries()) {
+    if (n % 10 === 0) step({ label: "Adding messages", done: n, total: items.length });
+    const from = it.mine ? meId : who[it.from] ?? null;
+    if (!from) {
+      leftOut++;
+      continue;
+    }
+    const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
+    const caption = it.text.length <= 500 ? it.text : "";
+    if (it.text && (!it.photos.length || !caption)) await push({ id: await idFor(`${base}|t`), from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
+    for (const [k, key] of it.photos.entries()) {
+      const blob = await importedPhoto(key);
+      if (!blob) continue;
+      try {
+        const { image, thumb } = await chatPhotoData(blob);
+        await push({ id: await idFor(`${base}|p${k}`), from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
+      } catch {
+        // A photo that won't shrink small enough: the rest still go.
+      }
+    }
+  }
+  await flush();
+  step({ label: "Done", done: items.length, total: items.length });
+  return { added, skipped, leftOut };
 }

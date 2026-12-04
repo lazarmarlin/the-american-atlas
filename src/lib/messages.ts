@@ -138,6 +138,8 @@ export type ChatMessage = {
   sealed?: boolean;
   /** Sealed, and this device couldn't open it (a key it doesn't have). Set on the phone. */
   locked?: boolean;
+  /** Brought in from a Signal backup: by whom (they may delete it; it's locked with their key if encrypted). */
+  imported?: { byId: string; by: string } | null;
 };
 
 export type Thread = { kind: "friend" | "group"; id: string };
@@ -205,9 +207,9 @@ const JPEG = /^data:image\/jpeg;base64,/;
 /** What an encrypted chat locks (e2e.ts). */
 const SEALABLE: string[] = ["text", "photo", "voice", "video", "file"];
 /** A locked message's body: {"e":1,"s":sender key,"r":recipient key,"d":…}. */
-const SEALED_BODY = /^\{"e":1,"s":"[0-9a-f]{16}","r":"[0-9a-f]{16}","d":"[A-Za-z0-9+/=]+"\}$/;
+export const SEALED_BODY = /^\{"e":1,"s":"[0-9a-f]{16}","r":"[0-9a-f]{16}","d":"[A-Za-z0-9+/=]+"\}$/;
 /** A locked preview, photo or voice note: bytes nobody but the two phones can read. */
-const SEALED_FILE = /^data:application\/octet-stream;base64,[A-Za-z0-9+/=]+$/;
+export const SEALED_FILE = /^data:application\/octet-stream;base64,[A-Za-z0-9+/=]+$/;
 const AUDIO = /^data:audio\/[a-z0-9.+-]+(?:;[^,]*)?;base64,/i;
 const PHOTO_LINK = /^https?:\/\/(?:photos\.app\.goo\.gl|photos\.google\.com|goo\.gl\/photos)\/[^\s]+$/i;
 
@@ -383,6 +385,8 @@ type Row = {
   created_at: unknown;
   album?: string | null;
   enc?: boolean;
+  /** Brought in from a Signal backup by this person (importToThread). */
+  imported_by?: string | null;
 };
 
 const MARKS = ["up", "heart", "cry", "pin", "wave", "been", "car"] as const;
@@ -552,7 +556,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
     if (before && !anchor) return [];
     return anchor
       ? sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
           from group_messages m
           where group_id = ${thread.id}
             and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -561,7 +565,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
           limit ${PAGE_SIZE}
         `
       : sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc
+          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
           from group_messages m
           where group_id = ${thread.id}
             and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -580,7 +584,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
   if (before && !anchor) return [];
   return anchor
     ? sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -589,7 +593,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
         limit ${PAGE_SIZE}
       `
     : sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc
+        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -614,7 +618,7 @@ export const listThread = createServerFn({ method: "POST" })
   .handler(async ({ context, data: { thread, have, media, before } }): Promise<ChatMessage[]> => {
     const sql = await openThread(context.userId, thread);
     const rows = (await listRows(sql, context.userId, thread, before)).reverse();
-    const names = await namesFor(sql, [...new Set(rows.map((row) => row.from_id))]);
+    const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
       on conflict (user_id, thread) do update set read_at = now()
@@ -733,8 +737,9 @@ export const listThread = createServerFn({ method: "POST" })
         reactions,
         pinned: row.id === pinId,
         edited: editedIds.has(row.id),
-        read: row.from_id === context.userId && readThrough > 0 && at <= readThrough,
-        readAt: row.from_id === context.userId && readThrough > 0 && at <= readThrough ? readThrough : null,
+        imported: row.imported_by ? { byId: row.imported_by, by: row.imported_by === context.userId ? "you" : names.get(row.imported_by) ?? "Friend" } : null,
+        read: !row.imported_by && row.from_id === context.userId && readThrough > 0 && at <= readThrough,
+        readAt: !row.imported_by && row.from_id === context.userId && readThrough > 0 && at <= readThrough ? readThrough : null,
       };
     });
   });
@@ -1045,8 +1050,8 @@ export const deleteMessage = createServerFn({ method: "POST" })
     const sql = await openThread(context.userId, data.thread);
     const mine =
       data.thread.kind === "group"
-        ? await sql<{ id: string; image: string | null }>`delete from group_messages where id = ${data.id} and from_id = ${context.userId} returning id, image`
-        : await sql<{ id: string; image: string | null }>`delete from messages where id = ${data.id} and from_id = ${context.userId} returning id, image`;
+        ? await sql<{ id: string; image: string | null }>`delete from group_messages where id = ${data.id} and group_id = ${data.thread.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) returning id, image`
+        : await sql<{ id: string; image: string | null }>`delete from messages where id = ${data.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) and ((from_id = ${context.userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${context.userId})) returning id, image`;
     if (mine.length) {
       await (await import("@/lib/files.server")).dropFiles(mine.map((row) => row.image));
       await sql`delete from message_hidden where message_id = ${data.id}`;
@@ -1083,12 +1088,12 @@ export const editMessage = createServerFn({ method: "POST" })
       data.thread.kind === "group"
         ? await sql<{ id: string }>`
             update group_messages set body = ${data.body}, edited_at = now()
-            where id = ${data.id} and group_id = ${data.thread.id} and from_id = ${context.userId} and kind = 'text'
+            where id = ${data.id} and group_id = ${data.thread.id} and from_id = ${context.userId} and kind = 'text' and imported_by is null
             returning id
           `
         : await sql<{ id: string }>`
             update messages set body = ${data.body}, edited_at = now()
-            where id = ${data.id} and from_id = ${context.userId} and kind = 'text'
+            where id = ${data.id} and from_id = ${context.userId} and kind = 'text' and imported_by is null
             returning id
           `;
     if (!changed.length) throw new Error("You can only edit your own messages.");
@@ -1333,6 +1338,7 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
     from messages m
     left join message_reads r on r.user_id = ${me} and r.thread = m.from_id
     where m.to_id = ${me}
+      and m.imported_by is null
       and m.created_at > coalesce(r.read_at, to_timestamp(0))
       and exists (select 1 from friendships f where f.user_id = ${me} and f.friend_id = m.from_id)
       and not exists (select 1 from message_hidden h where h.user_id = ${me} and h.message_id = m.id)
@@ -1345,6 +1351,7 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
     join chat_group_members g on g.group_id = m.group_id and g.user_id = ${me}
     left join message_reads r on r.user_id = ${me} and r.thread = 'g:' || m.group_id
     where m.from_id <> ${me}
+      and m.imported_by is null
       and m.created_at > coalesce(r.read_at, to_timestamp(0))
       and not exists (select 1 from message_hidden h where h.user_id = ${me} and h.message_id = m.id)
     order by m.created_at desc
