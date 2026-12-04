@@ -1,0 +1,65 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader","--enable-webgl","--ignore-gpu-blocklist"] });
+const stamp = Date.now().toString(36);
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 400));
+async function person(tag) {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+  const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE + "/"); await page.waitForTimeout(4500);
+  await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: email.split("-")[0] }) }), `${tag}-${stamp}@test.dev`);
+  await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+  await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+  const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+  const back = () => page.evaluate(async () => { const { hideCoveringSheet } = await import("/src/lib/sheet-back.ts"); return hideCoveringSheet() ? "closed" : "EXIT"; }).then(async (r) => { await page.waitForTimeout(800); return r; });
+  const tab = async (label) => { await page.evaluate((label) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label) && b.getAttribute("aria-pressed") !== null)?.click(), label); await page.waitForTimeout(900); };
+  return { page, call, back, tab, errs, ctx };
+}
+const A = await person("lazar"), B = await person("taylor");
+const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const tId = (await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
+const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
+const p = A.page;
+// --- Live trail on by default
+console.log("share", JSON.stringify(await B.call("/src/lib/live-share.ts", "setLiveViewers", [aId])));
+const now = Date.now(); const pts = []; for (let i = 0; i < 10; i++) pts.push([38.9 + i * 0.01, -99.3, now - (10 - i) * 20000]);
+console.log("push", JSON.stringify(await B.call("/src/lib/live-share.ts", "pushLiveTrail", { points: pts, deviceId: "dev-test-1" })));
+await p.reload(); await p.waitForTimeout(9000);
+const chip = p.getByRole("button", { name: /taylor('s live trail| · live · Hide)/ });
+check("a friend sharing live shows on the map without tapping Watch", await chip.count() === 1);
+const lines = await p.evaluate(() => window.__atlasMap.getSource("friend-trail")?.serialize().data?.features?.length ?? -1);
+console.log("friend trail features", lines);
+await p.screenshot({ path: "tests/browser/.run/sc/e1-live-default.png" });
+await chip.click(); await p.waitForTimeout(13500);
+check("Hide keeps it hidden on the next check", await p.getByRole("button", { name: /taylor('s live trail| · live · Hide)/ }).count() === 0);
+// --- Messages: read receipt and times
+await A.tab("Friends"); await p.getByRole("button", { name: "Move the menu up" }).click().catch(() => {}); await p.waitForTimeout(500);
+await p.getByText("taylor", { exact: true }).first().click(); await p.waitForTimeout(1500);
+check("opening a sharing friend's page says you're watching", await p.getByRole("button", { name: /Watching their live trail/ }).count() === 1);
+await p.getByRole("button", { name: /^Message taylor/ }).click(); await p.waitForTimeout(1500);
+await p.getByPlaceholder("Message").fill("Morning! Leaving at 9"); await p.getByRole("button", { name: "Send", exact: true }).click(); await p.waitForTimeout(1500);
+let txt = await p.getByRole("dialog", { name: "Chat with taylor" }).innerText();
+check("date and time line on the chat", /Today \d{1,2}:\d{2}/.test(txt), txt.slice(0, 300));
+check("your last message says Sent with its time", /Sent \d{1,2}:\d{2}/.test(txt), txt.slice(-200));
+await B.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: aId } });
+await p.waitForTimeout(9500);
+txt = await p.getByRole("dialog", { name: "Chat with taylor" }).innerText();
+check("after they open it: Read with the time", /Read \d{1,2}:\d{2}/.test(txt), txt.slice(-200));
+await p.screenshot({ path: "tests/browser/.run/sc/e2-chat-times.png" });
+// --- Offline: close, lose signal, reopen the chat
+await A.back();
+await A.back(); await A.back();
+await p.getByRole("button", { name: /^Chats/ }).click(); await p.waitForTimeout(2000); await A.back();
+await A.tab("Friends"); await p.getByText("taylor", { exact: true }).first().click(); await p.waitForTimeout(1500);
+await A.ctx.route("**/_serverFn/**", (r) => r.abort("internetdisconnected"));
+await p.getByRole("button", { name: /^Message taylor/ }).click(); await p.waitForTimeout(2500);
+txt = await p.getByRole("dialog", { name: "Chat with taylor" }).innerText();
+check("with no signal, saved messages still show", /Morning! Leaving at 9/.test(txt) && /No connection. Showing saved messages./.test(txt), txt.slice(0, 300));
+await p.screenshot({ path: "tests/browser/.run/sc/e3-offline.png" });
+await A.back(); await A.back(); await A.back();
+await p.getByRole("button", { name: /^Chats/ }).click(); await p.waitForTimeout(2500);
+txt = await p.getByRole("dialog", { name: "Messages" }).innerText();
+check("message list too", /taylor/.test(txt) && /Morning! Leaving at 9/.test(txt), txt.slice(0, 300));
+check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
+await browser.close();

@@ -1,0 +1,51 @@
+import { chromium } from "playwright";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Petlover" }) }), `pl-${Date.now()}@test.dev`);
+await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString()));
+await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const call = (fn, data) => page.evaluate(async ([fn, data]) => { try { const m = await import("/src/lib/pets.ts"); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) } } }, [fn, data]);
+await page.evaluate(async () => { const { catchCryptid } = await import("/src/lib/hunt.ts"); const b = await import("/src/lib/bounty.ts"); for (const k of ["mothman", "jersey-devil", "bigfoot", "chupacabra"]) { try { const sp = await catchCryptid({ data: { lab: true, kind: k, lat: 45, lon: -89, county: "" } }); await b.filePhoto({ data: { id: sp.id, clear: true } }); await b.sellPhoto({ data: { id: sp.id, clear: true, state: "WI", to: "bureau" } }); } catch {} } });
+let den = (await call("adoptPet", { species: "cat", breed: "barn-cat", name: "Mittens" })).ok;
+den = (await call("adoptPet", { species: "owl", name: "Hoot" })).ok ?? den;
+check("two pets", den?.pets.length === 2, den?.pets?.length);
+const cat = den.pets.find((p) => p.species === "cat");
+check("new pets start happy (bond 50)", cat.bond === 50);
+const st = await page.evaluate(async () => { const s = await import("/src/lib/station.ts"); const d = await (await import("/src/lib/pets.ts")).myDen(); return { pairs: s.pairsOn(d.pets).map((x) => x.name), extra: s.pairExtras(d.pets) }; });
+check("cat + owl at home: Night shift is on (+0.3 cat boost)", st.pairs.includes("Night shift") && st.extra.cat === 0.3, st);
+// Moods
+const s0 = await page.evaluate(async () => { const s = await import("/src/lib/station.ts"); const d = await (await import("/src/lib/pets.ts")).myDen(); return s.petStrength(d.pets.find((p) => p.species === "cat"), d.comfort); });
+den = (await call("devPetState", { id: cat.id, bond: 10 })).ok;
+const sulk = den.pets.find((p) => p.id === cat.id);
+const s1 = await page.evaluate(async () => { const s = await import("/src/lib/station.ts"); const d = await (await import("/src/lib/pets.ts")).myDen(); return s.petStrength(d.pets.find((p) => p.species === "cat"), d.comfort); });
+check("bond 10: sulking, boost x0.6", sulk.bond === 10 && Math.abs(s1 / s0 - 0.6) < 1e-6, [s0, s1]);
+const st2 = await page.evaluate(async () => { const s = await import("/src/lib/station.ts"); const d = await (await import("/src/lib/pets.ts")).myDen(); return s.pairsOn(d.pets).length; });
+check("a sulking pet breaks the pair", st2 === 0);
+den = (await call("playPet", { id: cat.id })).ok;
+check("play: +6 bond", den.pets.find((p) => p.id === cat.id).bond === 16, den.pets.find((p) => p.id === cat.id).bond);
+check("play again right away: refused", /worn out/.test((await call("playPet", { id: cat.id })).err ?? ""));
+// Slip: left alone 5 days
+den = (await call("devPetState", { id: cat.id, bond: 60, fedHoursAgo: 120, playedHoursAgo: 120 })).ok;
+check("five days alone: bond slips 12 (3 days past the grace)", den.pets.find((p) => p.id === cat.id).bond === 48, den.pets.find((p) => p.id === cat.id).bond);
+den = (await call("devPetState", { id: cat.id, bond: 90, fedHoursAgo: 1, playedHoursAgo: null })).ok;
+// Rare
+den = (await call("devPetState", { id: cat.id, variant: "moonlit" })).ok;
+const s2 = await page.evaluate(async () => { const s = await import("/src/lib/station.ts"); const d = await (await import("/src/lib/pets.ts")).myDen(); return s.petStrength(d.pets.find((p) => p.species === "cat"), d.comfort); });
+check("devoted and moonlit: x1.15 x1.1", Math.abs(s2 / s0 - 1.15 * 1.1) < 1e-6, s2 / s0);
+// UI
+await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
+await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(2500);
+await page.evaluate(async ([v, s]) => (await import("/src/components/screen-tabs.tsx")).goToScreen("station", v, s ?? undefined), ["pets", null]); await page.waitForTimeout(1500);
+const body = await page.locator("body").innerText();
+check("pet card: rare tag, mood, Play", /Moonlit \(rare\)/.test(body) && /Devoted/.test(body) && /Happy/.test(body), body.slice(0, 400));
+check("pairs card: Night shift on", (await page.getByRole("region", { name: "Pairs" }).innerText()).includes("Night shift"));
+await page.getByRole("region", { name: "Pairs" }).screenshot({ path: "tests/browser/.run/sc/pairs.png" });
+await page.getByText("Mittens").first().locator("xpath=ancestor::div[contains(@class,'rounded-card')][1]").screenshot({ path: "tests/browser/.run/sc/pet-card.png" });
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

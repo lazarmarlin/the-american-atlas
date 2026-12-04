@@ -1,0 +1,26 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const page = await (await browser.newContext()).newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Lab" }) }), `lab-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+const call = (fn, data) => page.evaluate(async ([fn, data]) => { try { const m = await import("/src/lib/hunt.ts"); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [fn, data]);
+const lab = await call("labSpecimen", { kind: "bigfoot" });
+check("lab: find a specimen of any creature (a lab jar)", lab.ok?.relics.some((r) => r.kind === "lab:bigfoot" && r.n === 1), lab);
+const real = await call("huntShelf", { lab: false });
+check("the real shelf never shows lab jars", real.ok?.relics.length === 0, real);
+const made = await call("craftCharm", { kind: "lab:bigfoot" });
+const ch = made.ok?.charms.find((c) => c.kind === "lab:bigfoot");
+check("a lab charm: ready in seconds", ch && ch.readyAt - Date.now() < 12_000, made);
+await page.waitForTimeout(11000);
+const worn = await call("wearCharm", { id: ch.id, on: true, lab: true });
+check("wear it in the lab", worn.ok?.charms.find((c) => c.id === ch.id)?.worn === true, worn);
+const board = await call("huntBoard");
+check("lab charms don't count as worn on the server (no real XP or show-off)", board.ok?.[0]?.charms.length === 0, board.ok?.[0]);
+let found = 0; for (let i = 0; i < 24; i++) { const c = await call("catchCryptid", { lab: true, kind: "bigfoot", lat: 45.6, lon: -89.4 }); if (c.ok?.found) found++; }
+check(`lab catches turn up specimens often (${found}/24)`, found >= 1, found);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+await browser.close();

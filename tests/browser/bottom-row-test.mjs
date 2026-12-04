@@ -1,0 +1,40 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 500)); };
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ["geolocation"], geolocation: { latitude: 40.0, longitude: -83.0 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+await ctx.route(/open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "[]" }));
+const p = await ctx.newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
+await p.goto(BASE + "/"); await p.waitForTimeout(3500);
+await p.evaluate(async () => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "row-" + Date.now() + "@test.dev", password: "correct-horse-9", name: "lazar" }) }));
+await p.goto(BASE + "/"); await p.waitForTimeout(3000); await p.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await p.evaluate(async () => { const { useSettings } = await import("/src/lib/atlas-settings.ts"); useSettings.getState().setTrackTravel(true); });
+await p.reload(); await p.waitForFunction(() => typeof window.atlasPushFixes === "function", null, { timeout: 30000 }); await p.waitForTimeout(8000);
+await p.evaluate(() => window.atlasPushFixes([{ lat: 40.0, lon: -83.0, t: Date.now() }]));
+await p.getByRole("button", { name: "Move the menu down" }).click().catch(() => {}); await p.waitForTimeout(1000);
+const hit = (a, b) => a.l < b.r - 0.5 && a.r > b.l + 0.5 && a.t < b.b - 0.5 && a.b > b.t + 0.5;
+for (const width of [430, 412, 390, 375, 360, 340]) {
+  await p.setViewportSize({ width, height: 860 }); await p.waitForTimeout(900);
+  const m = await p.evaluate(() => {
+    const r = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const driveBtn = [...document.querySelectorAll(".app-map button")].find((b) => /Drive/.test(b.textContent));
+    const row = driveBtn.parentElement;
+    const buttons = [...row.children].map((b) => ({ name: (b.getAttribute("aria-label") ?? b.textContent).trim().slice(0, 20), ...r(b) }));
+    const controls = [...document.querySelectorAll(".maplibregl-ctrl-bottom-right .maplibregl-ctrl-group")].map(r);
+    const drive = [...row.children].find((b) => /Drive/.test(b.textContent));
+    const label = drive?.querySelector("span"); const driveLabel = !label || getComputedStyle(label).position !== "absolute";
+    const chips = [...row.parentElement.children[0].querySelectorAll("button")].map((b) => ({ name: (b.getAttribute("aria-label") ?? b.textContent).trim().slice(0, 24), ...r(b) }));
+    return { vw: innerWidth, scroll: row.scrollWidth, client: row.clientWidth, rowBox: r(row), buttons, controls, driveLabel, chips };
+  });
+  const allIn = m.buttons.every((b) => b.l >= m.rowBox.l - 0.5 && b.r <= m.rowBox.r + 0.5 && b.r <= m.vw);
+  console.log(`  ${width}: row ${m.scroll}/${m.client}px, drive label ${m.driveLabel ? "shown" : "icon only"}, chips ${m.chips.map((c) => c.name).join(" | ") || "none"}`);
+  if (width >= 340) check(`${width}px: whole row fits, nothing cut off`, m.scroll <= m.client + 1 && allIn, m);
+  check(`${width}px: the row clears the zoom buttons`, m.buttons.every((b) => m.controls.every((c) => !hit(b, c))), m);
+  check(`${width}px: the chips above clear the zoom buttons`, m.chips.every((b) => m.controls.every((c) => !hit(b, c))), m);
+  if (width >= 375) check(`${width}px: Drive keeps its label`, m.driveLabel, m);
+  if (width === 390 || width === 360) await p.screenshot({ path: `tests/browser/.run/games/row-${width}.png` });
+}
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+await browser.close();

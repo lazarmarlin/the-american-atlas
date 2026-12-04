@@ -1,0 +1,31 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const stamp = Date.now().toString(36);
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
+async function person(tag) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/openfreemap|open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "{}" }));
+  const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(2500);
+  await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: email.split("-")[0] }) }), `${tag}-${stamp}@test.dev`);
+  await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+  const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { const m = await import(mod); return m[fn](data === undefined ? undefined : { data }); }, [mod, fn, data]);
+  return { page, call, errs };
+}
+const A = await person("ann"), B = await person("bea");
+await B.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friends.ts", "myFriendCode")).code });
+const aFromB = (await B.call("/src/lib/friends.ts", "listFriends"))[0].id;
+await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: aFromB }, id: "m-" + stamp + "h", kind: "here", body: "", here: { lat: 41.5, lon: -81.7, label: "Near Cleveland" } });
+const P = A.page; await P.reload(); await P.waitForTimeout(3500);
+const nav = P.getByRole("navigation", { name: "Main" });
+await nav.getByRole("button", { name: /^Chats/ }).click(); await P.waitForTimeout(1200);
+await P.getByRole("dialog", { name: "Messages" }).getByRole("button", { name: /bea/ }).first().click(); await P.waitForTimeout(1500);
+await P.getByRole("dialog", { name: "Chat with bea" }).getByRole("button", { name: "Show on map" }).first().click(); await P.waitForTimeout(1500);
+await P.screenshot({ path: "tests/browser/.run/fun/here-dbg.png" }); console.log("DBG", (await P.getByRole("dialog", { name: "Chat with bea" }).count()), JSON.stringify(await P.evaluate(() => document.body.innerText.match(/.{0,40}Cleveland.{0,40}/g))));
+check("tap I'm here: the map, with the spot", (await P.getByRole("dialog", { name: "Chat with bea" }).count()) === 0 && (await P.getByText(/bea was here · Near Cleveland/).count()) === 1);
+await P.getByText(/bea was here · Near Cleveland/).locator("xpath=..").getByRole("button", { name: "Close" }).click(); await P.waitForTimeout(1500);
+check("close it: back in bea's chat", (await P.getByRole("dialog", { name: "Chat with bea" }).count()) === 1);
+check("no page errors", !A.errs.length, A.errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+await browser.close();

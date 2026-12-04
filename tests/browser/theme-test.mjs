@@ -1,0 +1,46 @@
+// Themes: Settings › Map & look switches light, dark and the colored ones; the choice sticks and the map is remade.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (n, ok, d) => { console.log((ok ? "PASS " : "FAIL ") + n + (ok || d === undefined ? "" : " :: " + JSON.stringify(d).slice(0, 300))); if (!ok) fails++; };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+const styles = [];
+await ctx.route(/openfreemap/, (r) => { styles.push(r.request().url()); return r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }); });
+const page = await ctx.newPage(); page.on("request", (r) => { if (/openfreemap|styles\//.test(r.url())) styles.push(r.url()); }); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Themes" }) }), `th-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const attrs = () => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, palette: document.documentElement.dataset.palette ?? null, bg: getComputedStyle(document.documentElement).getPropertyValue("--color-bg").trim(), meta: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") }));
+check("phone's dark: dark", (await attrs()).theme === "dark");
+await page.emulateMedia({ colorScheme: "light" }); await page.waitForTimeout(400);
+check("phone goes light: follows it", (await attrs()).theme === "light", await attrs());
+await page.emulateMedia({ colorScheme: "dark" }); await page.waitForTimeout(500);
+const set = (pref) => page.evaluate(async (pref) => (await import("/src/lib/theme.ts")).useTheme.getState().setPref(pref), pref);
+await set("pine"); await page.waitForTimeout(1500);
+let a = await attrs();
+check("Pine: dark underneath, green colors, the bar's color", a.theme === "dark" && a.palette === "pine" && a.bg === "#0f1812" && a.meta === "#0f1812", a);
+await set("desert"); await page.waitForTimeout(1500);
+a = await attrs();
+check("Desert: light underneath, sand colors", a.theme === "light" && a.palette === "desert" && a.bg === "#f6ecdc", a);
+await page.reload(); await page.waitForTimeout(3000);
+a = await attrs();
+check("it sticks after a reload (set before the page draws)", a.palette === "desert" && a.theme === "light", a);
+for (let i = 0; i < 20 && !styles.some((u) => /positron/.test(u)); i++) await page.waitForTimeout(500);
+check("a light theme gets the light map", styles.some((u) => /positron/.test(u)), styles);
+await page.screenshot({ path: "tests/browser/.run/sc/theme-desert.png" });
+await set("lake"); await page.waitForTimeout(1200); await page.screenshot({ path: "tests/browser/.run/sc/theme-lake.png" });
+await set("dusk"); await page.waitForTimeout(1200); await page.screenshot({ path: "tests/browser/.run/sc/theme-dusk.png" });
+for (const [id, base] of [["highway","dark"],["redwood","dark"],["aurora","dark"],["neon","dark"],["ocean","dark"],["glacier","light"],["prairie","light"],["coral","light"]]) {
+  await set(id); await page.waitForTimeout(900); a = await attrs();
+  check(`${id}: ${base} underneath, its own colors`, a.theme === base && a.palette === id && a.bg && a.bg === a.meta, a);
+  await page.screenshot({ path: `tests/browser/.run/sc/theme-${id}.png` });
+}
+await page.goto(BASE + "/?settings=map"); await page.getByRole("radiogroup", { name: "Look" }).waitFor({ timeout: 20000 }).catch(() => {});
+check("the picker lists all 15", await page.getByRole("radiogroup", { name: "Look" }).getByRole("radio").count() === 15);
+await page.getByRole("radiogroup", { name: "Look" }).scrollIntoViewIfNeeded().catch(() => {}); await page.screenshot({ path: "tests/browser/.run/sc/theme-picker.png" });
+await set("system"); await page.waitForTimeout(600);
+a = await attrs();
+check("back to the phone's: no palette", a.palette === null && a.theme === "dark", a);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

@@ -1,0 +1,35 @@
+import { chromium } from "playwright";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 500)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "crit" }) }), `crit-${Date.now()}@test.dev`);
+await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString()));
+await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
+await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
+await page.getByRole("tab", { name: /Critter/ }).click(); await page.waitForTimeout(1200);
+const feed = page.getByRole("region", { name: "Critter" });
+const t = await feed.innerText();
+check("Critter feed: sightings and analysts", /@\w+/.test(t) && /Doug|Fenwick|QuantSquatch|Tina/.test(t), t.slice(0, 500));
+await page.screenshot({ path: "tests/browser/.run/sc/critter.png" });
+await feed.getByRole("tab", { name: "Bucks Wild!" }).click(); await page.waitForTimeout(500);
+const chip = await feed.innerText();
+check("Bucks Wild! tab: Chip's calls (or off the air)", /Chip Hollister|off the air/.test(chip), chip.slice(0, 300));
+check("older calls show they went the other way", /Readers added context: \$\w+ went (up|down)/.test(chip) || /off the air/.test(chip), chip.slice(0, 600));
+await page.screenshot({ path: "tests/browser/.run/sc/critter-chip.png" });
+const cash = feed.getByRole("button", { name: /^\$[A-Z]{3,4}$/ }).first();
+if (await cash.count()) { await cash.click(); await page.waitForTimeout(1000); check("tap a $TICKER: its page opens", await page.getByRole("dialog", { name: /^[A-Z]{3,4} / }).count() === 1); await page.getByRole("button", { name: "Close" }).last().click(); }
+// Remembered
+await page.getByRole("button", { name: "Close" }).first().click(); await page.waitForTimeout(400);
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
+await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(800);
+check("Money remembers you were on Critter", await page.getByRole("region", { name: "Critter" }).count() === 1);
+const wide = await page.evaluate(() => { const out = []; for (const el of document.querySelectorAll('[role="dialog"] *')) { const r = el.getBoundingClientRect(); if (r.width && r.right > innerWidth + 1) { let a = el.parentElement, sc = false; while (a) { const o = getComputedStyle(a).overflowX; if ((o === "auto" || o === "scroll" || o === "hidden") && a.getBoundingClientRect().right <= innerWidth + 1) { sc = true; break; } a = a.parentElement; } if (!sc) out.push(el.tagName + "." + String(el.className).slice(0, 30)); } } return out.slice(0, 5); });
+check("nothing off the side", !wide.length, wide);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

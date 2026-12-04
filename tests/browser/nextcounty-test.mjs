@@ -1,0 +1,23 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader","--enable-webgl","--ignore-gpu-blocklist"] });
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 400));
+const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, permissions: ["geolocation"], geolocation: { latitude: 39.35, longitude: -99.88 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const p = await ctx.newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
+await p.goto("http://127.0.0.1:8080/"); await p.waitForTimeout(4500);
+await p.evaluate(async () => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "nc-" + Date.now() + "@test.dev", password: "correct-horse-9", name: "nc" }) }));
+await p.goto("http://127.0.0.1:8080/"); await p.waitForTimeout(4000); await p.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await p.evaluate(async () => { const { useSettings } = await import("/src/lib/atlas-settings.ts"); useSettings.getState().setTrackTravel(true); });
+await p.reload(); await p.waitForFunction(() => typeof window.atlasPushFixes === "function", null, { timeout: 30000 }); await p.waitForTimeout(3000);
+// In Graham County (KS), heading east: Rooks County line is ~15 mi east
+await p.evaluate(() => window.atlasPushFixes([{ lat: 39.35, lon: -99.88 }]));
+await p.waitForTimeout(8000);
+const chip = p.getByRole("button", { name: /^Nearest new county/ });
+const label = await chip.getAttribute("aria-label").catch(() => null);
+console.log("chip:", label);
+check("tracking shows the nearest county still to get, with miles and direction", !!label && /miles (N|NE|E|SE|S|SW|W|NW)$/.test(label) && !/Graham/.test(label), label);
+await p.screenshot({ path: "tests/browser/.run/sc/c1-next-county.png" });
+await chip.click(); await p.waitForTimeout(2000);
+check("tapping it opens that county", await p.getByText("Find in Google Maps").isVisible() || await p.getByText(/County/).count() > 0);
+check("no page errors", !errs.length, errs);
+await browser.close();

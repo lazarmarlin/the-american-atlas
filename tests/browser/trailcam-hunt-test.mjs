@@ -1,0 +1,48 @@
+// The hunt card (test app): newspaper + trail cam buttons, Build at a hardware store, Place a trail cam.
+// Needs the dev server as the test app: bash tests/browser/.run/restart-dev-testapp.sh (then restart-dev.sh after).
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const HOME = { lat: 45.6366, lon: -89.4121 };
+const ft = (feet, north = true) => feet / 364000 * (north ? 1 : 1 / Math.cos(HOME.lat * Math.PI / 180));
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation", "camera"], geolocation: { latitude: HOME.lat, longitude: HOME.lon, accuracy: 8 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+await ctx.route(/open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "[]" }));
+await ctx.route(/nominatim/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ address: { city: "Rhinelander" } }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "cammer" }) }), `cam-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const testApp = await page.evaluate(async () => (await import("/src/lib/cryptids.ts")).TEST_APP);
+check("running as the test app", testApp === true, testApp);
+const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
+const spots = []; for (let i = 0; i < 60; i++) spots.push([`osm:n${100000 + i}`, ["woods", "park", "water", "high"][i % 4], `Spot ${i}`, +(HOME.lat + ft(200 + (i % 6) * 300)).toFixed(5), +(HOME.lon + ft((i % 10) * 400 - 2000, false)).toFixed(5)]);
+const supplies = [["osm:n300004", "plaster-kit", "Ace Hardware", +(HOME.lat + ft(20)).toFixed(5), HOME.lon]];
+const seed = await page.evaluate(async ([tile, spots, supplies]) => { try { await (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots, supplies } }); return "ok"; } catch (e) { return String(e); } }, [tile, spots, supplies]);
+check("seed", seed === "ok", seed);
+await page.getByRole("button", { name: "Cryptid Hunt" }).click();
+await page.waitForTimeout(6000);
+const card = await page.evaluate(() => document.querySelector('[role="status"]')?.innerText ?? "");
+check("hunt card shows Build a trail cam at the hardware store", /Build a trail cam here/.test(card), card);
+check("newspaper button with 1 unread", (await page.getByRole("button", { name: "Newspapers (1 new)" }).count()) === 1);
+check("trail cams button", (await page.getByRole("button", { name: "Trail cams" }).count()) === 1);
+await page.screenshot({ path: "tests/browser/.run/cam/hunt-card.png" });
+await page.getByRole("button", { name: "Build a trail cam here" }).click(); await page.waitForTimeout(600);
+const note = await page.evaluate(() => document.body.innerText.match(/Building a trail cam[^\n]*/)?.[0]);
+check("building: ready in an hour", /ready in 60 minutes/.test(note ?? ""), note);
+// Pretend the hour's up.
+await page.evaluate(async () => { const t = await import("/src/lib/trail-cams.ts"); const s = await t.loadCams(); s.builds.forEach((b) => (b.at -= 3_600_001)); });
+await page.waitForTimeout(16500);
+check("an hour later: Place a trail cam here (1 ready)", (await page.getByRole("button", { name: /Place a trail cam here \(1 ready\)/ }).count()) === 1);
+await page.getByRole("button", { name: /Place a trail cam here/ }).click(); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Take the photo" }).click(); await page.waitForTimeout(400);
+await page.getByRole("button", { name: "Place the trail cam" }).click(); await page.waitForTimeout(1500);
+const placed = await page.evaluate(() => document.body.innerText.match(/Trail cam 1 is out[^\n]*/)?.[0]);
+check("placed: 'Trail cam 1 is out by Spot …'", /Trail cam 1 is out by Spot/.test(placed ?? ""), placed);
+await page.getByRole("button", { name: "Newspapers (1 new)" }).click(); await page.waitForTimeout(800);
+await page.screenshot({ path: "tests/browser/.run/cam/hunt-papers.png" });
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+await browser.close();

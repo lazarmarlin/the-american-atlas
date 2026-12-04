@@ -1,0 +1,27 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 400));
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: 0.5, longitude: -150 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(4500);
+await page.evaluate(async () => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: `cu-${Date.now()}@test.dev`, password: "correct-horse-9", name: "cu" }) }));
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+await call("/src/lib/marks.ts", "saveMark", { id: "county:20065", name: "Graham County", category: "county", state: "KS", lat: 39.35, lon: -99.88, sys: "", paths: [], visits: [{ id: "v:one", visitedOn: "2025-06-01", note: "", photo: "" }] });
+await call("/src/lib/marks.ts", "saveMark", { id: "county:20163", name: "Rooks County", category: "county", state: "KS", lat: 39.35, lon: -99.32, sys: "", paths: [], visits: [{ id: "v:two", visitedOn: "2025-06-01", note: "", photo: "" }] });
+await page.evaluate(async () => { const { useSettings } = await import("/src/lib/atlas-settings.ts"); useSettings.getState().setTrackTravel(true); });
+await page.reload(); await page.waitForFunction(() => typeof window.atlasPushFixes === "function", null, { timeout: 30000 }); await page.waitForTimeout(4000);
+const t = Date.now() - 20 * 60000;
+// Driving back and forth over the Graham/Rooks county line within twenty minutes (or GPS wobbling at the line).
+const line = [];
+for (let i = 0; i < 6; i++) line.push({ lat: 39.35, lon: i % 2 ? -99.585 : -99.62, t: t + i * 120000 });
+await page.evaluate((fx) => window.atlasPushFixes(fx), line);
+await page.waitForTimeout(15000);
+const marks = (await call("/src/lib/marks.ts", "listMarks")).ok;
+const g = marks.find((m) => m.id === "county:20065"), r = marks.find((m) => m.id === "county:20163");
+console.log("Graham visits", g.visits.length, g.visits.map((v) => v.visitedOn).join(","), "| Rooks visits", r.visits.length, r.visits.map((v) => v.visitedOn).join(","), "| points", g.points, r.points);
+check("crossing a line back and forth in one day adds at most one visit per place", g.visits.length <= 2 && r.visits.length <= 2, { g: g.visits.length, r: r.visits.length });
+await browser.close();

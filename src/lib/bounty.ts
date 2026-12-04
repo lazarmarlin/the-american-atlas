@@ -3,7 +3,7 @@
  * Every change of cash or film is one SQL statement (so it can't half happen) and
  * goes in the ledger. The hidden photo quality never leaves the server.
  */
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { creatureById } from "@/lib/cryptids";
 import {
@@ -274,7 +274,7 @@ async function kitLifeOf(sql: Sql, userId: string, kinds: string[], brands: Part
 }
 
 /** A catch filed: a use on each piece of kit you own. */
-export async function wearKit(sql: Sql, userId: string) {
+async function wearKit(sql: Sql, userId: string) {
   await sql`update kit_life set uses = uses + 1 where user_id = ${userId} and kind in (select substr(item, 5) from cryptid_bag where user_id = ${userId} and item like 'kit:%' and n > 0)`.catch(() => undefined);
 }
 
@@ -1358,7 +1358,7 @@ export const marketBoard = createServerFn({ method: "GET" })
 export type MarketBought = { specimenId: string; image: string; clear: boolean; kind: string; from: string; price: number } | null;
 
 /** Buy a listing (on Squatchslist: anyone's). Photos come with their picture; film goes in your bag. */
-export async function buyMarket(sql: Sql, me: string, id: string): Promise<MarketBought> {
+export const buyMarket = createServerOnlyFn(async (sql: Sql, me: string, id: string): Promise<MarketBought> => {
   await guard(sql, me, "market-buy");
   await walletRow(sql, me);
   const rows = await sql<{ what: string; specimen_id: string | null; price: number; seller_id: string; image: string | null; info: unknown }>`
@@ -1402,13 +1402,13 @@ export async function buyMarket(sql: Sql, me: string, id: string): Promise<Marke
     return { specimenId: got.specimen_id, image: await serveFile(got.image, false), clear: info.clear === true, kind: String(info.kind ?? ""), from: await nameOf(sql, got.seller_id), price: Number(got.price) };
   }
   return null;
-}
+});
 
 /**
  * A townsperson buys a listing (squatch-market.ts), at the asking price or at an offer the seller took.
  * The thing leaves the game with them: a photo's sold, a pet goes to live with them, film and goods go.
  */
-export async function npcBuyMarket(sql: Sql, id: string, who: string, price: number, sellerId?: string): Promise<boolean> {
+export const npcBuyMarket = createServerOnlyFn(async (sql: Sql, id: string, who: string, price: number, sellerId?: string): Promise<boolean> => {
   const rows = await sql<{ seller_id: string }>`
     with l as (
       update market_listings set sold_at = now(), buyer_npc = ${who}, price = ${price}
@@ -1433,10 +1433,10 @@ export async function npcBuyMarket(sql: Sql, id: string, who: string, price: num
     select seller_id from l
   `;
   return Boolean(rows[0]);
-}
+});
 
 /** Take a listing down (the seller): the photo's yours again, film and goods back in your bag, a pet home. */
-export async function closeMarket(sql: Sql, me: string, id: string) {
+export const closeMarket = createServerOnlyFn(async (sql: Sql, me: string, id: string) => {
   const rows = await sql<{ id: string }>`
     with l as (
       update market_listings set closed_at = now()
@@ -1458,7 +1458,7 @@ export async function closeMarket(sql: Sql, me: string, id: string) {
     select ${id} as id from l
   `;
   return Boolean(rows[0]);
-}
+});
 
 /** Buy a listing (Money's old friends market; Squatchslist uses buyMarket). */
 export const buyListing = createServerFn({ method: "POST" })

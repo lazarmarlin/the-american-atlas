@@ -1,0 +1,54 @@
+// While hunting, the map's "you" dot follows every location fix right away (not the tracker's slow ones), and a compass shows.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (n, ok, d) => { console.log((ok ? "PASS " : "FAIL ") + n + (ok || d === undefined ? "" : " :: " + JSON.stringify(d).slice(0, 400))); if (!ok) fails++; };
+const HOME = { lat: 45.6366, lon: -89.4121 };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: HOME.lat, longitude: HOME.lon, accuracy: 8 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+await ctx.route(/open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "[]" }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Walker" }) }), `wk-${Date.now()}@test.dev`);
+await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString()));
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) } } }, [mod, fn, data]);
+const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
+const spots = [];
+for (let i = 0; i < 60; i++) spots.push([`osm:n${300000 + i}`, i % 2 ? "woods" : "park", `Spot ${i}`, +(HOME.lat + 0.004 + (i % 6) * 0.0004).toFixed(5), +(HOME.lon + (Math.floor(i / 6) - 5) * 0.0005).toFixed(5)]);
+console.log("seed", JSON.stringify(await call("/src/lib/hunt.ts", "devHuntSpots", { tile, spots })).slice(0, 100));
+await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+const dot = () => page.evaluate(() => { const m = window.__atlasMap; const s = m?.getSource("you"); const d = s?.serialize?.().data ?? s?._data; const f = d?.features?.[0]; return f ? { at: f.geometry.coordinates, h: f.properties.h ?? null } : null; });
+const nav = () => page.evaluate(() => { const s = window.__atlasMap.getSource("hunt-nav"); const d = s?.serialize?.().data ?? s?._data; return d ? d.features.map((f) => ({ t: f.geometry.type, c: f.geometry.coordinates, p: f.properties })) : null; });
+const marks = await page.evaluate(() => { const s = window.__atlasMap.getSource("hunt-marks"); const d = s?.serialize?.().data ?? s?._data; return (d?.features ?? []).filter((f) => f.properties.r10 && (f.properties.kind === "tracks" || f.properties.kind === "fresh")).length; });
+console.log("   track areas on map:", marks);
+let n = await nav();
+check("a line from you to the nearest tracks", n && n.some((f) => f.t === "LineString") && n.some((f) => /\d (ft|mi)$/.test(f.p.label ?? "")), n);
+const d0 = await dot();
+const line = n?.find((f) => f.t === "LineString");
+check("it starts at your dot", line && Math.abs(line.c[0][1] - d0.at[1]) < 1e-6, { line, d0 });
+// Walk to the far end: the line goes once you're in the area.
+// Tap other tracks: the line goes to those, and they're ringed. Tap again: back to the nearest.
+const areas = await page.evaluate(() => { const m = window.__atlasMap; const d = m.getSource("hunt-marks").serialize().data; return d.features.filter((f) => f.properties.r10 && (f.properties.kind === "tracks" || f.properties.kind === "fresh")).map((f) => ({ id: f.properties.id, c: f.geometry.coordinates, px: m.project(f.geometry.coordinates), picked: f.properties.picked })); });
+const firstEnd = line.c[1];
+const other = areas.map((a) => ({ ...a, d: Math.hypot(a.c[0] - firstEnd[0], a.c[1] - firstEnd[1]) })).sort((a, b) => b.d - a.d)[0];
+console.log("   areas", areas.length, "tapping", other?.id, other?.px);
+await page.mouse.click(other.px.x, other.px.y); await page.waitForTimeout(800);
+const picked = await page.evaluate(() => window.__atlasMap.getSource("hunt-marks").serialize().data.features.filter((f) => f.properties.picked).map((f) => f.properties.id));
+const n2 = (await nav())?.find((f) => f.t === "LineString");
+check("tapped tracks are ringed", picked.length === 1 && picked[0] === other.id, picked);
+check("and the line goes to them now", n2 && Math.hypot(n2.c[1][0] - firstEnd[0], n2.c[1][1] - firstEnd[1]) > 1e-4, { n2, firstEnd });
+await page.screenshot({ path: "tests/browser/.run/sc/hunt-nav-picked.png" });
+await page.mouse.click(other.px.x, other.px.y); await page.waitForTimeout(800);
+const n3 = (await nav())?.find((f) => f.t === "LineString");
+check("tap again: back to the nearest", n3 && Math.hypot(n3.c[1][0] - firstEnd[0], n3.c[1][1] - firstEnd[1]) < 1e-5, n3);
+// Walk on past where the line ends (its edge), into the area.
+const end = [line.c[1][0] + (line.c[1][0] - line.c[0][0]) * 0.3, line.c[1][1] + (line.c[1][1] - line.c[0][1]) * 0.3];
+await ctx.setGeolocation({ latitude: end[1], longitude: end[0], accuracy: 6 }); await page.waitForTimeout(3000);
+n = await nav();
+const line2 = n?.find((f) => f.t === "LineString");
+check("inside the tracks' area: no line to them", !line2 || Math.hypot(line2.c[1][0] - line.c[1][0], line2.c[1][1] - line.c[1][1]) > 1e-5, n);
+await page.screenshot({ path: "tests/browser/.run/sc/hunt-nav.png" });
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

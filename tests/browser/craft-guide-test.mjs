@@ -1,0 +1,104 @@
+// Hunt's own map, bag crafting tab (lens, radar), creature page bait tip, field guide search/filter, radar logic.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const HOME = { lat: 45.6366, lon: -89.4121 };
+const ft = (feet, north = true) => feet / 364000 * (north ? 1 : 1 / Math.cos(HOME.lat * Math.PI / 180));
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation", "camera"], geolocation: { latitude: HOME.lat, longitude: HOME.lon, accuracy: 8 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+await ctx.route(/open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "[]" }));
+await ctx.route(/nominatim/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ address: { city: "Rhinelander" } }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "crafter" }) }), `craft-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
+const spots = []; for (let i = 0; i < 60; i++) spots.push([`osm:n${100000 + i}`, ["woods", "park", "water", "high"][i % 4], `Spot ${i}`, +(HOME.lat + ft(200 + (i % 6) * 300)).toFixed(5), +(HOME.lon + ft((i % 10) * 400 - 2000, false)).toFixed(5)]);
+const supplies = [["osm:n300004", "plaster-kit", "Ace Hardware", +(HOME.lat + ft(20)).toFixed(5), HOME.lon]];
+await page.evaluate(async ([tile, spots, supplies]) => (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots, supplies } }), [tile, spots, supplies]);
+// 1. The hunt's own map.
+const before = await page.evaluate(() => ({ tabs: !!document.querySelector('nav[aria-label], [role="tablist"]'), counter: /on the map/.test(document.body.innerText) }));
+await page.getByRole("button", { name: "Cryptid Hunt" }).click();
+await page.waitForTimeout(6000);
+const during = await page.evaluate(() => {
+  const card = document.querySelector('[role="status"]').getBoundingClientRect();
+  const ctrl = document.querySelector(".maplibregl-ctrl-bottom-right")?.getBoundingClientRect();
+  return { counter: [...document.querySelectorAll("div")].some((d) => d.offsetParent && /on the map$/.test(d.firstChild?.textContent ?? "")), ghost: !!document.querySelector('[aria-label^="Ghost trail"]'), huntBtn: !!document.querySelector('[aria-label="Stop the cryptid hunt"]'), chats: [...document.querySelectorAll("button")].some((b) => b.offsetParent && b.innerText.trim() === "Chats"), cardBottom: Math.round(844 - card.bottom), ctrlAbove: ctrl ? ctrl.bottom <= card.top + 1 : null, h: getComputedStyle(document.documentElement).getPropertyValue("--hunt-card-h") };
+});
+check("hunting: its own map (no place counter, no tab bar, no Ghost/Drive/Hunt row)", !during.counter && !during.ghost && !during.huntBtn && !during.chats, during);
+check("the hunt card sits at the bottom, the map's buttons just above it", during.cardBottom <= 40 && during.ctrlAbove === true && /px/.test(during.h), during);
+await page.screenshot({ path: "tests/browser/.run/cam/huntmap.png" });
+// 2. Bag → Crafting.
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
+await page.getByRole("tab", { name: "Crafting" }).click(); await page.waitForTimeout(400);
+const craft = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]').innerText);
+check("crafting tab: Workshop with trail cam, clear lens, cryptid radar, and the Kitchen", /workshop/i.test(craft) && /Trail cam/.test(craft) && /Clear lens/.test(craft) && /Cryptid radar/.test(craft) && /kitchen/i.test(craft), craft.slice(0, 500));
+const builds = page.locator('[role="dialog"][aria-label="Basecamp"] li').filter({ hasText: "Clear lens" }).getByRole("button", { name: "Build" });
+check("at the hardware store: lens can be built", (await builds.count()) === 1);
+await builds.click(); await page.waitForTimeout(400);
+await page.locator('[role="dialog"][aria-label="Basecamp"] li').filter({ hasText: "Cryptid radar" }).getByRole("button", { name: "Build" }).click(); await page.waitForTimeout(400);
+const craft2 = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]').innerText);
+check("lens and radar building (30 and 10 minutes)", /Building ready in 30 min/.test(craft2) && /Building ready in 10 min/.test(craft2), craft2.slice(0, 900));
+await page.getByRole("button", { name: /Show every recipe/ }).click(); await page.waitForTimeout(300);
+const kitchen = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]').innerText);
+check("kitchen shows every recipe, with where a missing specialty comes from", /Bagel/.test(kitchen) && /New York water \(from/.test(kitchen), kitchen.match(/Bagel[^\n]*\n[^\n]*/)?.[0]);
+await page.screenshot({ path: "tests/browser/.run/cam/crafting.png", fullPage: false });
+// Radar: finish its build, switch it on.
+await page.evaluate(async () => { const g = await import("/src/lib/hunt-gadgets.ts"); const s = await g.loadGadgets(); s.radar.builds = s.radar.builds.map((at) => at - 600_001); s.lens.builds = s.lens.builds.map((at) => at - 1_800_001); });
+await page.waitForTimeout(16000);
+console.log("DEBUG", (await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]')?.innerText ?? "no bag")).match(/Cryptid radar[\s\S]{0,260}/)?.[0]);
+await page.getByRole("button", { name: "Switch one on" }).click(); await page.waitForTimeout(500);
+const on = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]').innerText);
+check("radar switched on: 12 hours", /On · 12 h left/.test(on), on.match(/Cryptid radar[\s\S]{0,300}/)?.[0]);
+await page.getByRole("tab", { name: "Bag" }).click(); await page.waitForTimeout(300);
+const bagTab = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]').innerText);
+check("bag tab: Built shows 1 clear lens and the radar on", /Clear lenses\s*1/.test(bagTab) && /Radar: on/.test(bagTab), bagTab.match(/BUILT[\s\S]{0,120}/i)?.[0]);
+await page.getByRole("button", { name: "Close" }).click(); await page.waitForTimeout(400);
+// 3. Radar logic: driving 35 mph past a spawn → one alert; 70 mph → nothing.
+const radar = await page.evaluate(async ([spots]) => {
+  const g = await import("/src/lib/hunt-gadgets.ts"); const c = await import("/src/lib/cryptids.ts"); const st = await import("/src/lib/hunt-states.ts");
+  const spawn = c.spawnsFor(spots, c.windowOf(Date.now()), st.huntStateOf, undefined, c.TEST_APP)[0];
+  if (!spawn) return { none: true };
+  const notes = []; const hn = await import("/src/lib/hunt-notify.ts");
+  const at = { lat: spawn.spot[3], lon: spawn.spot[4] };
+  let s0 = await g.loadGadgets();
+  await g.radarFix({ ...at, t: Date.now(), speed: 70 / 2.237 });
+  const fast = (await g.loadGadgets()).radar.lastAlert;
+  await g.radarFix({ ...at, t: Date.now(), speed: 35 / 2.237 });
+  const slow = await g.loadGadgets();
+  await g.radarFix({ ...at, t: Date.now() + 1000, speed: 35 / 2.237 });
+  const again = (await g.loadGadgets()).radar.lastAlert;
+  return { fast, slowAlert: slow.radar.lastAlert, key: slow.radar.lastKey, again, spot: spawn.spot[0] };
+}, [spots]);
+check("radar: nothing above 60 mph; under it, near a creature, it speaks up once (then stays quiet a while)", radar.none || (radar.fast === 0 && radar.slowAlert > 0 && radar.key.startsWith(radar.spot) && radar.again === radar.slowAlert), radar);
+// 4. Field guide: search + filter; creature page bait tip.
+await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
+const count = () => page.evaluate(() => document.querySelectorAll('[role="dialog"][aria-label="Field guide"] li button[aria-label]').length);
+const all = await count();
+await page.getByRole("button", { name: /^Region or state:/ }).click(); await page.getByRole("option", { name: "Wisconsin" }).click(); await page.waitForTimeout(300);
+const wi = await count();
+const wiLabels = await page.evaluate(() => [...document.querySelectorAll('[role="dialog"][aria-label="Field guide"] li button[aria-label^="Unknown creature ("]')].map((b) => b.getAttribute("aria-label")));
+check("filter by Wisconsin: fewer, and every regional one lives in WI", wi < all && wi > 0 && wiLabels.every((l) => /WI/.test(l)), { all, wi, sample: wiLabels.slice(0, 5) });
+await page.getByRole("button", { name: /^Region or state:/ }).click(); await page.getByRole("option", { name: "Southwest" }).click(); await page.waitForTimeout(300);
+const sw = await page.evaluate(() => [...document.querySelectorAll('[role="dialog"][aria-label="Field guide"] li button[aria-label^="Unknown creature ("]')].map((b) => b.getAttribute("aria-label")));
+check("filter by Southwest region: regionals from TX/OK/NM/AZ", sw.length > 0 && sw.every((l) => /TX|OK|NM|AZ/.test(l)), sw.slice(0, 6));
+await page.getByRole("button", { name: "Clear" }).click(); await page.waitForTimeout(200);
+await page.getByLabel("Search the field guide").fill("texas"); await page.waitForTimeout(300);
+const tx = await page.evaluate(() => [...document.querySelectorAll('[role="dialog"][aria-label="Field guide"] li button[aria-label]')].map((b) => b.getAttribute("aria-label")));
+check("search 'texas': creatures from Texas", tx.length > 0 && tx.filter((l) => l !== "Unknown creature").every((l) => /TX/.test(l)), tx.slice(0, 6));
+await page.getByLabel("Search the field guide").fill("zzzz"); await page.waitForTimeout(300);
+check("no match: says so", /Nothing matches/.test(await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Field guide"]').innerText)));
+await page.getByRole("button", { name: "Clear" }).click(); await page.waitForTimeout(200);
+await page.screenshot({ path: "tests/browser/.run/cam/guide-filter.png" });
+// A regional with bait.
+const target = await page.evaluate(async () => { const c = await import("/src/lib/cryptids.ts"); return c.SHOWN_CREATURES.find((x) => x.tier === "regional" && x.bait && !x.sacred && x.states?.includes("WI"))?.states.join(", "); });
+await page.getByRole("button", { name: /^Region or state:/ }).click(); await page.getByRole("option", { name: "Wisconsin" }).click(); await page.waitForTimeout(300);
+await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label="Unknown creature (${target})"]`).first().click(); await page.waitForTimeout(800);
+const pageText = await page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].at(-1).innerText);
+check("creature page (even unseen): Bait to craft, its recipe and where the specialty comes from", /BAIT TO CRAFT/i.test(pageText) && /Cook it from/.test(pageText), pageText.match(/BAIT TO CRAFT[\s\S]{0,300}/i)?.[0] ?? pageText.slice(0, 400));
+await page.screenshot({ path: "tests/browser/.run/cam/creature-bait.png" });
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+await browser.close();
