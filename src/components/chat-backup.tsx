@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Copy, Download, History, Trash2, Upload } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Download, History, MessageSquarePlus, Trash2, Upload } from "lucide-react";
 import { useBackClose } from "@/lib/sheet-back";
 import { nativeApp } from "@/lib/native";
 import type { Thread } from "@/lib/messages";
@@ -144,6 +144,15 @@ export function ExportSheet({ meId, meName, chats, onClose }: { meId: string; me
 
 /** Pick a backup and its key or passphrase; it comes in as read-only history. */
 function ImportSheet({ onDone, onClose }: { onDone: (imp: HistoryImport) => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <BackupSheet label="Import a backup" onClose={onClose} busy={busy}>
+      <ImportSheetBody onDone={onDone} onBusy={setBusy} />
+    </BackupSheet>
+  );
+}
+
+function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => void; onBusy?: (busy: boolean) => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const [kind, setKind] = useState<"legacy" | "folder" | "unknown" | null>(null);
   const [secret, setSecret] = useState("");
@@ -166,6 +175,7 @@ function ImportSheet({ onDone, onClose }: { onDone: (imp: HistoryImport) => void
 
   const run = async () => {
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     try {
       onDone(await (await lib()).importBackup(files, secret, setStep));
@@ -173,13 +183,13 @@ function ImportSheet({ onDone, onClose }: { onDone: (imp: HistoryImport) => void
       setError(err instanceof Error ? err.message : "Couldn't read that backup.");
     } finally {
       setBusy(false);
+      onBusy?.(false);
       setStep(null);
     }
   };
 
   const label = kind === "legacy" ? "The 30-digit passphrase" : "The recovery key (64 letters and numbers)";
   return (
-    <BackupSheet label="Import a backup" onClose={onClose} busy={busy}>
       <div className="grid gap-2 text-sm">
         <p className="text-muted">A backup from this app, or from Signal: its on-device backup (the SignalBackups folder, or a .zip of it) or an older Android .backup file. Texts and photos come in as history you can read here, on this phone only.</p>
         <label className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line text-sm">
@@ -216,9 +226,198 @@ function ImportSheet({ onDone, onClose }: { onDone: (imp: HistoryImport) => void
         <Progress step={step} />
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
       </div>
+  );
+}
+type Target = { thread: Thread; title: string };
+type Source = { imp: HistoryImport; chatId: string; title: string };
+
+/**
+ * Signal history into a chat here, for everyone in it: pick the imported Signal
+ * chat (from a chat's menu) or the chat here (from the history), say who's who, go.
+ */
+export function IntoChatSheet({ meId, source: fixedSource, target: fixedTarget, onClose }: { meId: string; source?: Source; target?: Target; onClose: () => void }) {
+  const [source, setSource] = useState<Source | null>(fixedSource ?? null);
+  const [target, setTarget] = useState<Target | null>(fixedTarget ?? null);
+  const [imports, setImports] = useState<HistoryImport[] | null>(null);
+  const [targets, setTargets] = useState<Target[] | null>(null);
+  const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null);
+  const [senders, setSenders] = useState<{ name: string; count: number }[] | null>(null);
+  const [who, setWho] = useState<Record<string, string | null>>({});
+  const [mineCount, setMineCount] = useState(0);
+  const [importing, setImporting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<BackupStep | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ added: number; skipped: number; leftOut: number } | null>(null);
+  const [removed, setRemoved] = useState<number | null>(null);
+
+  // What to pick from.
+  useEffect(() => {
+    if (!source) void lib().then((l) => l.listImports()).then(setImports);
+  }, [source]);
+  useEffect(() => {
+    if (target) return;
+    void (async () => {
+      const { messageBoard } = await import("@/lib/messages");
+      setTargets((await messageBoard()).map((b) => ({ thread: b.thread as Thread, title: b.title })));
+    })().catch(() => setTargets([]));
+  }, [target]);
+
+  // Who's who, once both are picked.
+  useEffect(() => {
+    if (!source || !target) return;
+    let dead = false;
+    setPeople(null);
+    setSenders(null);
+    void (async () => {
+      const l = await lib();
+      let list: { id: string; name: string }[];
+      if (target.thread.kind === "friend") list = [{ id: target.thread.id, name: target.title }];
+      else {
+        const { listGroups } = await import("@/lib/chat-groups");
+        const g = (await listGroups()).find((x) => x.id === target.thread.id);
+        list = (g?.members ?? []).filter((m) => m.id !== meId);
+      }
+      const s = await l.sendersOf(source.imp.id, source.chatId);
+      const items = await l.importedChat(source.imp.id, source.chatId);
+      if (dead) return;
+      setPeople(list);
+      setSenders(s);
+      setMineCount(items.filter((i) => i.mine).length);
+      setWho(l.guessMatch(s.map((x) => x.name), list, target.thread.kind === "friend"));
+    })().catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't read that chat."));
+    return () => {
+      dead = true;
+    };
+  }, [source, target, meId]);
+
+  const count = mineCount + (senders ?? []).reduce((n, s) => n + (who[s.name] ? s.count : 0), 0);
+  const run = async () => {
+    if (!source || !target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setDone(await (await lib()).importIntoChat(meId, source.imp.id, source.chatId, target.thread, who, setStep));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't add those messages.");
+    } finally {
+      setBusy(false);
+      setStep(null);
+    }
+  };
+  const undo = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const { removeImported } = await import("@/lib/chat-import");
+      setRemoved((await removeImported({ data: { thread: target.thread } })).removed);
+      setDone(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't remove them.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const row = "flex min-h-12 w-full items-center gap-3 rounded-lg border border-line px-3 py-2 text-left active:bg-elevated";
+  return (
+    <BackupSheet label={target && fixedTarget ? `Signal history into ${target.title}` : "Add to a chat here"} onClose={onClose} busy={busy}>
+      {importing ? (
+        <ImportSheetBody
+          onDone={(imp) => {
+            setImporting(false);
+            setImports((cur) => [imp, ...(cur ?? [])]);
+          }}
+        />
+      ) : !source ? (
+        <div className="grid gap-2 text-sm">
+          <p className="text-muted">Which Signal chat? Its texts and photos go into this chat, for everyone in it, each marked as from Signal.</p>
+          {imports === null ? <p className="text-muted">Loading…</p> : null}
+          {(imports ?? []).flatMap((imp) =>
+            imp.chats.map((c) => (
+              <button key={`${imp.id}:${c.id}`} type="button" onClick={() => setSource({ imp, chatId: c.id, title: c.title })} className={row}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{c.title}</span>
+                  <span className="block truncate text-xs text-faint">
+                    {c.count.toLocaleString()} messages · {imp.name}
+                  </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+              </button>
+            )),
+          )}
+          <button type="button" onClick={() => setImporting(true)} className={primary + " flex items-center justify-center gap-2"}>
+            <Upload className="size-4" /> {imports?.length ? "Import another Signal backup" : "Import a Signal backup first"}
+          </button>
+        </div>
+      ) : !target ? (
+        <div className="grid gap-2 text-sm">
+          <p className="text-muted">Which chat here should {source.title} go into? Everyone in it will see the messages, marked as from Signal.</p>
+          {targets === null ? <p className="text-muted">Loading…</p> : null}
+          {(targets ?? []).map((t) => (
+            <button key={`${t.thread.kind}:${t.thread.id}`} type="button" onClick={() => setTarget(t)} className={row}>
+              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+              <span className="text-xs text-faint">{t.thread.kind === "group" ? "trip chat" : ""}</span>
+              <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+            </button>
+          ))}
+          {targets && !targets.length ? <p className="text-muted">No chats yet. Start one with a friend first.</p> : null}
+        </div>
+      ) : done ? (
+        <div className="grid gap-2 text-sm" data-testid="into-done">
+          <p className="font-semibold">
+            Added {done.added.toLocaleString()} message{done.added === 1 ? "" : "s"} to {target.title}.
+          </p>
+          {done.skipped ? <p className="text-xs text-muted">{done.skipped.toLocaleString()} were already there.</p> : null}
+          {done.leftOut ? <p className="text-xs text-muted">{done.leftOut.toLocaleString()} from people you left out weren't added.</p> : null}
+          <button type="button" disabled={busy} onClick={() => void undo()} className="mt-1 h-10 w-full rounded-lg border border-line text-xs text-muted">
+            Undo: remove everything you imported into {target.title}
+          </button>
+        </div>
+      ) : (
+        <div className="grid gap-2 text-sm">
+          <p className="text-muted">
+            <span className="font-semibold text-ink">{source.title}</span> into <span className="font-semibold text-ink">{target.title}</span>. Everyone in {target.title} will see them, at their Signal dates, marked as from Signal and added by you. No one gets notified.
+          </p>
+          {removed !== null ? <p className="text-xs text-muted">Removed {removed} imported message{removed === 1 ? "" : "s"}.</p> : null}
+          {!senders || !people ? <p className="text-muted">Reading the chat…</p> : null}
+          {senders && people ? (
+            <div className="rounded-xl border border-line p-3">
+              <p className="text-xs text-muted">Who's who</p>
+              <p className="mt-1 text-sm">You in Signal → you ({mineCount.toLocaleString()})</p>
+              {senders.map((s) => (
+                <label key={s.name} className="mt-2 grid gap-1">
+                  <span className="text-sm">
+                    {s.name} <span className="text-xs text-faint">({s.count.toLocaleString()})</span>
+                  </span>
+                  <select
+                    aria-label={`Who is ${s.name}`}
+                    value={who[s.name] ?? ""}
+                    onChange={(e) => setWho((cur) => ({ ...cur, [s.name]: e.target.value || null }))}
+                    className="h-10 rounded-lg border border-line bg-bg px-2 text-sm"
+                  >
+                    {people.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                    <option value="">Leave their messages out</option>
+                  </select>
+                </label>
+              ))}
+            </div>
+          ) : null}
+          <button type="button" disabled={busy || !senders || !count} onClick={() => void run()} className={primary}>
+            {busy ? "Adding…" : `Add ${count.toLocaleString()} message${count === 1 ? "" : "s"}`}
+          </button>
+          <Progress step={step} />
+        </div>
+      )}
+      {error ? <p className="mt-2 text-sm text-red-600">{error}</p> : null}
     </BackupSheet>
   );
 }
+
 
 const when = (at: number) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const sourceName = (s: HistoryImport["source"]) => (s === "atlas" ? "This app" : s === "signal-old" ? "Signal (older backup)" : "Signal");
@@ -244,8 +443,9 @@ function PhotoFromStore({ k }: { k: string }) {
 }
 
 /** A full-screen, read-only look at what was imported. */
-function HistoryScreen({ imp, onClose, onDelete }: { imp: HistoryImport; onClose: () => void; onDelete: () => void }) {
+function HistoryScreen({ meId, imp, onClose, onDelete }: { meId: string; imp: HistoryImport; onClose: () => void; onDelete: () => void }) {
   const [chatId, setChatId] = useState<string | null>(null);
+  const [into, setInto] = useState(false);
   const [items, setItems] = useState<HistoryItem[] | null>(null);
   const [shown, setShown] = useState(200);
   const [confirm, setConfirm] = useState(false);
@@ -319,6 +519,12 @@ function HistoryScreen({ imp, onClose, onDelete }: { imp: HistoryImport; onClose
           <>
             <h2 className="font-serif text-2xl break-words">{chat.title}</h2>
             <p className="mt-1 text-xs text-muted">Read-only history from {sourceName(imp.source)}</p>
+            {meId ? (
+              <button type="button" onClick={() => setInto(true)} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-ink bg-elevated text-sm">
+                <MessageSquarePlus className="size-4" /> Add to a chat here
+              </button>
+            ) : null}
+            {into ? <IntoChatSheet meId={meId} source={{ imp, chatId: chat.id, title: chat.title }} onClose={() => setInto(false)} /> : null}
             {!items ? <p className="mt-4 text-sm text-muted">Loading…</p> : null}
             {items && items.length > shown ? (
               <button type="button" onClick={() => setShown((n) => n + 500)} className="mt-4 h-10 w-full rounded-lg border border-line text-sm text-muted">
@@ -425,6 +631,7 @@ export function ChatBackups({ meId, meName }: { meId: string; meName: string }) 
       ) : null}
       {open ? (
         <HistoryScreen
+          meId={meId}
           imp={open}
           onClose={() => setOpen(null)}
           onDelete={() => {

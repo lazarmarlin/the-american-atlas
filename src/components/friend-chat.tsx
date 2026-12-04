@@ -25,7 +25,7 @@ import { tripDates } from "@/lib/trips";
 import { Images, ImageIcon, Settings } from "lucide-react";
 import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
-import { ExportSheet } from "@/components/chat-backup";
+import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
 import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
@@ -46,7 +46,7 @@ import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
 import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
 import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Streak } from "@/lib/chat-pulse";
-import { Sticker } from "lucide-react";
+import { History, Sticker } from "lucide-react";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { nativeApp } from "@/lib/native";
 import { arrangeChats, useChatPins } from "@/lib/chat-pins";
@@ -1482,7 +1482,11 @@ export function ChatThread({
                   <Clock className="size-3" aria-hidden />
                   Sending…
                 </span>
-              ) : lastMine ? (
+              ) : row.imported ? (
+                <span className="mt-0.5 px-1 text-[11px] text-faint" data-testid="from-signal">
+                  From Signal{row.imported.byId === meId ? "" : ` · added by ${row.imported.by}`}
+                </span>
+            ) : lastMine ? (
                 <span className="mt-0.5 px-1 text-[11px] text-faint">
                   {row.edited ? "Edited · " : ""}
                   {row.read ? `Read${row.readAt ? ` ${timeText(row.readAt)}` : ""}` : `Sent ${timeText(row.at)}`}
@@ -2311,6 +2315,7 @@ export function ChatScreen({
   const sealed = useChatSeal(chat.meId, chat.thread);
   const [sealOpen, setSealOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [signalOpen, setSignalOpen] = useState(false);
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -2427,6 +2432,14 @@ export function ChatScreen({
                 setExportOpen(true);
               }}
             />
+            <MenuRow
+              icon={<History className="size-[18px]" />}
+              label="Add Signal history"
+              onClick={() => {
+                setMore(false);
+                setSignalOpen(true);
+              }}
+            />
           </div>
           {actions.length ? (
             <div className="mt-2 overflow-hidden rounded-xl border border-line">
@@ -2449,6 +2462,7 @@ export function ChatScreen({
       {sealOpen && chat.thread.kind === "friend" ? (
         <EncryptionSheet meId={chat.meId} friendId={chat.thread.id} name={title} seal={sealed.seal} status={sealed.status} onChanged={() => void sealed.refresh()} onClose={() => setSealOpen(false)} />
       ) : null}
+      {signalOpen ? <IntoChatSheet meId={chat.meId} target={{ thread: chat.thread, title }} onClose={() => setSignalOpen(false)} /> : null}
       {exportOpen ? <ExportSheet meId={chat.meId} meName="" chats={[{ thread: chat.thread, title }]} onClose={() => setExportOpen(false)} /> : null}
       {streakOpen && streak ? <StreakSheet streak={streak} name={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)} onClose={() => setStreakOpen(false)} /> : null}
       {settingsOpen ? (

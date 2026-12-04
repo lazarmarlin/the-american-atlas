@@ -272,11 +272,13 @@ const readEnvelope = (body: string): Envelope | null => {
 };
 
 /** The key a message was locked with, from this device's side. */
-async function keyFor(userId: string, friendId: string, row: { fromId: string; body: string }) {
+async function keyFor(userId: string, friendId: string, row: { fromId: string; body: string; imported?: { byId: string } | null }) {
   const env = readEnvelope(row.body);
   if (!env) return null;
-  const mine = row.fromId === userId ? env.s : env.r;
-  const theirs = row.fromId === userId ? env.r : env.s;
+  // Imported from Signal: locked by whoever imported it, whoever it's from.
+  const sealer = row.imported?.byId ?? row.fromId;
+  const mine = sealer === userId ? env.s : env.r;
+  const theirs = sealer === userId ? env.r : env.s;
   const my = await heldKey(userId, mine);
   if (!my) return null;
   let seal = await sealWith(friendId);
@@ -320,9 +322,9 @@ export async function openRows(userId: string, friendId: string, rows: ChatMessa
 }
 
 /** Locked messages as they came (by id), for opening their files after they're shown opened. */
-const sealedRows = new Map<string, { fromId: string; body: string; kind: string }>();
+const sealedRows = new Map<string, { fromId: string; body: string; kind: string; imported?: { byId: string } | null }>();
 export function rememberSealed(rows: ChatMessage[]) {
-  for (const r of rows) if (r.sealed && r.body.startsWith('{"e":1')) sealedRows.set(r.id, { fromId: r.fromId, body: r.body, kind: r.kind });
+  for (const r of rows) if (r.sealed && r.body.startsWith('{"e":1')) sealedRows.set(r.id, { fromId: r.fromId, body: r.body, kind: r.kind, imported: r.imported ?? null });
 }
 
 /**

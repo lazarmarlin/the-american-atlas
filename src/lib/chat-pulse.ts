@@ -100,6 +100,7 @@ async function pairHours(sql: Sql, me: string, friend: string, days: number) {
       bool_or(from_id = ${friend}) as theirs
     from messages
     where ((from_id = ${me} and to_id = ${friend}) or (from_id = ${friend} and to_id = ${me}))
+      and imported_by is null
       and created_at > now() - make_interval(days => ${days})
     group by 1
   `;
@@ -188,6 +189,7 @@ export const myStreaks = createServerFn({ method: "POST" })
       from messages m
       join friendships f on f.user_id = ${me} and f.friend_id = case when m.from_id = ${me} then m.to_id else m.from_id end
       where (m.from_id = ${me} or m.to_id = ${me})
+        and m.imported_by is null
         and m.created_at > now() - make_interval(days => ${FIRST_LOOK})
       group by 1, 2
     `;
@@ -222,7 +224,7 @@ export const friendFaces = createServerFn({ method: "GET" })
         p.marker_color as color,
         (
           select (extract(epoch from max(m.created_at)) * 1000)::float8 from messages m
-          where (m.from_id = ${me} and m.to_id = f.friend_id) or (m.from_id = f.friend_id and m.to_id = ${me})
+          where ((m.from_id = ${me} and m.to_id = f.friend_id) or (m.from_id = f.friend_id and m.to_id = ${me})) and m.imported_by is null
         ) as last_at
       from friendships f
       left join profiles p on p.user_id = f.friend_id
