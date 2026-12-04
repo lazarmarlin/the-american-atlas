@@ -331,6 +331,8 @@ export function SettingsPage({
               // And stop the phone's own message check, so this account's messages don't keep notifying.
               void import("@/lib/message-watch")
                 .then(({ stopMessageWatch }) => stopMessageWatch())
+                // The encryption key opened on this device goes too (the passphrase opens it again).
+                .then(() => (meId ? import("@/lib/e2e-client").then(({ forgetE2e }) => forgetE2e(meId)) : undefined))
                 .then(() => clearGhostLocal())
                 .then(() => signOut())
                 .catch(() => setSigningOut(false));

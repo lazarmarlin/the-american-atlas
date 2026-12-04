@@ -6,7 +6,7 @@
  * the message itself then goes through the outbox like any other.
  */
 import { create } from "zustand";
-import { sendOrQueue } from "@/lib/chat-outbox";
+import { sendOrQueue, useOutbox } from "@/lib/chat-outbox";
 import { MEDIA_LIMIT, startUpload, type ChatMedia, type ChatMessage, type Thread } from "@/lib/messages";
 import { packFile, shrinkVideo, videoPoster } from "@/lib/video-shrink";
 
@@ -106,8 +106,13 @@ function put(id: string, url: string, blob: Blob, type: string, onProgress: (don
 
 /** Upload a prepared video or file to one chat and send the message. */
 export async function sendPrepared(thread: Thread, id: string, ready: Prepared, onProgress?: (done: number) => void): Promise<"sent" | "queued" | { error: string }> {
-  const { key, url } = await startUpload({ data: { thread, kind: ready.kind, type: ready.type, size: ready.blob.size, name: ready.media.name, gz: ready.media.gz === true } });
-  await put(id, url, ready.blob, ready.type, (done) => onProgress?.(done));
+  // An encrypted chat: the bytes are locked before they leave the phone (e2e-client.ts).
+  const me = useOutbox.getState().me;
+  const locked = me ? await (await import("@/lib/e2e-client")).lockUpload(me, thread, ready.blob) : null;
+  const blob = locked ?? ready.blob;
+  const type = locked ? "application/octet-stream" : ready.type;
+  const { key, url } = await startUpload({ data: { thread, kind: ready.kind, type, size: blob.size, name: locked ? "locked.bin" : ready.media.name, gz: ready.media.gz === true } });
+  await put(id, url, blob, type, (done) => onProgress?.(done));
   const media: ChatMedia = { ...ready.media, bytes: ready.blob.size };
   const message: ChatMessage = {
     id,
@@ -123,7 +128,7 @@ export async function sendPrepared(thread: Thread, id: string, ready: Prepared, 
     place: null,
     media,
   };
-  return sendOrQueue(thread, { thread, id, kind: ready.kind, ref: key, thumb: ready.thumb, media: ready.media }, message);
+  return sendOrQueue(thread, { thread, id, kind: ready.kind, ref: key, thumb: ready.thumb, media: ready.media, ...(locked ? { sealedUpload: true } : {}) }, message);
 }
 
 /**

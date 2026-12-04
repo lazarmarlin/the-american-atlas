@@ -9,6 +9,13 @@ import { create } from "zustand";
 import { cacheOutbox, cachedOutbox } from "@/lib/chat-cache";
 import { sendToThread, type ChatMessage, type Thread } from "@/lib/messages";
 
+/** Locked first when its chat is encrypted (e2e-client.ts). Straight out, no outbox. */
+export async function send(data: SendData) {
+  const me = useOutbox.getState().me;
+  const { sealForSend } = await import("@/lib/e2e-client");
+  return sendToThread({ data: me ? await sealForSend(me, data) : data });
+}
+
 /** What sendToThread takes (checked on the server). */
 type SendData = { id: string; thread: Thread; kind: string; [field: string]: unknown };
 
@@ -68,7 +75,7 @@ async function flushOutbox() {
       again = false;
       for (const entry of useOutbox.getState().entries.filter((e) => e.state === "sending")) {
         try {
-          await withTimeout(sendToThread({ data: entry.data }), 20_000);
+          await withTimeout(send(entry.data), 20_000);
           setEntries(useOutbox.getState().entries.filter((e) => e.id !== entry.id));
           for (const fn of sentListeners) fn(entry);
         } catch (err) {
@@ -104,7 +111,7 @@ export async function sendOrQueue(thread: Thread, data: SendData, message: ChatM
   const waiting = useOutbox.getState().entries.some((e) => e.state === "sending");
   if (!waiting) {
     try {
-      await withTimeout(sendToThread({ data }), 8_000);
+      await withTimeout(send(data), 8_000);
       return "sent";
     } catch (err) {
       if (!isConnectionError(err)) return { error: err instanceof Error ? err.message : "Couldn't send that." };
