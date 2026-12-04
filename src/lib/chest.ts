@@ -33,7 +33,7 @@ async function atHome(sql: Sql, userId: string, where: Where) {
   if (where.mocked) throw new Error("This phone is reporting a made-up location.");
   const { isHome } = await import("@/lib/home");
   const at = await isHome(sql, userId, where);
-  if (at === "unset") throw new Error("Mark your home first (the You tab, or Settings → Atlas). Your chest lives there.");
+  if (at === "unset") throw new Error("Mark your home first (Settings → Atlas). Your chest lives there.");
   if (at === "away") throw new Error("Your chest is at home. It opens when you're there.");
 }
 

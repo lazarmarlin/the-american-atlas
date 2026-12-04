@@ -185,7 +185,7 @@ export function SettingsPage({
               ["map", "Map & look", "Light or dark, markers, borders, and overlays"],
               ["photos", "Photos", "The camera, camera roll and the map"],
               ["chats", "Chats", "Names, bubbles, wallpapers, and quiet"],
-              ["atlas", "Atlas", nativeApp ? "Offline maps and the tour" : "Offline maps, offline atlas, and the tour"],
+              ["atlas", "Atlas", nativeApp ? "Your home, offline maps, and the tour" : "Your home, offline maps, offline atlas, and the tour"],
             ] as const
           ).map(([id, label, detail]) => (
             <button

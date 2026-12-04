@@ -80,7 +80,6 @@ import { deviceId, flushDriveLog, localDay, logDrive, switchDriveLog, todayMiles
 import { clearTrackNote, noteTitle, onTrackNote, postNextFix, setTrackNote, stoppedFromNotification } from "@/lib/track-note";
 import { saveMapsAhead } from "@/lib/maps-ahead";
 import { acceptFriend, listFriends } from "@/lib/friends";
-import { HomeCard } from "@/components/home-card";
 import { loadHome, useHome } from "@/lib/home-store";
 import { HOME_FEET } from "@/lib/home";
 import { useSettingsRoute } from "@/lib/settings-route";
@@ -4509,7 +4508,6 @@ function Yours({
             All states
           </button>
         ) : null}
-        <HomeCard onPickOnMap={onPickHome} className="mb-5" />
         <p className="font-serif text-xl">The map is clear.</p>
         <p className="mt-2 text-sm text-muted">
           Add places from the Add tab.
@@ -4537,7 +4535,6 @@ function Yours({
           </span>
         </div>
       ) : null}
-      {!stateAbbr ? <HomeCard onPickOnMap={onPickHome} className="mx-1 mb-3" /> : null}
       {/* Places: one row per place. Stops: every visit, by day, week, month or state. */}
       <div className="mb-2 flex items-center gap-1 px-1" role="tablist" aria-label="Show">
         {(["places", "stops"] as const).map((id) => (
