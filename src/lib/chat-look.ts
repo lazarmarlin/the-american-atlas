@@ -14,6 +14,9 @@ export type ChatLook = {
   mine: string;
   theirFade: number;
   mineFade: number;
+  /** Text colors in the bubbles ("" is the theme's own). */
+  mineText: string;
+  theirText: string;
   /** 0 is a bright wallpaper, 100 is nearly black. 55 matches the old look. */
   dim: number;
   plain: string;
@@ -29,6 +32,8 @@ export const LOOK_DEFAULT: ChatLook = {
   mine: "",
   theirFade: 100,
   mineFade: 100,
+  mineText: "",
+  theirText: "",
   dim: 55,
   plain: "",
   text: "md",
@@ -56,6 +61,8 @@ export function readLook(meId: string, thread: Thread): ChatLook {
       their: HEX.test(String(raw?.their ?? "")) ? String(raw?.their) : "",
       mine: HEX.test(String(raw?.mine ?? "")) ? String(raw?.mine) : "",
       plain: HEX.test(String(raw?.plain ?? "")) ? String(raw?.plain) : "",
+      mineText: HEX.test(String(raw?.mineText ?? "")) ? String(raw?.mineText) : "",
+      theirText: HEX.test(String(raw?.theirText ?? "")) ? String(raw?.theirText) : "",
       theirFade: clamp(Number(raw?.theirFade ?? 100), 30, 100),
       mineFade: clamp(Number(raw?.mineFade ?? 100), 30, 100),
       dim: clamp(Number(raw?.dim ?? 55), 0, 100),
@@ -154,6 +161,8 @@ export function applyShared(local: ChatLook, theme: SharedTheme, meId: string): 
     their: swap ? theme.mine : theme.theirs,
     mineFade: swap ? theme.theirFade : theme.mineFade,
     theirFade: swap ? theme.mineFade : theme.theirFade,
+    mineText: swap ? theme.theirText : theme.mineText,
+    theirText: swap ? theme.mineText : theme.theirText,
     shared: theme.owner === meId || local.shared,
   };
 }
