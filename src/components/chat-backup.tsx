@@ -9,7 +9,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, Download, History, MessageSquar
 import { useBackClose } from "@/lib/sheet-back";
 import { nativeApp } from "@/lib/native";
 import type { Thread } from "@/lib/messages";
-import type { BackupStep, ExportChat, ExportResult, HistoryImport, HistoryItem } from "@/lib/chat-backup";
+import type { BackupStep, ExportChat, ExportResult, HistoryImport, HistoryItem, IntoProgress, PreparedImport } from "@/lib/chat-backup";
 
 const field = "h-11 w-full rounded-lg border border-line bg-bg px-3 text-base text-ink outline-none placeholder:text-faint";
 const primary = "mt-2 h-11 w-full rounded-lg border border-ink bg-elevated text-sm font-semibold disabled:opacity-50";
@@ -51,6 +51,10 @@ function Progress({ step }: { step: BackupStep | null }) {
   );
 }
 
+function sizeText(bytes: number) {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+}
+
 function showKey(key: string) {
   return (key.toUpperCase().match(/.{1,4}/g) ?? []).join(" ");
 }
@@ -84,7 +88,7 @@ export function ExportSheet({ meId, meName, chats, onClose }: { meId: string; me
     if (!done) return;
     try {
       const { shareBlob } = await import("@/lib/share-file");
-      const how = await shareBlob(done.filename, new Blob([done.zip.slice().buffer as ArrayBuffer], { type: "application/zip" }), "Chat backup");
+      const how = await shareBlob(done.filename, done.blob, "Chat backup");
       setSaved(how === "saved" ? "Downloaded." : "Handed to your phone to save.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save the file.");
@@ -173,12 +177,15 @@ function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => v
     setKind(all.length ? (await lib()).kindOf(all) : null);
   };
 
-  const run = async () => {
+  // Read first (texts, and how many photos); asked before thousands of photos come in.
+  const [prepared, setPrepared] = useState<PreparedImport | null>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  const work = async (job: () => Promise<void>) => {
     setBusy(true);
     onBusy?.(true);
     setError(null);
     try {
-      onDone(await (await lib()).importBackup(files, secret, setStep));
+      await job();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't read that backup.");
     } finally {
@@ -187,6 +194,44 @@ function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => v
       setStep(null);
     }
   };
+  const run = () =>
+    work(async () => {
+      const l = await lib();
+      const p = await l.prepareImport(files, secret, setStep);
+      if (p.photos && (p.photos >= l.ASK_PHOTOS || p.photoBytes >= l.ASK_PHOTO_BYTES)) {
+        setRoom(await l.roomLeft());
+        setPrepared(p);
+        return;
+      }
+      onDone(await p.keep(true, setStep));
+    });
+  const keep = (withPhotos: boolean) =>
+    work(async () => {
+      if (prepared) onDone(await prepared.keep(withPhotos, setStep));
+    });
+
+  if (prepared) {
+    const short = room != null && prepared.photoBytes > room;
+    return (
+      <div className="grid gap-2 text-sm" data-testid="photo-choice">
+        <p className="font-semibold">
+          {prepared.messages.toLocaleString()} messages in {prepared.chats.toLocaleString()} chat{prepared.chats === 1 ? "" : "s"}
+        </p>
+        <p className="text-muted">
+          And {prepared.photos.toLocaleString()} photos, about {sizeText(prepared.photoBytes)}. They're kept on this phone{room != null ? ` (${sizeText(room)} free for the app)` : ""}.
+        </p>
+        {short ? <p className="text-xs text-red-600">That's more room than this phone has for the app: bring in the texts only.</p> : null}
+        <button type="button" disabled={busy || short} onClick={() => void keep(true)} className={primary}>
+          Texts and photos
+        </button>
+        <button type="button" disabled={busy} onClick={() => void keep(false)} className="h-11 w-full rounded-lg border border-line text-sm font-semibold disabled:opacity-50">
+          Texts only
+        </button>
+        <Progress step={step} />
+        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      </div>
+    );
+  }
 
   const label = kind === "legacy" ? "The 30-digit passphrase" : "The recovery key (64 letters and numbers)";
   return (
@@ -285,6 +330,7 @@ export function IntoChatSheet({ meId, source: fixedSource, target: fixedTarget, 
       setSenders(s);
       setMineCount(items.filter((i) => i.mine).length);
       setWho(l.guessMatch(s.map((x) => x.name), list, target.thread.kind === "friend"));
+      setStopped(await l.intoProgress(meId, source.imp.id, source.chatId, target.thread));
     })().catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't read that chat."));
     return () => {
       dead = true;
@@ -292,14 +338,32 @@ export function IntoChatSheet({ meId, source: fixedSource, target: fixedTarget, 
   }, [source, target, meId]);
 
   const count = mineCount + (senders ?? []).reduce((n, s) => n + (who[s.name] ? s.count : 0), 0);
-  const run = async () => {
+  // Photos: how many would go up, and (lots of them) asked rather than assumed.
+  const [photoInfo, setPhotoInfo] = useState<{ photos: number; photoBytes: number } | null>(null);
+  const [withPhotos, setWithPhotos] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!source || !senders) return;
+    void lib()
+      .then((l) => l.intoCounts(source.imp.id, source.chatId, who).then((c) => ({ c, ask: l.ASK_PHOTOS })))
+      .then(({ c, ask }) => {
+        setPhotoInfo(c);
+        setWithPhotos((cur) => cur ?? c.photos < ask);
+      });
+  }, [source, senders, who]);
+  // An import that stopped part way: carry on from there.
+  const [stopped, setStopped] = useState<IntoProgress | null>(null);
+  const run = async (resume: boolean) => {
     if (!source || !target) return;
     setBusy(true);
     setError(null);
     try {
-      setDone(await (await lib()).importIntoChat(meId, source.imp.id, source.chatId, target.thread, who, setStep));
+      const l = await lib();
+      if (!resume) await l.clearIntoProgress(meId, source.imp.id, source.chatId, target.thread);
+      setDone(await l.importIntoChat(meId, source.imp.id, source.chatId, target.thread, who, setStep, { photos: resume && stopped ? stopped.photos : withPhotos !== false, resume }));
+      setStopped(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't add those messages.");
+      setError(`${err instanceof Error ? err.message : "Couldn't add those messages."} What's in so far stays: carry on when you're ready.`);
+      setStopped(await (await lib()).intoProgress(meId, source.imp.id, source.chatId, target.thread));
     } finally {
       setBusy(false);
       setStep(null);
@@ -407,9 +471,31 @@ export function IntoChatSheet({ meId, source: fixedSource, target: fixedTarget, 
               ))}
             </div>
           ) : null}
-          <button type="button" disabled={busy || !senders || !count} onClick={() => void run()} className={primary}>
-            {busy ? "Adding…" : `Add ${count.toLocaleString()} message${count === 1 ? "" : "s"}`}
+          {photoInfo?.photos ? (
+            <label className="flex min-h-11 items-center gap-3 rounded-lg border border-line px-3 py-2">
+              <input type="checkbox" checked={withPhotos === true} onChange={(e) => setWithPhotos(e.target.checked)} className="size-5" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm">Photos too</span>
+                <span className="block text-xs text-faint">
+                  {photoInfo.photos.toLocaleString()} photo{photoInfo.photos === 1 ? "" : "s"}, about {sizeText(photoInfo.photoBytes)} to upload
+                </span>
+              </span>
+            </label>
+          ) : null}
+          {stopped && stopped.done < stopped.total && !busy ? (
+            <div className="rounded-xl border border-ink p-3" data-testid="into-stopped">
+              <p className="text-sm">
+                Stopped at {stopped.done.toLocaleString()} of {stopped.total.toLocaleString()}.
+              </p>
+              <button type="button" onClick={() => void run(true)} className={primary}>
+                Carry on from there
+              </button>
+            </div>
+          ) : null}
+          <button type="button" disabled={busy || !senders || !count} onClick={() => void run(false)} className={stopped && stopped.done < stopped.total ? "mt-1 h-10 w-full rounded-lg border border-line text-xs text-muted" : primary}>
+            {busy ? "Adding…" : stopped && stopped.done < stopped.total ? "Start over" : `Add ${count.toLocaleString()} message${count === 1 ? "" : "s"}`}
           </button>
+          {busy ? <p className="text-xs text-muted">Keep the app open: the screen stays on until it's done. If it stops, it carries on from where it got to.</p> : null}
           <Progress step={step} />
         </div>
       )}
@@ -545,6 +631,7 @@ function HistoryScreen({ meId, imp, onClose, onDelete }: { meId: string; imp: Hi
                         <PhotoFromStore key={k} k={k} />
                       ))}
                       {m.text ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : null}
+                      {m.photosLeft ? <p className="text-xs text-faint italic">{m.photosLeft === 1 ? "A photo" : `${m.photosLeft} photos`} (not brought in)</p> : null}
                       <p className="mt-0.5 text-right text-[11px] text-faint">{m.at ? new Date(m.at).toLocaleTimeString(undefined, { timeStyle: "short" }) : ""}</p>
                     </div>
                   </li>

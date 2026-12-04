@@ -307,7 +307,9 @@ export async function openRows(userId: string, friendId: string, rows: ChatMessa
           const k = await keyFor(userId, friendId, row);
           if (k) {
             const payload = JSON.parse(td.decode(await openBytes(k.key, unb64(k.env.d)))) as { t?: string; m?: ChatMessage["media"]; a?: string };
-            const thumb = row.thumb && row.thumb.startsWith(OCTET) ? `data:image/jpeg;base64,${b64(await openBytes(k.key, dataBytes(row.thumb)))}` : "";
+            // The locked preview: inline, or (imported ones) a link to it on R2.
+            const lockedThumb = row.thumb?.startsWith(OCTET) ? dataBytes(row.thumb) : /^https?:\/\//.test(row.thumb ?? "") ? await fetch(row.thumb).then((r) => (r.ok ? r.arrayBuffer().then((a) => new Uint8Array(a)) : null)).catch(() => null) : null;
+            const thumb = lockedThumb ? `data:image/jpeg;base64,${b64(await openBytes(k.key, lockedThumb))}` : "";
             o = { body: payload.t ?? "", thumb, media: payload.m ?? null, audio: payload.a, locked: false };
           }
         } catch {
@@ -316,7 +318,7 @@ export async function openRows(userId: string, friendId: string, rows: ChatMessa
         // Only remember what opened: a key that turns up later (unlocked) gets another go.
         if (!o.locked) opened.set(sig, o);
       }
-      return { ...row, body: o.body, thumb: o.thumb || (row.thumb && !row.thumb.startsWith(OCTET) ? row.thumb : ""), media: o.media, locked: o.locked };
+      return { ...row, body: o.body, thumb: o.thumb || (row.thumb && !row.thumb.startsWith(OCTET) && !/^https?:\/\//.test(row.thumb) ? row.thumb : ""), media: o.media, locked: o.locked };
     }),
   );
 }

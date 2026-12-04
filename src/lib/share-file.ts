@@ -37,8 +37,16 @@ export async function shareBlob(filename: string, blob: Blob, title: string): Pr
   const name = safeName(filename);
   if (nativeApp) {
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
-    const file = await Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: Directory.Cache });
-    await Share.share({ title, files: [file.uri], dialogTitle: title });
+    // A piece at a time (3 MB, a multiple of 3 so each piece's base64 joins up): a big backup never sits in memory as text.
+    const piece = 3 * 1024 * 1024;
+    let uri = "";
+    for (let at = 0; at < blob.size || at === 0; at += piece) {
+      const data = await blobToBase64(blob.slice(at, at + piece));
+      if (at === 0) uri = (await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })).uri;
+      else await Filesystem.appendFile({ path: name, data, directory: Directory.Cache });
+      if (blob.size === 0) break;
+    }
+    await Share.share({ title, files: [uri], dialogTitle: title });
     return "shared";
   }
   const url = URL.createObjectURL(blob);

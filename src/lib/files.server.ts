@@ -75,7 +75,7 @@ const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "
  * or the data: URL itself when R2 isn't set up or the upload fails (so a send
  * never fails because of R2).
  */
-export async function keepFile(kind: "photo" | "chat" | "voice" | "wall", data: string): Promise<string> {
+export async function keepFile(kind: "photo" | "chat" | "voice" | "wall" | "thumb", data: string): Promise<string> {
   const files = r2();
   const file = files && data ? decode(data) : null;
   if (!files || !file) return data;

@@ -135,6 +135,53 @@ const groupId = g.ok?.id ?? (await A.call("/src/lib/chat-groups.ts", "listGroups
 const grows = (await B.call(M, "listThread", { thread: { kind: "group", id: groupId } })).ok;
 check("the trip chat has it, from Ben, imported by Ana", grows.some((m) => m.body === "Tents packed" && m.fromId === bId && m.imported?.byId === aId), grows.map((m) => [m.body, m.fromId, m.imported]));
 
+// A big one: 2,000 messages and 134 photos. Asked about the photos (texts only), then into the chat
+// with Ben (encrypted by now) in a few requests; a stopped import carries on where it got to.
+const bigKey = execFileSync("npx", ["--yes", "tsx", "--tsconfig", "tsconfig.json", "tests/signal-big-fixture.mts", "tests/browser/.run/big.zip", "2000", "15"]).toString().trim().split("\n").at(-1);
+await A.page.goto(BASE + "/?settings=chats"); await A.page.waitForTimeout(3500);
+await A.page.getByRole("button", { name: "Import", exact: true }).click(); await A.page.waitForTimeout(400);
+await A.page.getByTestId("backup-file").setInputFiles("tests/browser/.run/big.zip"); await A.page.waitForTimeout(600);
+await A.page.getByLabel(/recovery key/).fill(bigKey);
+await A.page.getByRole("button", { name: "Import", exact: true }).last().click();
+await A.page.getByTestId("photo-choice").waitFor({ timeout: 90000 }).catch(async () => console.log("DIALOG:", await A.page.getByRole("dialog").last().innerText(), A.errs));
+const choice = await A.page.getByTestId("photo-choice").innerText();
+check("lots of photos: asked first, with how many and how big", /2,000 messages in 1 chat/.test(choice) && /134 photos, about/.test(choice), choice);
+await A.page.getByRole("button", { name: "Texts only" }).click();
+await A.page.getByRole("dialog", { name: "big.zip" }).waitFor({ timeout: 30000 });
+await A.page.getByRole("button", { name: /^Fox Mulder/ }).click(); await A.page.waitForTimeout(1500);
+const bigText = await A.page.getByTestId("history-messages").innerText();
+check("texts only: photos noted as not brought in", /Message 2000/.test(bigText) && /A photo \(not brought in\)/.test(bigText), bigText.slice(-300));
+await A.back(); await A.page.waitForTimeout(300); await A.back(); await A.page.waitForTimeout(300);
+await A.page.goto(BASE + "/"); await A.page.waitForTimeout(3500);
+await addFromMenu("Fox Mulder");
+const bigSheet = A.page.getByRole("dialog", { name: "Signal history into ben" });
+check("one-on-one: Fox is guessed as Ben", (await bigSheet.getByLabel("Who is Fox Mulder").inputValue()) === bId);
+const t0 = Date.now();
+await bigSheet.getByRole("button", { name: "Add 2,000 messages" }).click();
+await A.page.getByTestId("into-done").waitFor({ timeout: 120000 });
+const took = Date.now() - t0;
+check(`2,000 messages added (locked) in ${Math.round(took / 1000)} s`, /Added 2,000 messages/.test(await A.page.getByTestId("into-done").innerText()) && took < 60000, took);
+let page1 = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId } })).ok;
+let pages = 1, sawFirst = false;
+while (page1.length && pages < 40) {
+  const open = await B.page.evaluate(async ([me, friend, rows]) => (await import("/src/lib/e2e-client.ts")).openRows(me, friend, rows), [bId, aId, page1]);
+  if (open.some((m) => m.body === "Message 1")) { sawFirst = true; break; }
+  page1 = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId }, before: page1[0].id })).ok; pages++;
+}
+check("Ben scrolls back to Message 1, a page at a time", sawFirst, pages);
+// Stopped half way (as if the app closed): the sheet offers to carry on.
+await A.back(); await A.page.waitForTimeout(400);
+const imp = await A.page.evaluate(async () => (await import("/src/lib/chat-backup.ts")).listImports());
+const big = imp.find((x) => x.name === "big.zip");
+await A.page.evaluate(async ([importId, chatId, meId, bId]) => { const { kvStore } = await import("/src/lib/idb-kv.ts"); const key = `into:${importId}:${chatId}:${[meId, bId].sort().join(":")}`; await kvStore("atlas-history").put(key, { done: 1000, total: 2000, photos: false }); }, [big.id, big.chats[0].id, aId, bId]);
+await addFromMenu("Fox Mulder");
+const stopped = await A.page.getByTestId("into-stopped").innerText().catch(() => "");
+check("a stopped import: carry on from where it got to", /Stopped at 1,000 of 2,000/.test(stopped), stopped);
+await A.page.getByRole("button", { name: "Carry on from there" }).click();
+await A.page.getByTestId("into-done").waitFor({ timeout: 60000 });
+const carried = await A.page.getByTestId("into-done").innerText();
+check("carrying on adds nothing twice", /Added 0 messages/.test(carried) && /1,000 were already there/.test(carried), carried);
+
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");

@@ -103,6 +103,27 @@ async function moveSome(sql: Sql, budgetMs: number, now = Date.now()): Promise<n
         }
       }
     }
+    // Chat photo previews too (kept inline before they went to R2).
+    for (const table of ["messages", "group_messages"] as const) {
+      while (Date.now() < until) {
+        const rows =
+          table === "messages"
+            ? await sql<{ id: string; thumb: string }>`select id, thumb from messages where thumb like 'data:%' limit 5`
+            : await sql<{ id: string; thumb: string }>`select id, thumb from group_messages where thumb like 'data:%' limit 5`;
+        if (!rows.length) break;
+        for (const row of rows) {
+          if (Date.now() >= until) break;
+          const ref = await keepFile("thumb", row.thumb);
+          if (!isRef(ref)) return moved; // R2 didn't take it: another time.
+          const done =
+            table === "messages"
+              ? await sql`update messages set thumb = ${ref} where id = ${row.id} and thumb = ${row.thumb} returning 1 as ok`
+              : await sql`update group_messages set thumb = ${ref} where id = ${row.id} and thumb = ${row.thumb} returning 1 as ok`;
+          if (done.length) moved++;
+          else await dropFiles([ref]);
+        }
+      }
+    }
     // Out of time with tables still to look through, or every table empty.
     left = Date.now() >= until;
   } finally {
@@ -141,6 +162,15 @@ async function sweepSome(sql: Sql, budgetMs: number, now = Date.now()): Promise<
           union select image from group_messages where image = any(${old})
           union select image from chat_wallpapers where image = any(${old})
         `;
+        // Previews kept on R2 (thumb/…): in use while a message's thumb points at them.
+        const thumbs = old.filter((ref) => ref.startsWith(REF + "thumb/"));
+        if (thumbs.length) {
+          const usedThumbs = await sql<{ image: string }>`
+            select thumb as image from messages where thumb like 'r2:%' and thumb = any(${thumbs})
+            union select thumb as image from group_messages where thumb like 'r2:%' and thumb = any(${thumbs})
+          `;
+          used.push(...usedThumbs);
+        }
         const keep = new Set(used.map((row) => row.image));
         const gone = old.filter((ref) => !keep.has(ref));
         await dropFiles(gone);

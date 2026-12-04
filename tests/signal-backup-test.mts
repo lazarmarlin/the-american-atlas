@@ -91,5 +91,38 @@ const unhex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseI
   check("legacy: wrong passphrase refused", /passphrase doesn't open/.test(refused));
 }
 
+// Big ones, a piece at a time (signal-stream.ts): 123,000 messages written and read back.
+{
+  const { bigBackup } = await import("./signal-big-fixture.mts");
+  const { readZip } = await import("../src/lib/zip-read");
+  const { readBackupStream } = await import("../src/lib/signal-stream");
+  const t = Date.now();
+  const { key, zip, folder } = await bigBackup(123_000, 1000);
+  const entries = await readZip(zip);
+  const c = await readBackupStream(key, await entries.get(`SignalBackups/${folder}/metadata`)!.open(), await entries.get(`SignalBackups/${folder}/main`)!.source());
+  check("123,000 messages, written and read a piece at a time", c.items.length === 123_000 && c.items.at(-1)?.text === "Message 123000" && c.items.filter((i) => i.photos.length).length === 123, c.items.length);
+  check("…in under a minute", Date.now() - t < 60_000, Date.now() - t);
+  const p = c.items[0].photos[0];
+  const f = await mediaFileOf(p);
+  const back = f ? await openMediaFile(p, await entries.get(`SignalBackups/${f}`)!.open()) : null;
+  check("its photos open", !!back && back.join(",") === PHOTO.join(","));
+  // The one-piece reader opens the streamed file too (and the other way round).
+  const whole = await readBackup(key, await entries.get(`SignalBackups/${folder}/metadata`)!.open(), await entries.get(`SignalBackups/${folder}/main`)!.open());
+  check("the streamed file reads the same in one go", whole.items.length === 123_000);
+  let refused = "";
+  try {
+    await readBackupStream(newRecoveryKey(), await entries.get(`SignalBackups/${folder}/metadata`)!.open(), await entries.get(`SignalBackups/${folder}/main`)!.source());
+  } catch (e) {
+    refused = (e as Error).message;
+  }
+  check("streamed: a wrong key refused", /doesn't open/.test(refused), refused);
+}
+
+// The older backup, counted without opening photos.
+{
+  const counted = await readLegacyBackup(new Blob([await legacyBackup()]), "123451234512345123451234512345", null);
+  check("legacy: counting photos without keeping them", counted.photoCount === 1 && counted.photoBytes === PHOTO.length && counted.chats.some((c) => c.items.some((i) => i.photos[0]?.startsWith("att:"))), counted);
+}
+
 console.log(failed ? `${failed} FAILED` : "ALL PASS");
 process.exit(failed ? 1 : 0);

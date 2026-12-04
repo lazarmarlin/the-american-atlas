@@ -108,16 +108,20 @@ export type LegacyProgress = { at: number; size: number };
 
 export type LegacyResult = {
   chats: { id: string; title: string; group: boolean; items: { at: number; mine: boolean; from: string; text: string; photos: string[] }[] }[];
+  /** Photos in it (whether or not they were kept) and their size in bytes. */
+  photoCount: number;
+  photoBytes: number;
 };
 
 /**
  * Reads the backup. `keepPhoto` is handed each photo's bytes as it comes past
- * and returns a key to find it again later.
+ * and returns a key to find it again later. Without it, photos are only counted
+ * (their messages get "att:<row>" in their place), which is much quicker.
  */
 export async function readLegacyBackup(
   file: Blob,
   typedPassphrase: string,
-  keepPhoto: (bytes: Uint8Array, type: string) => Promise<string>,
+  keepPhoto: ((bytes: Uint8Array, type: string) => Promise<string>) | null,
   progress?: (p: LegacyProgress) => void,
 ): Promise<LegacyResult> {
   const passphrase = readPassphrase(typedPassphrase);
@@ -157,6 +161,8 @@ export async function readLegacyBackup(
   const photoOf = new Map<string, string[]>(); // message id → photo keys
   const attachmentRows = new Map<string, Row>(); // attachment row id → row
   let first = true;
+  let photoCount = 0;
+  let photoBytes = 0;
 
   for (;;) {
     progress?.({ at: r.pos, size: r.size });
@@ -229,6 +235,16 @@ export async function readLegacyBackup(
       const row = att ? attachmentRows.get(String(att.num(1))) : undefined;
       const type = String(row?.content_type ?? row?.ct ?? "");
       if (att && row && type.startsWith("image/") && length <= 40 << 20) {
+        photoCount++;
+        photoBytes += length;
+      }
+      if (att && row && type.startsWith("image/") && length <= 40 << 20 && !keepPhoto) {
+        const mid = String(row.message_id ?? row.mid ?? "");
+        const list = photoOf.get(mid) ?? [];
+        list.push(`att:${att.num(1)}`);
+        photoOf.set(mid, list);
+        r.skip(length + 10);
+      } else if (att && row && type.startsWith("image/") && length <= 40 << 20 && keepPhoto) {
         const ct = await r.read(length);
         const theirs = await r.read(10);
         const macInput = new Uint8Array(16 + ct.length);
@@ -245,7 +261,7 @@ export async function readLegacyBackup(
       } else r.skip(length + 10);
     }
   }
-  return assemble(rows, photoOf);
+  return { ...assemble(rows, photoOf), photoCount, photoBytes };
 }
 
 function pick(row: Row, keys: string[]): Row {
@@ -277,7 +293,7 @@ function nameOf(rec: Row | undefined, groups: Map<string, string>): string {
   );
 }
 
-function assemble(rows: Map<string, Row[]>, photoOf: Map<string, string[]>): LegacyResult {
+function assemble(rows: Map<string, Row[]>, photoOf: Map<string, string[]>): Pick<LegacyResult, "chats"> {
   const recipients = new Map<string, Row>();
   for (const rec of rows.get("recipient") ?? []) recipients.set(String(rec._id), rec);
   const groups = new Map<string, string>();

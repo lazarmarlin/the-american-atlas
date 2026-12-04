@@ -79,13 +79,13 @@ export async function messageKeysOf(backupKey: Uint8Array, backupId: Uint8Array)
   return { hmac: both.slice(0, 32), aes: both.slice(32) };
 }
 
-async function metadataKeyOf(backupKey: Uint8Array) {
+export async function metadataKeyOf(backupKey: Uint8Array) {
   return hkdf(backupKey, "20241011_SIGNAL_LOCAL_BACKUP_METADATA_KEY", 32);
 }
 
 // ---------- ciphers ----------
 
-async function aesCtr(key: Uint8Array, iv12: Uint8Array, data: Uint8Array) {
+export async function aesCtr(key: Uint8Array, iv12: Uint8Array, data: Uint8Array) {
   // A 12-byte nonce then a 32-bit counter from 0 (libsignal's Aes256Ctr32).
   const counter = new Uint8Array(16);
   counter.set(iv12);
@@ -326,7 +326,7 @@ export async function writeBackup(
   return { folder, files };
 }
 
-const WRONG_KEY = "That recovery key doesn't open this backup.";
+export const WRONG_KEY = "That recovery key doesn't open this backup.";
 
 /** Opens a snapshot's metadata and main with the recovery key, and reads what's in it. */
 export async function readBackup(recoveryKey: string, metadata: Uint8Array, main: Uint8Array): Promise<BackupContents> {
@@ -363,21 +363,24 @@ function contactName(c: PbReader): { name: string; phone: string } {
   return { name, phone };
 }
 
-export function parseMain(plain: Uint8Array): BackupContents {
-  const out: BackupContents = { name: "", backupAt: 0, app: "", recipients: new Map(), chats: new Map(), items: [] };
-  let first = true;
-  for (const bytes of readDelimited(plain)) {
+/** Reads a backup's frames one at a time (BackupInfo first), into what's in it. */
+export class MainParser {
+  out: BackupContents = { name: "", backupAt: 0, app: "", recipients: new Map(), chats: new Map(), items: [] };
+  private first = true;
+
+  frame(bytes: Uint8Array) {
+    const out = this.out;
     const m = new PbReader(bytes);
-    if (first) {
-      first = false;
+    if (this.first) {
+      this.first = false;
       out.backupAt = m.num(2);
       out.app = m.str(4);
-      continue;
+      return;
     }
     const account = m.msg(1);
     if (account) {
       out.name = [account.str(4), account.str(5)].filter(Boolean).join(" ");
-      continue;
+      return;
     }
     const r = m.msg(2);
     if (r) {
@@ -385,57 +388,62 @@ export function parseMain(plain: Uint8Array): BackupContents {
       const contact = r.msg(2);
       const group = r.msg(3);
       if (r.has(5)) out.recipients.set(id, { id, kind: "self" });
-      else if (contact) out.recipients.set(id, { id, kind: "contact", ...contactName(contact), aci: contact.bytes(1) });
+      else if (contact) out.recipients.set(id, { id, kind: "contact", ...contactName(contact), aci: contact.bytes(1)?.slice() ?? null });
       else if (group) out.recipients.set(id, { id, kind: "group", name: group.msg(5)?.msg(2)?.str(1) || "Group" });
       else out.recipients.set(id, { id, kind: "other" });
-      continue;
+      return;
     }
     const chat = m.msg(3);
     if (chat) {
       out.chats.set(chat.num(1), { id: chat.num(1), recipientId: chat.num(2) });
-      continue;
+      return;
     }
     const ci = m.msg(4);
-    if (ci) {
-      // The newest edit, if it was edited (revisions are the older ones).
-      const std = ci.msg(11);
-      if (!std) continue;
-      const text = (std.msg(2)?.str(1) ?? "").replace(/￼/g, "@");
-      const photos: BackupPhoto[] = [];
-      for (const att of std.msgs(3)) {
-        const p = att.msg(1);
-        if (!p) continue;
-        const type = p.str(4);
-        if (!type.startsWith("image/")) continue;
-        const loc = p.msg(13);
-        const localKey = loc?.bytes(9) ?? null;
-        const hash = loc?.bytes(10) ?? null;
-        photos.push({
-          contentType: type,
-          fileName: p.str(7),
-          width: p.num(8),
-          height: p.num(9),
-          caption: p.str(10),
-          size: loc?.num(3) ?? 0,
-          localKey,
-          // Named once it's looked up (needs SHA-256, which is async).
-          mediaName: hash && localKey ? `${hex(hash)}|${hex(localKey)}` : undefined,
-        });
-      }
-      if (!text && !photos.length) continue;
-      const quote = std.msg(1)?.msg(3)?.str(1);
-      out.items.push({
-        chatId: ci.num(1),
-        authorId: ci.num(2),
-        at: ci.num(3),
-        outgoing: ci.has(9),
-        text,
-        photos,
-        quote: quote || undefined,
+    if (!ci) return;
+    // The newest edit, if it was edited (revisions are the older ones).
+    const std = ci.msg(11);
+    if (!std) return;
+    const text = (std.msg(2)?.str(1) ?? "").replace(/\uFFFC/g, "@");
+    const photos: BackupPhoto[] = [];
+    for (const att of std.msgs(3)) {
+      const p = att.msg(1);
+      if (!p) continue;
+      const type = p.str(4);
+      if (!type.startsWith("image/")) continue;
+      const loc = p.msg(13);
+      // Copies: the frame's bytes go once it's read (a big backup is read a piece at a time).
+      const localKey = loc?.bytes(9)?.slice() ?? null;
+      const hash = loc?.bytes(10) ?? null;
+      photos.push({
+        contentType: type,
+        fileName: p.str(7),
+        width: p.num(8),
+        height: p.num(9),
+        caption: p.str(10),
+        size: loc?.num(3) ?? 0,
+        localKey,
+        // Named once it's looked up (needs SHA-256, which is async).
+        mediaName: hash && localKey ? `${hex(hash)}|${hex(localKey)}` : undefined,
       });
     }
+    if (!text && !photos.length) return;
+    const quote = std.msg(1)?.msg(3)?.str(1);
+    out.items.push({
+      chatId: ci.num(1),
+      authorId: ci.num(2),
+      at: ci.num(3),
+      outgoing: ci.has(9),
+      text,
+      photos,
+      quote: quote || undefined,
+    });
   }
-  return out;
+}
+
+export function parseMain(plain: Uint8Array): BackupContents {
+  const parser = new MainParser();
+  for (const bytes of readDelimited(plain)) parser.frame(bytes);
+  return parser.out;
 }
 
 /** A photo's file name in SignalBackups/files/, from what parseMain kept. */
