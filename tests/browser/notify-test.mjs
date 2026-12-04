@@ -1,0 +1,33 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const stamp = Date.now().toString(36);
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300));
+async function person(tag) {
+  const ctx = await browser.newContext();
+  await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+  const page = await ctx.newPage();
+  await page.goto(BASE + "/"); await page.waitForTimeout(4000);
+  await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: email.split("-")[0] }) }), `${tag}-${stamp}@test.dev`);
+  await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+  const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+  return { page, call };
+}
+const A = await person("lazar"), B = await person("taylor");
+const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
+const token = (await A.call("/src/lib/track-token.ts", "trackToken", { deviceId: "testdevice01" })).ok.token;
+const get = async (t) => { const r = await fetch(BASE + "/api/notify", { headers: { Authorization: `Bearer ${t}` } }); return { status: r.status, body: r.status === 200 ? await r.json() : null }; };
+let r = await get(token);
+check("empty at first", r.status === 200 && r.body.messages.length === 0 && r.body.likes === 0, r);
+await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: aId }, id: `m-${stamp}a`, kind: "text", body: "Where are you?" });
+await A.call("/src/lib/chat-groups.ts", "createGroup", { name: "Kansas loop", members: [(await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id] });
+const gid = (await B.call("/src/lib/messages.ts", "messageBoard")).ok.find((x) => x.thread.kind === "group").thread.id;
+await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "group", id: gid }, id: `m-${stamp}b`, kind: "text", body: "Leaving at 8" });
+r = await get(token);
+check("both new messages, newest first, with sender name", r.body?.messages.length === 2 && r.body.messages[0].body === "Leaving at 8" && r.body.messages[1].title === "taylor" && r.body.messages[0].thread === `group:${gid}`, r);
+check("cookie-based summary still the same", (await A.call("/src/lib/messages.ts", "unreadSummary")).ok.latest.length === 2);
+check("someone else's token sees nothing of A's", (await get("b".repeat(64))).status === 401);
+const t2 = (await A.call("/src/lib/track-token.ts", "trackToken", { deviceId: "testdevice01" })).ok.token;
+check("a replaced token stops working", (await get(token)).status === 401 && (await get(t2)).status === 200);
+await browser.close();

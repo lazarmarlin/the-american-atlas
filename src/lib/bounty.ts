@@ -3,7 +3,7 @@
  * Every change of cash or film is one SQL statement (so it can't half happen) and
  * goes in the ledger. The hidden photo quality never leaves the server.
  */
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { creatureById } from "@/lib/cryptids";
 import {
@@ -68,6 +68,8 @@ const ledgerId = () => `hl-${crypto.randomUUID()}`;
 const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
 
 export type Wallet = {
+  /** Each piece of kit's model and wear (kit-life.ts). */
+  kitLife?: Record<string, import("@/lib/kit-life").KitLife>;
   cash: number;
   /** Pennies on top of `cash` (from trading shares, which goes to the cent). */
   cents?: number;
@@ -216,8 +218,10 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
   }
   // Brands: what you carry, labeled (kept to what you have), and today's branded prices.
   const brands = await labelsOf(sql, userId, bag);
+  const kitLife = await kitLifeOf(sql, userId, bag.filter((b) => b.item.startsWith("kit:")).map((b) => b.item.slice(4)), brands);
   const brandPrices = await brandPricesFor(sql, userId, prices);
   return {
+    kitLife,
     brands,
     brandPrices,
     cred: w.cred,
@@ -240,6 +244,47 @@ async function walletFor(sql: Sql, userId: string): Promise<Wallet> {
     paperAt: last && Date.now() - last < PAPER_EVERY_MS ? last + PAPER_EVERY_MS : 0,
     coupon: w.film === 0 && w.cash < filmPrice(day) && (!w.couponAt || Date.now() - w.couponAt >= COUPON_EVERY_MS),
   };
+}
+
+// --- Kit wear and model years (kit-life.ts)
+
+/**
+ * Each piece of kit's life. A piece with no row yet (from before, or just got) starts as this season's
+ * model, unused; a piece whose brand changed (swapped) starts over too.
+ */
+async function kitLifeOf(sql: Sql, userId: string, kinds: string[], brands: Partial<Record<string, Partial<Record<string, number>>>>) {
+  const { seasonOf } = await import("@/lib/kit-life");
+  const rows = await sql<{ kind: string; model: number; uses: number; brand: string | null }>`select kind, model, uses, brand from kit_life where user_id = ${userId}`.catch(() => [] as { kind: string; model: number; uses: number; brand: string | null }[]);
+  const have = new Map(rows.map((r) => [r.kind, r]));
+  const out: Record<string, import("@/lib/kit-life").KitLife> = {};
+  for (const kind of kinds) {
+    const brand = Object.keys(brands[kind] ?? {})[0] ?? null;
+    const r = have.get(kind);
+    if (r && (r.brand ?? null) === brand) {
+      out[kind] = { model: Number(r.model), uses: Number(r.uses), brand };
+      continue;
+    }
+    out[kind] = { model: seasonOf(), uses: 0, brand };
+    await sql`
+      insert into kit_life (user_id, kind, model, uses, brand) values (${userId}, ${kind}, ${seasonOf()}, 0, ${brand})
+      on conflict (user_id, kind) do update set model = excluded.model, uses = 0, brand = excluded.brand
+    `.catch(() => undefined);
+  }
+  return out;
+}
+
+/** A catch filed: a use on each piece of kit you own. */
+async function wearKit(sql: Sql, userId: string) {
+  await sql`update kit_life set uses = uses + 1 where user_id = ${userId} and kind in (select substr(item, 5) from cryptid_bag where user_id = ${userId} and item like 'kit:%' and n > 0)`.catch(() => undefined);
+}
+
+/** New kit of a kind (bought, this season's model): its life starts over. */
+async function freshKit(sql: Sql, userId: string, kind: string, brand: string | null) {
+  const { seasonOf } = await import("@/lib/kit-life");
+  await sql`
+    insert into kit_life (user_id, kind, model, uses, brand) values (${userId}, ${kind}, ${seasonOf()}, 0, ${brand})
+    on conflict (user_id, kind) do update set model = excluded.model, uses = 0, brand = excluded.brand
+  `.catch(() => undefined);
 }
 
 // --- Brands (brands.ts)
@@ -347,7 +392,10 @@ export const buyBranded = createServerFn({ method: "POST" })
     const price = before.brandPrices?.[`${data.item}|${data.brand}`];
     if (!price) throw new Error("They don't sell that.");
     const had = kit && before.kit.includes(kind as KitKind);
-    if (had && before.brands?.[kind]?.[data.brand]) throw new Error(`You already have a ${brandById.get(data.brand)!.name} one.`);
+    // The same brand again: only to trade up to this season's model (yours goes in your spares).
+    const { seasonOf } = await import("@/lib/kit-life");
+    const mine = before.kitLife?.[kind];
+    if (had && before.brands?.[kind]?.[data.brand] && (!mine || mine.model >= seasonOf())) throw new Error(`You already have this season's ${brandById.get(data.brand)!.name} one.`);
     // What you had of that kind (swapped out) goes in your bag as a spare.
     const old = had ? ((Object.keys(before.brands?.[kind] ?? {})[0] as BrandId | undefined) ?? null) : null;
     const cap = kit ? 1 : await gearCapFor(sql, context.userId, true);
@@ -368,6 +416,7 @@ export const buyBranded = createServerFn({ method: "POST" })
     if (!rows[0]) throw new Error(before.cash < price ? "Not enough Bounty Bucks for that." : `Your bag can't hold more.`);
     if (had) await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${spareItem(kind as KitKind, old)}, 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
     await addLabel(sql, context.userId, kind, data.brand, kit);
+    if (kit) await freshKit(sql, context.userId, kind, data.brand);
     // (A rival brand's kit and your sponsor calls it off: the brand desk tells you, brand-life.ts.)
     return walletFor(sql, context.userId);
   });
@@ -509,6 +558,8 @@ async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
     values (${id}, ${userId}, ${row.kind}, ${quality}, ${facts.clear})
     on conflict (specimen_id) do nothing returning specimen_id
   `;
+  // A catch filed just now: a use on your kit (kit-life.ts).
+  if (filed[0] && fresh) await wearKit(sql, userId);
   // A clear shot just now: your pet along earns a little XP.
   if (filed[0] && fresh && facts.clear) await (await import("@/lib/pets")).petXp(sql, userId, (await import("@/lib/station")).PET_XP.clear).catch(() => null);
   return { row, creature };
@@ -1129,7 +1180,7 @@ export type Listing = {
   soldAt?: number;
 };
 
-async function nameOf(sql: Sql, userId: string) {
+export async function nameOf(sql: Sql, userId: string) {
   const rows = await sql<{ name: string }>`
     select coalesce(nullif(p.name, ''), nullif(u.name, ''), 'A friend') as name
     from "user" u left join profiles p on p.user_id = u.id where u.id = ${userId}
@@ -1230,26 +1281,20 @@ export const cancelListing = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: id }): Promise<Wallet> => {
     const sql = await openSql();
-    await sql`
-      with l as (
-        update market_listings set closed_at = now()
-        where id = ${id} and seller_id = ${context.userId} and sold_at is null and closed_at is null
-        returning what, specimen_id, rolls, info
-      ), ph as (
-        update cryptid_photos set listed = false from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
-      ), it as (
-        insert into cryptid_bag (user_id, item, n) select ${context.userId}, l.info->>'item', 1 from l where l.what = 'item'
-        on conflict (user_id, item) do update set n = cryptid_bag.n + 1
-      ), pt as (
-        update hunt_pets set listed = false from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId' and hunt_pets.user_id = ${context.userId}
-      )
-      update hunt_wallet set film = film + coalesce((select rolls from l where what = 'film'), 0) * ${ROLL}
-      where user_id = ${context.userId} and exists (select 1 from l)
-    `;
+    await closeMarket(sql, context.userId, id);
     return walletFor(sql, context.userId);
   });
 
-function toListing(row: Record<string, unknown>, seller: string): Listing {
+/** A townsperson's name from their handle (cast.ts), for "sold to". */
+function npcName(handle: string) {
+  return npcNames.get(handle.toLowerCase()) ?? handle;
+}
+const npcNames = new Map<string, string>();
+void import("@/lib/cast").then(({ CAST }) => {
+  for (const c of CAST) npcNames.set(c.handle.toLowerCase(), c.name);
+});
+
+export function toListing(row: Record<string, unknown>, seller: string): Listing {
   const info = (typeof row.info === "string" ? JSON.parse(row.info) : row.info) as Record<string, unknown> | null;
   return {
     id: String(row.id),
@@ -1306,11 +1351,116 @@ export const marketBoard = createServerFn({ method: "GET" })
     return {
       friends: theirs.map((r) => toListing(r, r.seller)),
       mine: mine.filter((r) => !r.sold_at).map((r) => toListing(r, "You")),
-      sold: mine.filter((r) => r.sold_at).map((r) => ({ ...toListing(r, "You"), soldTo: buyers.get(String(r.buyer_id)) ?? "A friend" })),
+      sold: mine.filter((r) => r.sold_at).map((r) => ({ ...toListing(r, "You"), soldTo: r.buyer_npc ? (npcName(String(r.buyer_npc))) : (buyers.get(String(r.buyer_id)) ?? "A friend") })),
     };
   });
 
-/** Buy a friend's listing. Photos come with their picture; film goes in your bag. */
+export type MarketBought = { specimenId: string; image: string; clear: boolean; kind: string; from: string; price: number } | null;
+
+/** Buy a listing (on Squatchslist: anyone's). Photos come with their picture; film goes in your bag. */
+export const buyMarket = createServerOnlyFn(async (sql: Sql, me: string, id: string): Promise<MarketBought> => {
+  await guard(sql, me, "market-buy");
+  await walletRow(sql, me);
+  const rows = await sql<{ what: string; specimen_id: string | null; price: number; seller_id: string; image: string | null; info: unknown }>`
+    with l as (
+      update market_listings set sold_at = now(), buyer_id = ${me}
+      where id = ${id} and sold_at is null and closed_at is null and seller_id <> ${me}
+        and exists (select 1 from hunt_wallet where user_id = ${me} and cash >= market_listings.price)
+        and (what <> 'pet' or (select count(*) from hunt_pets where user_id = ${me}) < 6)
+      returning what, specimen_id, rolls, price, seller_id, image, info
+    ), buyer as (
+      update hunt_wallet set cash = cash - l.price, film = film + coalesce(l.rolls, 0) * ${ROLL}
+      from l where hunt_wallet.user_id = ${me}
+    ), seller as (
+      update hunt_wallet set cash = cash + (l.price - (l.price * 5 + 99) / 100)
+      from l where hunt_wallet.user_id = l.seller_id
+    ), ph as (
+      update cryptid_photos set user_id = ${me}, listed = false, shown = false
+      from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
+    ), it as (
+      insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', 1 from l where l.what = 'item'
+      on conflict (user_id, item) do update set n = cryptid_bag.n + 1
+    ), pt as (
+      update hunt_pets set user_id = ${me}, listed = false, bond = 50, played_at = null,
+        active = not exists (select 1 from hunt_pets h where h.user_id = ${me} and h.active)
+      from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId'
+    ), off as (
+      update market_offers set state = 'gone' from l where market_offers.listing_id = ${id} and market_offers.state = 'open'
+    ), led as (
+      insert into hunt_ledger (id, user_id, amount, film, reason, ref)
+      select ${ledgerId()}, ${me}, -l.price, coalesce(l.rolls, 0) * ${ROLL}, 'market-buy', ${id} from l
+      union all
+      select ${ledgerId()}, l.seller_id, (l.price - (l.price * 5 + 99) / 100), 0, 'market-sell', ${id} from l
+    )
+    select what, specimen_id, price, seller_id, image, info from l
+  `;
+  const got = rows[0];
+  if (!got) throw new Error("That's gone, you're short on Bounty Bucks, or (for a pet) your station's full.");
+  if (got.what === "photo" && got.specimen_id && got.image) {
+    const { serveFile } = await import("@/lib/files.server");
+    const info = (typeof got.info === "string" ? JSON.parse(got.info) : got.info) as { clear?: boolean; kind?: string };
+    return { specimenId: got.specimen_id, image: await serveFile(got.image, false), clear: info.clear === true, kind: String(info.kind ?? ""), from: await nameOf(sql, got.seller_id), price: Number(got.price) };
+  }
+  return null;
+});
+
+/**
+ * A townsperson buys a listing (squatch-market.ts), at the asking price or at an offer the seller took.
+ * The thing leaves the game with them: a photo's sold, a pet goes to live with them, film and goods go.
+ */
+export const npcBuyMarket = createServerOnlyFn(async (sql: Sql, id: string, who: string, price: number, sellerId?: string): Promise<boolean> => {
+  const rows = await sql<{ seller_id: string }>`
+    with l as (
+      update market_listings set sold_at = now(), buyer_npc = ${who}, price = ${price}
+      where id = ${id} and sold_at is null and closed_at is null and (${sellerId ?? null}::text is null or seller_id = ${sellerId ?? null})
+      returning what, specimen_id, price, seller_id, info
+    ), seller as (
+      update hunt_wallet set cash = cash + (l.price - (l.price * 5 + 99) / 100)
+      from l where hunt_wallet.user_id = l.seller_id
+    ), ph as (
+      update cryptid_photos set listed = false, sold_at = now()
+      from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
+    ), pt as (
+      update hunt_pets set user_id = ${`npc:${who}`}, listed = false, active = false
+      from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId'
+    ), off as (
+      update market_offers set state = case when market_offers.who = ${who} and market_offers.price = ${price} then 'taken' else 'gone' end
+      from l where market_offers.listing_id = ${id} and market_offers.state = 'open'
+    ), led as (
+      insert into hunt_ledger (id, user_id, amount, film, reason, ref)
+      select ${ledgerId()}, l.seller_id, (l.price - (l.price * 5 + 99) / 100), 0, 'market-sell', ${id} from l
+    )
+    select seller_id from l
+  `;
+  return Boolean(rows[0]);
+});
+
+/** Take a listing down (the seller): the photo's yours again, film and goods back in your bag, a pet home. */
+export const closeMarket = createServerOnlyFn(async (sql: Sql, me: string, id: string) => {
+  const rows = await sql<{ id: string }>`
+    with l as (
+      update market_listings set closed_at = now()
+      where id = ${id} and seller_id = ${me} and sold_at is null and closed_at is null
+      returning what, specimen_id, rolls, info
+    ), ph as (
+      update cryptid_photos set listed = false from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
+    ), it as (
+      insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', 1 from l where l.what = 'item'
+      on conflict (user_id, item) do update set n = cryptid_bag.n + 1
+    ), pt as (
+      update hunt_pets set listed = false from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId' and hunt_pets.user_id = ${me}
+    ), off as (
+      update market_offers set state = 'gone' where listing_id = ${id} and state = 'open' and exists (select 1 from l)
+    ), w as (
+      update hunt_wallet set film = film + coalesce((select rolls from l where what = 'film'), 0) * ${ROLL}
+      where user_id = ${me} and exists (select 1 from l)
+    )
+    select ${id} as id from l
+  `;
+  return Boolean(rows[0]);
+});
+
+/** Buy a listing (Money's old friends market; Squatchslist uses buyMarket). */
 export const buyListing = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
@@ -1318,52 +1468,10 @@ export const buyListing = createServerFn({ method: "POST" })
     if (!LISTING_RE.test(id)) throw new Error("Unknown listing");
     return id;
   })
-  .handler(async ({ context, data: id }): Promise<{ wallet: Wallet; photo: { specimenId: string; image: string; clear: boolean; kind: string; from: string; price: number } | null }> => {
+  .handler(async ({ context, data: id }): Promise<{ wallet: Wallet; photo: MarketBought }> => {
     const sql = await openSql();
-    await guard(sql, context.userId, "market-buy");
-    await walletRow(sql, context.userId);
-    const me = context.userId;
-    const rows = await sql<{ what: string; specimen_id: string | null; price: number; seller_id: string; image: string | null; info: unknown }>`
-      with l as (
-        update market_listings set sold_at = now(), buyer_id = ${me}
-        where id = ${id} and sold_at is null and closed_at is null and seller_id <> ${me}
-          and exists (select 1 from friendships where user_id = ${me} and friend_id = market_listings.seller_id)
-          and exists (select 1 from hunt_wallet where user_id = ${me} and cash >= market_listings.price)
-          and (what <> 'pet' or (select count(*) from hunt_pets where user_id = ${me}) < 6)
-        returning what, specimen_id, rolls, price, seller_id, image, info
-      ), buyer as (
-        update hunt_wallet set cash = cash - l.price, film = film + coalesce(l.rolls, 0) * ${ROLL}
-        from l where hunt_wallet.user_id = ${me}
-      ), seller as (
-        update hunt_wallet set cash = cash + (l.price - (l.price * 5 + 99) / 100)
-        from l where hunt_wallet.user_id = l.seller_id
-      ), ph as (
-        update cryptid_photos set user_id = ${me}, listed = false, shown = false
-        from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
-      ), it as (
-        insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', 1 from l where l.what = 'item'
-        on conflict (user_id, item) do update set n = cryptid_bag.n + 1
-      ), pt as (
-        update hunt_pets set user_id = ${me}, listed = false, bond = 50, played_at = null,
-          active = not exists (select 1 from hunt_pets h where h.user_id = ${me} and h.active)
-        from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId'
-      ), led as (
-        insert into hunt_ledger (id, user_id, amount, film, reason, ref)
-        select ${ledgerId()}, ${me}, -l.price, coalesce(l.rolls, 0) * ${ROLL}, 'market-buy', ${id} from l
-        union all
-        select ${ledgerId()}, l.seller_id, (l.price - (l.price * 5 + 99) / 100), 0, 'market-sell', ${id} from l
-      )
-      select what, specimen_id, price, seller_id, image, info from l
-    `;
-    const got = rows[0];
-    if (!got) throw new Error("That's gone, you're short on Bounty Bucks, or (for a pet) your station's full.");
-    let photo = null;
-    if (got.what === "photo" && got.specimen_id && got.image) {
-      const { serveFile } = await import("@/lib/files.server");
-      const info = (typeof got.info === "string" ? JSON.parse(got.info) : got.info) as { clear?: boolean; kind?: string };
-      photo = { specimenId: got.specimen_id, image: await serveFile(got.image, false), clear: info.clear === true, kind: String(info.kind ?? ""), from: await nameOf(sql, got.seller_id), price: Number(got.price) };
-    }
-    return { wallet: await walletFor(sql, me), photo };
+    const photo = await buyMarket(sql, context.userId, id);
+    return { wallet: await walletFor(sql, context.userId), photo };
   });
 
 export type OwnedPhoto = { specimenId: string; kind: string; clear: boolean; grade: number | null; label: string | null; listed: boolean; size: string; notable: string | null; exposed: boolean; staged: boolean };
@@ -1986,13 +2094,25 @@ export const myLastHoax = createServerFn({ method: "GET" })
   });
 
 /** Development only (browser tests): give yourself Bounty Bucks. */
+/** For browser tests in development: set a piece of kit's model (seasons back) and uses. */
+export const devKitLife = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: { kind: string; back?: number; uses?: number }) => d)
+  .handler(async ({ data, context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    const { seasonOf } = await import("@/lib/kit-life");
+    await sql`update kit_life set model = ${seasonOf() - Math.floor(data.back ?? 0)}, uses = coalesce(${data.uses ?? null}::int, uses) where user_id = ${context.userId} and kind = ${data.kind}`;
+    return walletFor(sql, context.userId);
+  });
+
 export const devCash = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((d: { cash: number }) => d)
+  .validator((d: { cash: number; film?: number }) => d)
   .handler(async ({ data, context }) => {
     if (!import.meta.env.DEV) throw new Error("Not here.");
     const sql = await openSql();
     await walletFor(sql, context.userId);
-    await sql`update hunt_wallet set cash = cash + ${Math.floor(data.cash)} where user_id = ${context.userId}`;
+    await sql`update hunt_wallet set cash = cash + ${Math.floor(data.cash)}, film = film + ${Math.floor(data.film ?? 0)} where user_id = ${context.userId}`;
     return walletFor(sql, context.userId);
   });

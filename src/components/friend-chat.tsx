@@ -168,6 +168,9 @@ function searchPlaces(places: ChatPlaceOption[], query: string) {
  * A conversation with a friend or a trip group. Long-press a message (or tap
  * its ··· button) for what you can do with it; tap a photo to see it full size.
  */
+/** The most photos sent together (one album). */
+const MAX_ALBUM = 10;
+
 export function ChatThread({
   thread,
   meId,
@@ -213,7 +216,8 @@ export function ChatThread({
   useEffect(() => setSavedNote(null), [viewing?.id]);
   const [attach, setAttach] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [captionFor, setCaptionFor] = useState<File | null>(null);
+  /** Photos picked to send (several go as one album), waiting for a caption. */
+  const [captionFor, setCaptionFor] = useState<File[] | null>(null);
   const [caption, setCaption] = useState("");
   const [trailsOpen, setTrailsOpen] = useState(false);
   const [boardsOpen, setBoardsOpen] = useState(false);
@@ -675,7 +679,14 @@ export function ChatThread({
     }
   }
 
-  async function sendPhoto(file: File, at: { lat: number; lon: number } | null = null, text = caption.trim()) {
+  /** Several photos at once: one album (one bubble), the caption on the first. */
+  async function sendPhotos(files: File[], text = caption.trim()) {
+    if (files.length === 1) return sendPhoto(files[0]!, null, text);
+    const album = `al-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+    for (const [i, file] of files.entries()) await sendPhoto(file, null, i === 0 ? text : "", album);
+  }
+
+  async function sendPhoto(file: File, at: { lat: number; lon: number } | null = null, text = caption.trim(), album = "") {
     setBusy(true);
     setNote(null);
     try {
@@ -686,8 +697,8 @@ export function ChatThread({
       const id = newId();
       const extra = { lat: gps?.lat ?? null, lon: gps?.lon ?? null, takenAt: gps?.takenAt ?? file.lastModified ?? null };
       const words = text.slice(0, 140);
-      const message = optimistic({ id, kind: "photo", body: words, thumb, place: null, ...extra });
-      await deliver(message, { thread, id, kind: "photo", body: words, thumb, image, ...extra }, setNote);
+      const message = optimistic({ id, kind: "photo", body: words, thumb, place: null, album: album || null, ...extra });
+      await deliver(message, { thread, id, kind: "photo", body: words, thumb, image, ...(album ? { album } : {}), ...extra }, setNote);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't send that photo.");
     } finally {
@@ -1199,6 +1210,10 @@ export function ChatThread({
           <p className="py-2 text-center text-xs text-faint">{loadingOlder ? "Loading earlier messages…" : "Scroll up for earlier messages"}</p>
         ) : null}
         {shownRows?.map((row, index) => {
+          // An album (photos sent together): one bubble, drawn at its first photo.
+          const album = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
+          if (album && album.length > 1 && album[0]!.id !== row.id) return null;
+          const albumCaption = album && album.length > 1 ? (album.find((r) => r.body)?.body ?? "") : null;
           const mine = row.fromId === meId;
           const lastMine = row.id === lastMineId;
           const prev = index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1];
@@ -1254,14 +1269,22 @@ export function ChatThread({
                     {row.reply.text}
                   </p>
                 ) : null}
-                {row.kind === "photo" && row.thumb ? (
+                {album && album.length > 1 ? (
+                  <div className={"grid gap-1 " + (album.length === 2 ? "grid-cols-2" : "grid-cols-3")} aria-label={`${album.length} photos`}>
+                    {album.map((r) => (
+                      <button key={r.id} type="button" onClick={() => view(r)} className="block aspect-square w-20 overflow-hidden rounded-lg" aria-label="See the photo">
+                        {r.thumb ? <ChatImage thread={thread} meId={meId} id={r.id} thumb={r.thumb} /> : <span className="block size-full bg-elevated" />}
+                      </button>
+                    ))}
+                  </div>
+                ) : row.kind === "photo" && row.thumb ? (
                   <button type="button" onClick={() => view(row)} className="block w-full" aria-label="See the photo">
                     <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
                   </button>
                 ) : null}
                 {row.kind === "video" ? <VideoBubble thumb={row.thumb} media={row.media} onPlay={() => setPlaying({ id: row.id, thumb: row.thumb })} /> : null}
                 {row.kind === "file" ? <FileBubble media={row.media} busy={opening === row.id} onOpen={() => void openFile(row)} /> : null}
-                {row.kind === "photo" && row.body ? <span className="mt-1 block text-sm">{row.body}</span> : null}
+                {albumCaption != null ? (albumCaption ? <span className="mt-1 block text-sm">{albumCaption}</span> : null) : row.kind === "photo" && row.body ? <span className="mt-1 block text-sm">{row.body}</span> : null}
                 {row.kind === "photo" && row.lat != null ? <span className="mt-1 block text-xs text-faint">Has a location</span> : null}
                 {row.kind === "link" ? (
                   <a href={row.body} target="_blank" rel="noopener noreferrer" className="block">
@@ -1581,13 +1604,15 @@ export function ChatThread({
           ref={photoInput}
           type="file"
           accept="image/*"
+          multiple
           className="sr-only"
           onChange={(event) => {
-            const file = event.target.files?.[0];
+            // Up to ten at a time; several go as one album.
+            const files = [...(event.target.files ?? [])].filter((f) => f.type.startsWith("image/") || !f.type).slice(0, MAX_ALBUM);
             event.target.value = "";
-            if (file) {
+            if (files.length) {
               setCaption("");
-              setCaptionFor(file);
+              setCaptionFor(files);
             }
           }}
         />
@@ -1807,24 +1832,25 @@ export function ChatThread({
           label="Add a caption"
           onClose={() => setCaptionFor(null)}
         >
+          {captionFor.length > 1 ? <AlbumPicks files={captionFor} onDrop={(i) => setCaptionFor((cur) => (cur && cur.length > 1 ? cur.filter((_, j) => j !== i) : cur))} /> : null}
           <input
             autoFocus
             value={caption}
             onChange={(event) => setCaption(event.target.value.slice(0, 140))}
-            placeholder="A line about this photo"
+            placeholder={captionFor.length > 1 ? "A line about these photos" : "A line about this photo"}
             className="h-11 w-full rounded-lg border border-line bg-bg px-3 text-base text-ink outline-none placeholder:text-faint"
           />
           <button
             type="button"
             disabled={busy}
             onClick={() => {
-              const file = captionFor;
+              const files = captionFor;
               setCaptionFor(null);
-              void sendPhoto(file);
+              void sendPhotos(files);
             }}
             className="mt-2 h-11 w-full rounded-lg border border-ink bg-elevated text-sm"
           >
-            {caption.trim() ? "Send" : "Send without a caption"}
+            {captionFor.length > 1 ? `Send ${captionFor.length} photos` : caption.trim() ? "Send" : "Send without a caption"}
           </button>
         </Sheet>
       ) : null}
@@ -3114,5 +3140,27 @@ function StreakSheet({ streak, name, onClose }: { streak: Streak; name: string; 
         {next ? ` Next up: 🔥 ${next}.` : ""}
       </p>
     </Sheet>
+  );
+}
+
+/** Photos picked to send together (an album): small previews, each can be taken out. */
+function AlbumPicks({ files, onDrop }: { files: File[]; onDrop: (index: number) => void }) {
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => {
+    const made = files.map((f) => URL.createObjectURL(f));
+    setUrls(made);
+    return () => made.forEach((u) => URL.revokeObjectURL(u));
+  }, [files]);
+  return (
+    <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1" aria-label="Photos to send">
+      {urls.map((u, i) => (
+        <span key={u} className="relative shrink-0">
+          <img src={u} alt="" className="size-16 rounded-lg object-cover" />
+          <button type="button" aria-label="Take this one out" onClick={() => onDrop(i)} className="absolute -top-1 -right-1 grid size-6 place-items-center rounded-full bg-ink text-xs text-bg">
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
   );
 }

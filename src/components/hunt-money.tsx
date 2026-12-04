@@ -23,7 +23,7 @@ import { Glyph } from "@/components/glyph";
 import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
-import { LUXURY_LEVEL, variantById, BREED_PERK, BREEDS, PETS, petLabel, petShopPrice, SPECIES, STYLE_ITEMS, styleByItem, type Species } from "@/lib/station";
+import { LUXURY_LEVEL, BREED_PERK, BREEDS, PETS, petShopPrice, SPECIES, STYLE_ITEMS, type Species } from "@/lib/station";
 import { X } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
@@ -39,9 +39,9 @@ import { HedgeFunds } from "@/components/hunt-funds";
 import { Brokers } from "@/components/hunt-brokers";
 import { AlertsButton } from "@/components/alerts-screen";
 import { LiveContentAdmin } from "@/components/live-content-admin";
-import { spareInfo } from "@/lib/brand-events";
 import { hasGlyph } from "@/lib/live-glyphs";
 import type { KitKind } from "@/lib/photo-market";
+import { kitLifeText, seasonOf } from "@/lib/kit-life";
 import type { GearKind } from "@/lib/hunt-supplies";
 
 /** Fourteen days of film prices, as a little line. */
@@ -71,7 +71,7 @@ const MONEY_VIEWS: Screen<MoneyView>[] = [
   { id: "markets", label: "Markets", emoji: "📈" },
   { id: "shops", label: "Shops", emoji: "🛒" },
   { id: "jobs", label: "Jobs", emoji: "📋" },
-  { id: "friends", label: "Friends", emoji: "🤝" },
+  { id: "friends", label: "Collection", emoji: "📷" },
   { id: "critter", label: "Critter", emoji: "🦗", glyph: "critter-logo" },
 ];
 const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
@@ -106,7 +106,7 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
   useEffect(() => {
     void loadWallet();
     void loadTax();
-    // Photos of yours that sold to a friend: marked sold on this phone, whichever screen is open.
+    // Photos of yours that sold on Squatchslist: marked sold on this phone, whichever screen is open.
     void import("@/lib/bounty")
       .then(async (b) => {
         for (const l of (await b.marketBoard()).sold) if (l.photo) await markPhotoSold(l.photo.specimenId, { to: l.soldTo ?? "a friend", amount: l.price, at: l.soldAt ?? Date.now() });
@@ -408,7 +408,10 @@ function Outfitters() {
             const name = isKit ? KIT[k as KitKind].name : GEAR_NAMES[k as GearKind];
             const emoji = isKit ? KIT[k as KitKind].emoji : GEAR_GLYPHS[k as GearKind];
             const ownsKit = isKit && wallet.kit.includes(k as KitKind);
-            const have = isKit ? (mine ? "You have this one" : ownsKit ? "Swaps out the one you have" : null) : `In your bag: ${mine} ${b.name}, ${wallet.gear[k as GearKind] ?? 0} of ${wallet.gearCap} in all`;
+            const life = isKit ? wallet.kitLife?.[k] : undefined;
+            // An older model of this one: this season's can replace it (yours goes in your spares).
+            const tradeUp = Boolean(isKit && mine && life && life.model < seasonOf());
+            const have = isKit ? (mine ? `Yours: ${life ? kitLifeText(life) : "this one"}${tradeUp ? ". This season's model is out" : ""}` : ownsKit ? "Swaps out the one you have (it goes in your spares)" : null) : `In your bag: ${mine} ${b.name}, ${wallet.gear[k as GearKind] ?? 0} of ${wallet.gearCap} in all`;
             const full = !isKit && (wallet.gear[k as GearKind] ?? 0) >= wallet.gearCap;
             return (
               <li key={item} className="flex items-center gap-3 px-3 py-2.5">
@@ -417,8 +420,8 @@ function Outfitters() {
                   <span className="block text-sm font-medium">{b.name} {low(name)}</span>
                   {have ? <span className="block text-xs text-faint">{have}</span> : null}
                 </span>
-                <button type="button" disabled={(isKit && mine > 0) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
-                  {isKit && mine ? "Owned" : money(price)}
+                <button type="button" disabled={(isKit && mine > 0 && !tradeUp) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
+                  {isKit && mine && !tradeUp ? "Owned" : tradeUp ? `New: ${money(price)}` : money(price)}
                 </button>
               </li>
             );
@@ -438,12 +441,13 @@ function Outfitters() {
         ))}
       </div>
       <p className="px-3 pt-2 text-xs text-muted italic">{here.tagline}</p>
-      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more.</p>
+      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more. It wears with every catch, and a new model comes out each season: an old or worn piece works worse, so trade up and sell the old one on Squatchslist.</p>
       {shop === "ridgeway" ? (
       <ul className="mt-1 divide-y divide-line">
         {KIT_KINDS.map((k) => {
           const owned = wallet.kit.includes(k);
-          return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? "You have one" : null, !owned);
+          const life = wallet.kitLife?.[k];
+          return row(`kit:${k}`, KIT[k].emoji, KIT[k].name, KIT[k].what, owned ? (life ? `Yours: ${kitLifeText(life)}` : "You have one") : null, !owned);
         })}
         {STATION_KINDS.filter((st) => STATIONS[st].price).map((st) => {
           const owned = wallet.stations.includes(st);
@@ -678,7 +682,7 @@ async function thumbOf(url: string): Promise<string> {
 
 const nameOfKind = (kind: string) => creatureById.get(kind)?.name ?? "Cryptid";
 
-/** Listing a photo for your friends (from a photo viewer). */
+/** Listing a photo on Squatchslist (from a photo viewer). */
 export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: boolean }) {
   const photo = useHuntPhoto(specimenId);
   const [card, setCard] = useState<PhotoCard | null>(null);
@@ -712,7 +716,7 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
     try {
       const { listPhoto } = await import("@/lib/bounty");
       await listPhoto({ data: { id: specimenId, clear, price: Number(price), image: photo.url, thumb: await thumbOf(photo.url) } });
-      setNote(`Listed for ${money(Number(price))}. Your friends can buy it under Money › Friends. The Bureau takes 5%.`);
+      setNote(`Listed for ${money(Number(price))}. It's up on Squatchslist (Basecamp › Town › photos). Townsfolk may make offers; Squatchslist keeps 5%.`);
       setCard((c) => (c ? { ...c, listed: true } : c));
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't list.");
@@ -742,14 +746,14 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
     <div className="mx-auto mt-3 grid max-w-sm gap-2 text-left">
       {card.listed ? (
         <>
-          <p className="text-center text-sm text-white/85">Listed for your friends{mine ? ` at ${money(mine.price)}` : ""}.</p>
+          <p className="text-center text-sm text-white/85">Listed on Squatchslist{mine ? ` at ${money(mine.price)}` : ""}.</p>
           <button type="button" disabled={busy || !mine} onClick={() => void takeDown()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
             Take it down
           </button>
         </>
       ) : (
         <>
-          <p className="text-center text-xs text-white/60">Sell it to a friend at your price. They see it under Money › Friends. The Bureau takes 5%.</p>
+          <p className="text-center text-xs text-white/60">Sell it on Squatchslist at your price: anyone can buy it, and townsfolk make offers. Squatchslist keeps 5%.</p>
           <div className="flex gap-2">
             <label className="flex h-11 flex-1 items-center gap-1 rounded-xl border border-white/40 px-3">
               <span className="text-white/60">$</span>
@@ -766,189 +770,35 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
   );
 }
 
-/** Friends' listings, your listings, your collection, and film for sale. In the Money tab. */
+/** Your collection (photos you bought), in the Money tab. Buying and selling is on Squatchslist now. */
 function FriendsMarket() {
-  const wallet = useWallet((s) => s.wallet);
-  const [board, setBoard] = useState<{ friends: Listing[]; mine: Listing[]; sold: Listing[] } | null>(null);
-  const [owned, setOwned] = useState<OwnedPhoto[]>([]);
+  const [owned, setOwned] = useState<OwnedPhoto[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [rolls, setRolls] = useState("1");
-  const [filmAsk, setFilmAsk] = useState("");
   const [open, setOpen] = useState<OwnedPhoto | null>(null);
   async function refresh() {
     const b = await import("@/lib/bounty");
-    const [next, mine] = await Promise.all([b.marketBoard(), b.myCollection()]);
-    setBoard(next);
-    setOwned(mine);
-    // Yours that sold to a friend: the picture's theirs now.
-    for (const l of next.sold) if (l.photo) await markPhotoSold(l.photo.specimenId, { to: l.soldTo ?? "a friend", amount: l.price, at: l.soldAt ?? Date.now() });
+    setOwned(await b.myCollection());
   }
   useEffect(() => {
-    void refresh().catch(() => setNote("No connection: the market needs one."));
+    void refresh().catch(() => setNote("No connection: your collection needs one."));
   }, []);
-  async function buy(l: Listing) {
-    if (busy) return;
-    setBusy(true);
-    setNote(null);
-    try {
-      const { buyListing } = await import("@/lib/bounty");
-      const r = await buyListing({ data: { id: l.id } });
-      useWallet.getState().set(r.wallet);
-      if (r.photo) await saveHuntPhoto(r.photo.specimenId, { url: r.photo.image, clear: r.photo.clear, odds: 0, at: Date.now(), bought: { from: r.photo.from, price: r.photo.price, at: Date.now(), kind: r.photo.kind } });
-      if (l.what === "pet") void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
-      setNote(l.what === "pet" && l.pet ? `${l.pet.name} is yours now. Say hello in Station › Pets.` : l.what === "item" ? `Bought ${spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "it"} from ${l.seller}.` : l.photo ? `Bought ${l.seller}'s ${nameOfKind(l.photo.kind)} photo. It's in your collection.` : `Bought ${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film from ${l.seller}.`);
-      await refresh();
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : "That didn't go through.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function cancel(l: Listing) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const { cancelListing } = await import("@/lib/bounty");
-      useWallet.getState().set(await cancelListing({ data: { id: l.id } }));
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function sellFilm() {
-    if (busy) return;
-    setBusy(true);
-    setNote(null);
-    try {
-      const { listFilm } = await import("@/lib/bounty");
-      useWallet.getState().set(await listFilm({ data: { rolls: Number(rolls), price: Number(filmAsk) } }));
-      setNote("Film listed for your friends.");
-      await refresh();
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : "That didn't list.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  const what = (l: Listing) =>
-    l.what === "pet" && l.pet ? (
-      <>
-        <span className="block truncate text-[15px] font-medium">
-          {l.pet.name} · level {l.pet.level}
-        </span>
-        <span className="block text-xs text-muted">
-          {petLabel(l.pet.species as Species, l.pet.breed)}
-          {l.pet.variant && variantById.get(l.pet.variant) ? <b className="ml-1 text-[#c9a54a]">✨ {variantById.get(l.pet.variant)!.name} (rare)</b> : null}
-        </span>
-      </>
-    ) : l.what === "item" ? (
-      <>
-        <span className="block truncate text-[15px] font-medium">{spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "Pet supplies"}</span>
-        <span className="block text-xs text-muted">{spareInfo(l.item ?? "") ? "Used kit: it goes in your spares (Money › Shops › Repairs)" : `Market price today ${money(wallet?.prices[l.item ?? ""] ?? 0)}`}</span>
-      </>
-    ) : l.photo ? (
-      <>
-        <span className="block truncate text-[15px] font-medium">{nameOfKind(l.photo.kind)}</span>
-        <span className="block truncate text-xs text-muted">
-          {[l.photo.label ?? (l.photo.clear ? "Clear" : "Blurry"), l.photo.enhanced && l.photo.label ? "Enhanced" : "", l.photo.notable ?? l.photo.size].filter(Boolean).join(" · ")}
-        </span>
-      </>
-    ) : (
-      <>
-        <span className="block text-[15px] font-medium">
-          {l.rolls} {l.rolls === 1 ? "roll" : "rolls"} of film
-        </span>
-        <span className="block text-xs text-muted">{money(l.price / Math.max(1, l.rolls ?? 1))} a roll · store price today {money(wallet?.filmBuy ?? 0)}</span>
-      </>
-    );
-  const pic = (l: Listing) =>
-    l.photo?.thumb ? (
-      <img src={l.photo.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
-    ) : (
-      <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-elevated text-2xl">
-        {l.what === "pet" && l.pet ? <PetPortrait pet={{ species: l.pet.species as Species, breed: l.pet.breed, coat: "natural", accessory: "none", variant: l.pet.variant }} size={44} /> : l.what === "item" ? (spareInfo(l.item ?? "")?.emoji ?? styleByItem.get(l.item ?? "")?.emoji ?? "🎁") : "🎞️"}
-      </span>
-    );
   return (
     <div className="rounded-card border border-line bg-surface">
-      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Friends market</p>
-      {!board ? (
-        <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening the market…"}</p>
+      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your collection · bought photos</p>
+      <p className="px-3 pt-1 text-xs text-muted">Photos, film, pet goods, used kit and pets are bought and sold on Squatchslist now (Basecamp › Town). Anyone can buy, and townsfolk make offers.</p>
+      {!owned ? (
+        <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening your collection…"}</p>
+      ) : owned.length ? (
+        <ul className="grid grid-cols-4 gap-2 px-3 py-3">
+          {owned.map((o) => (
+            <li key={o.specimenId}>
+              <CollectionThumb owned={o} onOpen={() => setOpen(o)} />
+            </li>
+          ))}
+        </ul>
       ) : (
-        <>
-          {board.friends.length ? (
-            <ul className="mt-1 divide-y divide-line">
-              {board.friends.map((l) => (
-                <li key={l.id} className="flex items-center gap-3 px-3 py-2.5">
-                  {pic(l)}
-                  <span className="min-w-0 flex-1">
-                    {what(l)}
-                    <span className="block text-xs text-faint">from {l.seller}</span>
-                  </span>
-                  <button type="button" disabled={busy || (wallet?.cash ?? 0) < l.price} onClick={() => void buy(l)} className="h-10 shrink-0 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
-                    {money(l.price)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-3 py-2 text-sm text-muted">Nothing for sale from your friends right now. List a photo from its viewer (List), or film below.</p>
-          )}
-          {board.mine.length ? (
-            <>
-              <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your listings</p>
-              <ul className="divide-y divide-line">
-                {board.mine.map((l) => (
-                  <li key={l.id} className="flex items-center gap-3 px-3 py-2.5">
-                    {pic(l)}
-                    <span className="min-w-0 flex-1">
-                      {what(l)}
-                      <span className="block text-xs text-faint">asking {money(l.price)}</span>
-                    </span>
-                    <button type="button" disabled={busy} onClick={() => void cancel(l)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm">
-                      Take down
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {board.sold.length ? (
-            <p className="px-3 pt-2 text-xs text-muted">
-              Sold lately: {board.sold.slice(0, 5).map((l) => `${l.what === "pet" ? (l.pet?.name ?? "a pet") : l.what === "item" ? (spareInfo(l.item ?? "")?.name ?? styleByItem.get(l.item ?? "")?.name ?? "an item") : l.photo ? nameOfKind(l.photo.kind) : `${l.rolls} film`} to ${l.soldTo} (${money(l.price)})`).join(" · ")}
-            </p>
-          ) : null}
-          {owned.length ? (
-            <>
-              <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your collection · bought photos</p>
-              <ul className="grid grid-cols-4 gap-2 px-3 py-2">
-                {owned.map((o) => (
-                  <li key={o.specimenId}>
-                    <CollectionThumb owned={o} onOpen={() => setOpen(o)} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          <div className="border-t border-line px-3 py-3">
-            <p className="text-sm">Sell film to your friends</p>
-            <div className="mt-2 flex gap-2">
-              <label className="flex h-11 w-24 items-center gap-1 rounded-lg border border-line px-2 text-sm">
-                <input inputMode="numeric" aria-label="Rolls" value={rolls} onChange={(e) => setRolls(e.target.value.replace(/\D/g, "").slice(0, 2))} className="w-8 bg-transparent outline-none" />
-                rolls
-              </label>
-              <label className="flex h-11 flex-1 items-center gap-1 rounded-lg border border-line px-2 text-sm">
-                $<input inputMode="numeric" aria-label="Price for the film" placeholder="price" value={filmAsk} onChange={(e) => setFilmAsk(e.target.value.replace(/\D/g, "").slice(0, 6))} className="w-full bg-transparent outline-none" />
-              </label>
-              <button type="button" disabled={busy || !Number(rolls) || !Number(filmAsk) || (wallet?.film ?? 0) < Number(rolls) * ROLL} onClick={() => void sellFilm()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
-                List
-              </button>
-            </div>
-          </div>
-        </>
+        <p className="px-3 py-3 text-sm text-muted">Nothing yet. Photos you buy on Squatchslist land here.</p>
       )}
-      {note && board ? <p className="mx-3 mb-3 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       {open ? <CollectionViewer owned={open} onClose={() => (setOpen(null), void refresh())} /> : null}
     </div>
   );
@@ -1676,7 +1526,7 @@ function PetSupplies() {
                       <button
                         type="button"
                         disabled={busy || !Number(ask)}
-                        onClick={() => void run(async () => (await import("@/lib/bounty")).listItem({ data: { item: st.item, price: Number(ask) } }), `Listed for your friends at ${money(Number(ask))}.`).then(() => setListing(null))}
+                        onClick={() => void run(async () => (await import("@/lib/bounty")).listItem({ data: { item: st.item, price: Number(ask) } }), `Listed on Squatchslist at ${money(Number(ask))}.`).then(() => setListing(null))}
                         className="h-8 rounded-lg border border-ink px-2.5 text-xs font-semibold"
                       >
                         List

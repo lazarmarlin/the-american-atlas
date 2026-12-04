@@ -170,6 +170,22 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
     };
   }, [aiTick]);
   const [thread, setThread] = useState<Post | null>(null);
+  // A reply's notification tapped: its thread opens (the post came with the notification).
+  useEffect(() => {
+    const take = () =>
+      void import("@/lib/hunt-notify").then(({ takeCritterOpen }) => {
+        const raw = takeCritterOpen();
+        if (!raw) return;
+        try {
+          setThread(JSON.parse(raw) as Post);
+        } catch {
+          // An old notification: Critter's open, at least.
+        }
+      });
+    take();
+    window.addEventListener("critter-open", take);
+    return () => window.removeEventListener("critter-open", take);
+  }, []);
   // The funds' AI posts (fa-<day>-<part>-n) stand in for their canned day posts (critter.ts) that day.
   const aiFund = new Set(aiPosts.filter((p) => p.id.startsWith("fa-")).map((p) => p.id.split("-").slice(1, 3).join("-")));
   const canned = (p: Post) => {

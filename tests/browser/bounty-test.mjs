@@ -1,0 +1,43 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const HOME = { lat: 45.6366, lon: -89.4121 };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: HOME.lat, longitude: HOME.lon, accuracy: 8 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+await ctx.route(/open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "{}", headers: { "access-control-allow-origin": "*" } }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Hunter" }) }), `bt-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const call = (fn, data) => page.evaluate(async ([fn, data]) => { try { const m = await import("/src/lib/bounty.ts"); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [fn, data]);
+const wpr = await call("wantedPosters", { state: "WI" }); if (!wpr.ok) console.log("ERR", wpr.err); const wp = wpr.ok;
+check("five posters: 3 Bureau, 2 paper", wp.posters.filter((p) => p.from === "bureau").length === 3 && wp.posters.filter((p) => p.from === "paper").length === 2, wp.posters);
+for (const p of wp.posters) console.log("   ", p.from, p.title, "$" + p.reward);
+const b1 = wp.posters.find((p) => p.need === "clear" && p.from === "bureau");
+const ids = await page.evaluate(async ([lat, lon, kind]) => {
+  const { catchCryptid } = await import("/src/lib/hunt.ts");
+  const { filePhoto } = await import("/src/lib/bounty.ts");
+  const out = [];
+  for (const clear of [true, false, true]) {
+    const sp = await catchCryptid({ data: { lab: true, kind, lat, lon, county: "Oneida" } });
+    await filePhoto({ data: { id: sp.id, clear } });
+    out.push(sp.id);
+  }
+  return out;
+}, [HOME.lat, HOME.lon, b1.kind]);
+let o = (await call("photoOffers", { id: ids[1], clear: false, state: "WI" })).ok;
+check("blurry doesn't fit a clear-photo poster", !o.bounties.some((b) => b.id === b1.id), o.bounties);
+o = (await call("photoOffers", { id: ids[0], clear: true, state: "WI" })).ok;
+check("clear fits", o.bounties.some((b) => b.id === b1.id), o.bounties);
+const r = (await call("sellPhoto", { id: ids[0], clear: true, state: "WI", to: "bounty", bounty: b1.id })).ok;
+check("paid the bounty", r?.amount === b1.reward && /wanted poster/.test(r.to), r);
+o = (await call("photoOffers", { id: ids[2], clear: true, state: "WI" })).ok;
+check("each poster pays once", !o.bounties.some((b) => b.id === b1.id), o.bounties);
+const e = await call("sellPhoto", { id: ids[2], clear: true, state: "WI", to: "bounty", bounty: b1.id });
+check("can't claim twice", /already paid/.test(e.err ?? ""), e);
+const wp2 = (await call("wantedPosters", { state: "WI" })).ok;
+check("board shows it paid", wp2.posters.find((p) => p.id === b1.id).paid, wp2);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

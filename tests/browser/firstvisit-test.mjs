@@ -1,0 +1,32 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 400));
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: 0.5, longitude: -150 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(4500);
+await page.evaluate(async () => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: `cu-${Date.now()}@test.dev`, password: "correct-horse-9", name: "cu" }) }));
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+await page.evaluate(async () => { const { useSettings } = await import("/src/lib/atlas-settings.ts"); useSettings.getState().setTrackTravel(true); });
+await page.reload(); await page.waitForFunction(() => typeof window.atlasPushFixes === "function", null, { timeout: 30000 }); await page.waitForTimeout(4000);
+const notes = [];
+const watch = setInterval(async () => { try { const t = await page.evaluate(() => document.body.innerText); const m = t.match(/(Visited [^\n·]+again|Added [^\n·]+)/g); if (m) notes.push(...m); } catch {} }, 700);
+// Live drive (fixes as they happen) into Graham County and on through it.
+// Like the phone handing over a batch after being in the background: many fixes at once.
+const batch = []; for (let i = 0; i < 14; i++) batch.push({ lat: 39.35, lon: -100.1 + i * 0.03, t: Date.now() - (14 - i) * 30000 });
+await page.evaluate((fx) => window.atlasPushFixes(fx), batch);
+await page.waitForTimeout(8000);
+const more = []; for (let i = 0; i < 6; i++) more.push({ lat: 39.36, lon: -99.68 + i * 0.02, t: Date.now() + i * 1000 });
+await page.evaluate((fx) => window.atlasPushFixes(fx), more);
+await page.waitForTimeout(6000);
+clearInterval(watch);
+const marks = (await call("/src/lib/marks.ts", "listMarks")).ok;
+const twice = marks.filter((m) => m.visits.length > 1).map((m) => [m.name, m.visits.map((v) => v.visitedOn)]);
+console.log("places", marks.length, "notes", JSON.stringify([...new Set(notes)]).slice(0, 300));
+check("a first visit counts once", marks.length > 0 && twice.length === 0, twice);
+check("no 'visited again' on a first visit", !notes.some((n) => /again/.test(n)), [...new Set(notes)]);
+check("the first visit has today's date", marks.every((m) => m.visits[0]?.visitedOn), marks.map((m) => m.visits[0]?.visitedOn));
+await browser.close();

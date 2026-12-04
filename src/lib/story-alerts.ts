@@ -28,3 +28,23 @@ export async function scheduleStoryAlerts(now = Date.now()) {
   const { scheduleHuntNotes } = await import("@/lib/hunt-notify");
   await scheduleHuntNotes(notes.slice(0, 8));
 }
+
+/**
+ * "New this week on Squatchslist": Monday mornings, when the weekly batch lands (squatch-gen.server.ts,
+ * 13:00 UTC; this goes 30 minutes later). The next four, scheduled on the phone like the rest.
+ * Switched off in Alerts ("New on Squatchslist"). Tapped: Basecamp › Town › Squatchslist.
+ */
+export async function scheduleSquatchAlerts(now = Date.now()) {
+  const day = 86_400_000;
+  const notes: { key: string; at: number; title: string; body: string; open: { open: "town"; screen: string } }[] = [];
+  const today = new Date(now);
+  const monday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) + ((8 - today.getUTCDay()) % 7) * day + 13.5 * 3_600_000;
+  for (let i = 0; notes.length < 4 && i < 5; i++) {
+    const at = monday + i * 7 * day;
+    if (at <= now) continue;
+    const week = Math.floor((Math.floor((at - 5 * 3_600_000) / day) + 3) / 7);
+    notes.push({ key: `squatch:week-${week}`, at, title: "New this week on Squatchslist", body: "Fresh pets, furniture and secret recipes just went up. One of each per hunter, while they last.", open: { open: "town", screen: "list" } });
+  }
+  const { scheduleHuntNotes } = await import("@/lib/hunt-notify");
+  await scheduleHuntNotes(notes);
+}

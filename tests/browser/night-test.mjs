@@ -1,0 +1,37 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+await ctx.route(/open-meteo/, (r) => r.fulfill({ contentType: "application/json", body: "{}", headers: { "access-control-allow-origin": "*" } }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Owl" }) }), `nt-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+// Where it's night now
+const P = await page.evaluate(async () => { const c = await import("/src/lib/cryptids.ts"); for (let lon = -170; lon < 180; lon += 5) { const h = c.sunHour(Date.now(), lon); if (h >= 21 || h < 4) return { lat: 40, lon, tile: c.huntTile(40, lon) }; } return null; });
+const spots = Array.from({ length: 1 }, (_, i) => [`osm:n${(Date.now() % 1e8) + i}`, "woods", "Dark Woods", P.lat, P.lon]);
+await call("/src/lib/hunt.ts", "devHuntSpots", { tile: P.tile, spots, supplies: [] });
+const where = { spot: spots[0][0], tile: P.tile, lat: P.lat, lon: P.lon, accuracy: 5 };
+let e = await call("/src/lib/hunt.ts", "recordNight", where);
+check("no mic: no recording", /parabolic mic/.test(e.err ?? ""), e);
+// cash for a mic: sell a lab photo
+await page.evaluate(async () => { const { catchCryptid } = await import("/src/lib/hunt.ts"); const b = await import("/src/lib/bounty.ts"); for (const k of ["bigfoot", "mothman"]) { const sp = await catchCryptid({ data: { lab: true, kind: k, lat: 40, lon: -80, county: "" } }); await b.filePhoto({ data: { id: sp.id, clear: true } }); await b.sellPhoto({ data: { id: sp.id, clear: true, state: "PA", to: k === "bigfoot" ? "paper" : "bureau", paper: "x" } }); } });
+const bought = await call("/src/lib/bounty.ts", "buyItem", { item: "kit:mic" });
+check("bought a mic", bought.ok?.kit.includes("mic"), bought);
+const r = (await call("/src/lib/hunt.ts", "recordNight", where)).ok;
+check("recorded", r?.id?.startsWith("nr-"), r);
+console.log("    on the tape:", r?.kind ?? "crickets");
+e = await call("/src/lib/hunt.ts", "recordNight", where);
+check("once per spot a window", /already/.test(e.err ?? ""), e);
+const list = (await call("/src/lib/hunt.ts", "myRecordings")).ok;
+check("in my recordings with a price", list.length === 1 && list[0].price >= 1, list);
+const sold = (await call("/src/lib/hunt.ts", "sellRecording", { id: r.id, to: list[0].radio ? "radio" : "bureau" })).ok;
+check("sold", sold?.amount >= 1, sold);
+const sound = await page.evaluate(async () => { const m = await import("/src/lib/night-sound.ts"); const stop = m.playNight("x", "hound"); stop(); return "ok"; }).catch((err) => String(err));
+check("the tape plays (Web Audio)", sound === "ok", sound);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

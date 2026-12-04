@@ -232,7 +232,7 @@ export function BrandDesk({ part = "deals" }: { part?: DeskPart } = {}) {
                 {listing?.item === s.item ? (
                   <div className="mt-2 flex gap-2">
                     <input inputMode="numeric" aria-label="Price for friends" value={listing.price} onChange={(e) => setListing({ item: s.item, price: e.target.value.replace(/\D/g, "") })} placeholder="$ price" className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-transparent px-3 text-sm" />
-                    <button type="button" disabled={busy || !Number(listing.price)} onClick={() => void run(async () => (await api()).listSpare({ data: { item: s.item, price: Number(listing.price) } }), "Listed for your friends.").then(() => setListing(null))} className={btn}>
+                    <button type="button" disabled={busy || !Number(listing.price)} onClick={() => void run(async () => (await api()).listSpare({ data: { item: s.item, price: Number(listing.price) } }), "Listed on Squatchslist.").then(() => setListing(null))} className={btn}>
                       List
                     </button>
                   </div>

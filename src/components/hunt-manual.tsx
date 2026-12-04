@@ -331,7 +331,7 @@ const SECTIONS: Section[] = [
           </li>
           <li>Charms you're wearing (a boost on every catch)</li>
         </ul>
-        <p>Every level makes clear photos a little more likely and building and cooking a little quicker. Levels also open things up:</p>
+        <p>Every level makes clear photos a little more likely and building and cooking a little quicker. (Luck runs out, though: each clear photo you take makes the next one less likely for the rest of the day.) Levels also open things up:</p>
         <ul>
           <li>
             Creatures passing through or wandering over turn up from level {PASSING_LEVEL}. <b>Road trips:</b> every Interstate or US route in your Atlas is a corridor. Once you've added the same route in two or more states, regional legends from any of them can turn up now and then in the others, like ones passing through (also from level {PASSING_LEVEL}). <b>Home turf:</b> put every county in a state in your Atlas and that state is yours: tracks reach half again as far there, and you can catch half again as many of each kind a day. The hunt card says when you're on home turf. <b>The bestiary:</b> in Settings, Map, switch on <b>Cryptid bestiary</b> to shade each state on the Atlas map by how many of its own creatures (its regional legends and its legendary) you've caught. Legendaries turn up from level {LEGEND_LEVEL}.
@@ -366,7 +366,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Basecamp's <b>Money</b> tab is in screens: <b>Wallet</b> (cash, film, your money history and settings), <b>Markets</b> (the Exchange, hedge funds, the brokers, the Cryptid Index), <b>Shops</b> (gear, the brand desk, pets, insurance), <b>Jobs</b> (contracts, wanted posters, hoaxes, recordings), <b>Friends</b> (the friends market) and <b>Critter</b>. It remembers where you were.
+          The hunt has its own money, <b>Bounty Bucks</b>. It's game money only: you can't buy it. Basecamp's <b>Money</b> tab is in screens: <b>Wallet</b> (cash, film, your money history and settings), <b>Markets</b> (the Exchange, hedge funds, the brokers, the Cryptid Index), <b>Shops</b> (gear, the brand desk, pets, insurance), <b>Jobs</b> (contracts, wanted posters, hoaxes, recordings), <b>Collection</b> (photos you bought) and <b>Critter</b>. It remembers where you were.
         </p>
         <p>
           <b>Film.</b> You start with {START_ROLLS} free rolls of {ROLL} shots, and every press of the shutter uses a shot. After that you buy film. A roll's price changes every day (the same for everyone), and you can sell whole rolls back for a bit under the day's price, so buy on cheap days. Out of film and broke? The drugstore has a coupon now and then.
@@ -381,7 +381,7 @@ const SECTIONS: Section[] = [
           <b>Photo counters.</b> At a drugstore, big-box store or camera shop with a photo counter, the Grade panel offers a touch-up for a few bucks. Once per counter a day, and only so much per photo. Graded, it says <i>Enhanced</i>, which buyers like a little less, and it can never be a perfect 10.
         </p>
         <p>
-          <b>The friends market.</b> Tap <b>List</b> on a photo to sell it to friends at your price, or list rolls of film. Friends buy under Money › Friends; the Bureau keeps a small fee. A photo you buy goes in <b>Your collection</b>, where you can grade it, sell it or list it again.
+          <b>Selling to other hunters.</b> It's all on Squatchslist (Basecamp › Town): tap <b>List</b> on a photo and it goes up under <b>photos</b>; film, pet goods and used kit go under <b>for sale</b>, and pets you rehome under <b>pets</b>. Anyone can buy, and Squatchslist keeps 5%. Townsfolk take an interest too: now and then someone makes an offer (it lasts a day: take it or say no thanks), and something priced at about what it's worth sometimes just gets bought. A photo you buy goes in <b>Money › Collection</b>, where you can grade it, sell it or list it again.
         </p>
         <p>
           <b>Hoaxes and credibility.</b> A cheap costume lets you stage a hoax photo of anything. It passes for real… until someone notices: buyers sometimes do, graders usually do, and a friend who buys it and has it graded exposes you too. Caught, the photo's worthless and your <b>credibility</b> drops. Honest sales build it back, and credibility sets what buyers pay you. Sell a hoax that nobody catches and <b>Critter argues about it</b> for an hour and a half: believers and skeptics going back and forth over your photo, marked in the feed. A <b>parrot</b> (at the pet shop) helps your reputation: fed and along, it makes honest sales build credibility twice as fast, and a hoax that gets past the buyer earns credibility too. It flies around your room repeating your latest hoax to anyone who'll listen, and it'll chime in on Critter as well.
@@ -420,6 +420,9 @@ const SECTIONS: Section[] = [
         </p>
         <p>
           <b>Brands.</b> The same kind of gear comes from different companies, and they aren't the same. A brand can work better or worse than plain (a stronger kit effect; bag gear that sometimes isn't used up), be tougher or flimsier when bad luck strikes, and cost more or less. Each shop row says which. You own one of each kit: buying another brand swaps out the one you have. Real places on the map hand out gear from the brands they stock. Every brand has its own stock in the <b>Brands</b> sector of the Exchange, and its prices move with it. Own 10, 25 or 50 shares and its gear costs you 5%, 10% or 15% less. A better costume brand gets caught less. The brands advertise on Critter, marked <b>Promoted</b>. Watch out for <b>Squatchmastr</b>: cheap at Cheapskate Outdoors and handed out at a few places, it's a knockoff, and it gives itself away when it breaks.
+        </p>
+        <p>
+          <b>Wear and model years.</b> Kit gets old. Every catch you file puts a use on each piece you own, and past its life (about 90 catches; a flimsy brand fewer, a tough one more) it works at three quarters of its best. A new model of everything comes out each season, too, and last season's works a bit worse than this one's (older still, worse still). The shops show each piece's model and how much it has left. When yours is out of date you can buy this season's of the same brand; the old one goes in your spares, to sell on Squatchslist (used kit, under for sale) or back to the shop.
         </p>
         <p>
           <b>The brand desk</b> (Money › Shops: <b>Brand deals</b>, <b>Repairs</b> and <b>Reviews</b>):
@@ -591,13 +594,13 @@ const SECTIONS: Section[] = [
           <b>Pairs.</b> Two pets kept at home together, both fed and neither sulking, pick up a knack between them, whichever pet you take hunting: a cat and an owl make a <i>Night shift</i> (clearer photos after dark), a dog and a cat find more specimen jars, a raven and a bat pick up tracks from farther, a raccoon and a possum save film, a ferret and a parrot charm buyers, and more. The Station tab shows the pairs you have and the ones you're one pet away from.
         </p>
         <p>
-          <b>Rare looks.</b> About one stray or Delivery System pet in twelve is born rare: albino, melanistic, moonlit, aurora or ember. A rare pet keeps its look for life, even sold on, and is 10% stronger. The pet shop never has them, so they're worth a lot on the friends market.
+          <b>Rare looks.</b> About one stray or Delivery System pet in twelve is born rare: albino, melanistic, moonlit, aurora or ember. A rare pet keeps its look for life, even sold on, and is 10% stronger. The pet shop never has them, so they're worth a lot on Squatchslist.
         </p>
         <p>
           <b>Levels.</b> The pet that's along earns XP when you hunt (catches, legendaries, group hunts, clear photos, specimen jars, night recordings) and levels up to 10, each level a little stronger. A hungry pet's boost is off, and so is one that's listed for sale.
         </p>
         <p>
-          <b>Coats and accessories</b> (a gold coat, a top hat, goggles, a bandana…) are market goods like gear: buy them in Money › Shops › Pets, sell them back, or list them on the friends market. Dress your pet in what you own from its card in the Station tab. You can sell a pet to a friend on the friends market too; its level goes with it, its clothes stay with you. Tap <b>See in AR</b> to put your pet in the room with you.
+          <b>Coats and accessories</b> (a gold coat, a top hat, goggles, a bandana…) are market goods like gear: buy them in Money › Shops › Pets, sell them back, or list them on Squatchslist. Dress your pet in what you own from its card in the Station tab. You can rehome a pet on Squatchslist too; its level goes with it, its clothes stay with you. Tap <b>See in AR</b> to put your pet in the room with you.
         </p>
       </>
     ),
@@ -650,6 +653,11 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Everything I own: one screen (Basecamp › Bag) with your money, gear, kit, food, pets, furniture, photos and the rest, with what it's worth.", chapter: "money" },
+  { text: "Kit wears with every catch, and a new model comes out each season. Trade up, and sell the old one on Squatchslist.", chapter: "shops" },
+  { text: "The market moved to Squatchslist: photos, film, pet goods, used kit and pets, open to everyone. Townsfolk make offers, and sometimes just buy.", chapter: "money" },
+  { text: "Luck runs out: each clear photo makes the next one less likely for the rest of the day.", chapter: "levels" },
+  { text: "Tapping a notification takes you to it: a Critter reply opens its thread, a story chapter opens Town.", chapter: "sky" },
   { text: "Squatchslist shops: furniture you can't get anywhere else, pets with quirks, and secret bait recipes. Some of the recipes even work.", chapter: "town" },
   { text: "Squatchslist is up in Town: buy, sell, give away and ask for gear and ingredients, with pickup at the post office. The townsfolk post daily. SQ_admin is definitely not Bigfoot.", chapter: "town" },
   { text: "Tap tracks on the map to follow those ones: the dashed line goes to them (tap again for the nearest). The line and the hunt card now agree: both say how far to the edge of the tracks.", chapter: "start" },
@@ -670,8 +678,34 @@ const WHATS_NEW: { text: string; chapter: string }[] = [
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim();
 
+const READ_KEY = "atlas.whats-new-read";
+function readItems(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(READ_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/** What's new you haven't read yet (this device), for the manual and anything that wants a count. */
+export const unreadWhatsNew = () => {
+  const read = new Set(readItems());
+  return WHATS_NEW.filter((w) => !read.has(w.text));
+};
+
 export function HuntManual({ onClose }: { onClose: () => void }) {
   const [at, setAt] = useState<string | null>(null);
+  const [unread, setUnread] = useState(unreadWhatsNew);
+  const markRead = (texts: string[]) => {
+    try {
+      // Only what's still listed is kept, so the list doesn't grow forever.
+      const keep = new Set(WHATS_NEW.map((w) => w.text));
+      localStorage.setItem(READ_KEY, JSON.stringify([...new Set([...readItems(), ...texts])].filter((t) => keep.has(t))));
+    } catch {
+      // Storage blocked: it goes for now.
+    }
+    setUnread((cur) => cur.filter((w) => !texts.includes(w.text)));
+  };
   const [q, setQ] = useState("");
   const [texts, setTexts] = useState<Record<string, string>>({});
   const hidden = useRef<HTMLDivElement>(null);
@@ -762,18 +796,34 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
               </div>
             ) : (
               <>
-                <section aria-label="What's new" className="mt-4 rounded-xl border p-3" style={{ ...border, background: "#fffaf0" }}>
-                  <p className="text-[11px] font-semibold tracking-widest uppercase opacity-60">What's new</p>
-                  <ul className="mt-1 grid gap-1.5">
-                    {WHATS_NEW.map((w) => (
-                      <li key={w.text}>
-                        <button type="button" onClick={() => setAt(w.chapter)} className="text-left font-serif text-[15px] leading-snug underline decoration-1 underline-offset-2" style={{ textDecorationColor: `${INK}55` }}>
-                          {w.text}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+                {unread.length ? (
+                  <section aria-label="What's new" className="mt-4 rounded-xl border p-3" style={{ ...border, background: "#fffaf0" }}>
+                    <div className="flex items-center gap-2">
+                      <p className="flex-1 text-[11px] font-semibold tracking-widest uppercase opacity-60">What's new</p>
+                      <button type="button" onClick={() => markRead(unread.map((w) => w.text))} className="text-xs underline underline-offset-2 opacity-70">
+                        Mark all read
+                      </button>
+                    </div>
+                    <ul className="mt-1 grid gap-1.5">
+                      {unread.map((w) => (
+                        <li key={w.text}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // Read it: it opens its chapter, and won't show here again.
+                              markRead([w.text]);
+                              setAt(w.chapter);
+                            }}
+                            className="text-left font-serif text-[15px] leading-snug underline decoration-1 underline-offset-2"
+                            style={{ textDecorationColor: `${INK}55` }}
+                          >
+                            {w.text}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
                 <nav aria-label="Contents" className="mt-4 grid gap-2">
                   {SECTIONS.map((s, i) => chapterRow(s, SUMMARIES[s.id] ?? "", i))}
                 </nav>

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
 import { loadAtlasResource, offlineReadyStyle, styleFor } from "@/lib/offline-maps";
-import { currentTheme } from "@/lib/theme";
+import { currentTheme, PALETTES, useTheme } from "@/lib/theme";
+import { tintStyle } from "@/lib/map-tint";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -533,9 +534,14 @@ export function AtlasMap({
         new Promise<string>((resolve) => window.setTimeout(() => resolve(styleFor(theme)), 6000)),
       ]);
       if (dead || !host.current) return;
+      // A colored theme tints the map to its colors.
+      // Roads stand out in every theme.
+      const palette = PALETTES.find((p) => p.id === useTheme.getState().pref);
+      const look = palette ?? { bg: theme === "light" ? "#f2efe9" : "#0e0e0e", accent: theme === "light" ? "#e0a03a" : "#c98a2e", tint: false };
+      const drawn = typeof style === "object" ? tintStyle(style, look) : style;
       map = new maplibregl.Map({
         container: host.current,
-        style: style as never,
+        style: drawn as never,
         bounds: USA,
         fitBoundsOptions: { padding: 28 },
         // The (i) button sat where thumbs land and opened OpenStreetMap's site.

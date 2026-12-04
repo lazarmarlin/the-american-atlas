@@ -120,7 +120,7 @@ export async function scheduleShareAlerts(held: Held[]) {
   // Today's player pushes first, so the prices match the Exchange's.
   await (await import("@/lib/exchange-store")).loadDemand().catch(() => {});
   const notes = shareNotes(held, Date.now(), alertPct());
-  await scheduleHuntNotes(notes.map((n) => ({ ...n, open: { open: "hunt" as const } })));
+  await scheduleHuntNotes(notes.map((n) => ({ ...n, open: { open: "money" as const, view: "markets", sub: "stocks" } })));
   try {
     localStorage.setItem(KEYS_KEY, JSON.stringify(notes.map((n) => n.key)));
   } catch {

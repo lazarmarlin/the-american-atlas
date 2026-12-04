@@ -21,22 +21,34 @@ const RAD = Math.PI / 180;
 
 /**
  * Which way you're facing, from the phone's full orientation (W3C alpha, beta, gamma, absolute).
- * Held up or tilted the way you hold a phone to look at a map, that's the way the back of the phone
- * points, flattened onto the ground (the same as the top edge when it's tipped toward you). Only
- * when the phone lies nearly flat does it go by the top edge (alpha alone); alpha alone with the
- * phone held up points the wrong way, which is what the beam used to do.
+ * Held the way you hold a phone to look at a map (flat to fairly tipped up), it's the way the top
+ * edge points, flattened onto the ground: that doesn't change when the phone rolls a little in your
+ * hand (turning about its long side leaves the top edge where it was), which the old way (the back
+ * of the phone) did, swinging the beam off to one side. Held nearly upright (looking through the
+ * camera), the top points at the sky, so it's the way the back of the phone points; in between, a
+ * blend of the two, so it never jumps.
  */
 export function facingOf(alpha: number, beta: number, gamma: number, angle = 0): number | null {
   const a = alpha * RAD;
   const b = beta * RAD;
   const g = gamma * RAD;
+  // The top edge's direction (the screen's top, turned with the screen): only alpha matters.
+  const top = (((360 - alpha + angle) % 360) + 360) % 360;
+  const tilt = Math.abs(beta);
+  if (tilt <= UPRIGHT_FROM) return top;
   // The back camera's direction, on the ground: east (vx) and north (vy).
   const vx = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
   const vy = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
-  if (Math.hypot(vx, vy) > 0.26) return ((Math.atan2(vx, vy) / RAD) % 360 + 360) % 360;
-  // Nearly flat: the top of the screen (which side that is depends on how the screen is turned).
-  return (((360 - alpha + angle) % 360) + 360) % 360;
+  if (Math.hypot(vx, vy) < 0.26) return top;
+  const back = ((Math.atan2(vx, vy) / RAD) % 360 + 360) % 360;
+  const w = Math.min(1, (tilt - UPRIGHT_FROM) / (UPRIGHT_AT - UPRIGHT_FROM));
+  // Blend along the shorter way round.
+  const diff = ((back - top + 540) % 360) - 180;
+  return (top + diff * w + 360) % 360;
 }
+/** Tipped up past this (degrees from flat), the back of the phone starts to count; past UPRIGHT_AT, only it. */
+const UPRIGHT_FROM = 62;
+const UPRIGHT_AT = 80;
 
 function take(e: OrientationLike) {
   let deg: number | null = null;

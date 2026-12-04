@@ -1,0 +1,23 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader","--enable-webgl","--ignore-gpu-blocklist"] });
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300));
+const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } }); await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const p = await ctx.newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
+await p.goto("http://127.0.0.1:8080/"); await p.waitForTimeout(4500);
+await p.evaluate(async () => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "road-" + Date.now() + "@test.dev", password: "correct-horse-9", name: "road" }) }));
+await p.goto("http://127.0.0.1:8080/"); await p.waitForTimeout(3500); await p.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add" && b.getAttribute("aria-pressed") !== null)?.click()); await p.waitForTimeout(800);
+const pt = await p.evaluate(() => { const m = window.__atlasMap; const r = m.getCanvas().getBoundingClientRect(); const q = m.project([-98.5, 38.6]); return { x: r.left + q.x, y: r.top + q.y }; });
+await p.mouse.click(pt.x, pt.y); await p.waitForTimeout(2500);
+await p.getByRole("button", { name: "Move the menu up" }).click().catch(() => {}); await p.waitForTimeout(600);
+await p.getByRole("button", { name: "Roads", exact: true }).last().click(); await p.waitForTimeout(1500); await p.getByPlaceholder("Search this state").fill("US 83"); await p.waitForTimeout(1200);
+await p.screenshot({ path: "tests/browser/.run/sc/70-search.png" });
+await p.getByText("US 83", { exact: true }).first().click({ timeout: 5000 }).catch((e) => console.log("click", e.message)); await p.waitForTimeout(1500);
+const label = p.getByText(/^Along this road/);
+if (!(await label.count())) { await p.screenshot({ path: "tests/browser/.run/sc/71-card.png" }); console.log("no along list"); }
+const box = await p.evaluate(() => { const lab = [...document.querySelectorAll("p")].find((n) => n.textContent?.startsWith("Along this road")); const ul = lab?.nextElementSibling; return ul ? { text: lab.textContent, h: ul.getBoundingClientRect().height, sh: ul.scrollHeight, n: ul.querySelectorAll("li").length } : null; });
+check("long list stays about four rows tall and scrolls", box && box.h <= 190 && box.sh > box.h + 40, box);
+await p.evaluate(() => { const lab = [...document.querySelectorAll("p")].find((n) => n.textContent?.startsWith("Along this road")); lab.scrollIntoView(); });
+await p.waitForTimeout(300); await p.screenshot({ path: "tests/browser/.run/sc/72-along.png" });
+check("no page errors", !errs.length, errs);
+await browser.close();

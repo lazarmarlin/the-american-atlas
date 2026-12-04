@@ -1,0 +1,23 @@
+import { chromium } from "playwright";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 500)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "beasts" }) }), `be-${Date.now().toString(36)}@test.dev`);
+await page.evaluate(async () => { const { catchCryptid } = await import("/src/lib/hunt.ts"); for (const k of ["fouke-monster", "bigfoot"]) await catchCryptid({ data: { lab: true, kind: k, lat: 40, lon: -80, county: "" } }).catch(() => {}); });
+const rows = await page.evaluate(async () => (await import("/src/lib/atlas-bestiary.ts")).myBestiary());
+check("bestiary: 50 states with creatures", rows.length === 50, rows.length);
+console.log("AR:", JSON.stringify(rows.find((r) => r.state === "AR")));
+await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /settings/i.test(x)); console.log(k); });
+for (const p of ["map", "atlas"]) { await page.goto("http://127.0.0.1:8080/?settings=" + p); await page.waitForTimeout(6000); await page.getByRole("button", { name: "Skip" }).click().catch(() => {}); await page.waitForTimeout(1000); if (await page.getByRole("switch", { name: /Shade states/ }).count()) break; }
+const sw = page.getByRole("switch", { name: /Shade states by creatures caught/ });
+await page.screenshot({ path: "tests/browser/.run/sc/settings-map.png", fullPage: true }); console.log((await page.locator("body").innerText()).slice(0, 300));
+check("settings switch exists", (await sw.count()) === 1, await sw.count());
+if (await sw.count()) await sw.click();
+await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(4000);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await page.waitForTimeout(1500);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

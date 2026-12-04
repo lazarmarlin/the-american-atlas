@@ -32,6 +32,8 @@ import {
 import { isSpecial, shopListingsOn, specialDetail, sqPetById } from "@/lib/squatch-shops";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
+type MarketBought = import("@/lib/bounty").MarketBought;
+type MarketOffer = import("@/lib/squatch-market").MarketOffer;
 async function openSql(): Promise<Sql> {
   const { getSql } = await import("@/lib/db");
   return getSql();
@@ -63,9 +65,19 @@ export type SqPost = {
   joke: boolean;
   /** What a shop item is (a pet's quirk, a piece's comfort, a recipe's ingredients), or null. */
   detail: string | null;
+  /** A market listing (a photo, film, a pet, pet goods, used kit): bought straight away, no post office. */
+  market?: {
+    what: "photo" | "film" | "item" | "pet";
+    thumb: string | null;
+    pet: { species: string; breed: string | null; variant: string | null } | null;
+    /** Yours: townsfolk's offers standing. */
+    offers: MarketOffer[];
+    /** Yours that sold: to whom. */
+    soldTo?: string;
+  };
 };
 export type SqPickup = { id: string; item: string; qty: number; what: string; at: number; mailAt: number };
-export type SqBoard = { posts: SqPost[]; mine: SqPost[]; pickups: SqPickup[]; cash: number; note?: string };
+export type SqBoard = { posts: SqPost[]; mine: SqPost[]; pickups: SqPickup[]; cash: number; note?: string; bought?: MarketBought; boughtPet?: boolean };
 
 // --- Money and the bag
 
@@ -156,6 +168,91 @@ async function view(r: Row, me: string, filled: Set<string>): Promise<SqPost> {
   };
 }
 
+// --- The market's listings, as posts
+
+const MARKET_SHOWN_MS = 30 * 86_400_000;
+async function marketPost(row: Record<string, unknown> & { seller?: string }, me: string, offers: MarketOffer[]): Promise<SqPost> {
+  const { toListing } = await import("@/lib/bounty");
+  const { creatureById } = await import("@/lib/cryptids");
+  const l = toListing(row, String(row.seller ?? "a hunter"));
+  const mine = l.sellerId === me;
+  let section: Section = "sale";
+  let title = "";
+  let body = "";
+  if (l.photo) {
+    section = "photos";
+    const name = creatureById.get(l.photo.kind)?.name ?? "Something";
+    title = `${name} photo, ${l.photo.label ?? (l.photo.clear ? "clear" : "blurry")}`;
+    body = [l.photo.clear ? "A clear one." : "Blurry, but it's something.", l.photo.notable ? `Notable: ${l.photo.notable}.` : l.photo.size ? `${l.photo.size}.` : "", l.photo.enhanced ? "Touched up at a photo counter." : ""].filter(Boolean).join(" ");
+  } else if (l.pet) {
+    section = "pets";
+    const { PETS } = await import("@/lib/station");
+    const kind = PETS[l.pet.species as keyof typeof PETS]?.name.toLowerCase() ?? "pet";
+    title = `${l.pet.name}, ${kind}, level ${l.pet.level}: needs a new home`;
+    body = `Rehoming ${l.pet.name}. Coat and accessory not included.${l.pet.variant ? " Rare look." : ""}`;
+  } else if (l.what === "film") {
+    title = `${l.rolls} ${l.rolls === 1 ? "roll" : "rolls"} of film`;
+    body = `${l.rolls === 1 ? "A roll" : `${l.rolls} rolls`} of film, never exposed. Goes straight in your bag.`;
+  } else {
+    const { spareInfo } = await import("@/lib/brand-events");
+    const { STYLE_ITEMS } = await import("@/lib/station");
+    const spare = spareInfo(l.item ?? "");
+    title = spare?.name ?? STYLE_ITEMS.find((x) => x.item === l.item)?.name ?? "Pet supplies";
+    body = spare ? "Used kit. It goes in your spares (Money › Shops › Repairs)." : "For your pet. Goes in your station.";
+  }
+  return {
+    id: l.id,
+    section,
+    who: mine ? "you" : l.seller,
+    name: mine ? "you" : l.seller,
+    emoji: "👤",
+    title,
+    body,
+    item: null,
+    qty: 1,
+    price: l.price * 100,
+    at: l.at,
+    expires: l.at + MARKET_SHOWN_MS,
+    status: l.soldAt ? "sold" : row.closed_at ? "closed" : "open",
+    mine,
+    npc: false,
+    filled: false,
+    joke: false,
+    detail: null,
+    market: {
+      what: l.what,
+      thumb: l.photo?.thumb ?? null,
+      pet: l.pet ? { species: l.pet.species, breed: l.pet.breed, variant: l.pet.variant ?? null } : null,
+      offers,
+      ...(row.buyer_npc ? { soldTo: String(row.buyer_npc) } : row.buyer_id ? { soldTo: "a hunter" } : {}),
+    },
+  };
+}
+
+async function marketPosts(sql: Sql, userId: string, section: Section | null) {
+  const { stirMarket, offersOn } = await import("@/lib/squatch-market");
+  await stirMarket(sql).catch(() => {});
+  const what = section === "photos" ? "photo" : section === "pets" ? "pet" : section === "sale" ? "other" : null;
+  if (section && !what) return { posts: [] as SqPost[], mine: [] as SqPost[] };
+  const open = await sql<Record<string, unknown> & { seller: string }>`
+    select l.*, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'a hunter') as seller
+    from market_listings l left join profiles p on p.user_id = l.seller_id left join "user" u on u.id = l.seller_id
+    where l.sold_at is null and l.closed_at is null and l.created_at > now() - interval '30 days'
+      and (${what}::text is null or (${what} = 'other' and l.what in ('film', 'item')) or l.what = ${what})
+    order by l.created_at desc limit 60
+  `;
+  const mineRows = await sql<Record<string, unknown>>`
+    select * from market_listings where seller_id = ${userId} and closed_at is null
+      and (sold_at is null or sold_at > now() - interval '7 days')
+    order by created_at desc limit 30
+  `;
+  const offers = await offersOn(sql, mineRows.filter((r) => !r.sold_at).map((r) => String(r.id)));
+  return {
+    posts: await Promise.all(open.map((r) => marketPost(r, userId, []))),
+    mine: await Promise.all(mineRows.map((r) => marketPost({ ...r, seller: "you" }, userId, offers.get(String(r.id)) ?? []))),
+  };
+}
+
 /** Your posts past their week: what they held comes back (a pickup), money straight to you. */
 async function expireMine(sql: Sql, userId: string) {
   const gone = await sql<Row>`update sq_posts set status = 'expired', done_at = now() where user_id = ${userId} and status = 'open' and expires_at < ${new Date(clock())} returning *`;
@@ -184,9 +281,11 @@ async function boardOf(sql: Sql, userId: string, section: Section | null, note?:
   const filled = new Set((await sql<{ post_id: string }>`select post_id from sq_fills where user_id = ${userId}`).map((r) => r.post_id));
   const mineRows = await sql<Row>`select * from sq_posts where user_id = ${userId} and (status = 'open' or done_at > now() - interval '7 days') order by created_at desc limit 20`;
   const pickups = await sql<{ id: string; item: string; qty: number; what: string; created_at: unknown }>`select id, item, qty, what, created_at from sq_pickups where user_id = ${userId} and picked_at is null order by created_at`;
+  const market = await marketPosts(sql, userId, section).catch(() => ({ posts: [] as SqPost[], mine: [] as SqPost[] }));
+  const byTime = (a: SqPost, b: SqPost) => b.at - a.at;
   return {
-    posts: await Promise.all(rows.map((r) => view(r, userId, filled))),
-    mine: await Promise.all(mineRows.map((r) => view(r, userId, filled))),
+    posts: [...(await Promise.all(rows.map((r) => view(r, userId, filled)))), ...market.posts].sort(byTime),
+    mine: [...(await Promise.all(mineRows.map((r) => view(r, userId, filled)))), ...market.mine].sort(byTime),
     pickups: pickups.map((p) => ({ id: p.id, item: p.item, qty: p.qty, what: p.what, at: ms(p.created_at), mailAt: ms(p.created_at) + MAIL_MS })),
     cash: (await cashCents(sql, userId)) / 100,
     note,
@@ -295,6 +394,14 @@ export const sqBuy = createServerFn({ method: "POST" })
   .validator(readId)
   .handler(async ({ context, data }) => {
     const sql = await openSql();
+    if (data.id.startsWith("ml-")) {
+      // A market listing: straight to you (a photo to your collection, a pet home, film in your bag).
+      const { buyMarket } = await import("@/lib/bounty");
+      const what = (await sql<{ what: string }>`select what from market_listings where id = ${data.id}`)[0]?.what;
+      const bought = await buyMarket(sql, context.userId, data.id);
+      const board = await boardOf(sql, context.userId, null, what === "pet" ? "They're yours. Say hello in Station › Pets." : bought ? "Bought. It's in your collection (Money)." : "Bought. It's yours.");
+      return { ...board, bought, boughtPet: what === "pet" };
+    }
     const r = (await sql<Row>`select * from sq_posts where id = ${data.id}`)[0];
     if (!r || r.status !== "open" || ms(r.expires_at) < clock()) throw new Error("That listing's gone.");
     if (!BUY_SECTIONS.includes(r.section as Section)) throw new Error("That's not for sale.");
@@ -364,9 +471,48 @@ export const sqTakeDown = createServerFn({ method: "POST" })
   .validator(readId)
   .handler(async ({ context, data }) => {
     const sql = await openSql();
+    if (data.id.startsWith("ml-")) {
+      const { closeMarket } = await import("@/lib/bounty");
+      const done = await closeMarket(sql, context.userId, data.id);
+      return boardOf(sql, context.userId, null, done ? "Taken down. It's yours again." : undefined);
+    }
     const r = (await sql<Row>`update sq_posts set status = 'closed', done_at = now() where id = ${data.id} and user_id = ${context.userId} and status = 'open' returning *`)[0];
     if (r) await giveBack(sql, context.userId, r);
     return boardOf(sql, context.userId, null, r ? "Taken down." : undefined);
+  });
+
+/** Take a townsperson's offer on your listing, or turn it down. */
+export const sqOffer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: unknown) => {
+    const row = (d ?? {}) as { id?: unknown; take?: unknown };
+    const id = String(row.id ?? "");
+    if (!/^mo-[0-9a-f-]{36}-\d+$/.test(id)) throw new Error("Unknown offer");
+    return { id, take: row.take === true };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await openSql();
+    const { answerOffer } = await import("@/lib/squatch-market");
+    const r = await answerOffer(sql, context.userId, data.id, data.take);
+    return boardOf(sql, context.userId, null, r.sold ? `Sold for $${r.price} ($${r.price - Math.ceil(r.price * 0.05)} to you after the 5%).` : "Turned down.");
+  });
+
+/** For browser tests in development: age a market listing and let the town look at it. */
+export const devMarketStir = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: unknown) => {
+    const row = (d ?? {}) as { id?: unknown; hours?: unknown; sure?: unknown };
+    return { id: String(row.id ?? ""), hours: Number(row.hours ?? 3), sure: row.sure === "buy" || row.sure === "offer" ? (row.sure as "buy" | "offer") : undefined };
+  })
+  .handler(async ({ data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`update market_listings set created_at = now() - make_interval(hours => ${data.hours}) where id = ${data.id}`;
+    const { stirMarket } = await import("@/lib/squatch-market");
+    await stirMarket(sql, true, data.sure);
+    const l = (await sql<{ sold_at: unknown; buyer_npc: string | null }>`select sold_at, buyer_npc from market_listings where id = ${data.id}`)[0];
+    const offers = await sql<{ id: string; price: number }>`select id, price from market_offers where listing_id = ${data.id} and state = 'open'`;
+    return { sold: Boolean(l?.sold_at), buyer: l?.buyer_npc ?? null, offers: offers.map((o) => ({ id: o.id, price: Number(o.price) })) };
   });
 
 export const sqReport = createServerFn({ method: "POST" })

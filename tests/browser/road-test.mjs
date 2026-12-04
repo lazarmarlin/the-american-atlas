@@ -1,0 +1,11 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x));
+const ctx = await browser.newContext(); await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const page = await ctx.newPage(); await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(6000);
+const passed = (lat, lon) => page.evaluate(async ([lat, lon]) => { const { collectPassed } = await import("/src/lib/travel.ts"); const meta = await (await fetch("/atlas/meta.json?x=" + Date.now())).json(); return (await collectPassed({ lat, lon }, meta.states, new Set())).map((m) => m.category + ":" + m.name); }, [lat, lon]);
+let r = await passed(39.21744,-96.20243); check("on US 24 in Kansas -> US 24 counts", r.includes("route:US 24"), r);
+r = await passed(39.42817,-93.16667); check("on US 24 in Missouri -> US 24 counts", r.includes("route:US 24"), r);
+const near = await page.evaluate(async ([lat, lon]) => { const { placesNear } = await import("/src/lib/nearby.ts"); const meta = await (await fetch("/atlas/meta.json")).json(); return (await placesNear({ lat, lon }, meta.states, 80)).filter((m) => m.category === "route").map((m) => m.name + " " + m.miles); }, [39.21744, -96.20243]);
+check("Near tab lists US 24 at 0 miles when far from its label", near.some((x) => x.startsWith("US 24 0")), near);
+await browser.close();
