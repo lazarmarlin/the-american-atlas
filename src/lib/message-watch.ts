@@ -21,7 +21,33 @@ const Watch = registerPlugin<{
   setPushOn(options: { on: boolean }): Promise<void>;
   pushStatus(): Promise<{ on: boolean; lastPoke: number; firebase: boolean }>;
   setOpen(options: { thread: string }): Promise<void>;
+  setChatKeys(options: { keys: { kid: string; pkcs8: string }[] }): Promise<void>;
+  clearChatKeys(): Promise<void>;
+  chatKeys(): Promise<{ kids: string[] }>;
 }>("MessageWatch");
+
+/**
+ * Encrypted chats: this phone's keys for the notifications the app shows itself, so they can say
+ * what a message says (kept by Android, locked with a key that never leaves the phone).
+ * An older app without this just keeps saying "Encrypted message".
+ */
+export async function setChatKeys(keys: { kid: string; pkcs8: string }[]) {
+  if (!nativeApp) return;
+  await Watch.setChatKeys({ keys });
+}
+export async function clearChatKeys() {
+  if (!nativeApp) return;
+  await Watch.clearChatKeys();
+}
+/** The keys the notifications hold (null: the web, or an app without this). */
+export async function chatKeysHeld(): Promise<string[] | null> {
+  if (!nativeApp) return null;
+  try {
+    return (await Watch.chatKeys()).kids;
+  } catch {
+    return null;
+  }
+}
 
 export type PushState = {
   /** This build has Firebase in it. */

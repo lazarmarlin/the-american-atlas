@@ -24,6 +24,7 @@ const CORE = [
   "heading-test",
   "e2e-chat-test",
   "reach-test",
+  "e2e-more-test",
   "backup-test",
   "into-chat-test",
 ];

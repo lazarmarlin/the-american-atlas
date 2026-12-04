@@ -78,7 +78,7 @@ export async function prepareMedia(file: File, kind: "video" | "file", onProgres
 const uploads = new Map<string, XMLHttpRequest>();
 
 /** PUT to a signed R2 address, with progress. */
-function put(id: string, url: string, blob: Blob, type: string, onProgress: (done: number) => void) {
+export function put(id: string, url: string, blob: Blob, type: string, onProgress: (done: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     uploads.set(id, xhr);

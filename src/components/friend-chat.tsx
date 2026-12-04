@@ -1457,7 +1457,9 @@ export function ChatThread({
                       type="button"
                       aria-label={`${glyph} ${n}`}
                       onClick={() => void react(row, mark)}
-                      className={"h-7 rounded-full border px-2 text-xs " + (row.reactions?.mine.includes(mark) ? "border-ink bg-elevated" : "border-line")}
+                      // Solid, not see-through over the wallpaper: your own in your bubbles' color, others' in theirs.
+                      className={"h-7 rounded-full border px-2 text-xs " + (row.reactions?.mine.includes(mark) ? "border-ink bg-elevated" : "border-line bg-surface")}
+                      style={quotePaint(Boolean(row.reactions?.mine.includes(mark)), look)}
                     >
                       {glyph} {n}
                     </button>
@@ -2332,6 +2334,26 @@ export function ChatScreen({
   const streak = usePulseFor(chat.thread)?.streak ?? null;
   // Encrypted chats (between two people only).
   const sealed = useChatSeal(chat.meId, chat.thread);
+  // Encryption on (and this phone holds the key): what was said before it gets encrypted too, once.
+  const [earlier, setEarlier] = useState<{ done: number; total: number } | null>(null);
+  const sealOn = Boolean(sealed.seal?.on) && sealed.status === "ready";
+  useEffect(() => {
+    if (!sealOn || chat.thread.kind !== "friend") return;
+    let dead = false;
+    void import("@/lib/e2e-client")
+      .then((e) =>
+        e.sealEarlier(chat.meId, chat.thread.id, (done, total) => {
+          if (!dead) setEarlier(done < total ? { done, total } : null);
+        }),
+      )
+      .catch(() => undefined)
+      .finally(() => {
+        if (!dead) setEarlier(null);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [sealOn, chat.meId, chat.thread.kind, chat.thread.id]);
   const [sealOpen, setSealOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [signalOpen, setSignalOpen] = useState(false);
@@ -2404,7 +2426,7 @@ export function ChatScreen({
         }
       />
       {note ? <p className="shrink-0 border-b border-line px-3 py-2 text-sm text-muted">{note}</p> : null}
-      {chat.thread.kind === "friend" ? <EncryptionLine name={title} seal={sealed.seal} status={sealed.status} onOpen={() => setSealOpen(true)} /> : null}
+      {chat.thread.kind === "friend" ? <EncryptionLine name={title} seal={sealed.seal} status={sealed.status} earlier={earlier} onOpen={() => setSealOpen(true)} /> : null}
       <ChatThread {...chat} wallpaper={wallpaper} look={look} fill />
       {more ? (
         <Sheet label={title} onClose={() => setMore(false)}>
@@ -2608,7 +2630,18 @@ export function MessageBoard({
       if (!dead && saved?.length) setRows((cur) => cur ?? saved);
     });
     messageBoard()
-      .then((next) => {
+      .then(async (next) => {
+        // Encrypted chats: their newest message opened on this phone, for the preview.
+        if (next.some((item) => item.sealed)) {
+          const { openPreview } = await import("@/lib/e2e-client");
+          next = await Promise.all(
+            next.map(async (item) => {
+              if (!item.sealed) return item;
+              const text = await openPreview(meId, item.thread.id, item.sealed, item.kind ?? "text");
+              return text == null ? item : { ...item, preview: text, sealed: undefined };
+            }),
+          );
+        }
         if (dead) return;
         setRows(next);
         setNote(null);

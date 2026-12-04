@@ -58,7 +58,14 @@ export function emptyReactions(): ChatReaction {
   return { up: 0, heart: 0, cry: 0, pin: 0, wave: 0, been: 0, car: 0, more: {}, mine: [] };
 }
 
-export type ChatReply = { id: string; name: string; text: string };
+export type ChatReply = {
+  id: string;
+  name: string;
+  text: string;
+  /** The quoted message is encrypted: its locked body (and kind), for the phone to open. */
+  sealed?: string;
+  kind?: string;
+};
 
 export type { ChatTrail };
 
@@ -156,7 +163,7 @@ export type ChatMedia = { name: string; type: string; size: number; bytes: numbe
 
 /** Most a video or a file can be once shrunk or packed. */
 export const MEDIA_LIMIT = { video: 100 * 1024 * 1024, file: 50 * 1024 * 1024 } as const;
-const MEDIA_REF = { video: /^video\/[0-9a-f-]{36}\.(mp4|webm)$/, file: /^file\/[0-9a-f-]{36}\.[a-z0-9]{1,10}$/ } as const;
+export const MEDIA_REF = { video: /^video\/[0-9a-f-]{36}\.(mp4|webm)$/, file: /^file\/[0-9a-f-]{36}\.[a-z0-9]{1,10}$/ } as const;
 /** Files nobody should be handed in a chat. */
 const RISKY_EXT = new Set(["exe", "apk", "bat", "cmd", "com", "msi", "scr", "vbs", "ps1", "jar", "dll", "sh", "app", "dmg"]);
 
@@ -624,12 +631,21 @@ export const listThread = createServerFn({ method: "POST" })
       on conflict (user_id, thread) do update set read_at = now()
     `;
     const readThrough = await readThroughAt(sql, context.userId, thread);
-    // Previews kept on R2 (imported photos): a link each (the same one all day), unless the phone has it.
+    // Previews kept on R2: fetched here and sent as the picture itself, unless the phone has it.
+    // (Not a link: the phone would have to fetch it from R2 itself, which a locked one, to be
+    // opened, can't do without R2 allowing it, and a kept chat would hold links that go stale.)
     const thumbLinks = new Map<string, string>();
     const onR2 = rows.filter((row) => row.thumb?.startsWith("r2:") && !have.has(row.id));
     if (onR2.length) {
-      const { fileLink } = await import("@/lib/files.server");
-      for (const row of onR2) thumbLinks.set(row.id, await fileLink(row.thumb!).catch(() => ""));
+      const { serveFile } = await import("@/lib/files.server");
+      for (let i = 0; i < onR2.length; i += 12) {
+        await Promise.all(
+          onR2.slice(i, i + 12).map(async (row) => {
+            const got = await (serveFile(row.thumb!, false) as Promise<string>).catch(() => "");
+            thumbLinks.set(row.id, got);
+          }),
+        );
+      }
     }
     const ids = rows.map((row) => row.id);
     const reactionRows = ids.length
@@ -715,6 +731,7 @@ export const listThread = createServerFn({ method: "POST" })
             id: row.reply_to,
             name: source ? names.get(source.from_id) ?? "Friend" : "",
             text: source ? (source.enc ? "Encrypted message" : quoteOf(kindOf(source.kind), source.body)) : "Earlier message",
+            ...(source?.enc && isSealedBody(source.body) ? { sealed: source.body, kind: source.kind } : {}),
           }
         : null;
       return {
@@ -1264,7 +1281,7 @@ export type UnreadSummary = {
   groups: Record<string, number>;
   likes: number;
   /** The newest unread messages, for phone notifications. */
-  latest: { id: string; thread: Thread; from: string; preview: string; at: number }[];
+  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string }[];
 };
 
 const preview = (kind: string, body: string) =>
@@ -1400,6 +1417,8 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
       from: names.get(row.from_id) ?? "A friend",
       preview: preview(row.kind, row.body),
       at: toMs(row.created_at),
+      // Encrypted: the locked body, for the phone to open (the server can't).
+      ...(row.thread.kind === "friend" && isSealedBody(row.body) ? { sealed: row.body, kind: row.kind } : {}),
     })),
   };
 }
@@ -1415,6 +1434,8 @@ export type BoardItem = {
   mine?: boolean;
   kind?: string;
   members?: number;
+  /** The newest message is encrypted: its locked body, for the phone to open. */
+  sealed?: string;
 };
 
 function goodPhoto(photo: string | null | undefined) {
@@ -1487,6 +1508,7 @@ export const messageBoard = createServerFn({ method: "GET" })
           photos: goodPhoto(friend.photo) ? [goodPhoto(friend.photo)] : [],
           mine: last?.from_id === me,
           kind: last?.kind,
+          ...(last && isSealedBody(last.body) ? { sealed: last.body } : {}),
         };
       }),
       ...groups.map((group) => {

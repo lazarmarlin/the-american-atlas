@@ -145,6 +145,35 @@ public class MessageWatchPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Encrypted chats: this phone's keys, so notifications can say what a message says (ChatKeys). */
+    @PluginMethod
+    public void setChatKeys(PluginCall call) {
+        JSArray keys = call.getArray("keys");
+        if (keys == null) {
+            call.reject("No keys");
+            return;
+        }
+        try {
+            ChatKeys.store(getContext(), keys);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "Couldn't keep the keys" : e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void clearChatKeys(PluginCall call) {
+        ChatKeys.clear(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void chatKeys(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("kids", new JSArray(ChatKeys.kids(getContext())));
+        call.resolve(out);
+    }
+
     @PluginMethod
     public void checkNow(PluginCall call) {
         new Thread(() -> {

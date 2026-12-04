@@ -85,6 +85,42 @@ async function openPrivate(backup: KeyBackup, passphrase: string): Promise<Crypt
   return crypto.subtle.importKey("pkcs8", pkcs8, ECDH, false, ["deriveBits"]);
 }
 
+/** The key's raw (PKCS#8) bytes from its backup: only to hand to the Android app for notifications. */
+async function openPkcs8(backup: KeyBackup, passphrase: string): Promise<Uint8Array> {
+  const key = await passKey(passphrase, unb64(backup.salt), backup.iter);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(unb64(backup.iv)) }, key, buf(unb64(backup.ct))));
+}
+
+/**
+ * The Android app shows notifications itself (with the app closed, too), so it needs this phone's
+ * keys to say what an encrypted message says: kept by Android, locked with a key of its own that
+ * never leaves the phone (MessageWatch.setChatKeys). Nothing on the web.
+ */
+async function handToNotifications(keys: { kid: string; pkcs8: Uint8Array }[]) {
+  const { nativeApp } = await import("@/lib/native");
+  if (!nativeApp || !keys.length) return;
+  const { setChatKeys } = await import("@/lib/message-watch");
+  await setChatKeys(keys.map((k) => ({ kid: k.kid, pkcs8: b64(k.pkcs8) }))).catch(() => undefined);
+}
+
+/** Show what encrypted messages say in notifications on this phone (the Android app): the passphrase opens the keys. */
+export async function notifyWithKeys(passphrase: string) {
+  const { myE2eKey } = await import("@/lib/e2e");
+  const mine = await myE2eKey();
+  if (!mine) throw new Error("Encryption isn't set up yet.");
+  const keys: { kid: string; pkcs8: Uint8Array }[] = [];
+  try {
+    keys.push({ kid: mine.kid, pkcs8: await openPkcs8(mine.backup, passphrase) });
+  } catch {
+    throw new Error("That passphrase doesn't open it.");
+  }
+  for (const o of mine.older) {
+    const p = await openPkcs8(o.backup, passphrase).catch(() => null);
+    if (p) keys.push({ kid: o.kid, pkcs8: p });
+  }
+  await handToNotifications(keys);
+}
+
 /** Where you stand: no key yet, a key not opened on this device, or ready. */
 export async function e2eStatus(userId: string): Promise<"none" | "locked" | "ready"> {
   const { myE2eKey } = await import("@/lib/e2e");
@@ -114,6 +150,7 @@ export async function setUpE2e(userId: string, passphrase: string) {
   await keep(userId, { current: kid, keys: { ...h.keys, [kid]: usable } });
   useE2e.setState({ status: "ready", kid });
   seals.clear();
+  await handToNotifications([{ kid, pkcs8 }]);
   return kid;
 }
 
@@ -138,6 +175,7 @@ export async function unlockE2e(userId: string, passphrase: string) {
   await keep(userId, { current: mine.kid, keys });
   useE2e.setState({ status: "ready", kid: mine.kid });
   opened.clear();
+  void notifyWithKeys(passphrase).catch(() => undefined);
 }
 
 /** A new passphrase for the same key (the old one's needed to open it). */
@@ -159,6 +197,8 @@ export async function changePassphrase(oldPass: string, newPass: string) {
 /** Forget the key on this device (signing out). */
 export async function forgetE2e(userId: string) {
   await keep(userId, { current: null, keys: {} });
+  const { nativeApp } = await import("@/lib/native");
+  if (nativeApp) await (await import("@/lib/message-watch")).clearChatKeys().catch(() => undefined);
   useE2e.setState({ status: "unknown", kid: null });
 }
 
@@ -271,15 +311,22 @@ const readEnvelope = (body: string): Envelope | null => {
   }
 };
 
-/** The key a message was locked with, from this device's side. */
-async function keyFor(userId: string, friendId: string, row: { fromId: string; body: string; imported?: { byId: string } | null }) {
+/**
+ * The key a message was locked with, from this device's side: whichever of its two keys this
+ * device holds is mine, the other is theirs (so it doesn't matter who locked it: sent, imported,
+ * or an older message locked later when the chat was encrypted).
+ */
+async function keyFor(userId: string, friendId: string, row: { body: string }) {
   const env = readEnvelope(row.body);
   if (!env) return null;
-  // Imported from Signal: locked by whoever imported it, whoever it's from.
-  const sealer = row.imported?.byId ?? row.fromId;
-  const mine = sealer === userId ? env.s : env.r;
-  const theirs = sealer === userId ? env.r : env.s;
-  const my = await heldKey(userId, mine);
+  let mine = env.s;
+  let theirs = env.r;
+  let my = await heldKey(userId, env.s);
+  if (!my) {
+    my = await heldKey(userId, env.r);
+    mine = env.r;
+    theirs = env.s;
+  }
   if (!my) return null;
   let seal = await sealWith(friendId);
   if (!seal.theirKeys[theirs]) seal = await sealWith(friendId, true);
@@ -288,16 +335,37 @@ async function keyFor(userId: string, friendId: string, row: { fromId: string; b
   return { key: await pairKey(my, mine, theirs, pub), env };
 }
 
+/** What a locked body says, as a one-line preview (for the chat list, notifications and replies); null if this device can't open it. */
+export async function openPreview(userId: string, friendId: string, body: string, kind: string): Promise<string | null> {
+  try {
+    const k = await keyFor(userId, friendId, { body });
+    if (!k) return null;
+    const t = ((JSON.parse(td.decode(await openBytes(k.key, unb64(k.env.d)))) as { t?: string }).t ?? "").trim();
+    const label = kind === "photo" ? "Photo" : kind === "voice" ? "Voice note" : kind === "video" ? "Video" : kind === "file" ? "File" : "";
+    return label ? (t ? `${label}: ${t}` : label) : t;
+  } catch {
+    return null;
+  }
+}
+
 type Opened = { body: string; thumb: string; media: ChatMessage["media"]; audio?: string; locked: boolean };
 const opened = new Map<string, Opened>();
 export const LOCKED_TEXT = "Encrypted with a key this device doesn't have. Open encryption with your passphrase to read it.";
 
 /** Open what's locked in these messages (as far as this device can), for showing. */
 export async function openRows(userId: string, friendId: string, rows: ChatMessage[]): Promise<ChatMessage[]> {
-  if (!rows.some((r) => r.sealed)) return rows;
+  if (!rows.some((r) => r.sealed || r.reply?.sealed)) return rows;
   rememberSealed(rows);
-  return Promise.all(
+  const withQuotes = await Promise.all(
     rows.map(async (row) => {
+      // A reply to an encrypted message: what it quotes, opened too.
+      if (!row.reply?.sealed) return row;
+      const text = await openPreview(userId, friendId, row.reply.sealed, row.reply.kind ?? "text");
+      return text == null ? row : { ...row, reply: { ...row.reply, text: text.length > 140 ? `${text.slice(0, 139)}…` : text } };
+    }),
+  );
+  return Promise.all(
+    withQuotes.map(async (row) => {
       if (!row.sealed) return row;
       const sig = `${row.id}|${row.body.length}|${row.body.slice(-24)}|${row.thumb ? row.thumb.length : 0}`;
       let o = opened.get(sig);
@@ -346,4 +414,88 @@ export async function chatFile(userId: string, thread: Thread, id: string, got: 
   const type = row.kind === "photo" ? "image/jpeg" : row.kind === "voice" ? (payload.a ?? "audio/webm") : payload.m?.gz ? "application/gzip" : (payload.m?.type ?? "application/octet-stream");
   if (blob) return URL.createObjectURL(new Blob([buf(plain)], { type }));
   return `data:${type};base64,${b64(plain)}`;
+}
+
+// --- Earlier messages, encrypted once the chat is
+
+const sealingNow = new Set<string>();
+
+/**
+ * Encrypts what was said before encryption was on (e2e-past.ts): every plain text, photo, voice
+ * note, video and file in the chat, read here, locked with the chat's key and swapped in on the
+ * server (the plain files deleted). Either phone may do it; the other's lock opens just the same.
+ * `step` hears how far it's got. Returns how many were locked (0: nothing to do, or not now).
+ */
+export async function sealEarlier(userId: string, friendId: string, step?: (done: number, total: number) => void): Promise<number> {
+  if (sealingNow.has(friendId)) return 0;
+  sealingNow.add(friendId);
+  try {
+    const k = await sendingKey(userId, friendId).catch(() => null);
+    if (!k) return 0;
+    const thread: Thread = { kind: "friend", id: friendId };
+    const { loadThreadPhoto, startUpload } = await import("@/lib/messages");
+    const { plainToSeal } = await import("@/lib/e2e-past");
+    // Asked a hundred at a time (oldest first) until none are left.
+    let first = await plainToSeal({ data: { friendId } });
+    if (!first.rows.length) return 0;
+    const total = first.left;
+    const { getFile } = await import("@/lib/file-get");
+    const { put } = await import("@/lib/chat-media");
+    const { sealEarlier: swap } = await import("@/lib/e2e-past");
+    const lockUrl = async (url: string) => (url.startsWith("data:") ? OCTET + b64(await lockBytes(k.key, dataBytes(url))) : "");
+    let batch: Record<string, string>[] = [];
+    let size = 0;
+    let done = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      done += (await swap({ data: { friendId, rows: batch } })).done;
+      batch = [];
+      size = 0;
+    };
+    let n = 0;
+    const failed = new Set<string>();
+    for (let round = 0; round < 5000 && first.rows.length; round++) {
+     const fresh = first.rows.filter((m) => !failed.has(m.id));
+     if (!fresh.length) break;
+     for (const m of fresh) {
+      step?.(n++, total);
+      try {
+        const media = m.media;
+        const payload: Record<string, unknown> = { t: m.body };
+        let image = "";
+        let ref = "";
+        if (m.kind === "photo" || m.kind === "voice") {
+          const file = await getFile((link) => loadThreadPhoto({ data: { thread, id: m.id, link } }));
+          if (m.kind === "voice") payload.a = typeOf(file);
+          image = await lockUrl(file);
+        } else if (m.kind === "video" || m.kind === "file") {
+          if (media) payload.m = media;
+          const link = (await loadThreadPhoto({ data: { thread, id: m.id, link: true } })).image;
+          const bytes = new Uint8Array(await (await fetch(link)).arrayBuffer());
+          const locked = new Blob([buf(await lockBytes(k.key, bytes))], { type: "application/octet-stream" });
+          const up = await startUpload({ data: { thread, kind: m.kind, type: "application/octet-stream", size: locked.size, name: "locked.bin", gz: media?.gz === true } });
+          await put(m.id, up.url, locked, "application/octet-stream", () => undefined);
+          ref = up.key;
+        }
+        const d = b64(await lockBytes(k.key, te.encode(JSON.stringify(payload))));
+        const row = { id: m.id, body: `{"e":1,"s":"${k.s}","r":"${k.r}","d":"${d}"}`, thumb: m.thumb ? await lockUrl(m.thumb) : "", image, ref };
+        const bytes = row.body.length + row.thumb.length + row.image.length;
+        if (batch.length >= 40 || (batch.length && size + bytes > 3_000_000)) await flush();
+        batch.push(row);
+        size += bytes;
+      } catch {
+        // That one stays as it was (a file gone, no signal): tried again next time the chat opens.
+        failed.add(m.id);
+      }
+     }
+     await flush();
+     first = await plainToSeal({ data: { friendId } });
+    }
+    await flush();
+    step?.(total, total);
+    opened.clear();
+    return done;
+  } finally {
+    sealingNow.delete(friendId);
+  }
 }
