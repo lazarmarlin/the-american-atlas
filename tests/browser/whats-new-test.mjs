@@ -1,0 +1,33 @@
+// The field manual's What's new: tapping one opens its chapter and it's gone after; Mark all read clears the rest.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const P = await ctx.newPage(); const errs = []; P.on("pageerror", (e) => errs.push(e.message));
+await P.goto(BASE + "/"); await P.waitForTimeout(3000);
+await P.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Reader" }) }), `wn-${Date.now()}@test.dev`);
+await P.goto(BASE + "/"); await P.waitForTimeout(3500);
+await P.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
+const g = P.getByRole("dialog", { name: /Delivery System/ }); if (await g.count()) await g.getByRole("button").last().click();
+const openManual = async () => { await P.getByRole("button", { name: "Read" }).first().click(); await P.waitForTimeout(800); };
+await openManual();
+const box = P.getByRole("region", { name: "What's new" });
+const n0 = await box.getByRole("listitem").count();
+const first = (await box.getByRole("listitem").first().innerText()).trim();
+check("What's new lists what you haven't read", n0 > 3, n0);
+await box.getByRole("button", { name: first }).click(); await P.waitForTimeout(600);
+check("tapping one opens its chapter", (await P.getByRole("article").count()) === 1);
+await P.getByRole("button", { name: "Back to the contents" }).click(); await P.waitForTimeout(500);
+check("and it's gone from the list", (await box.getByRole("listitem").count()) === n0 - 1 && !(await box.getByText(first, { exact: true }).count()));
+// Stays read after closing and opening again.
+await P.reload(); await P.waitForTimeout(3500);
+await P.getByRole("button", { name: "Cryptid Hunt" }).click().catch(() => {}); await P.waitForTimeout(2500);
+if (await g.count()) await g.getByRole("button").last().click();
+const read = await P.evaluate(() => JSON.parse(localStorage.getItem("atlas.whats-new-read") ?? "[]"));
+check("remembered", read.includes(first), read);
+await P.evaluate(async () => (await import("/src/components/hunt-manual.tsx")).unreadWhatsNew().length).then((n) => check("one fewer unread", n === n0 - 1, n));
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

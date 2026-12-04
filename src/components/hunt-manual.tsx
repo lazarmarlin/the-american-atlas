@@ -653,6 +653,11 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Everything I own: one screen (Basecamp › Bag) with your money, gear, kit, food, pets, furniture, photos and the rest, with what it's worth.", chapter: "money" },
+  { text: "Kit wears with every catch, and a new model comes out each season. Trade up, and sell the old one on Squatchslist.", chapter: "shops" },
+  { text: "The market moved to Squatchslist: photos, film, pet goods, used kit and pets, open to everyone. Townsfolk make offers, and sometimes just buy.", chapter: "money" },
+  { text: "Luck runs out: each clear photo makes the next one less likely for the rest of the day.", chapter: "levels" },
+  { text: "Tapping a notification takes you to it: a Critter reply opens its thread, a story chapter opens Town.", chapter: "sky" },
   { text: "Squatchslist shops: furniture you can't get anywhere else, pets with quirks, and secret bait recipes. Some of the recipes even work.", chapter: "town" },
   { text: "Squatchslist is up in Town: buy, sell, give away and ask for gear and ingredients, with pickup at the post office. The townsfolk post daily. SQ_admin is definitely not Bigfoot.", chapter: "town" },
   { text: "Tap tracks on the map to follow those ones: the dashed line goes to them (tap again for the nearest). The line and the hunt card now agree: both say how far to the edge of the tracks.", chapter: "start" },
@@ -673,8 +678,34 @@ const WHATS_NEW: { text: string; chapter: string }[] = [
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim();
 
+const READ_KEY = "atlas.whats-new-read";
+function readItems(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(READ_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/** What's new you haven't read yet (this device), for the manual and anything that wants a count. */
+export const unreadWhatsNew = () => {
+  const read = new Set(readItems());
+  return WHATS_NEW.filter((w) => !read.has(w.text));
+};
+
 export function HuntManual({ onClose }: { onClose: () => void }) {
   const [at, setAt] = useState<string | null>(null);
+  const [unread, setUnread] = useState(unreadWhatsNew);
+  const markRead = (texts: string[]) => {
+    try {
+      // Only what's still listed is kept, so the list doesn't grow forever.
+      const keep = new Set(WHATS_NEW.map((w) => w.text));
+      localStorage.setItem(READ_KEY, JSON.stringify([...new Set([...readItems(), ...texts])].filter((t) => keep.has(t))));
+    } catch {
+      // Storage blocked: it goes for now.
+    }
+    setUnread((cur) => cur.filter((w) => !texts.includes(w.text)));
+  };
   const [q, setQ] = useState("");
   const [texts, setTexts] = useState<Record<string, string>>({});
   const hidden = useRef<HTMLDivElement>(null);
@@ -765,18 +796,34 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
               </div>
             ) : (
               <>
-                <section aria-label="What's new" className="mt-4 rounded-xl border p-3" style={{ ...border, background: "#fffaf0" }}>
-                  <p className="text-[11px] font-semibold tracking-widest uppercase opacity-60">What's new</p>
-                  <ul className="mt-1 grid gap-1.5">
-                    {WHATS_NEW.map((w) => (
-                      <li key={w.text}>
-                        <button type="button" onClick={() => setAt(w.chapter)} className="text-left font-serif text-[15px] leading-snug underline decoration-1 underline-offset-2" style={{ textDecorationColor: `${INK}55` }}>
-                          {w.text}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+                {unread.length ? (
+                  <section aria-label="What's new" className="mt-4 rounded-xl border p-3" style={{ ...border, background: "#fffaf0" }}>
+                    <div className="flex items-center gap-2">
+                      <p className="flex-1 text-[11px] font-semibold tracking-widest uppercase opacity-60">What's new</p>
+                      <button type="button" onClick={() => markRead(unread.map((w) => w.text))} className="text-xs underline underline-offset-2 opacity-70">
+                        Mark all read
+                      </button>
+                    </div>
+                    <ul className="mt-1 grid gap-1.5">
+                      {unread.map((w) => (
+                        <li key={w.text}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // Read it: it opens its chapter, and won't show here again.
+                              markRead([w.text]);
+                              setAt(w.chapter);
+                            }}
+                            className="text-left font-serif text-[15px] leading-snug underline decoration-1 underline-offset-2"
+                            style={{ textDecorationColor: `${INK}55` }}
+                          >
+                            {w.text}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
                 <nav aria-label="Contents" className="mt-4 grid gap-2">
                   {SECTIONS.map((s, i) => chapterRow(s, SUMMARIES[s.id] ?? "", i))}
                 </nav>
