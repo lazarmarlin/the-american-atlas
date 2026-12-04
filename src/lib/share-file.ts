@@ -32,6 +32,24 @@ export async function sharePhoto(filename: string, dataUrl: string, title: strin
   return "saved";
 }
 
+/** Hand any file to the phone's share sheet (save it to Files or Drive, send it), or download it (website). */
+export async function shareBlob(filename: string, blob: Blob, title: string): Promise<"shared" | "saved"> {
+  const name = safeName(filename);
+  if (nativeApp) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
+    const file = await Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: Directory.Cache });
+    await Share.share({ title, files: [file.uri], dialogTitle: title });
+    return "shared";
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return "saved";
+}
+
 function blobToBase64(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

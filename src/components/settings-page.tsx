@@ -34,6 +34,7 @@ import { DEFAULT_REACTIONS, MAX_REACTIONS, isEmoji, markOf } from "@/lib/reactio
 import { cachedFriends, cachedGroups } from "@/lib/chat-cache";
 import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
+import { ChatBackups } from "@/components/chat-backup";
 
 export function SettingsPage({
   onPickHome,
@@ -184,7 +185,7 @@ export function SettingsPage({
               ["alerts", "Alerts", "Every notification the app can send, atlas and hunt, each with a switch"],
               ["map", "Map & look", "Light or dark, markers, borders, and overlays"],
               ["photos", "Photos", "The camera, camera roll and the map"],
-              ["chats", "Chats", "Names, bubbles, wallpapers, and quiet"],
+              ["chats", "Chats", "Names, bubbles, wallpapers, quiet, and backups"],
               ["atlas", "Atlas", nativeApp ? "Your home, offline maps, and the tour" : "Your home, offline maps, offline atlas, and the tour"],
             ] as const
           ).map(([id, label, detail]) => (
@@ -205,6 +206,7 @@ export function SettingsPage({
         <>
           <ReactionRow />
           <ChatLooks meId={meId} />
+          <ChatBackups meId={meId} meName={profile.name} />
         </>
       ) : null}
 
