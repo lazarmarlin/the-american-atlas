@@ -14,7 +14,9 @@ import { ROLL } from "@/lib/photo-market";
 import type { Species } from "@/lib/station";
 import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, textProblem, type Section } from "@/lib/squatch";
 import type { SqBoard, SqPost } from "@/lib/squatch-desk";
-import { sellerGlyph } from "@/lib/squatch-shops";
+import { sellerGlyph, sqPetById } from "@/lib/squatch-shops";
+import { hasGlyph, useLiveGlyphs } from "@/lib/live-glyphs";
+import { petGlyph } from "@/lib/station";
 
 const PAGE = "#f6f1e3";
 const LINK = "#0000cc";
@@ -37,6 +39,20 @@ function markVisited(id: string) {
   } catch {
     // Storage blocked: blue it stays.
   }
+}
+/** A listed thing's drawing (the shops' furniture, this week's Grok pictures, pets, gear), if it has one. */
+function itemGlyph(item: string | null): string | null {
+  if (!item) return null;
+  const [kind, id = ""] = item.split(":");
+  let name: string | null = null;
+  if (kind === "decor") name = `decor-${id}`;
+  else if (kind === "pet") {
+    const p = sqPetById.get(id);
+    name = p ? petGlyph(p.species, p.breed) : null;
+  } else if (kind === "gear" || kind === "ing") name = id;
+  else if (kind === "recipe") name = "jar";
+  else if (kind === "bait") name = "bait";
+  return name && hasGlyph(name) ? name : null;
 }
 const INK = "#222";
 const RULE = "#cfc6ae";
@@ -216,6 +232,8 @@ function Home({ onSection, onNew, onMine }: { onSection: (s: Section) => void; o
 
 function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus, hint }: { title: string; posts: SqPost[]; loading: boolean; onOpen: (p: SqPost) => void; onNew?: () => void; onBack: () => void; showStatus?: boolean; hint?: string }) {
   const [visited] = useState(readVisited);
+  // Pictures put up since this build (this week's) arrive a moment after: draw again when they do.
+  useLiveGlyphs((st) => st.live);
   return (
     <div>
       <div className="flex items-center gap-3 text-sm">
@@ -235,7 +253,13 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus, hi
         {posts.map((p) => (
           <li key={p.id} className="py-1.5" style={{ borderColor: RULE }}>
             <button type="button" onClick={() => onOpen(p)} className="block w-full text-left" aria-label={p.title}>
-              {p.market?.thumb ? <img src={p.market.thumb} alt="" className="float-right ml-2 size-10 rounded-sm border object-cover" style={{ borderColor: RULE }} /> : null}
+              {p.market?.thumb ? (
+                <img src={p.market.thumb} alt="" className="float-right ml-2 size-10 rounded-sm border object-cover" style={{ borderColor: RULE }} />
+              ) : itemGlyph(p.item) ? (
+                <span className="float-right ml-2 grid size-10 place-items-center rounded-sm border bg-white" style={{ borderColor: RULE }}>
+                  <Glyph name={itemGlyph(p.item)} size={36} paper />
+                </span>
+              ) : null}
               <span className="mr-2 text-xs tabular-nums">{stamp(p.at)}</span>
               <span className="underline underline-offset-2" style={{ color: visited[p.id] ? VISITED : LINK }} data-visited={visited[p.id] ? "" : undefined}>
                 {p.title}
@@ -256,6 +280,7 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus, hi
 function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, onOffer }: { post: SqPost; busy: boolean; have: number; onBack: () => void; onBuy: () => void; onFill: () => void; onDown: () => void; onReport: () => void; onOffer: (id: string, take: boolean) => void }) {
   const btn = "h-10 rounded border px-3 text-sm font-bold disabled:opacity-50";
   const sale = BUY_SECTIONS.includes(post.section);
+  useLiveGlyphs((st) => st.live);
   return (
     <article aria-label={`Post: ${post.title}`}>
       <button type="button" onClick={onBack} className="text-sm underline underline-offset-2" style={{ color: LINK }}>
@@ -275,9 +300,14 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, o
           posted {stamp(post.at)} by {post.mine ? "you" : post.name} · {sectionById.get(post.section)!.name}
         </span>
       </p>
+      {itemGlyph(post.item) ? (
+        <span className="mt-2 grid size-36 place-items-center rounded-sm border bg-white" style={{ borderColor: RULE }} aria-label={`A picture of the ${itemName(post.item!)}`}>
+          <Glyph name={itemGlyph(post.item)} size={128} paper />
+        </span>
+      ) : null}
       {post.item ? (
         <p className="mt-2 inline-flex items-center gap-1.5 rounded border bg-white px-2 py-1 text-sm" style={{ borderColor: RULE }}>
-          <span aria-hidden>{itemEmoji(post.item)}</span>
+          {itemGlyph(post.item) ? <Glyph name={itemGlyph(post.item)} size={20} paper /> : <span aria-hidden>{itemEmoji(post.item)}</span>}
           {post.qty > 1 ? `${post.qty} × ` : ""}
           {itemName(post.item)}
         </p>
