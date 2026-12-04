@@ -1557,7 +1557,7 @@ export function ChatThread({
         </div>
       ) : null}
       {editing ? (
-        <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+        <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line bg-elevated px-3 py-2" style={quotePaint(true, look)} data-testid="edit-box">
           <Pencil className="size-4 shrink-0 text-muted" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="text-xs text-faint">Editing your message</p>
@@ -1569,9 +1569,9 @@ export function ChatThread({
         </div>
       ) : null}
       {replyTo ? (
-        <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+        <div className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-line bg-elevated px-3 py-2" style={quotePaint(replyTo.fromId === meId, look)} data-testid="reply-box">
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-faint">Reply to {replyTo.fromId === meId ? "yourself" : replyTo.fromName}</p>
+            <p className="text-xs opacity-70">Reply to {replyTo.fromId === meId ? "yourself" : replyTo.fromName}</p>
             <p className="truncate text-sm">{blurb(replyTo)}</p>
           </div>
           <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="grid h-11 w-11 place-items-center text-muted">
@@ -2279,10 +2279,25 @@ function useVisibleArea() {
 function bubblePaint(mine: boolean, look: ChatLook): CSSProperties | undefined {
   const color = mine ? look.mine : look.their;
   const fade = mine ? look.mineFade : look.theirFade;
-  if (!color && fade >= 100) return undefined;
+  const text = mine ? look.mineText : look.theirText;
+  const ink = text ? { color: text } : {};
+  if (!color && fade >= 100) return text ? ink : undefined;
   const base = color || (mine ? "#262a22" : "#1c1f18");
   const painted = withAlpha(base, fade);
-  return { backgroundColor: painted, borderColor: painted };
+  return { backgroundColor: painted, borderColor: painted, ...ink };
+}
+
+/**
+ * The reply (or edit) box above the message box: the color of the message it's about, so it
+ * isn't see-through over the wallpaper. Your bubbles' color for yours, theirs for theirs; solid.
+ */
+function quotePaint(mine: boolean, look: ChatLook): CSSProperties {
+  const color = mine ? look.mine : look.their;
+  const text = mine ? look.mineText : look.theirText;
+  return {
+    ...(color ? { backgroundColor: color, borderColor: color } : {}),
+    ...(text ? { color: text } : {}),
+  };
 }
 
 type ChatAction = { label: string; onClick: () => void; danger?: boolean };
