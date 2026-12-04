@@ -11,10 +11,13 @@
  * In the normal web build both are unset and nothing here changes behavior.
  */
 
-export const nativeApp = import.meta.env.VITE_NATIVE_APP === "true";
+// The whole env object (Vite puts it in); empty in plain Node, where the format tests run.
+const env: Record<string, string | undefined> = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+
+export const nativeApp = env.VITE_NATIVE_APP === "true";
 
 /** Origin of the deployed web app the native build talks to (no trailing slash). */
-export const apiOrigin = (import.meta.env.VITE_API_ORIGIN ?? "").replace(/\/+$/, "");
+export const apiOrigin = (env.VITE_API_ORIGIN ?? "").replace(/\/+$/, "");
 
 /** Custom URL scheme the native sign-in flow returns to (matches capacitor.config.ts appId). */
 export const NATIVE_SCHEME = "com.lazarmarlin.americanatlas";

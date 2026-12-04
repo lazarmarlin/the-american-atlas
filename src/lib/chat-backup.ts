@@ -17,6 +17,7 @@ import { keepAwake } from "@/lib/keep-awake";
 import { PAGE_SIZE, listThread, loadThreadPhoto, type ChatMessage, type Thread } from "@/lib/messages";
 import { hex, mediaFileOf, newRecoveryKey, openMediaFile, readRecoveryKey, sha256, type BackupContents, type BackupRecipient } from "@/lib/signal-backup";
 import type { ByteSource } from "@/lib/signal-stream";
+import type { PickedFolder } from "@/lib/folder-pick";
 
 const store = kvStore("atlas-history");
 
@@ -253,15 +254,17 @@ type Source = Map<string, Entry>;
 
 export type ImportKind = "legacy" | "folder" | "unknown";
 
-/** What the picked files look like, so the right secret can be asked for. */
-export function kindOf(files: File[]): ImportKind {
+/** What the picked files look like, so the right secret can be asked for. A picked folder (the app): a newer backup. */
+export function kindOf(files: File[] | PickedFolder): ImportKind {
+  if (!Array.isArray(files)) return [...files.entries.keys()].some((p) => /(^|\/)main$/.test(p)) ? "folder" : "unknown";
   if (files.length === 1 && /\.backup$/i.test(files[0].name)) return "legacy";
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) return "folder";
   if (files.some((f) => /(^|\/)main$/.test(f.webkitRelativePath || f.name))) return "folder";
   return "unknown";
 }
 
-async function sourceOf(files: File[]): Promise<Source> {
+async function sourceOf(files: File[] | PickedFolder): Promise<Source> {
+  if (!Array.isArray(files)) return files.entries;
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
     const { readZip } = await import("@/lib/zip-read");
     return readZip(files[0]);
@@ -281,6 +284,8 @@ export type PreparedImport = {
   photos: number;
   /** About how much room the photos take. */
   photoBytes: number;
+  /** Something to tell (the photos aren't in what was picked). */
+  note?: string;
   keep: (withPhotos: boolean, step: (s: BackupStep) => void) => Promise<HistoryImport>;
 };
 
@@ -302,13 +307,13 @@ export async function roomLeft(): Promise<number | null> {
  * Reads a backup: its texts and who's who, and how many photos are in it (not opened yet).
  * Newer backups are read a piece at a time, so a hundred thousand messages fit.
  */
-export async function prepareImport(files: File[], secret: string, step: (s: BackupStep) => void): Promise<PreparedImport> {
+export async function prepareImport(files: File[] | PickedFolder, secret: string, step: (s: BackupStep) => void): Promise<PreparedImport> {
   const kind = kindOf(files);
   if (kind === "unknown") throw new Error("Pick a Signal backup: the SignalBackups folder, a .zip of it, or a .backup file.");
-  const name = files.length === 1 ? files[0].name : files[0].webkitRelativePath.split("/")[0] || "SignalBackups";
+  const name = !Array.isArray(files) ? files.name : files.length === 1 ? files[0].name : files[0].webkitRelativePath.split("/")[0] || "SignalBackups";
   const release = keepAwake();
   try {
-    if (kind === "legacy") {
+    if (kind === "legacy" && Array.isArray(files)) {
       const { readLegacyBackup } = await import("@/lib/signal-legacy");
       step({ label: "Opening the backup (this takes a moment)", done: 0, total: files[0].size });
       let last = 0;
@@ -357,6 +362,8 @@ export async function prepareImport(files: File[], secret: string, step: (s: Bac
     const root = snapshot.replace(/signal-backup-[^/]+\/$/, "");
     const meta = src.get(`${snapshot}metadata`);
     if (!meta) throw new Error("That backup is missing its metadata file.");
+    // Only a snapshot folder picked (not SignalBackups around it): its photos are in the "files" folder beside it.
+    const photosHere = [...src.keys()].some((p) => p.startsWith(`${root}files/`));
     const { readBackupStream } = await import("@/lib/signal-stream");
     const main = await src.get(mainPath)!.source();
     const contents = await readBackupStream(key, await meta.open(), main, (done, total) => step({ label: "Reading the backup", done, total }));
@@ -369,6 +376,7 @@ export async function prepareImport(files: File[], secret: string, step: (s: Bac
       chats: new Set(contents.items.map((it) => it.chatId)).size,
       photos,
       photoBytes,
+      ...(photos && !photosHere ? { note: "The photos are in the \"files\" folder beside this one: pick the SignalBackups folder to bring them in too." } : {}),
       keep: async (withPhotos, keepStep) => {
         const release2 = keepAwake();
         try {
@@ -484,7 +492,7 @@ async function keepHistory(
 }
 
 /** Reads and keeps a backup in one go, photos and all (prepareImport, then keep). */
-export async function importBackup(files: File[], secret: string, step: (s: BackupStep) => void, withPhotos = true): Promise<HistoryImport> {
+export async function importBackup(files: File[] | PickedFolder, secret: string, step: (s: BackupStep) => void, withPhotos = true): Promise<HistoryImport> {
   const prepared = await prepareImport(files, secret, step);
   return prepared.keep(withPhotos, step);
 }

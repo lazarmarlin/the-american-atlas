@@ -10,6 +10,7 @@ import { useBackClose } from "@/lib/sheet-back";
 import { nativeApp } from "@/lib/native";
 import type { Thread } from "@/lib/messages";
 import type { BackupStep, ExportChat, ExportResult, HistoryImport, HistoryItem, IntoProgress, PreparedImport } from "@/lib/chat-backup";
+import type { PickedFolder } from "@/lib/folder-pick";
 
 const field = "h-11 w-full rounded-lg border border-line bg-bg px-3 text-base text-ink outline-none placeholder:text-faint";
 const primary = "mt-2 h-11 w-full rounded-lg border border-ink bg-elevated text-sm font-semibold disabled:opacity-50";
@@ -157,7 +158,7 @@ function ImportSheet({ onDone, onClose }: { onDone: (imp: HistoryImport) => void
 }
 
 function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => void; onBusy?: (busy: boolean) => void }) {
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[] | PickedFolder>([]);
   const [kind, setKind] = useState<"legacy" | "folder" | "unknown" | null>(null);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -170,6 +171,19 @@ function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => v
     folderInput.current?.setAttribute("webkitdirectory", "");
   }, []);
 
+  // In the Android app: Android's own folder picker (Signal saves a SignalBackups folder, not a file).
+  const pickNativeFolder = async () => {
+    setError(null);
+    try {
+      const { pickFolder } = await import("@/lib/folder-pick");
+      const folder = await pickFolder();
+      setFiles(folder);
+      setKind((await lib()).kindOf(folder));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (!/No folder picked/.test(msg)) setError(msg || "Couldn't open that folder.");
+    }
+  };
   const picked = async (list: FileList | null) => {
     const all = [...(list ?? [])];
     setFiles(all);
@@ -198,7 +212,7 @@ function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => v
     work(async () => {
       const l = await lib();
       const p = await l.prepareImport(files, secret, setStep);
-      if (p.photos && (p.photos >= l.ASK_PHOTOS || p.photoBytes >= l.ASK_PHOTO_BYTES)) {
+      if (p.note || (p.photos && (p.photos >= l.ASK_PHOTOS || p.photoBytes >= l.ASK_PHOTO_BYTES))) {
         setRoom(await l.roomLeft());
         setPrepared(p);
         return;
@@ -221,9 +235,12 @@ function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => v
           And {prepared.photos.toLocaleString()} photos, about {sizeText(prepared.photoBytes)}. They're kept on this phone{room != null ? ` (${sizeText(room)} free for the app)` : ""}.
         </p>
         {short ? <p className="text-xs text-red-600">That's more room than this phone has for the app: bring in the texts only.</p> : null}
-        <button type="button" disabled={busy || short} onClick={() => void keep(true)} className={primary}>
-          Texts and photos
-        </button>
+        {prepared.note ? <p className="text-xs text-red-600">{prepared.note}</p> : null}
+        {prepared.note ? null : (
+          <button type="button" disabled={busy || short} onClick={() => void keep(true)} className={primary}>
+            Texts and photos
+          </button>
+        )}
         <button type="button" disabled={busy} onClick={() => void keep(false)} className="h-11 w-full rounded-lg border border-line text-sm font-semibold disabled:opacity-50">
           Texts only
         </button>
@@ -241,13 +258,25 @@ function ImportSheetBody({ onDone, onBusy }: { onDone: (imp: HistoryImport) => v
           <Upload className="size-4" /> Choose a .zip or .backup file
           <input data-testid="backup-file" type="file" accept=".zip,.backup,application/zip,application/octet-stream" className="sr-only" onChange={(e) => void picked(e.target.files)} />
         </label>
+        {nativeApp ? (
+          <button type="button" onClick={() => void pickNativeFolder()} className="flex h-11 items-center justify-center gap-2 rounded-lg border border-line text-sm" data-testid="pick-folder">
+            Choose the SignalBackups folder
+          </button>
+        ) : null}
         {canPickFolder ? (
           <label className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line text-sm">
             Choose the SignalBackups folder
             <input ref={folderInput} type="file" multiple className="sr-only" onChange={(e) => void picked(e.target.files)} />
           </label>
         ) : null}
-        {files.length ? <p className="truncate text-xs text-faint">{files.length === 1 ? files[0].name : `${files.length} files from ${files[0].webkitRelativePath.split("/")[0] || "a folder"}`}</p> : null}
+        {!Array.isArray(files) ? (
+          <p className="truncate text-xs text-faint">
+            The {files.name} folder ({files.entries.size.toLocaleString()} files)
+          </p>
+        ) : files.length ? (
+          <p className="truncate text-xs text-faint">{files.length === 1 ? files[0].name : `${files.length} files from ${files[0].webkitRelativePath.split("/")[0] || "a folder"}`}</p>
+        ) : null}
+        {nativeApp ? <p className="text-xs text-faint">Signal keeps it in Documents › SignalBackups (or wherever you chose). Pick that folder, not one of the signal-backup folders in it, so the photos come too.</p> : null}
         {kind === "unknown" ? <p className="text-xs text-red-600">That doesn't look like a Signal backup.</p> : null}
         {kind === "legacy" || kind === "folder" ? (
           <>

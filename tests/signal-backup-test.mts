@@ -118,6 +118,27 @@ const unhex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseI
   check("streamed: a wrong key refused", /doesn't open/.test(refused), refused);
 }
 
+// A picked folder (the Android app's folder picker): the SignalBackups folder, or just a snapshot in it.
+{
+  const { bigBackup } = await import("./signal-big-fixture.mts");
+  const { readZip } = await import("../src/lib/zip-read");
+  const { prepareImport, kindOf } = await import("../src/lib/chat-backup");
+  const { key, zip } = await bigBackup(300, 50);
+  const entries = await readZip(zip);
+  const folder = { name: "SignalBackups", entries: new Map([...entries].map(([p, e]) => [p.replace(/^SignalBackups\//, ""), e])) };
+  check("a picked SignalBackups folder is a newer backup", kindOf(folder) === "folder");
+  const prep = await prepareImport(folder, key, () => {});
+  check("…its messages and photos, nothing to warn about", prep.messages === 300 && prep.photos === 6 && !prep.note, prep);
+  const kept = await prep.keep(true, () => {});
+  check("…kept with its photos", kept.photos === 6 && kept.chats[0]?.count === 300, kept);
+  const snapOnly = { name: "signal-backup-x", entries: new Map([...folder.entries].filter(([p]) => !p.startsWith("files/")).map(([p, e]) => [p.replace(/^signal-backup-[^/]+\//, ""), e])) };
+  // A snapshot folder alone has main, metadata and files at its top.
+  check("just a snapshot folder picked: its texts, and a note to pick SignalBackups for the photos", kindOf(snapOnly) === "folder");
+  const snapFixed = { name: "x", entries: new Map([...snapOnly.entries].map(([p, e]) => [`signal-backup-2026-01-01-00-00-00/${p}`, e])) };
+  const prep2 = await prepareImport(snapFixed, key, () => {});
+  check("…the note says where the photos are", prep2.messages === 300 && /SignalBackups folder/.test(prep2.note ?? ""), prep2);
+}
+
 // The older backup, counted without opening photos.
 {
   const counted = await readLegacyBackup(new Blob([await legacyBackup()]), "123451234512345123451234512345", null);

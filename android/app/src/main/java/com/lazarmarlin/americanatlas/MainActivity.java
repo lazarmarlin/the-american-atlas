@@ -26,6 +26,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GalleryPlugin.class);
         registerPlugin(MicPlugin.class);
         registerPlugin(RealArPlugin.class);
+        registerPlugin(FolderPlugin.class);
         super.onCreate(savedInstanceState);
         // The web view asks again for the microphone even after this app was
         // allowed to use it, and that second ask always fails. If the app
