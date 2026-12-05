@@ -421,7 +421,7 @@ export function applyMove(state: GameState, move: GameMove, me: string, people: 
       return twentyMove(state, move, me, people);
     case "wyrroad":
     case "wyr":
-      return wyrMove(state, move, me);
+      return wyrMove(state, move, me, people);
     case "roadtrivia":
       return triviaMove(state, move, me, people);
     case "draw":
@@ -697,13 +697,20 @@ function twentyMove(game: TwentyGame, move: GameMove, me: string, people: string
   throw new GameError("That's not a move in this game.");
 }
 
-function wyrMove(game: WyrGame, move: GameMove, me: string): WyrGame {
+/** Everyone's picked (in a group: you and at least one other): on to the next question. */
+export const wyrReady = (game: WyrGame, me: string, people: string[]) => {
+  const n = Object.keys(game.picks).length;
+  return me in game.picks && (n >= people.length || (people.length > 2 && n >= 2));
+};
+
+function wyrMove(game: WyrGame, move: GameMove, me: string, people: string[]): WyrGame {
   if (move.t === "pick") {
     if (move.side !== 0 && move.side !== 1) throw new GameError("Pick one.");
     return { ...game, picks: { ...game.picks, [me]: move.side } };
   }
   if (move.t === "next") {
     if (!(me in game.picks)) throw new GameError("Pick one first!");
+    if (!wyrReady(game, me, people)) throw new GameError("Wait for the others to pick.");
     const past = Object.keys(game.picks).length ? [...game.past, { q: game.n, picks: game.picks }].slice(-30) : game.past;
     return { ...game, n: game.n + 1, picks: {}, past };
   }
@@ -947,6 +954,9 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
       const b = before as WyrGame;
       if (Object.keys(b.picks).length === 0 && Object.keys(after.picks).length === 1 && after.n === b.n) {
         others.filter((o) => !(o in after.picks)).forEach((o) => tell(o, `${moverName} answered a would-you-rather. Your turn!`, `q:${after.n}`));
+      } else if (after.n === b.n && Object.keys(after.picks).length >= people.length && Object.keys(b.picks).length < people.length) {
+        // The last one in: the ones waiting can go on.
+        others.forEach((o) => tell(o, `${moverName} picked too. On to the next would-you-rather!`, `all:${after.n}`));
       }
       break;
     }

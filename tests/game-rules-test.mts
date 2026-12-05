@@ -123,6 +123,13 @@ let w = newGame("wyrroad", A, 12345);
 const first = wyrQuestion(w as Extract<GameState, { k: "wyrroad" }>);
 check(Array.isArray(first) && first.length === 2, "wyr: a question with two sides");
 check(refused(() => play(w, A, { t: "next" })), "wyr: pick before moving on");
+{
+  // Two of you: no skipping past the other one before they've picked.
+  const duo = applyMove(newGame("wyr", A, 3), { t: "pick", side: 0 }, A, [A, B]);
+  check(refused(() => applyMove(duo, { t: "next" }, A, [A, B])), "wyr: Next waits for the other one to pick");
+  const both = applyMove(duo, { t: "pick", side: 1 }, B, [A, B]);
+  check(applyMove(both, { t: "next" }, A, [A, B]).k === "wyr", "wyr: then on you go");
+}
 w = play(w, A, { t: "pick", side: 1 });
 const bobWyr = viewFor(w, B);
 check(bobWyr.k === "wyrroad" && bobWyr.picks[A] !== 1, "wyr: you don't see their pick till you pick");

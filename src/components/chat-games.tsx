@@ -12,6 +12,7 @@ import {
   ROWS,
   dropRow,
   triviaReady,
+  wyrReady,
   type TriviaGame,
   waitingOn,
   wyrQuestion,
@@ -770,6 +771,9 @@ function Wyr({ ctx, game }: { ctx: Ctx; game: WyrGame }) {
   const mine = game.picks[ctx.me];
   const picked = mine === 0 || mine === 1;
   const others = Object.entries(game.picks).filter(([who]) => who !== ctx.me);
+  const people = ctx.play.people.map((p) => p.id);
+  const ready = wyrReady(game, ctx.me, people.includes(ctx.me) ? people : [...people, ctx.me]);
+  const waitingFor = people.filter((who) => who !== ctx.me && !(who in game.picks));
   // How often you and each other person picked the same, over the last few.
   const agree = useMemo(() => {
     const out = new Map<string, { same: number; both: number }>();
@@ -817,13 +821,15 @@ function Wyr({ ctx, game }: { ctx: Ctx; game: WyrGame }) {
           ? others.length
             ? `${others.map(([who]) => ctx.name(who)).join(", ")} picked. Your turn!`
             : "Pick one"
-          : others.length
-            ? others.every(([, v]) => v === mine)
-              ? "Same pick!"
-              : "Different picks!"
-            : "Waiting on the others…"}
+          : !ready
+            ? `Waiting for ${waitingFor.map((who) => ctx.name(who)).join(", ") || "the others"} to pick…`
+            : others.length
+              ? others.every(([, v]) => v === mine)
+                ? "Same pick!"
+                : "Different picks!"
+              : "Picked!"}
       </p>
-      <button type="button" disabled={!picked || ctx.busy} onClick={() => ctx.send({ t: "next" })} className="mt-2 h-10 w-full rounded-full bg-ink text-sm text-bg disabled:bg-elevated disabled:text-faint">
+      <button type="button" disabled={!ready || ctx.busy} onClick={() => ctx.send({ t: "next" })} className="mt-2 h-10 w-full rounded-full bg-ink text-sm text-bg disabled:bg-elevated disabled:text-faint">
         Next question
       </button>
       {agree.length ? (
