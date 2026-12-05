@@ -788,6 +788,32 @@ export function waitingOn(state: GameState): string[] {
   }
 }
 
+/**
+ * Whether this game is waiting on you, and in what words (the chat's "your turn" chip), or null.
+ * Wider than waitingOn: a drawing to guess, a question the others have answered.
+ */
+export function myTurnIn(state: GameState, me: string): string | null {
+  switch (state.k) {
+    case "ttt":
+    case "four":
+    case "duel":
+    case "hotcold":
+    case "ships":
+      return waitingOn(state).includes(me) ? "Your turn" : null;
+    case "twenty":
+      return waitingOn(state).includes(me) ? (state.secret ? "Answer their question" : "Your turn to think of something") : null;
+    case "draw":
+      if (state.end) return null;
+      if (state.drawer === me) return state.strokes ? null : "Your turn to draw";
+      return state.strokes ? "Guess the drawing" : null;
+    case "wyrroad":
+    case "wyr":
+      return !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to pick" : null;
+    case "roadtrivia":
+      return !state.end && state.qs.length > 0 && !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to answer" : null;
+  }
+}
+
 /** One line for the boards list and the chat list. */
 export function gameLine(state: GameState, name: (id: string) => string): string {
   switch (state.k) {

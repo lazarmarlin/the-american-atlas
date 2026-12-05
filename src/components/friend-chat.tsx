@@ -37,7 +37,8 @@ import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon } from "@/components/board-ui";
 import { GameBoard } from "@/components/chat-games";
-import { isGameKind } from "@/lib/game-rules";
+import { isGameKind, myTurnIn } from "@/lib/game-rules";
+import { openGame } from "@/lib/board-play";
 import { KIND_LOOK } from "@/lib/board-look";
 import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
@@ -611,6 +612,62 @@ export function ChatThread({
   const lastFrom = rows?.at(-1)?.fromId ?? null;
   const shownLast = useRef<string | null>(null);
   const nearBottom = useRef(true);
+
+  // A game in this chat waiting on you, scrolled out of sight: a chip that takes you to it.
+  const [turn, setTurn] = useState<{ rowId: string; label: string; game: string } | null>(null);
+  const [turnInView, setTurnInView] = useState(false);
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const gameRows = (rows ?? []).filter((row) => row.kind === "board" && row.board && isGameKind(row.board.kind));
+  // The newest few games (the last time each was sent): the ones still being played.
+  const recentGames: { rowId: string; boardId: string }[] = [];
+  for (let i = gameRows.length - 1; i >= 0 && recentGames.length < 3; i--) {
+    const row = gameRows[i]!;
+    if (!recentGames.some((g) => g.boardId === row.board!.id)) recentGames.push({ rowId: row.id, boardId: row.board!.id });
+  }
+  const gamesKey = recentGames.map((g) => `${g.rowId}:${g.boardId}`).join("|");
+  /** Is the game the chip is for on screen right now? */
+  function checkTurnInView() {
+    const t = turnRef.current;
+    const node = scroller.current;
+    const el = t ? document.getElementById(`chat-${t.rowId}`) : null;
+    if (!t || !node || !el) {
+      setTurnInView(false);
+      return;
+    }
+    const box = node.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    // Enough of it showing to play (a sliver at the edge doesn't count).
+    setTurnInView(r.bottom > box.top + 60 && r.top < box.bottom - 60);
+  }
+  useEffect(() => {
+    if (!recentGames.length) {
+      setTurn(null);
+      return;
+    }
+    let dead = false;
+    const look = async () => {
+      if (document.visibilityState !== "visible") return;
+      for (const g of recentGames) {
+        const play = await openGame({ data: { id: g.boardId } }).catch(() => null);
+        if (dead) return;
+        const label = play ? myTurnIn(play.state, play.me) : null;
+        if (label) {
+          setTurn((cur) => (cur && cur.rowId === g.rowId && cur.label === label ? cur : { rowId: g.rowId, label, game: KIND_LOOK[play!.kind]?.label ?? "the game" }));
+          window.requestAnimationFrame(checkTurnInView);
+          return;
+        }
+      }
+      setTurn(null);
+    };
+    void look();
+    const id = window.setInterval(look, 6000);
+    return () => {
+      dead = true;
+      window.clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gamesKey]);
   useEffect(() => {
     const node = scroller.current;
     if (!node || focusId || !lastId) return;
@@ -1403,6 +1460,7 @@ export function ChatThread({
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
           // Just a few texts up (glancing back): a new one still brings you down to it.
           nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM;
+          if (turnRef.current) checkTurnInView();
           if (atBottom.current) setUnseen(false);
           if (history) {
             if (node.scrollTop < 400 && !keepPlace.current) void historyOlder();
@@ -1773,6 +1831,19 @@ export function ChatThread({
             className="absolute -top-12 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-ink px-3.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg"
           >
             Back to the newest <ArrowDown className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      {turn && !turnInView ? (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => goTo(turn.rowId)}
+            aria-label={`${turn.label} in ${turn.game}`}
+            className={"chat-turn-chip absolute left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-3.5 text-sm font-medium whitespace-nowrap text-accent-ink shadow-lg " + ((unseen && !history) || history ? "-top-[5.5rem]" : "-top-12")}
+          >
+            <Gamepad2 className="size-4" />
+            {turn.label} · {turn.game}
           </button>
         </div>
       ) : null}
