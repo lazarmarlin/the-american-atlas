@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PALETTES, useTheme, type ThemePref } from "@/lib/theme";
 import { Picker } from "@/components/picker";
+import { StorageAdmin } from "@/components/storage-admin";
 import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
 import { useDrive } from "@/lib/drive-settings";
 import { speak } from "@/lib/voice";
@@ -201,6 +202,7 @@ export function SettingsPage({
           ))}
         </nav>
       ) : null}
+      {page === "menu" ? <StorageAdmin /> : null}
 
       {page === "chats" ? (
         <>
