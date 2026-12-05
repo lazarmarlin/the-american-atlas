@@ -462,6 +462,16 @@
   }
 }
 
+/* The cryptid hunt hides the menu: on a wide screen its column goes too, so the map has the width. */
+@media (min-width: 900px), (orientation: landscape) and (max-height: 540px) and (min-width: 640px) {
+  .app-shell.hunting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell.hunting .app-map {
+    grid-column: 1;
+  }
+}
+
 .top-safe {
   top: max(0.75rem, env(safe-area-inset-top));
 }
