@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { haptic } from "@/lib/haptic";
 import { useKeyboardArea } from "@/lib/keyboard-area";
 import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
@@ -36,7 +37,8 @@ import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon } from "@/components/board-ui";
 import { GameBoard } from "@/components/chat-games";
-import { isGameKind } from "@/lib/game-rules";
+import { isGameKind, myTurnIn } from "@/lib/game-rules";
+import { openGame } from "@/lib/board-play";
 import { KIND_LOOK } from "@/lib/board-look";
 import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
@@ -609,13 +611,70 @@ export function ChatThread({
   const lastId = rows?.at(-1)?.id ?? null;
   const lastFrom = rows?.at(-1)?.fromId ?? null;
   const shownLast = useRef<string | null>(null);
+  const nearBottom = useRef(true);
+
+  // A game in this chat waiting on you, scrolled out of sight: a chip that takes you to it.
+  const [turn, setTurn] = useState<{ rowId: string; label: string; game: string } | null>(null);
+  const [turnInView, setTurnInView] = useState(false);
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const gameRows = (rows ?? []).filter((row) => row.kind === "board" && row.board && isGameKind(row.board.kind));
+  // The newest few games (the last time each was sent): the ones still being played.
+  const recentGames: { rowId: string; boardId: string }[] = [];
+  for (let i = gameRows.length - 1; i >= 0 && recentGames.length < 3; i--) {
+    const row = gameRows[i]!;
+    if (!recentGames.some((g) => g.boardId === row.board!.id)) recentGames.push({ rowId: row.id, boardId: row.board!.id });
+  }
+  const gamesKey = recentGames.map((g) => `${g.rowId}:${g.boardId}`).join("|");
+  /** Is the game the chip is for on screen right now? */
+  function checkTurnInView() {
+    const t = turnRef.current;
+    const node = scroller.current;
+    const el = t ? document.getElementById(`chat-${t.rowId}`) : null;
+    if (!t || !node || !el) {
+      setTurnInView(false);
+      return;
+    }
+    const box = node.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    // Enough of it showing to play (a sliver at the edge doesn't count).
+    setTurnInView(r.bottom > box.top + 60 && r.top < box.bottom - 60);
+  }
+  useEffect(() => {
+    if (!recentGames.length) {
+      setTurn(null);
+      return;
+    }
+    let dead = false;
+    const look = async () => {
+      if (document.visibilityState !== "visible") return;
+      for (const g of recentGames) {
+        const play = await openGame({ data: { id: g.boardId } }).catch(() => null);
+        if (dead) return;
+        const label = play ? myTurnIn(play.state, play.me) : null;
+        if (label) {
+          setTurn((cur) => (cur && cur.rowId === g.rowId && cur.label === label ? cur : { rowId: g.rowId, label, game: KIND_LOOK[play!.kind]?.label ?? "the game" }));
+          window.requestAnimationFrame(checkTurnInView);
+          return;
+        }
+      }
+      setTurn(null);
+    };
+    void look();
+    const id = window.setInterval(look, 6000);
+    return () => {
+      dead = true;
+      window.clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gamesKey]);
   useEffect(() => {
     const node = scroller.current;
     if (!node || focusId || !lastId) return;
     const first = shownLast.current == null;
     if (shownLast.current === lastId) return;
     shownLast.current = lastId;
-    if (first || lastFrom === meId || atBottom.current) {
+    if (first || lastFrom === meId || atBottom.current || (nearBottom.current && !history)) {
       node.scrollTo({ top: node.scrollHeight, behavior: first ? "auto" : "smooth" });
       setUnseen(false);
     } else setUnseen(true);
@@ -630,35 +689,37 @@ export function ChatThread({
       return;
     }
     if (!rows || wentTo.current === focusId) return;
+    wentTo.current = focusId;
+    return goTo(focusId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, rows]);
+  /**
+   * Goes to a message and lights it up for a moment: in what's showing, in the chat on the phone, or
+   * (further back than that) the stretch around it fetched for it.
+   */
+  function goTo(id: string): (() => void) | undefined {
+    atBottom.current = false;
+    nearBottom.current = false;
     // Already in the stretch from further back that's showing: just go to it.
-    if (historyRef.current?.some((row) => row.id === focusId)) {
-      wentTo.current = focusId;
-      atBottom.current = false;
-      const id = focusId;
-      const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" });
+    if (historyRef.current?.some((row) => row.id === id)) {
+      const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
       window.requestAnimationFrame(center);
-      const again = window.setTimeout(center, 450);
       setFlash(id);
       const t = window.setTimeout(() => setFlash(null), 1800);
-      return () => {
-        window.clearTimeout(t);
-        window.clearTimeout(again);
-      };
+      return () => window.clearTimeout(t);
     }
-    if (rows.some((row) => row.id === focusId)) {
-      wentTo.current = focusId;
+    if ((rowsRef.current ?? []).some((row) => row.id === id)) {
       // On the phone: leave the far-back stretch for the chat as it is.
       if (historyRef.current) setHistory(null);
-      reveal(focusId);
-      setFlash(focusId);
+      reveal(id);
+      setFlash(id);
       const t = window.setTimeout(() => setFlash(null), 1800);
       return () => window.clearTimeout(t);
     }
     // Not on the phone: fetch the stretch around it.
-    wentTo.current = focusId;
-    void goAround(focusId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusId, rows]);
+    void goAround(id);
+    return undefined;
+  }
   /** Fetches the messages around one (it, before and after), shows them, and goes to it. */
   async function goAround(id: string) {
     try {
@@ -1295,6 +1356,7 @@ export function ChatThread({
     const timer = window.setTimeout(() => {
       press.current = null;
       menuHeld.current = true;
+      haptic("press");
       setMenu(message);
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
@@ -1324,7 +1386,7 @@ export function ChatThread({
           const cur = swipeRef.current;
           if (!cur) return;
           cur.armed = true;
-          navigator.vibrate?.(15);
+          haptic("tick");
           setSwipe((s) => (s ? { ...s, armed: true } : s));
         }, 250);
     } else {
@@ -1396,6 +1458,9 @@ export function ChatThread({
         onScroll={(event) => {
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
+          // Just a few texts up (glancing back): a new one still brings you down to it.
+          nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM;
+          if (turnRef.current) checkTurnInView();
           if (atBottom.current) setUnseen(false);
           if (history) {
             if (node.scrollTop < 400 && !keepPlace.current) void historyOlder();
@@ -1463,6 +1528,7 @@ export function ChatThread({
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.
+                  if (press.current != null && !menuHeld.current) haptic("press");
                   menuHeld.current = press.current != null || menuHeld.current;
                   holdEnd();
                   setMenu(row);
@@ -1482,10 +1548,20 @@ export function ChatThread({
                 }}
               >
                 {row.reply ? (
-                  <p className="mb-1 truncate border-l-2 border-line pl-2 text-xs text-faint">
+                  // Tap the quote: up to the message it answers.
+                  <button
+                    type="button"
+                    aria-label={`Go to the message: ${row.reply.text}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (row.reply?.id) goTo(row.reply.id);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="mb-1 block w-full truncate border-l-2 border-line pl-2 text-left text-xs text-faint active:opacity-60"
+                  >
                     {row.reply.name ? `${row.reply.name}: ` : ""}
                     {row.reply.text}
-                  </p>
+                  </button>
                 ) : null}
                 {album && album.length > 1 ? (
                   <div className={"grid gap-1 " + (album.length === 2 ? "grid-cols-2" : "grid-cols-3")} aria-label={`${album.length} photos`}>
@@ -1720,7 +1796,7 @@ export function ChatThread({
                   <YouMarkerFace icon={who.icon} color={who.color} size={here.length > 2 ? 38 : 48} />
                 </div>
                 {who.typing ? (
-                  <span className="chat-typing absolute -top-2.5 left-[70%] flex h-6 items-center gap-1 rounded-full border border-line bg-surface px-2 shadow-sm">
+                  <span className="chat-typing absolute -top-2 left-[70%] flex h-5 items-center gap-[3px] rounded-full border border-line bg-surface px-1.5 shadow-sm">
                     <i />
                     <i />
                     <i />
@@ -1755,6 +1831,19 @@ export function ChatThread({
             className="absolute -top-12 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-ink px-3.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg"
           >
             Back to the newest <ArrowDown className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      {turn && !turnInView ? (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => goTo(turn.rowId)}
+            aria-label={`${turn.label} in ${turn.game}`}
+            className={"chat-turn-chip absolute left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-3.5 text-sm font-medium whitespace-nowrap text-accent-ink shadow-lg " + ((unseen && !history) || history ? "-top-[5.5rem]" : "-top-12")}
+          >
+            <Gamepad2 className="size-4" />
+            {turn.label} · {turn.game}
           </button>
         </div>
       ) : null}
@@ -3074,7 +3163,7 @@ export function MessageBoard({
                   onPointerDown={() => {
                     const timer = window.setTimeout(() => {
                       if (press.current) press.current.fired = true;
-                      navigator.vibrate?.(12);
+                      haptic("press");
                       setRowMenu(row);
                     }, 480);
                     press.current = { timer, fired: false };
@@ -3239,6 +3328,8 @@ function threadMax() {
   const test = import.meta.env.DEV && typeof window !== "undefined" ? Number((window as { __atlasThreadMax?: number }).__atlasThreadMax) : 0;
   return test > 0 ? test : THREAD_CACHE_MAX;
 }
+/** Scrolled up less than this (a few texts' worth, in px): a new text brings you back down. Further: a "New message" button. */
+const NEAR_BOTTOM = 420;
 const sharpCache = new Map<string, string>();
 // Whole pictures that came through but won't draw here: shown as the preview, not fetched again this visit.
 const sharpFailed = new Set<string>();

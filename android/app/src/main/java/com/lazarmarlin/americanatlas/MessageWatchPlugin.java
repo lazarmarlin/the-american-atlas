@@ -135,6 +135,8 @@ public class MessageWatchPlugin extends Plugin {
     @PluginMethod
     public void setOpen(PluginCall call) {
         MessageWatch.openThread = call.getString("thread", "");
+        // Reading that chat now: its notification (and the texts gathered in it) can go.
+        MessageWatch.clearChat(getContext(), MessageWatch.openThread);
         call.resolve();
     }
 
