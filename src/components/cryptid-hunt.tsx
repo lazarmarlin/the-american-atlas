@@ -36,6 +36,9 @@ import { useCreatureArt } from "@/lib/cryptid-art";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
 import { HuntManual } from "@/components/hunt-manual";
+import { SendToSheet } from "@/components/chat-send";
+import { chatPhotoData } from "@/lib/chat-photo";
+import { sendToThread } from "@/lib/messages";
 import { Glyph } from "@/components/glyph";
 import { PART_GLYPH_NAME, strangeGlyph, supplyGlyphName } from "@/lib/glyph-map";
 import { ShelfScreen } from "@/components/hunt-shelf";
@@ -2447,6 +2450,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
   const photo = useHuntPhoto(specimen.id);
   const [note, setNote] = useState<string | null>(null);
   const [panel, setPanel] = useState<"sell" | "grade" | "list" | null>(null);
+  const [sending, setSending] = useState(false);
   useEffect(() => setPanel(null), [specimen.id]);
   const sellFrom = useWallet((s) => s.where);
   const slabLook = useWallet((s) => s.wallet?.slabLook ?? "red");
@@ -2536,6 +2540,9 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
           >
             Share
           </button>
+          <button type="button" onClick={() => setSending(true)} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
+            Send to a chat
+          </button>
           {!creature.sacred ? (
             <>
               <button type="button" aria-expanded={panel === "grade"} onClick={() => setPanel((v) => (v === "grade" ? null : "grade"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
@@ -2556,6 +2563,23 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
         {panel === "list" && photo && !photo.sold ? <ListPhoto specimenId={specimen.id} clear={photo.clear} /> : null}
         {note ? <p className="mt-2 text-xs text-white/70">{note}</p> : null}
       </div>
+      {sending && photo && !photo.sold ? (
+        <SendToSheet
+          label={`Send ${creature.name}`}
+          hint="Just to look at: it's still yours."
+          preview={photo.url}
+          top
+          onClose={() => setSending(false)}
+          onSend={async (thread) => {
+            // A photo in the chat like any other, with what it is and where it was caught.
+            const blob = await (await fetch(photo.url)).blob();
+            const picture = await chatPhotoData(blob);
+            const caption = `📸 ${creature.name}${photo.clear ? " (clear!)" : ""} · ${where}`;
+            const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+            await sendToThread({ data: { thread, id, kind: "photo", body: caption.slice(0, 200), ...picture, lat: null, lon: null, takenAt: specimen.caughtAt } });
+          }}
+        />
+      ) : null}
     </div>,
     document.body,
   );
