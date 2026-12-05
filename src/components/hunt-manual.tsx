@@ -746,7 +746,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
   );
   return createPortal(
     <div ref={page} role="dialog" aria-label="Field manual" className="fixed inset-0 z-[68] overflow-y-auto" style={{ background: PAPER, color: INK }}>
-      <div className="safe-top mx-auto max-w-md px-5 pb-14">
+      <div className="safe-top mx-auto max-w-md px-5 pb-14 sm:max-w-2xl sm:px-8 lg:max-w-4xl">
         <div className="flex items-center gap-3 pt-3">
           <button type="button" aria-label={ch ? "Back to the contents" : "Back"} onClick={() => (ch ? setAt(null) : onClose())} className="grid size-10 place-items-center rounded-full border" style={{ borderColor: `${INK}33` }}>
             <ArrowLeft className="size-5" />
@@ -791,7 +791,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the manual" aria-label="Search the manual" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:opacity-50" />
             </label>
             {term ? (
-              <div className="mt-4 grid gap-2" aria-label="Search results">
+              <div className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Search results">
                 {hits.length ? hits.map(({ s, snip }) => chapterRow(s, snip, SECTIONS.indexOf(s))) : <p className="py-6 text-center text-sm italic opacity-60">Nothing in the manual about that. Maybe it's a creature: those you find for yourself.</p>}
               </div>
             ) : (
@@ -824,7 +824,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
                     </ul>
                   </section>
                 ) : null}
-                <nav aria-label="Contents" className="mt-4 grid gap-2">
+                <nav aria-label="Contents" className="mt-4 grid gap-2 sm:grid-cols-2">
                   {SECTIONS.map((s, i) => chapterRow(s, SUMMARIES[s.id] ?? "", i))}
                 </nav>
               </>
