@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { sendSealed } from "@/lib/chat-outbox";
 import { useTheme } from "@/lib/theme";
 import { DateField, todayIso } from "@/components/date-field";
 import { Picker } from "@/components/picker";
@@ -3726,7 +3727,7 @@ function AtlasShell() {
                 const fix = tracker ?? you;
                 if (!fix) throw new Error("Location isn't on.");
                 const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-                await sendToThread({ data: { thread, id, kind: "here", here: await nameHere(fix, marks) } });
+                await sendSealed({ data: { thread, id, kind: "here", here: await nameHere(fix, marks) } });
               }}
             />
           ) : null}
@@ -3748,7 +3749,7 @@ function AtlasShell() {
                 }
                 const stops = gpsStops.filter((item) => localDay(item.start) === day).map((item) => ({ label: item.label, lat: item.lat, lon: item.lon }));
                 const points = ghostLive.filter((point) => localDay(point.t) === day).slice(0, 800);
-                await sendToThread({
+                await sendSealed({
                   data: {
                     thread,
                     id: `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
@@ -4474,9 +4475,9 @@ function AtlasShell() {
               const album = shared.images.length > 1 ? `al-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` : undefined;
               for (const [i, url] of shared.images.entries()) {
                 const picture = await chatPhotoData(await (await fetch(url)).blob());
-                await sendToThread({ data: { thread, id: newId(), kind: "photo", body: i === 0 ? text.slice(0, 500) : "", ...picture, lat: null, lon: null, takenAt: Date.now(), ...(album ? { album } : {}) } });
+                await sendSealed({ data: { thread, id: newId(), kind: "photo", body: i === 0 ? text.slice(0, 500) : "", ...picture, lat: null, lon: null, takenAt: Date.now(), ...(album ? { album } : {}) } });
               }
-            } else if (text) await sendToThread({ data: { thread, id: newId(), kind: "text", body: text } });
+            } else if (text) await sendSealed({ data: { thread, id: newId(), kind: "text", body: text } });
           }}
         />
       ) : null}
@@ -4488,7 +4489,7 @@ function AtlasShell() {
           onClose={() => setSnap(null)}
           onSend={async (thread) => {
             const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-            await sendToThread({ data: { thread, id, kind: "photo", body: "", ...snap } });
+            await sendSealed({ data: { thread, id, kind: "photo", body: "", ...snap } });
           }}
         />
       ) : null}

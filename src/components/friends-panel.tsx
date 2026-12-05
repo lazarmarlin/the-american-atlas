@@ -1,4 +1,5 @@
 import { ChevronLeft } from "lucide-react";
+import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
 import { useEffect, useMemo, useState } from "react";
 import { getFile } from "@/lib/file-get";
@@ -897,7 +898,7 @@ export function FriendsPanel({
                       const joining = travelers.some((t) => t.recording && t.userId !== meId);
                       void onStartShared?.(openGroup.id, openGroup.name).then(async () => {
                         if (!joining) {
-                          await sendToThread({
+                          await sendSealed({
                             data: {
                               thread: { kind: "group", id: openGroup.id },
                               id: `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
