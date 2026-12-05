@@ -49,7 +49,13 @@ t = await v();
 const n1 = t.match(/(\d) of 3/)?.[1];
 await page.getByRole("button", { name: "Next catch" }).click(); await page.waitForTimeout(500);
 t = await v();
-check("step through catches; one with no photo says so", /No photo/.test(t) || /No photo/.test(await (async () => { await page.getByRole("button", { name: "Next catch" }).click(); await page.waitForTimeout(400); return v(); })()), t);
+// All three (the catches were made in the same instant, so their order isn't fixed): one has no photo, and says so.
+const seen = [t];
+for (let i = 0; i < 2; i++) {
+  await page.getByRole("button", { name: "Next catch" }).click(); await page.waitForTimeout(500);
+  seen.push(await v());
+}
+check("step through catches; one with no photo says so", seen.some((x) => /No photo/.test(x)), seen);
 await page.keyboard.press("Escape").catch(() => {});
 await page.getByRole("button", { name: "Close" }).last().click(); await page.waitForTimeout(400);
 check("close: back on the creature page", !(await v()) && (await page.getByRole("button", { name: "See the photo" }).count()) === 2);

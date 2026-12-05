@@ -443,6 +443,16 @@ function AtlasShell() {
     setPickingHome(true);
     setSheet(8);
   };
+  // Shared from Android's share menu (a link, text, photos): which chat should it go to?
+  const [shared, setShared] = useState<import("@/lib/share-in").Shared | null>(null);
+  useEffect(() => {
+    if (!user?.id) return;
+    let stop = () => {};
+    void import("@/lib/share-in").then(({ watchShares }) => {
+      stop = watchShares(setShared);
+    });
+    return () => stop();
+  }, [user?.id]);
   // A trail cam or newspaper notification tapped: open the hunt on it.
   useEffect(() => {
     void import("@/lib/hunt-notify").then(({ watchHuntNotes }) =>
@@ -4446,6 +4456,30 @@ function AtlasShell() {
         />
       ) : null}
       {snapVideo ? <SendVideoSheet file={snapVideo} onClose={() => setSnapVideo(null)} /> : null}
+      {shared ? (
+        <SendToSheet
+          label={shared.images?.length ? (shared.images.length > 1 ? `Send ${shared.images.length} photos` : "Send the photo") : "Send to a chat"}
+          hint={shared.images?.length ? undefined : (() => {
+            const text = shared.text ?? "";
+            return text.length > 90 ? `${text.slice(0, 90)}…` : text;
+          })()}
+          preview={shared.images?.[0]}
+          onClose={() => setShared(null)}
+          onSend={async (thread) => {
+            const newId = () => `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+            const { sharedText } = await import("@/lib/share-in");
+            const text = sharedText(shared).slice(0, 4000);
+            if (shared.images?.length) {
+              // Photos, as chat photos; the words go with the first one.
+              const album = shared.images.length > 1 ? `al-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` : undefined;
+              for (const [i, url] of shared.images.entries()) {
+                const picture = await chatPhotoData(await (await fetch(url)).blob());
+                await sendToThread({ data: { thread, id: newId(), kind: "photo", body: i === 0 ? text.slice(0, 500) : "", ...picture, lat: null, lon: null, takenAt: Date.now(), ...(album ? { album } : {}) } });
+              }
+            } else if (text) await sendToThread({ data: { thread, id: newId(), kind: "text", body: text } });
+          }}
+        />
+      ) : null}
       {snap ? (
         <SendToSheet
           label="Send the picture"

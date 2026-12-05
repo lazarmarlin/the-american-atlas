@@ -32,6 +32,11 @@ const CORE = [
   "chat-clump-test",
   "old-photos-test",
   "storage-report-test",
+  "game-nudge-test",
+  "road-trivia-test",
+  "cryptid-send-test",
+  "share-in-test",
+  "hunt-event-test",
 ];
 const args = process.argv.slice(2);
 const names = args.includes("--all") ? readdirSync("tests/browser").filter((f) => f.endsWith("-test.mjs")).map((f) => f.slice(0, -4)).sort() : args.length ? args : CORE;

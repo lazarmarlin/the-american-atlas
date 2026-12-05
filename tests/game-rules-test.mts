@@ -135,6 +135,31 @@ const seenQs = new Set<string>();
 for (let n = 0; n < WYR_ANY.length; n++) seenQs.add(wyrQuestion(g, n).join("|"));
 check(seenQs.size === WYR_ANY.length, "wyr: every question once before any repeats");
 
+// Road trip trivia (questions come from the server; here, made up)
+let r = newGame("roadtrivia", A) as Extract<GameState, { k: "roadtrivia" }>;
+r = { ...r, qs: [
+  { q: "Who's been to Mammoth Cave?", choices: [`@${A}`, `@${B}`, "@all"], a: 2, about: "you" },
+  { q: "Capital of Ohio?", choices: ["Columbus", "Dayton", "Toledo", "Akron"], a: 0, about: "road" },
+] };
+const two = [A, B];
+const tplay = (s: GameState, who: string, move: GameMove) => applyMove(s, move, who, two);
+check(refused(() => tplay(r, A, { t: "next" })), "trivia: answer before moving on");
+const hidden = viewFor(r, B) as typeof r;
+check(hidden.qs[0].a === -1 && hidden.qs[1].q === "", "trivia: no answer, and no questions ahead, till you've answered");
+let t1 = tplay(r, A, { t: "choose", pick: 2 }) as typeof r;
+check((viewFor(t1, B) as typeof r).picks[A] === -1, "trivia: their pick hidden till you pick");
+check(refused(() => tplay(t1, A, { t: "choose", pick: 1 })), "trivia: one answer each");
+check(refused(() => tplay(t1, A, { t: "next" })), "trivia: wait for the others (two players)");
+t1 = tplay(t1, B, { t: "choose", pick: 0 }) as typeof r;
+check(t1.score[A] === 1 && !t1.score[B], "trivia: a point for the right answer");
+t1 = tplay(t1, B, { t: "next" }) as typeof r;
+check(t1.n === 1 && !Object.keys(t1.picks).length, "trivia: next question");
+t1 = tplay(tplay(t1, A, { t: "choose", pick: 1 }), B, { t: "choose", pick: 0 }) as typeof r;
+t1 = tplay(t1, A, { t: "next" }) as typeof r;
+check(t1.end && t1.wins[A] === 1 && t1.wins[B] === 1, "trivia: a tie at the top: both take it");
+t1 = tplay(t1, B, { t: "again" }) as typeof r;
+check(!t1.end && !t1.qs.length && t1.round === 2, "trivia: again clears the questions for new ones");
+
 // The decks
 check(WYR_ROAD.length >= 120 && WYR_ANY.length >= 150, `decks: ${WYR_ROAD.length} road and ${WYR_ANY.length} other would-you-rathers`);
 const things = TWENTY.reduce((n, c) => n + c.things.length, 0);

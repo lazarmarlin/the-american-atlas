@@ -23,7 +23,8 @@ export const Route = createFileRoute("/api/notify")({
         // Meanwhile, a little of the R2 chores (moving old files over, the weekly sweep): phones ask
         // this every so often in the background, so it needs no scheduler. Nothing when R2 isn't set up.
         const { fileChores } = await import("@/lib/file-chores.server");
-        const [summary, reactions] = await Promise.all([unreadFor(me), reactionNotices(me), fileChores(sql, 2000)]);
+        const { gameNotices } = await import("@/lib/board-play");
+        const [summary, reactions, games] = await Promise.all([unreadFor(me), reactionNotices(me), gameNotices(me), fileChores(sql, 2000)]);
         // Encrypted ones: the locked body and both keys' public halves, so the phone (which holds its
         // private key) can say what it says. The server still can't read it.
         const kids = new Set<string>();
@@ -43,6 +44,7 @@ export const Route = createFileRoute("/api/notify")({
           {
             likes: summary.likes,
             messages: [
+              ...games,
               ...reactions,
               ...summary.latest.map((m) => ({
                 id: m.id,

@@ -86,12 +86,23 @@ export const useChat = create<ChatState>((set, get) => ({
         if (text != null) m.preview = text;
       }
     }
-    const items = fresh.map((m) => ({ id: m.id, title: m.from, body: m.preview, thread: `${m.thread.kind}:${m.thread.id}` }));
-    if (await showThroughWatch(items, summary.latest.map((m) => m.id), summary.likes)) {
+    // Chat games: your turn, a result (each once; not for the chat you're looking at).
+    const games = await import("@/lib/board-play")
+      .then(({ myGameNotices }) => myGameNotices())
+      .catch(() => [] as { id: string; title: string; body: string; thread: string }[]);
+    const freshGames = games.filter((g) => !seen.has(g.id) && g.thread !== open);
+    for (const g of games) seen.add(g.id);
+    saveSeen(seen);
+    const items = [
+      ...fresh.map((m) => ({ id: m.id, title: m.from, body: m.preview, thread: `${m.thread.kind}:${m.thread.id}` })),
+      ...freshGames,
+    ];
+    if (await showThroughWatch(items, [...summary.latest.map((m) => m.id), ...games.map((g) => g.id)], summary.likes)) {
       lastLikes = summary.likes;
       return;
     }
     for (const m of fresh.slice(0, 3).reverse()) void notifyMessage(m.from, m.preview);
+    for (const g of freshGames.slice(0, 2)) void notifyMessage(g.title, g.body);
     if (lastLikes >= 0 && summary.likes > lastLikes) void notifyMessage("New thumbs-up", "A friend liked one of your badges or check-ins.");
     lastLikes = summary.likes;
   },

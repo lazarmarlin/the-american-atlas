@@ -5,7 +5,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { GameError, applyMove, gameLine, isGameKind, newGame, viewFor, type GameKind, type GameMove, type GameState } from "@/lib/game-rules";
+import { GameError, applyMove, gameLine, isGameKind, newGame, nudgesFor, viewFor, type GameKind, type GameMove, type GameState } from "@/lib/game-rules";
 import type { BoardPerson } from "@/lib/boards";
 
 const BOARD_RE = /^bd-[a-z0-9]{8,24}$/;
@@ -33,6 +33,20 @@ async function load(sql: Sql, me: string, id: string) {
   const raw = rows[0]?.state;
   const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as GameState | undefined;
   const people = await boardPeople(sql, id, board.owner_id);
+  // Road trip trivia: a round's questions, made when it starts (and kept, so everyone gets the same ones).
+  if (kind === "roadtrivia" && (!state || (state.k === "roadtrivia" && !state.qs.length))) {
+    const base = state && state.k === "roadtrivia" ? state : (newGame("roadtrivia", board.owner_id) as Extract<GameState, { k: "roadtrivia" }>);
+    const { makeTrivia } = await import("@/lib/road-trivia.server");
+    const filled: GameState = { ...base, qs: await makeTrivia(sql, people) };
+    const version = Number(rows[0]?.version ?? -1);
+    const saved =
+      version < 0
+        ? await sql<{ version: number }>`insert into board_play (board_id, state, version) values (${id}, ${JSON.stringify(filled)}::jsonb, 1) on conflict (board_id) do nothing returning version`
+        : await sql<{ version: number }>`update board_play set state = ${JSON.stringify(filled)}::jsonb, version = version + 1, updated_at = now() where board_id = ${id} and version = ${version} returning version`;
+    // Someone else made them at the same moment: theirs it is.
+    if (!saved.length) return load(sql, me, id);
+    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
+  }
   return { kind, title: board.title, owner: board.owner_id, state: state && state.k === kind ? state : newGame(kind, board.owner_id), version: Number(rows[0]?.version ?? -1), people };
 }
 
@@ -41,6 +55,57 @@ function out(id: string, me: string, game: Awaited<ReturnType<typeof load>>): Ga
   const name = (who: string) => (who === me ? "You" : names.get(who) ?? "Someone");
   return { id, kind: game.kind, title: game.title, state: viewFor(game.state, me), version: game.version, people: game.people, me, line: gameLine(game.state, name) };
 }
+
+/**
+ * Tells whoever's up next (a notification, through the phone's background check): it opens the
+ * chat the game was sent to.
+ */
+async function nudge(sql: Sql, boardId: string, game: Awaited<ReturnType<typeof load>>, next: GameState, me: string) {
+  const names = new Map(game.people.map((p) => [p.id, p.name]));
+  const notes = nudgesFor(game.state, next, me, (id) => names.get(id) ?? "Someone", game.people.map((p) => p.id));
+  if (!notes.length) return;
+  // The chat it lives in: the newest message that sent this board.
+  const sent = await sql<{ from_id: string; to_id: string | null; group_id: string | null }>`
+    select from_id, to_id, null as group_id from messages where kind = 'board' and body like ${`%"id":"${boardId}"%`}
+    union all
+    select from_id, null, group_id from group_messages where kind = 'board' and body like ${`%"id":"${boardId}"%`}
+    limit 1
+  `;
+  const where = sent[0];
+  if (!where) return;
+  const threadFor = (to: string) => (where.group_id ? `group:${where.group_id}` : `friend:${where.from_id === to ? where.to_id : where.from_id}`);
+  for (const n of notes) {
+    await sql`
+      insert into game_nudges (id, user_id, board_id, thread, title, body)
+      values (${`gm:${boardId}:${n.key}:${n.to}`.slice(0, 200)}, ${n.to}, ${boardId}, ${threadFor(n.to)}, ${names.get(me) ?? "A friend"}, ${n.body})
+      on conflict (id) do nothing
+    `;
+  }
+  // Old ones go (a day's worth is plenty: the phone shows each once).
+  await sql`delete from game_nudges where created_at < now() - interval '1 day'`;
+  const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
+  if (await pushConfigured()) await pokeUsers([...new Set(notes.map((n) => n.to))], "message");
+}
+
+/** Your turns and results in chat games, for /api/notify (newest first). */
+export async function gameNotices(me: string): Promise<{ id: string; title: string; body: string; thread: string }[]> {
+  try {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const rows = await sql<{ id: string; title: string; body: string; thread: string }>`
+      select id, title, body, thread from game_nudges where user_id = ${me} and created_at > now() - interval '12 hours'
+      order by created_at desc limit 4
+    `;
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+/** The same, for the app's own check while it's open (chat-store.ts). */
+export const myGameNotices = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => gameNotices(context.userId));
 
 const idOf = (input: unknown) => {
   const id = String((input as { id?: unknown } | null)?.id ?? "");
@@ -92,6 +157,9 @@ export const playGame = createServerFn({ method: "POST" })
             `;
       if (!saved.length) continue;
       await sql`update boards set updated_at = now() where id = ${data.id}`;
+      await nudge(sql, data.id, game, next, context.userId).catch(() => undefined);
+      // A new round of trivia: its questions, made now.
+      if (next.k === "roadtrivia" && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));
       return out(data.id, context.userId, { ...game, state: next, version: Number(saved[0].version) });
     }
     throw new Error("Busy board. Try that again.");

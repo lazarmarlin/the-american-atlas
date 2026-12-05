@@ -24,9 +24,12 @@ export function SendToSheet({
   hint,
   preview,
   previewKind = "photo",
+  top = false,
   onClose,
   onSend,
 }: {
+  /** Over a full-screen viewer (a cryptid's photo). */
+  top?: boolean;
   label: string;
   hint?: string;
   /** A picture of what's being sent (a photo, a video's still), shown at the top. */
@@ -100,7 +103,7 @@ export function SendToSheet({
   const names = chosen.map((t) => (t.group ? t.name : t.name.split(" ")[0]));
   const sentAll = chosen.length > 0 && chosen.every((t) => status[t.key] === "sent");
   return (
-    <Sheet label={label} onClose={onClose} bare>
+    <Sheet label={label} onClose={onClose} bare top={top}>
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-serif text-2xl leading-tight">{label}</h2>

@@ -359,6 +359,26 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "events",
+    glyph: "strange-meteors",
+    emoji: "🗓️",
+    title: "Seasonal events",
+    body: (
+      <>
+        <p>
+          A few times a year the season brings something on: <b>Deep Freeze</b> in January, <b>Ice Out</b> when the lakes thaw in March, <b>Spring Peepers</b> in April, <b>Firefly Nights</b> into July,
+          <b> Dog Days</b> in late summer, <b>Harvest Moon</b> and <b>Leaf Peeping</b> in the fall, and <b>Long Nights</b> in meteor season. Each one asks for certain catches (at water, after
+          dark, in the woods…) and gives a sticker you can only earn then. It shows on the hunt card with how far along you are; tap it for the details.
+        </p>
+        <p>
+          <b>Hanukkah</b> is eight nights: catch anything after dark on a night to light that night's candle. Four candles earn the latkes sticker; all eight, the Happy Hanukkah sticker and a dreidel
+          for your map character.
+        </p>
+        <p>Practice catches in the lab and gifts don't count. Stickers you earn are yours for good, in the sticker tray under Events.</p>
+      </>
+    ),
+  },
+  {
     id: "money",
     glyph: "bounty-bucks",
     emoji: "💵",
@@ -653,6 +673,8 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Seasonal events: certain catches earn a sticker you can only get then. Hanukkah is on now: light a candle each night by catching something after dark.", chapter: "events" },
+  { text: "Send a catch's photo to a chat (open it, then Send to a chat). Just to look at: it's still yours.", chapter: "guide" },
   { text: "Everything I own: one screen (Basecamp › Bag) with your money, gear, kit, food, pets, furniture, photos and the rest, with what it's worth.", chapter: "money" },
   { text: "Kit wears with every catch, and a new model comes out each season. Trade up, and sell the old one on Squatchslist.", chapter: "shops" },
   { text: "The market moved to Squatchslist: photos, film, pet goods, used kit and pets, open to everyone. Townsfolk make offers, and sometimes just buy.", chapter: "money" },
@@ -746,7 +768,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
   );
   return createPortal(
     <div ref={page} role="dialog" aria-label="Field manual" className="fixed inset-0 z-[68] overflow-y-auto" style={{ background: PAPER, color: INK }}>
-      <div className="safe-top mx-auto max-w-md px-5 pb-14">
+      <div className="safe-top mx-auto max-w-md px-5 pb-14 sm:max-w-2xl sm:px-8 lg:max-w-4xl">
         <div className="flex items-center gap-3 pt-3">
           <button type="button" aria-label={ch ? "Back to the contents" : "Back"} onClick={() => (ch ? setAt(null) : onClose())} className="grid size-10 place-items-center rounded-full border" style={{ borderColor: `${INK}33` }}>
             <ArrowLeft className="size-5" />
@@ -791,7 +813,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the manual" aria-label="Search the manual" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:opacity-50" />
             </label>
             {term ? (
-              <div className="mt-4 grid gap-2" aria-label="Search results">
+              <div className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Search results">
                 {hits.length ? hits.map(({ s, snip }) => chapterRow(s, snip, SECTIONS.indexOf(s))) : <p className="py-6 text-center text-sm italic opacity-60">Nothing in the manual about that. Maybe it's a creature: those you find for yourself.</p>}
               </div>
             ) : (
@@ -824,7 +846,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
                     </ul>
                   </section>
                 ) : null}
-                <nav aria-label="Contents" className="mt-4 grid gap-2">
+                <nav aria-label="Contents" className="mt-4 grid gap-2 sm:grid-cols-2">
                   {SECTIONS.map((s, i) => chapterRow(s, SUMMARIES[s.id] ?? "", i))}
                 </nav>
               </>

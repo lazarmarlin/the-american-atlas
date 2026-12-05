@@ -2212,10 +2212,13 @@ export function Sheet({
   children,
   heldOpen = false,
   bare = false,
+  top = false,
 }: {
   label: string;
   /** No heading: the content brings its own (the message menu). */
   bare?: boolean;
+  /** Over full-screen viewers (a cryptid's photo) rather than under them. */
+  top?: boolean;
   onClose: () => void;
   children: React.ReactNode;
   /**
@@ -2254,7 +2257,7 @@ export function Sheet({
   };
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+      className={(top ? "z-[95] " : "z-50 ") + "fixed inset-0 flex items-end justify-center bg-black/60 px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]"}
       onClick={onClose}
       onClickCapture={swallow}
       onPointerUpCapture={swallow}
