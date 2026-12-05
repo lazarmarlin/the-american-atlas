@@ -142,6 +142,20 @@ export function SettingsPage({
     }
   }
 
+  // Map characters earned in Cryptid Hunt's events (hunt-events.ts) show once they're yours.
+  const [eventIcons, setEventIcons] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("event-unlocks") ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    void import("@/lib/hunt-events-api")
+      .then(({ myEventUnlocks }) => myEventUnlocks())
+      .then(setEventIcons)
+      .catch(() => undefined);
+  }, []);
   async function commitMarker(icon: string, color: string) {
     if (!isMarkerIcon(icon) || !isMarkerColor(color)) return;
     setMarkerIcon(icon);
@@ -448,7 +462,7 @@ export function SettingsPage({
         </div>
         <div className="mt-3 h-72 overflow-y-auto rounded-lg border border-line p-2">
           <div className="grid grid-cols-3 gap-2">
-            {MARKER_ICONS.map((icon) => (
+            {MARKER_ICONS.filter((icon) => !("event" in icon) || eventIcons.includes(`icon:${icon.id}`) || markerId(markerIcon) === icon.id).map((icon) => (
               <button
                 key={icon.id}
                 type="button"

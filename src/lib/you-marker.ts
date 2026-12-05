@@ -77,6 +77,8 @@ export const MARKER_ICONS = [
   { id: "boba", label: "Boba" },
   { id: "bison", label: "Bison" },
   { id: "beaver", label: "Beaver" },
+  // Earned in Cryptid Hunt's seasonal events (hunt-events.ts): only shown once you have it.
+  { id: "dreidel", label: "Dreidel", event: "hanukkah" },
 ] as const;
 
 /** Markers people picked before the characters: each becomes the closest one. */
@@ -2084,6 +2086,54 @@ function drawIcon(g: Pen, icon: string, color: string) {
       g.stroke();
       eye(g, 23, 25, 4.2, 0.3, 0);
       eye(g, 41, 25, 4.2, -0.3, 0);
+      return;
+    }
+    case "dreidel": {
+      // A dreidel, mid-spin, gimel up.
+      g.beginPath();
+      g.moveTo(32, 2);
+      g.lineTo(32, 12);
+      g.stroke();
+      blob(g, dark, () => g.roundRect(28, 4, 8, 12, 3));
+      blob(g, color, () => {
+        g.moveTo(14, 14);
+        g.lineTo(50, 14);
+        g.lineTo(50, 42);
+        g.lineTo(32, 62);
+        g.lineTo(14, 42);
+        g.closePath();
+      });
+      // The side in shade, for a little depth.
+      blob(g, light, () => {
+        g.moveTo(14, 14);
+        g.lineTo(22, 14);
+        g.lineTo(22, 46);
+        g.lineTo(14, 42);
+        g.closePath();
+      });
+      shine(g, 18, 20, 2.4, 4);
+      g.fillStyle = "#f6e7a8";
+      g.strokeStyle = INK;
+      g.lineWidth = 3;
+      g.font = "bold 24px 'Noto Sans Hebrew', 'Arial Hebrew', serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.strokeText("ג", 36, 30);
+      g.fillText("ג", 36, 30);
+      g.textAlign = "start";
+      g.textBaseline = "alphabetic";
+      // Spinning.
+      g.save();
+      g.strokeStyle = INK;
+      g.lineWidth = 2;
+      g.globalAlpha = 0.6;
+      g.beginPath();
+      g.moveTo(4, 56);
+      g.quadraticCurveTo(14, 62, 24, 60);
+      g.moveTo(40, 60);
+      g.quadraticCurveTo(50, 62, 60, 56);
+      g.stroke();
+      g.restore();
       return;
     }
     default: {

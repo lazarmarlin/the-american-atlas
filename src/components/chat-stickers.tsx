@@ -1090,6 +1090,204 @@ function art(id: string, me: string): ReactNode {
           </Word>
         </>
       );
+    // ---- Seasonal events (hunt-events.ts): earned, not picked
+    case "ev-deep-freeze":
+      return (
+        <>
+          <rect x={8} y={8} width={104} height={84} rx={14} fill="#dbe9f4" />
+          <path d="M8 22 h104" stroke="#fff" strokeWidth={6} />
+          {[16, 30, 44, 58, 72, 86, 100].map((x, i) => (
+            <path key={x} d={`M${x} 18 l4 ${10 + (i % 3) * 6} l4 -${10 + (i % 3) * 6} Z`} fill="#bfe3ff" strokeWidth={2} />
+          ))}
+          <path d="M60 32 v40 M43 42 l34 20 M77 42 l-34 20" stroke="#3d8fd4" strokeWidth={5} />
+          <path d="M60 32 l-5 -5 M60 32 l5 -5 M60 72 l-5 5 M60 72 l5 5" stroke="#3d8fd4" strokeWidth={3} />
+          <Word y={112} size={17} fill="#bfe3ff">
+            DEEP FREEZE
+          </Word>
+        </>
+      );
+    case "ev-ice-out":
+      return (
+        <>
+          <rect x={6} y={30} width={108} height={62} rx={12} fill="#3d7fb0" />
+          <path d="M6 44 L38 40 L30 56 L6 58 Z M86 40 L114 44 L114 60 L92 58 Z" fill="#eaf6ff" strokeWidth={2.5} />
+          <path d="M40 92 C40 60 46 28 62 22 C78 18 86 30 80 40 C76 46 70 44 68 52 L70 92 Z" fill={GREEN} />
+          <circle cx={68} cy={32} r={4} fill="#fff" />
+          <circle cx={69} cy={32} r={2} fill={INK} stroke="none" />
+          <path d="M74 40 q4 2 8 0" fill="none" strokeWidth={2.5} />
+          <path d="M28 70 q8 -6 16 0 M78 74 q8 -6 16 0" fill="none" stroke="#fff" strokeWidth={3} />
+          <Word y={113} size={20} fill="#bfe3ff">
+            ICE OUT
+          </Word>
+        </>
+      );
+    case "ev-peepers":
+      return (
+        <>
+          <ellipse cx={56} cy={70} rx={34} ry={22} fill={GREEN} />
+          <circle cx={40} cy={46} r={11} fill={GREEN} />
+          <circle cx={68} cy={46} r={11} fill={GREEN} />
+          <circle cx={40} cy={46} r={5} fill={INK} stroke="none" />
+          <circle cx={68} cy={46} r={5} fill={INK} stroke="none" />
+          <ellipse cx={54} cy={78} rx={16} ry={10} fill="#f7ecd2" />
+          <path d="M40 66 q14 8 28 0" fill="none" strokeWidth={3} />
+          <path d="M92 26 v20 a5 5 0 1 1 -3 -4 v-14 l12 -4 v16 a5 5 0 1 1 -3 -4 v-12 Z" fill={YELLOW} strokeWidth={2} />
+          <path d={sparkle(18, 22, 5)} fill="#fff" />
+          <Word y={112} size={18} fill={GREEN}>
+            PEEP PEEP
+          </Word>
+        </>
+      );
+    case "ev-fireflies":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={88} rx={14} fill="#2b3a24" />
+          <rect x={38} y={24} width={44} height={58} rx={10} fill="#ffffff22" stroke="#f4e9a8" strokeWidth={3} />
+          <rect x={34} y={16} width={52} height={10} rx={3} fill={BROWN} />
+          {[
+            [50, 44],
+            [66, 52],
+            [56, 64],
+            [70, 70],
+            [48, 74],
+            [20, 30],
+            [98, 40],
+            [96, 78],
+          ].map(([x, y], i) => (
+            <g key={i}>
+              <circle cx={x} cy={y} r={7} fill="#f4e9a855" stroke="none" />
+              <circle cx={x} cy={y} r={3} fill="#f4e9a8" strokeWidth={1} />
+            </g>
+          ))}
+          <Word y={113} size={17} fill="#f4e9a8">
+            FIREFLIES
+          </Word>
+        </>
+      );
+    case "ev-dog-days":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={14} fill="#f6e2c4" />
+          <circle cx={88} cy={28} r={14} fill={YELLOW} />
+          <path d="M88 6 v6 M88 44 v6 M66 28 h6 M104 28 h6 M72 12 l4 4 M100 40 l4 4 M104 12 l-4 4" stroke={ORANGE} strokeWidth={3} />
+          <path d="M6 76 Q40 60 60 70 T114 66 V92 H6 Z" fill="#e8b97a" strokeWidth={2} />
+          <path d="M34 82 V44 a6 6 0 0 1 12 0 V82 M34 62 h-8 v-12 a4 4 0 0 1 8 0 M46 56 h8 v-14 a4 4 0 0 1 8 0" fill={GREEN} strokeWidth={3} />
+          <path d="M34 82 V44 a6 6 0 0 1 12 0 V82 Z" fill={GREEN} />
+          <Word y={113} size={19} fill={ORANGE}>
+            DOG DAYS
+          </Word>
+        </>
+      );
+    case "ev-harvest-moon":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={14} fill="#3a2a4f" />
+          <circle cx={60} cy={44} r={28} fill="#f7a03c" />
+          <circle cx={50} cy={36} r={5} fill="#e88a2a" strokeWidth={1.5} />
+          <circle cx={70} cy={52} r={4} fill="#e88a2a" strokeWidth={1.5} />
+          {[14, 28, 42, 78, 92, 106].map((x, i) => (
+            <g key={x}>
+              <path d={`M${x} 92 V${58 + (i % 2) * 6}`} stroke="#c9a23a" strokeWidth={4} />
+              <path d={`M${x} ${66 + (i % 2) * 6} l-7 -6 M${x} ${74 + (i % 2) * 6} l7 -6`} stroke="#c9a23a" strokeWidth={3} />
+            </g>
+          ))}
+          <Word y={113} size={15} fill="#f7a03c">
+            HARVEST MOON
+          </Word>
+        </>
+      );
+    case "ev-leaf-peeping":
+      return (
+        <>
+          {[
+            [26, 30, RED, -20],
+            [92, 26, ORANGE, 25],
+            [60, 18, YELLOW, 5],
+            [18, 70, ORANGE, -40],
+            [100, 70, RED, 40],
+          ].map(([x, y, fill, r], i) => (
+            <path
+              key={i}
+              d="M0 -16 L4 -6 L14 -8 L8 0 L14 6 L4 6 L0 16 L-4 6 L-14 6 L-8 0 L-14 -8 L-4 -6 Z"
+              fill={String(fill)}
+              strokeWidth={2}
+              transform={`translate(${x} ${y}) rotate(${r})`}
+            />
+          ))}
+          <path d="M34 92 C34 58 44 40 60 40 C76 40 86 58 86 92 Z" fill={BROWN} />
+          <circle cx={52} cy={58} r={4} fill="#fff" />
+          <circle cx={68} cy={58} r={4} fill="#fff" />
+          <circle cx={53} cy={58} r={2} fill={INK} stroke="none" />
+          <circle cx={69} cy={58} r={2} fill={INK} stroke="none" />
+          <Word y={112} size={15} fill={ORANGE}>
+            LEAF PEEPING
+          </Word>
+        </>
+      );
+    case "ev-long-nights":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={14} fill="#1f2a4d" />
+          {[
+            [20, 16, 46, 42],
+            [56, 10, 86, 40],
+            [80, 30, 104, 54],
+          ].map(([x1, y1, x2, y2], i) => (
+            <g key={i}>
+              <path d={`M${x1} ${y1} L${x2} ${y2}`} stroke="#dcd6ff" strokeWidth={2} opacity={0.7} />
+              <circle cx={x2} cy={y2} r={4} fill="#fff" strokeWidth={1.5} />
+            </g>
+          ))}
+          {[
+            [18, 60],
+            [40, 72],
+            [98, 74],
+            [70, 64],
+          ].map(([x, y], i) => (
+            <path key={i} d={sparkle(x, y, 3)} fill="#fff" strokeWidth={1} />
+          ))}
+          <path d="M6 82 L30 64 L48 78 L70 58 L92 76 L114 66 V80 Q114 92 102 92 H18 Q6 92 6 80 Z" fill="#0f1730" />
+          <Word y={113} size={17} fill="#dcd6ff">
+            LONG NIGHTS
+          </Word>
+        </>
+      );
+    case "ev-latkes":
+      return (
+        <>
+          <ellipse cx={60} cy={80} rx={46} ry={12} fill="#fff" />
+          {[70, 60, 50].map((y, i) => (
+            <g key={y}>
+              <ellipse cx={60} cy={y} rx={34 - i * 2} ry={10} fill="#d9a066" />
+              <path d={`M${36 + i * 2} ${y - 2} l4 2 M${52} ${y - 6} l5 2 M${70} ${y - 4} l4 -2 M${80 - i * 2} ${y} l3 2`} stroke="#a8692f" strokeWidth={2} />
+            </g>
+          ))}
+          <path d="M44 42 q16 -12 32 0 q-16 6 -32 0 Z" fill="#fff" strokeWidth={2.5} />
+          <circle cx={92} cy={34} r={12} fill="#f3d6a8" />
+          <path d="M84 30 q8 -6 16 0" fill="none" stroke="#c98a3a" strokeWidth={2} />
+          <Word y={112} size={22} fill={YELLOW}>
+            LATKES!
+          </Word>
+        </>
+      );
+    case "ev-menorah":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={14} fill="#1f3a6e" />
+          <path d="M60 84 V52 M44 84 h32 M18 50 Q18 70 60 70 Q102 70 102 50 M30 50 Q30 64 60 64 Q90 64 90 50 M42 50 Q42 58 60 58 Q78 58 78 50" fill="none" stroke="#f6e7a8" strokeWidth={3} />
+          {[18, 30, 42, 50, 70, 78, 90, 102].map((x, i) => (
+            <g key={i}>
+              <rect x={x - 2.5} y={36} width={5} height={14} rx={1} fill="#fff" strokeWidth={1} />
+              <path d={`M${x} 26 C${x - 4} 31 ${x - 3} 35 ${x} 35 C${x + 3} 35 ${x + 4} 31 ${x} 26 Z`} fill="#ffcf4a" strokeWidth={1} />
+            </g>
+          ))}
+          <rect x={57.5} y={28} width={5} height={24} rx={1} fill="#fff" strokeWidth={1} />
+          <path d="M60 16 C56 21 57 27 60 27 C63 27 64 21 60 16 Z" fill="#ffcf4a" strokeWidth={1} />
+          <Word y={112} size={14} fill="#f6e7a8">
+            HAPPY HANUKKAH
+          </Word>
+        </>
+      );
     default:
       return (
         <Word y={66} size={40}>
@@ -1149,8 +1347,31 @@ export function ChatStickerView({ id, icon, color }: { id: string; icon: string;
 }
 
 /** The sticker drawer: yours (with your avatar), then the road ones. Tap one to send it. */
+/** Event stickers earned (hunt-events.ts), as last seen: kept on the phone so the tray opens with them. */
+function savedUnlocks(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem("event-unlocks") ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+
 export function StickerTray({ icon, color, onPick }: { icon: string; color: string; onPick: (sticker: StickerInfo) => void }) {
-  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild">("you");
+  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild" | "event">("you");
+  const [unlocked, setUnlocked] = useState<string[]>(savedUnlocks);
+  useEffect(() => {
+    void import("@/lib/hunt-events-api")
+      .then(({ myEventUnlocks }) => myEventUnlocks())
+      .then((got) => {
+        setUnlocked(got);
+        try {
+          localStorage.setItem("event-unlocks", JSON.stringify(got));
+        } catch {
+          /* not kept */
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   // Draw a few at a time, so the drawer opens straight away.
   const [shown, setShown] = useState(8);
   useEffect(() => {
@@ -1159,28 +1380,49 @@ export function StickerTray({ icon, color, onPick }: { icon: string; color: stri
     return () => window.clearTimeout(id);
   }, [shown]);
   const list = STICKERS.filter((sticker) => (sticker.you ? "you" : (sticker.set ?? "road")) === tab);
+  const earnedIn = (id: string) => {
+    const ev = id.replace(/^ev-/, "");
+    return ev === "latkes" || ev === "menorah" ? "Hanukkah" : (STICKERS.find((s) => s.id === id)?.label ?? "an event");
+  };
   return (
     <div>
-      <div className="grid grid-cols-4 rounded-xl bg-bg/60 p-1">
+      <div className="grid grid-cols-5 rounded-xl bg-bg/60 p-1">
         {(
           [
             ["you", "With you"],
             ["road", "Road"],
             ["talk", "Say it"],
             ["wild", "Outside"],
+            ["event", "Events"],
           ] as const
         ).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg text-sm " + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg text-[13px] leading-none " + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
             {label}
           </button>
         ))}
       </div>
+      {tab === "event" ? <p className="mt-2 px-1 text-xs text-muted">Earned in Cryptid Hunt's seasonal events. Yours for good once you have them.</p> : null}
       <div className="mt-3 grid max-h-[46dvh] grid-cols-4 gap-1 overflow-y-auto pb-1">
-        {list.map((sticker, index) => (
-          <button key={sticker.id} type="button" onClick={() => onPick(sticker)} aria-label={`Send ${sticker.label}`} className="grid aspect-square place-items-center rounded-xl active:bg-elevated">
-            {index < shown ? <StickerArt id={sticker.id} icon={icon} color={color} size={76} still /> : null}
-          </button>
-        ))}
+        {list.map((sticker, index) => {
+          const locked = sticker.set === "event" && !unlocked.includes(sticker.id);
+          return (
+            <button
+              key={sticker.id}
+              type="button"
+              disabled={locked}
+              onClick={() => onPick(sticker)}
+              aria-label={locked ? `${sticker.label}: earn it in ${earnedIn(sticker.id)}` : `Send ${sticker.label}`}
+              className="relative grid aspect-square place-items-center rounded-xl active:bg-elevated disabled:active:bg-transparent"
+            >
+              {index < shown ? (
+                <span className={locked ? "opacity-35 grayscale" : ""}>
+                  <StickerArt id={sticker.id} icon={icon} color={color} size={76} still />
+                </span>
+              ) : null}
+              {locked ? <span className="absolute bottom-1 rounded-full bg-surface/90 px-1.5 text-[10px] text-muted">🔒 {earnedIn(sticker.id)}</span> : null}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

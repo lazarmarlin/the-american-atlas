@@ -359,6 +359,26 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: "events",
+    glyph: "strange-meteors",
+    emoji: "🗓️",
+    title: "Seasonal events",
+    body: (
+      <>
+        <p>
+          A few times a year the season brings something on: <b>Deep Freeze</b> in January, <b>Ice Out</b> when the lakes thaw in March, <b>Spring Peepers</b> in April, <b>Firefly Nights</b> into July,
+          <b> Dog Days</b> in late summer, <b>Harvest Moon</b> and <b>Leaf Peeping</b> in the fall, and <b>Long Nights</b> in meteor season. Each one asks for certain catches (at water, after
+          dark, in the woods…) and gives a sticker you can only earn then. It shows on the hunt card with how far along you are; tap it for the details.
+        </p>
+        <p>
+          <b>Hanukkah</b> is eight nights: catch anything after dark on a night to light that night's candle. Four candles earn the latkes sticker; all eight, the Happy Hanukkah sticker and a dreidel
+          for your map character.
+        </p>
+        <p>Practice catches in the lab and gifts don't count. Stickers you earn are yours for good, in the sticker tray under Events.</p>
+      </>
+    ),
+  },
+  {
     id: "money",
     glyph: "bounty-bucks",
     emoji: "💵",
@@ -653,6 +673,8 @@ const SUMMARIES: Record<string, string> = {
 
 /** The latest additions, newest first: each points at its chapter. */
 const WHATS_NEW: { text: string; chapter: string }[] = [
+  { text: "Seasonal events: certain catches earn a sticker you can only get then. Hanukkah is on now: light a candle each night by catching something after dark.", chapter: "events" },
+  { text: "Send a catch's photo to a chat (open it, then Send to a chat). Just to look at: it's still yours.", chapter: "guide" },
   { text: "Everything I own: one screen (Basecamp › Bag) with your money, gear, kit, food, pets, furniture, photos and the rest, with what it's worth.", chapter: "money" },
   { text: "Kit wears with every catch, and a new model comes out each season. Trade up, and sell the old one on Squatchslist.", chapter: "shops" },
   { text: "The market moved to Squatchslist: photos, film, pet goods, used kit and pets, open to everyone. Townsfolk make offers, and sometimes just buy.", chapter: "money" },

@@ -37,6 +37,7 @@ import { OUTLINES } from "@/lib/cryptid-outlines";
 import { CryptidCamera } from "@/components/cryptid-camera";
 import { HuntManual } from "@/components/hunt-manual";
 import { SendToSheet } from "@/components/chat-send";
+import { EventChip, EventSheet, refreshHuntEvent, useHuntEvent } from "@/components/hunt-event";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { sendToThread } from "@/lib/messages";
 import { Glyph } from "@/components/glyph";
@@ -234,6 +235,9 @@ export function CryptidHunt({
   /** The spot a newspaper story's about, pinned on the map. */
   const [paperPin, setPaperPin] = useState<{ lat: number; lon: number; name: string } | null>(null);
   const [camsOpen, setCamsOpen] = useState<{ id: string | null } | null>(null);
+  // The seasonal event (hunt-events.ts): how far along, and its sheet.
+  const huntEvent = useHuntEvent();
+  const [eventOpen, setEventOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
   // The field manual, and a one-time nudge to read it.
@@ -975,6 +979,14 @@ export function CryptidHunt({
       }).catch(() => undefined);
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
+      // An event catch: progress, and anything it just earned.
+      void refreshHuntEvent().then((st) => {
+        if (!st?.fresh.length) return;
+        void import("@/lib/stickers").then(({ stickerInfo }) => {
+          const words = st.fresh.map((k) => (k.startsWith("icon:") ? "a new map character" : `the ${stickerInfo(k)?.label ?? "new"} sticker`));
+          setNote(`${st.now?.emoji ?? "🎉"} You earned ${words.join(" and ")}!`);
+        });
+      });
       if (specimen.petUp) {
         setNote(`${specimen.petUp.name} reached level ${specimen.petUp.level}! Their boost is a little stronger.`);
         void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
@@ -1050,6 +1062,7 @@ export function CryptidHunt({
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Papers
             </BadgeButton>
+            <EventChip status={huntEvent} onOpen={() => setEventOpen(true)} />
             <BadgeButton label="Trail cams" count={unseenShots(cams)} onClick={() => setCamsOpen({ id: null })}>
               <Cctv className="size-4" /> Cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
             </BadgeButton>
@@ -1295,6 +1308,7 @@ export function CryptidHunt({
           onClose={() => setPapersOpen(null)}
         />
       ) : null}
+      {eventOpen && huntEvent?.now ? <EventSheet status={huntEvent} onClose={() => setEventOpen(false)} /> : null}
       {camsOpen ? <TrailCamsScreen openCam={camsOpen.id} onClose={() => setCamsOpen(null)} /> : null}
       {placing ? <PlaceCam onPlace={putCam} onClose={() => setPlacing(false)} /> : null}
       {scene ? (

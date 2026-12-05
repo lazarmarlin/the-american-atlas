@@ -12,7 +12,7 @@ export type StickerInfo = {
   /** Drawn with the sender's own map avatar in it. */
   you?: boolean;
   /** Which tab of the drawer: the "you" ones, the road, things to say, out in nature. */
-  set?: "road" | "talk" | "wild";
+  set?: "road" | "talk" | "wild" | "event";
 };
 
 export const STICKERS: StickerInfo[] = [
@@ -84,6 +84,17 @@ export const STICKERS: StickerInfo[] = [
   { id: "fishing", label: "Gone fishin'", emoji: "🎣", motion: "wobble", set: "wild" },
   { id: "bear-alert", label: "Bear!", emoji: "🐻", motion: "shake", set: "wild" },
   { id: "stars", label: "Stargazing", emoji: "✨", motion: "float", set: "wild" },
+  // Earned in Cryptid Hunt's seasonal events (hunt-events.ts): only yours once you have them.
+  { id: "ev-deep-freeze", label: "Deep Freeze", emoji: "🥶", motion: "shake", set: "event" },
+  { id: "ev-ice-out", label: "Ice Out", emoji: "🧊", motion: "bounce", set: "event" },
+  { id: "ev-peepers", label: "Peep peep", emoji: "🐸", motion: "bounce", set: "event" },
+  { id: "ev-fireflies", label: "Fireflies", emoji: "✨", motion: "float", set: "event" },
+  { id: "ev-dog-days", label: "Dog Days", emoji: "🌵", motion: "wobble", set: "event" },
+  { id: "ev-harvest-moon", label: "Harvest Moon", emoji: "🌕", motion: "float", set: "event" },
+  { id: "ev-leaf-peeping", label: "Leaf Peeping", emoji: "🍁", motion: "wobble", set: "event" },
+  { id: "ev-long-nights", label: "Long Nights", emoji: "☄️", motion: "float", set: "event" },
+  { id: "ev-latkes", label: "Latkes", emoji: "🥔", motion: "bounce", set: "event" },
+  { id: "ev-menorah", label: "Happy Hanukkah", emoji: "🕎", motion: "float", set: "event" },
 ];
 
 const BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
