@@ -5,7 +5,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { GameError, applyMove, gameLine, isGameKind, newGame, viewFor, type GameKind, type GameMove, type GameState } from "@/lib/game-rules";
+import { GameError, applyMove, gameLine, isGameKind, newGame, nudgesFor, viewFor, type GameKind, type GameMove, type GameState } from "@/lib/game-rules";
 import type { BoardPerson } from "@/lib/boards";
 
 const BOARD_RE = /^bd-[a-z0-9]{8,24}$/;
@@ -41,6 +41,57 @@ function out(id: string, me: string, game: Awaited<ReturnType<typeof load>>): Ga
   const name = (who: string) => (who === me ? "You" : names.get(who) ?? "Someone");
   return { id, kind: game.kind, title: game.title, state: viewFor(game.state, me), version: game.version, people: game.people, me, line: gameLine(game.state, name) };
 }
+
+/**
+ * Tells whoever's up next (a notification, through the phone's background check): it opens the
+ * chat the game was sent to.
+ */
+async function nudge(sql: Sql, boardId: string, game: Awaited<ReturnType<typeof load>>, next: GameState, me: string) {
+  const names = new Map(game.people.map((p) => [p.id, p.name]));
+  const notes = nudgesFor(game.state, next, me, (id) => names.get(id) ?? "Someone", game.people.map((p) => p.id));
+  if (!notes.length) return;
+  // The chat it lives in: the newest message that sent this board.
+  const sent = await sql<{ from_id: string; to_id: string | null; group_id: string | null }>`
+    select from_id, to_id, null as group_id from messages where kind = 'board' and body like ${`%"id":"${boardId}"%`}
+    union all
+    select from_id, null, group_id from group_messages where kind = 'board' and body like ${`%"id":"${boardId}"%`}
+    limit 1
+  `;
+  const where = sent[0];
+  if (!where) return;
+  const threadFor = (to: string) => (where.group_id ? `group:${where.group_id}` : `friend:${where.from_id === to ? where.to_id : where.from_id}`);
+  for (const n of notes) {
+    await sql`
+      insert into game_nudges (id, user_id, board_id, thread, title, body)
+      values (${`gm:${boardId}:${n.key}:${n.to}`.slice(0, 200)}, ${n.to}, ${boardId}, ${threadFor(n.to)}, ${names.get(me) ?? "A friend"}, ${n.body})
+      on conflict (id) do nothing
+    `;
+  }
+  // Old ones go (a day's worth is plenty: the phone shows each once).
+  await sql`delete from game_nudges where created_at < now() - interval '1 day'`;
+  const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
+  if (await pushConfigured()) await pokeUsers([...new Set(notes.map((n) => n.to))], "message");
+}
+
+/** Your turns and results in chat games, for /api/notify (newest first). */
+export async function gameNotices(me: string): Promise<{ id: string; title: string; body: string; thread: string }[]> {
+  try {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const rows = await sql<{ id: string; title: string; body: string; thread: string }>`
+      select id, title, body, thread from game_nudges where user_id = ${me} and created_at > now() - interval '12 hours'
+      order by created_at desc limit 4
+    `;
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+/** The same, for the app's own check while it's open (chat-store.ts). */
+export const myGameNotices = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => gameNotices(context.userId));
 
 const idOf = (input: unknown) => {
   const id = String((input as { id?: unknown } | null)?.id ?? "");
@@ -92,6 +143,7 @@ export const playGame = createServerFn({ method: "POST" })
             `;
       if (!saved.length) continue;
       await sql`update boards set updated_at = now() where id = ${data.id}`;
+      await nudge(sql, data.id, game, next, context.userId).catch(() => undefined);
       return out(data.id, context.userId, { ...game, state: next, version: Number(saved[0].version) });
     }
     throw new Error("Busy board. Try that again.");

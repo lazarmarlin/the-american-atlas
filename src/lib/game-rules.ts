@@ -477,3 +477,90 @@ export function gameLine(state: GameState, name: (id: string) => string): string
       return `${state.n + 1} ${state.n ? "questions" : "question"} in`;
   }
 }
+
+const GAME_NAMES: Record<GameKind, string> = {
+  ttt: "tic-tac-toe",
+  four: "four in a row",
+  duel: "the cryptid duel",
+  hotcold: "hot or cold",
+  twenty: "twenty questions",
+  wyrroad: "would you rather",
+  wyr: "would you rather",
+};
+
+/**
+ * Who to tell about a move, and what (a notification each): whose turn it is now, a result, a
+ * question to answer. `key` makes each one once only (the phone shows an id one time).
+ */
+export function nudgesFor(before: GameState, after: GameState, mover: string, name: (id: string) => string, people: string[]): { to: string; body: string; key: string }[] {
+  const moverName = name(mover);
+  const others = people.filter((p) => p !== mover);
+  const label = GAME_NAMES[after.k];
+  const out: { to: string; body: string; key: string }[] = [];
+  const tell = (to: string | undefined, body: string, key: string) => {
+    if (to && to !== mover && people.includes(to)) out.push({ to, body, key });
+  };
+  const everyone = (body: string, key: string) => others.forEach((o) => tell(o, body, key));
+  switch (after.k) {
+    case "ttt":
+    case "four": {
+      const b = before as GridGame;
+      const n = after.cells.replace(/\./g, "").length;
+      if (after.end && !b.end) everyone(after.end.seat === -1 ? `A draw in ${label}.` : `${moverName} won ${label}.`, `end:${n}:${after.draws}`);
+      else if (!after.end && b.end) everyone(`${moverName} started another round of ${label}. ${after.seats[after.turn] === mover ? "" : "Your move!"}`.trim(), `again:${Object.values(after.wins).join(".")}:${after.draws}`);
+      else if (!after.end) tell(after.seats[after.turn] ?? others[0], `Your turn in ${label}.`, `turn:${n}:${Object.values(after.wins).join(".")}:${after.draws}`);
+      break;
+    }
+    case "duel": {
+      const b = before as DuelGame;
+      const round = after.rounds.length;
+      if (after.end && !b.end) everyone(`${moverName} won the cryptid duel.`, `end:${round}`);
+      else if (round > b.rounds.length) {
+        const last = after.rounds[round - 1]!;
+        const how = last.w === -1 ? "A tie this round." : DUEL_PICKS.find((p) => p.id === (last.w === 0 ? last.a : last.b))?.how ?? "";
+        everyone(`${how}. Pick again!`, `round:${round}:${Object.values(after.wins).join(".")}`);
+      } else if (!after.end && after.picks.some(Boolean)) everyone(`${moverName} picked a fighter. Your move!`, `pick:${round}:${Object.values(after.wins).join(".")}`);
+      else if (!after.end && b.end) everyone(`${moverName} wants a rematch in the cryptid duel.`, `again:${Object.values(after.wins).join(".")}`);
+      break;
+    }
+    case "hotcold": {
+      const b = before as HotColdGame;
+      const round = Object.values(after.wins).reduce((n, w) => n + w, 0);
+      if (after.pin && !b.pin) everyone(`${moverName} hid a pin on the map. Go find it!`, `hid:${round}`);
+      else if (after.end && !b.end) everyone(after.end.found ? `${moverName} found your pin in ${after.guesses.length}!` : `Your pin got away. ${moverName} didn't find it.`, `end:${round}`);
+      else if (!after.pin && b.end) everyone(`${moverName} wants another round of hot or cold.`, `again:${round}`);
+      break;
+    }
+    case "twenty": {
+      const b = before as TwentyGame;
+      const round = Object.values(after.wins).reduce((n, w) => n + w, 0);
+      if (after.secret && !b.secret) everyone(`${moverName} is thinking of ${after.cat?.replace(/^(A|An) /, (m) => m.toLowerCase()) ?? "something"}. Ask away!`, `think:${round}`);
+      else if (after.end && !b.end) {
+        if (after.end.by) {
+          tell(after.end.by, `You got it! It was ${after.secret}.`, `end:${round}`);
+          others.filter((o) => o !== after.end?.by).forEach((o) => tell(o, `${name(after.end!.by!)} got it: ${after.secret}.`, `end:${round}`));
+        } else everyone(after.picker === mover ? `Nobody got it. It was ${after.secret}.` : `${moverName} gave up. It was ${after.secret}.`, `end:${round}`);
+      }
+      else if (after.qs.length > b.qs.length) {
+        const q = after.qs[after.qs.length - 1]!;
+        tell(after.picker, q.guess ? `${moverName} guessed: is it ${q.q.replace(/\?$/, "")}?` : `${moverName} asked: ${q.q}`, `ask:${round}:${after.qs.length}`);
+      } else {
+        const i = after.qs.findIndex((q, at) => q.a && !b.qs[at]?.a);
+        const q = after.qs[i];
+        if (q?.a) tell(q.by, `${moverName}: ${q.a === "dunno" ? "not sure" : q.a === "sort of" ? "sort of" : q.a === "wrong" ? "nope" : q.a} (${q.q.slice(0, 60)})`, `answer:${round}:${i}`);
+        else if (!after.secret && b.end) tell(after.picker, `Your turn to think of something in twenty questions.`, `pick:${round}`);
+      }
+      break;
+    }
+    case "wyrroad":
+    case "wyr": {
+      // Once a question: the first pick on it tells the ones who haven't.
+      const b = before as WyrGame;
+      if (Object.keys(b.picks).length === 0 && Object.keys(after.picks).length === 1 && after.n === b.n) {
+        others.filter((o) => !(o in after.picks)).forEach((o) => tell(o, `${moverName} answered a would-you-rather. Your turn!`, `q:${after.n}`));
+      }
+      break;
+    }
+  }
+  return out;
+}
