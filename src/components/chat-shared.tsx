@@ -3,10 +3,13 @@
  * pins, and day cards. Both people see the same list.
  */
 import { ScreenHeader } from "@/components/screen-header";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Download, X } from "lucide-react";
+import { getFile } from "@/lib/file-get";
+import { savePhoto } from "@/lib/save-photo";
 import { createPortal } from "react-dom";
 import { cachedThread } from "@/lib/chat-cache";
-import { listThread, loadThreadPhoto, type ChatMessage, type ChatPlace, type Thread } from "@/lib/messages";
+import { PAGE_SIZE, listThread, loadThreadPhoto, type ChatMessage, type ChatPlace, type Thread } from "@/lib/messages";
 import { sizeText } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
 import { VideoViewer } from "@/components/chat-media";
@@ -31,6 +34,10 @@ function matches(row: ChatMessage, tab: Tab) {
   return Boolean(row.pinned) || (row.reactions?.pin ?? 0) > 0;
 }
 
+/** Each tab's kind of thing, looked for on the server through the whole chat (Pins: the latest messages). */
+const ONLY: Partial<Record<Tab, string>> = { All: "all", Photos: "photos", Files: "files", Links: "links", Places: "places", Trails: "trails", Trips: "trips" };
+type Found = { rows: ChatMessage[]; done: boolean; busy: boolean; error?: string };
+
 export function SharedInChat({
   meId,
   thread,
@@ -48,30 +55,74 @@ export function SharedInChat({
   onOpenHere?: (lat: number, lon: number, label?: string, from?: Thread) => void;
   onOpenBoard?: (id: string) => void;
 }) {
-  const [rows, setRows] = useState<ChatMessage[] | null>(null);
+  const [found, setFound] = useState<Partial<Record<Tab, Found>>>({});
+  const [saved, setSaved] = useState<ChatMessage[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("All");
   const [playing, setPlaying] = useState<ChatMessage | null>(null);
-  useBackClose(onClose);
+  const [viewing, setViewing] = useState<ChatMessage | null>(null);
+  const busy = useRef(new Set<Tab>());
+  useBackClose(() => {
+    if (viewing) setViewing(null);
+    else onClose();
+  });
+
+  // Encrypted ones opened on this device (e2e-client.ts); previews kept on R2 that come as links, fetched.
+  const opened = async (rows: ChatMessage[]) => {
+    const open = thread.kind === "friend" && rows.some((r) => r.sealed) ? await (await import("@/lib/e2e-client")).openRows(meId, thread.id, rows) : rows;
+    return open.some((r) => /^https?:\/\//.test(r.thumb ?? "")) ? (await import("@/lib/thumb-inline")).inlineThumbs(open) : open;
+  };
+
+  /** The next page of this tab (older than what's shown), newest first. */
+  function more(which: Tab) {
+    const only = ONLY[which];
+    const cur = found[which];
+    if (!only || busy.current.has(which) || cur?.done) return;
+    busy.current.add(which);
+    setFound((all) => ({ ...all, [which]: { rows: cur?.rows ?? [], done: false, busy: true } }));
+    const before = cur?.rows[cur.rows.length - 1]?.id;
+    listThread({ data: { thread, media: true, only, ...(before ? { before } : {}) } })
+      .then(opened)
+      .then((page) =>
+        setFound((all) => {
+          const have = all[which]?.rows ?? [];
+          const ids = new Set(have.map((r) => r.id));
+          const rows = [...have, ...page.slice().reverse().filter((r) => !ids.has(r.id))];
+          return { ...all, [which]: { rows, done: page.length < PAGE_SIZE, busy: false } };
+        }),
+      )
+      .catch(() =>
+        setFound((all) => ({ ...all, [which]: { rows: all[which]?.rows ?? [], done: true, busy: false, error: "No connection. Showing what's saved on this phone." } })),
+      )
+      .finally(() => busy.current.delete(which));
+  }
+
   useEffect(() => {
     let dead = false;
-    void cachedThread(meId, thread).then((saved) => {
-      if (!dead && saved?.length) setRows((cur) => cur ?? saved);
+    void cachedThread(meId, thread).then((rows) => {
+      if (!dead && rows?.length) setSaved(rows);
     });
-    listThread({ data: { thread, media: true } })
-      // Encrypted ones opened on this device (e2e-client.ts).
-      .then(async (next) => (thread.kind === "friend" && next.some((r) => r.sealed) ? (await import("@/lib/e2e-client")).openRows(meId, thread.id, next) : next))
-      .then((next) => {
-        if (!dead) setRows(next);
-      })
-      .catch(() => {
-        if (!dead) setNote("No connection. Showing what's saved on this phone.");
-      });
     return () => {
       dead = true;
     };
   }, [meId, thread]);
-  const shown = (rows ?? []).filter((row) => matches(row, tab));
+  useEffect(() => {
+    if (!found[tab]) more(tab);
+    // Pins: the latest messages are enough (pins are few).
+    if (tab === "Pins" && !found.Pins) {
+      listThread({ data: { thread, media: true } })
+        .then(opened)
+        .then((rows) => setFound((all) => ({ ...all, Pins: { rows: rows.slice().reverse(), done: true, busy: false } })))
+        .catch(() => setNote("No connection. Showing what's saved on this phone."));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  const here = found[tab];
+  // No connection: what this phone has saved, newest first.
+  const shown = here && !here.error ? here.rows.filter((row) => matches(row, tab)) : (saved ?? []).filter((row) => matches(row, tab)).reverse();
+  const loading = !here || (here.busy && !here.rows.length);
+  const grid = tab === "Photos";
   return createPortal(
     <div role="dialog" aria-label="Shared in this chat" className="screen-top fixed inset-0 z-[70] flex flex-col bg-bg">
       <ScreenHeader title="Shared" subtitle="Photos, videos, files, links, places, and trails" onBack={onClose} backLabel="Back to the chat" />
@@ -87,17 +138,100 @@ export function SharedInChat({
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
-        {note ? <p className="mb-2 text-sm text-muted">{note}</p> : null}
-        {rows === null && !note ? <p className="text-sm text-muted">Loading…</p> : null}
-        {rows && !shown.length ? <p className="text-sm text-muted">Nothing here yet.</p> : null}
-        <ul className="grid gap-2">
-          {shown.map((row) => (
-            <SharedRow key={row.id} row={row} thread={thread} meId={meId} onPlay={setPlaying} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
-          ))}
-        </ul>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-3 pb-6"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) more(tab);
+        }}
+      >
+        {note || here?.error ? <p className="mb-2 text-sm text-muted">{here?.error ?? note}</p> : null}
+        {loading && !shown.length ? <p className="text-sm text-muted">Loading…</p> : null}
+        {!loading && !shown.length ? <p className="text-sm text-muted">Nothing here yet.</p> : null}
+        {grid ? (
+          <ul className="grid grid-cols-3 gap-1">
+            {shown.map((row) => (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  aria-label={row.kind === "video" ? "Play the video" : "See the photo"}
+                  onClick={() => (row.kind === "video" ? setPlaying(row) : setViewing(row))}
+                  className="relative block aspect-square w-full overflow-hidden rounded-md bg-elevated"
+                >
+                  {row.thumb ? <img src={row.thumb} alt="" loading="lazy" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-2xl">🖼️</span>}
+                  {row.kind === "video" ? <span className="absolute inset-0 grid place-items-center bg-black/25 text-lg text-white">▶</span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="grid gap-2">
+            {shown.map((row) => (
+              <SharedRow key={row.id} row={row} thread={thread} meId={meId} onPlay={setPlaying} onView={setViewing} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
+            ))}
+          </ul>
+        )}
+        {here?.busy && here.rows.length ? <p className="py-3 text-center text-xs text-faint">Loading more…</p> : null}
       </div>
       {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
+      {viewing ? <PhotoViewer thread={thread} meId={meId} row={viewing} onClose={() => setViewing(null)} /> : null}
+    </div>,
+    document.body,
+  );
+}
+
+/** A photo, full size: the preview first, then the whole picture; save it to the phone. */
+export function PhotoViewer({ thread, meId, row, onClose }: { thread: Thread; meId: string; row: ChatMessage; onClose: () => void }) {
+  const [image, setImage] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    let dead = false;
+    setImage(null);
+    getFile((link) => loadThreadPhoto({ data: { thread, id: row.id, link } }))
+      .then(async (got) => (await import("@/lib/e2e-client")).chatFile(meId, thread, row.id, got))
+      .then((got) => {
+        if (!dead) setImage(got);
+      })
+      .catch(() => {
+        if (!dead) setSaid("Couldn't open that photo.");
+      });
+    return () => {
+      dead = true;
+    };
+  }, [row.id, thread, meId]);
+  return createPortal(
+    <div className="screen-top fixed inset-0 z-[80] flex flex-col bg-black" role="dialog" aria-label="Photo">
+      <div className="flex items-center justify-between gap-2 bg-gradient-to-b from-black/70 to-transparent px-2 pb-2">
+        <button type="button" onClick={onClose} aria-label="Close" className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white backdrop-blur">
+          <X className="size-5" />
+        </button>
+        <div className="flex items-center gap-2">
+          {said ? <span className="max-w-48 text-right text-xs text-white/80">{said}</span> : null}
+          <button
+            type="button"
+            disabled={!image}
+            onClick={() => {
+              if (!image) return;
+              setSaid(null);
+              savePhoto(image)
+                .then(setSaid)
+                .catch((err) => setSaid(err instanceof Error ? err.message : "Couldn't save it."));
+            }}
+            aria-label="Save the photo"
+            className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white backdrop-blur disabled:opacity-40"
+          >
+            <Download className="size-5" />
+          </button>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center p-2" onClick={onClose}>
+        {image || row.thumb ? (
+          <img src={image ?? row.thumb} alt="" onClick={(e) => e.stopPropagation()} className={"max-h-full max-w-full object-contain " + (image ? "" : "opacity-60 blur-sm")} />
+        ) : (
+          <p className="text-sm text-white/70">Opening…</p>
+        )}
+      </div>
+      {row.body ? <p className="px-4 pb-6 text-center text-sm text-white/90">{row.body}</p> : null}
     </div>,
     document.body,
   );
@@ -108,6 +242,7 @@ function SharedRow({
   thread,
   meId,
   onPlay,
+  onView,
   onNote,
   onOpenPlace,
   onOpenTrail,
@@ -119,6 +254,7 @@ function SharedRow({
   thread: Thread;
   meId: string;
   onPlay: (row: ChatMessage) => void;
+  onView: (row: ChatMessage) => void;
   onNote: (note: string | null) => void;
   onOpenPlace?: (place: ChatPlace) => void;
   onOpenTrail?: (lines: [number, number][][]) => void;
@@ -185,6 +321,11 @@ function SharedRow({
       window.open(row.body, "_blank", "noopener");
     } else if (row.kind === "video") {
       onPlay(row);
+    } else if (row.kind === "photo") {
+      onView(row);
+    } else if (row.kind === "text" && isLink(row)) {
+      const url = row.body.match(/https?:\/\/[^\s]+/)?.[0];
+      if (url) window.open(url, "_blank", "noopener");
     } else if (row.kind === "file" && !opening) {
       setOpening(true);
       onNote(null);
