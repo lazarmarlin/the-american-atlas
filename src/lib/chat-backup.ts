@@ -222,7 +222,8 @@ export type HistoryItem = {
 };
 
 export async function listImports(): Promise<HistoryImport[]> {
-  return (await store.get<HistoryImport[]>("index")) ?? [];
+  // Throws when the phone can't be read (an empty list would be saved over the real one).
+  return (await store.read<HistoryImport[]>("index")) ?? [];
 }
 
 export async function importedChat(importId: string, chatId: string): Promise<HistoryItem[]> {

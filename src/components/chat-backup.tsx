@@ -327,7 +327,7 @@ export function IntoChatSheet({ meId, source: fixedSource, target: fixedTarget, 
 
   // What to pick from.
   useEffect(() => {
-    if (!source) void lib().then((l) => l.listImports()).then(setImports);
+    if (!source) void lib().then((l) => l.listImports()).then(setImports).catch(() => undefined);
   }, [source]);
   useEffect(() => {
     if (target) return;
@@ -685,7 +685,8 @@ export function ChatBackups({ meId, meName }: { meId: string; meName: string }) 
   useEffect(() => {
     void lib()
       .then((l) => l.listImports())
-      .then(setImports);
+      .then(setImports)
+      .catch(() => undefined);
   }, []);
 
   const allChats = async (): Promise<ExportChat[]> => {

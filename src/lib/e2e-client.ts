@@ -43,7 +43,8 @@ export const useE2e = create<{ held: Held | null; status: "unknown" | "none" | "
 async function held(userId: string): Promise<Held> {
   const cur = useE2e.getState().held;
   if (cur) return cur;
-  const saved = (await store.get<Held>(`keys:${userId}`)) ?? { current: null, keys: {} };
+  // Throws when the phone can't be read: "no keys" would mean setting up again over the real ones.
+  const saved = (await store.read<Held>(`keys:${userId}`)) ?? { current: null, keys: {} };
   useE2e.setState({ held: saved });
   return saved;
 }
@@ -51,7 +52,7 @@ async function held(userId: string): Promise<Held> {
 async function heldKey(userId: string, kid: string): Promise<CryptoKey | undefined> {
   const h = await held(userId);
   if (h.keys[kid]) return h.keys[kid];
-  const saved = await store.get<Held>(`keys:${userId}`);
+  const saved = await store.read<Held>(`keys:${userId}`).catch(() => undefined);
   if (saved?.keys[kid]) {
     useE2e.setState({ held: saved });
     return saved.keys[kid];

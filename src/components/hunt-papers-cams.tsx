@@ -181,7 +181,14 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
       ) : null}
       <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (about an hour, quicker as you level up). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
       <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Your trail cams</h3>
-      {state?.cams.length ? (
+      {state && openCam && open === openCam && !cam ? (
+        <p role="status" className="mt-2 rounded-xl border border-line p-3 text-sm text-muted">
+          That trail cam's photos aren't on this phone anymore (trail cams are kept on the phone that placed them).
+        </p>
+      ) : null}
+      {!state ? (
+        <p className="mt-2 text-sm text-muted">Opening your trail cams…</p>
+      ) : state.cams.length ? (
         <ul className="mt-2 grid gap-2">
           {state.cams.map((c) => {
             const shots = camShots(c, now);

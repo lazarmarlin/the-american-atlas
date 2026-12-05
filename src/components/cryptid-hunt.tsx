@@ -969,7 +969,7 @@ export function CryptidHunt({
           earn({ source: "tip", ref: tip.id, specimen: specimen.id, kind: specimen.kind });
           setNote(`Just like ${tip.paper} said: +${XP_FOR.tip} XP.`);
         }
-      });
+      }).catch(() => undefined);
       setMine((cur) => [specimen, ...(cur ?? [])]);
       setCaught(specimen);
       if (specimen.petUp) {
