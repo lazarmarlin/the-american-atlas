@@ -27,13 +27,15 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
 import { allowMic } from "@/lib/mic";
 import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon } from "@/components/board-ui";
+import { GameBoard } from "@/components/chat-games";
+import { isGameKind } from "@/lib/game-rules";
 import { KIND_LOOK } from "@/lib/board-look";
 import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
@@ -222,7 +224,7 @@ export function ChatThread({
   const [captionFor, setCaptionFor] = useState<File[] | null>(null);
   const [caption, setCaption] = useState("");
   const [trailsOpen, setTrailsOpen] = useState(false);
-  const [boardsOpen, setBoardsOpen] = useState(false);
+  const [boardsOpen, setBoardsOpen] = useState<boolean | "games">(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [stickersOpen, setStickersOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -1269,12 +1271,13 @@ export function ChatThread({
                   setMenu(row);
                 }}
                 className={
-                  row.kind === "sticker"
+                  // Stickers and games stand on their own, without a bubble.
+                  row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
                     ? "max-w-[78%] select-none " + textClass
                     : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
                 }
                 style={{
-                  ...(row.kind === "sticker" ? {} : bubblePaint(mine, look)),
+                  ...(row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind)) ? {} : bubblePaint(mine, look)),
                   // Sliding right to reply (back with a little spring when let go).
                   transform: swipe?.id === row.id ? `translateX(${swipe.dx}px)` : undefined,
                   transition: swipe?.id === row.id ? "none" : "transform 180ms ease-out",
@@ -1434,7 +1437,9 @@ export function ChatThread({
                   </div>
                 ) : null}
                 {row.kind === "voice" ? <VoiceNote thread={thread} id={row.id} seconds={Number(row.body) || 1} local={clips.current.get(row.id) ?? ""} meId={meId} /> : null}
-                {row.kind === "board" && row.board ? (
+                {row.kind === "board" && row.board && isGameKind(row.board.kind) ? (
+                  <GameBoard id={row.board.id} compact />
+                ) : row.kind === "board" && row.board ? (
                   <button type="button" onClick={() => onOpenBoard?.(row.board?.id ?? "")} className="flex w-full min-w-48 items-center gap-3 py-1 text-left">
                     <BoardKindIcon kind={row.board.kind} />
                     <span className="min-w-0 flex-1">
@@ -1729,6 +1734,7 @@ export function ChatThread({
       {boardsOpen ? (
         <BoardsPage
           thread={thread}
+          category={boardsOpen === "games" ? "games" : undefined}
           onClose={() => setBoardsOpen(false)}
           onSent={() => {
             setBoardsOpen(false);
@@ -1824,6 +1830,14 @@ export function ChatThread({
                   () => {
                     setAttach(false);
                     setBoardsOpen(true);
+                  },
+                ],
+                [
+                  "Game",
+                  <Gamepad2 key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setBoardsOpen("games");
                   },
                 ],
                 [

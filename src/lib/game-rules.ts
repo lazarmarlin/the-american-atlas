@@ -1,0 +1,479 @@
+/**
+ * Chat games: the rules, shared by the phone (to draw the board) and the
+ * server (which checks every move and keeps secrets: the hidden pin, the
+ * twenty-questions answer, a duel pick before both are in). A game is a board
+ * (boards.ts); its state lives in board_play (board-play.ts), and the same
+ * board plays inside the chat it was sent to (chat-games.tsx).
+ */
+import { WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
+
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr";
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr"];
+export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
+
+/** A tally of wins by person, kept across rematches. */
+type Wins = Record<string, number>;
+
+export type GridGame = {
+  k: "ttt" | "four";
+  /** Who's playing: the board's maker first; the second seat goes to whoever moves first. */
+  seats: string[];
+  /** One character a cell: "." empty, "0" or "1" for a seat. Four in a row: 7 across, 6 down, top row first. */
+  cells: string;
+  turn: 0 | 1;
+  starter: 0 | 1;
+  /** The cell just played (to draw it landing). */
+  last: number | null;
+  /** The winning seat (-1 a draw) and the cells in the line. */
+  end: { seat: 0 | 1 | -1; line: number[] } | null;
+  wins: Wins;
+  draws: number;
+};
+
+export type DuelPick = "bigfoot" | "ufo" | "jackalope";
+export type DuelGame = {
+  k: "duel";
+  seats: string[];
+  /** This round's picks, by seat (each hidden from the other until both are in). */
+  picks: (DuelPick | null)[];
+  /** Rounds so far: the picks and who took it (-1 a tie). */
+  rounds: { a: DuelPick; b: DuelPick; w: 0 | 1 | -1 }[];
+  /** First to this many rounds wins the match. */
+  to: number;
+  end: { seat: 0 | 1 } | null;
+  wins: Wins;
+};
+
+export type Heat = "found" | "fire" | "hot" | "warm" | "cool" | "cold" | "freezing";
+export type MapSpot = { x: number; y: number; st: string };
+export type HotColdGame = {
+  k: "hotcold";
+  seats: string[];
+  /** Which seat hides the pin this round. */
+  hider: 0 | 1;
+  /** The hidden pin (only the hider sees it, until the round's over). */
+  pin: MapSpot | null;
+  /** The seeker's taps: how hot, and warmer or colder than the tap before. Miles show once it's over. */
+  guesses: (MapSpot & { heat: Heat; trend: "warmer" | "colder" | "same" | null; mi?: number })[];
+  max: number;
+  end: { found: boolean } | null;
+  wins: Wins;
+};
+
+export type TwentyAnswer = "yes" | "no" | "sort of" | "dunno" | "right" | "wrong";
+export type TwentyGame = {
+  k: "twenty";
+  /** Who's thinking of the thing. Everyone else in the chat asks. */
+  picker: string;
+  /** The thing (only the picker sees it, until it's guessed or the questions run out). */
+  secret: string | null;
+  /** What kind of thing it is, said up front ("An animal"). */
+  cat: string | null;
+  qs: { by: string; q: string; guess: boolean; a: TwentyAnswer | null }[];
+  max: number;
+  end: { by: string | null } | null;
+  /** Everyone who's been the picker, in turn, so the next round goes to someone new. */
+  turns: string[];
+  wins: Wins;
+};
+
+export type WyrGame = {
+  k: "wyrroad" | "wyr";
+  /** Where in the shuffled deck we are, and the shuffle. */
+  n: number;
+  seed: number;
+  /** This question's picks by person (you see the others' once you've picked). */
+  picks: Record<string, 0 | 1>;
+  /** The last few questions and how everyone went. */
+  past: { q: number; picks: Record<string, 0 | 1> }[];
+};
+
+export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame;
+
+export type GameMove =
+  | { t: "cell"; i: number }
+  | { t: "duel"; pick: DuelPick }
+  | { t: "hide"; spot: MapSpot }
+  | { t: "seek"; spot: MapSpot }
+  | { t: "secret"; text: string; cat: string }
+  | { t: "ask"; q: string; guess: boolean }
+  | { t: "answer"; i: number; a: TwentyAnswer }
+  | { t: "giveup" }
+  | { t: "pick"; side: 0 | 1 }
+  | { t: "next" }
+  | { t: "again" };
+
+/** A move that can't be played, in words for the person who tried. */
+export class GameError extends Error {}
+
+export const DUEL_PICKS: { id: DuelPick; name: string; beats: DuelPick; how: string }[] = [
+  { id: "bigfoot", name: "Bigfoot", beats: "jackalope", how: "Bigfoot stomps the jackalope" },
+  { id: "jackalope", name: "Jackalope", beats: "ufo", how: "The jackalope's too quick to beam up" },
+  { id: "ufo", name: "UFO", beats: "bigfoot", how: "The UFO beams Bigfoot up" },
+];
+
+export const COLS = 7;
+export const ROWS = 6;
+
+export function newGame(kind: GameKind, owner: string, now = Date.now()): GameState {
+  switch (kind) {
+    case "ttt":
+    case "four":
+      return { k: kind, seats: [owner], cells: ".".repeat(kind === "ttt" ? 9 : COLS * ROWS), turn: 0, starter: 0, last: null, end: null, wins: {}, draws: 0 };
+    case "duel":
+      return { k: "duel", seats: [owner], picks: [null, null], rounds: [], to: 3, end: null, wins: {} };
+    case "hotcold":
+      return { k: "hotcold", seats: [owner], hider: 0, pin: null, guesses: [], max: 15, end: null, wins: {} };
+    case "twenty":
+      return { k: "twenty", picker: owner, secret: null, cat: null, qs: [], max: 20, end: null, turns: [owner], wins: {} };
+    case "wyrroad":
+    case "wyr":
+      return { k: kind, n: 0, seed: now % 100000, picks: {}, past: [] };
+  }
+}
+
+const TTT_LINES = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
+
+/** A line through a cell for four in a row (the four cells), or null. */
+function fourLine(cells: string, at: number): number[] | null {
+  const who = cells[at];
+  const r0 = Math.floor(at / COLS);
+  const c0 = at % COLS;
+  for (const [dr, dc] of [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [1, -1],
+  ]) {
+    const line = [at];
+    for (const sign of [1, -1]) {
+      let r = r0 + dr * sign;
+      let c = c0 + dc * sign;
+      while (r >= 0 && r < ROWS && c >= 0 && c < COLS && cells[r * COLS + c] === who) {
+        line.push(r * COLS + c);
+        r += dr * sign;
+        c += dc * sign;
+      }
+    }
+    if (line.length >= 4) return line.sort((a, b) => a - b);
+  }
+  return null;
+}
+
+/** Where a piece dropped in this column lands (the lowest empty cell), or -1 if it's full. */
+export function dropRow(cells: string, col: number) {
+  for (let r = ROWS - 1; r >= 0; r--) if (cells[r * COLS + col] === ".") return r * COLS + col;
+  return -1;
+}
+
+const bump = (wins: Wins, who: string | undefined) => (who ? { ...wins, [who]: (wins[who] ?? 0) + 1 } : wins);
+
+/** Takes the empty second seat for this person, if they aren't seated and it's free. */
+function seatOf(seats: string[], me: string, take: boolean): { seats: string[]; seat: 0 | 1 | null } {
+  const at = seats.indexOf(me);
+  if (at === 0 || at === 1) return { seats, seat: at };
+  if (take && seats.length < 2) return { seats: [...seats, me], seat: 1 };
+  return { seats, seat: null };
+}
+
+export const MILES_PER_PX = 3959 / 1070;
+
+export function heatOf(miles: number): Heat {
+  if (miles <= FOUND_MILES) return "found";
+  if (miles <= 120) return "fire";
+  if (miles <= 250) return "hot";
+  if (miles <= 450) return "warm";
+  if (miles <= 750) return "cool";
+  if (miles <= 1100) return "cold";
+  return "freezing";
+}
+/** Close enough to count as found. */
+export const FOUND_MILES = 60;
+
+export const milesBetween = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) * MILES_PER_PX;
+
+function cleanSpot(spot: MapSpot): MapSpot {
+  const x = Number(spot?.x);
+  const y = Number(spot?.y);
+  const st = String(spot?.st ?? "").toUpperCase();
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 960 || y < 0 || y > 600) throw new GameError("That's off the map.");
+  if (!/^[A-Z]{2}$/.test(st) || st === "AK" || st === "HI" || st === "PR") throw new GameError("Pick a spot in the lower 48.");
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, st };
+}
+
+export const deckOf = (kind: "wyrroad" | "wyr") => (kind === "wyrroad" ? WYR_ROAD : WYR_ANY);
+
+/** The deck in this game's shuffled order: question number n is deck[order(n)]. */
+export function wyrQuestion(game: WyrGame, n = game.n) {
+  const deck = deckOf(game.k);
+  const lap = Math.floor(n / deck.length);
+  const order = shuffled(deck.length, game.seed + lap * 7919);
+  return deck[order[n % deck.length]];
+}
+
+function shuffled(length: number, seed: number) {
+  const out = Array.from({ length }, (_, i) => i);
+  let s = (seed >>> 0) || 1;
+  for (let i = length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    const j = s % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * Plays a move. `people`: everyone on the board (a group chat can have more
+ * than two). Throws a GameError with words when the move isn't allowed.
+ */
+export function applyMove(state: GameState, move: GameMove, me: string, people: string[]): GameState {
+  if (!people.includes(me)) throw new GameError("You're not in this game.");
+  switch (state.k) {
+    case "ttt":
+    case "four":
+      return gridMove(state, move, me);
+    case "duel":
+      return duelMove(state, move, me);
+    case "hotcold":
+      return hotColdMove(state, move, me);
+    case "twenty":
+      return twentyMove(state, move, me, people);
+    case "wyrroad":
+    case "wyr":
+      return wyrMove(state, move, me);
+  }
+}
+
+function gridMove(game: GridGame, move: GameMove, me: string): GridGame {
+  if (move.t === "again") {
+    if (!game.end) throw new GameError("Finish this one first.");
+    if (!game.seats.includes(me)) throw new GameError("Only the players can start another.");
+    const starter = (game.starter === 0 ? 1 : 0) as 0 | 1;
+    return { ...game, cells: ".".repeat(game.cells.length), turn: starter, starter, last: null, end: null };
+  }
+  if (move.t !== "cell") throw new GameError("That's not a move in this game.");
+  if (game.end) throw new GameError("This one's over. Start another!");
+  const { seats, seat } = seatOf(game.seats, me, game.turn === 1);
+  if (seat === null) throw new GameError(seats.length >= 2 ? "Two are already playing this one." : "Wait for your turn.");
+  if (seat !== game.turn) throw new GameError("It's not your turn.");
+  let at = Math.round(Number(move.i));
+  if (game.k === "four") {
+    if (!(at >= 0 && at < COLS)) throw new GameError("Pick a column.");
+    at = dropRow(game.cells, at);
+    if (at < 0) throw new GameError("That column's full.");
+  } else if (!(at >= 0 && at < 9) || game.cells[at] !== ".") throw new GameError("Pick an empty square.");
+  const cells = game.cells.slice(0, at) + String(seat) + game.cells.slice(at + 1);
+  const line = game.k === "ttt" ? TTT_LINES.find((l) => l.every((i) => cells[i] === String(seat))) ?? null : fourLine(cells, at);
+  if (line) return { ...game, seats, cells, last: at, end: { seat, line }, wins: bump(game.wins, seats[seat]) };
+  if (!cells.includes(".")) return { ...game, seats, cells, last: at, end: { seat: -1, line: [] }, draws: game.draws + 1 };
+  return { ...game, seats, cells, last: at, turn: seat === 0 ? 1 : 0 };
+}
+
+function duelMove(game: DuelGame, move: GameMove, me: string): DuelGame {
+  if (move.t === "again") {
+    if (!game.end) throw new GameError("Finish this one first.");
+    if (!game.seats.includes(me)) throw new GameError("Only the players can start another.");
+    return { ...game, picks: [null, null], rounds: [], end: null };
+  }
+  if (move.t !== "duel") throw new GameError("That's not a move in this game.");
+  if (game.end) throw new GameError("This one's over. Start another!");
+  const pick = DUEL_PICKS.find((p) => p.id === move.pick)?.id;
+  if (!pick) throw new GameError("Pick Bigfoot, the UFO, or the jackalope.");
+  const { seats, seat } = seatOf(game.seats, me, true);
+  if (seat === null) throw new GameError("Two are already playing this one.");
+  if (game.picks[seat]) throw new GameError("You've picked. Waiting on them.");
+  const picks = game.picks.slice();
+  picks[seat] = pick;
+  if (!picks[0] || !picks[1]) return { ...game, seats, picks };
+  const a = picks[0];
+  const b = picks[1];
+  const w = a === b ? -1 : DUEL_PICKS.find((p) => p.id === a)?.beats === b ? 0 : 1;
+  const rounds = [...game.rounds, { a, b, w: w as 0 | 1 | -1 }];
+  const score = [0, 1].map((s) => rounds.filter((r) => r.w === s).length);
+  const winner = score[0] >= game.to ? 0 : score[1] >= game.to ? 1 : null;
+  return {
+    ...game,
+    seats,
+    picks: [null, null],
+    rounds,
+    end: winner === null ? null : { seat: winner },
+    wins: winner === null ? game.wins : bump(game.wins, seats[winner]),
+  };
+}
+
+function hotColdMove(game: HotColdGame, move: GameMove, me: string): HotColdGame {
+  if (move.t === "again") {
+    if (!game.end) throw new GameError("Finish this one first.");
+    if (!game.seats.includes(me)) throw new GameError("Only the players can start another.");
+    return { ...game, hider: game.hider === 0 ? 1 : 0, pin: null, guesses: [], end: null };
+  }
+  const hiderIs = game.seats[game.hider];
+  if (move.t === "hide") {
+    // The first hider is the board's maker; after a swap, it's whoever's turn it is (seated or about to be).
+    const { seats, seat } = seatOf(game.seats, me, game.hider === 1);
+    if (seat !== game.hider) throw new GameError(hiderIs ? "It's their turn to hide it." : "Wait for your turn.");
+    if (game.pin) throw new GameError("It's hidden already.");
+    return { ...game, seats, pin: cleanSpot(move.spot) };
+  }
+  if (move.t === "giveup") {
+    if (!game.pin || game.end) throw new GameError("Nothing to give up on.");
+    if (game.seats[game.hider] === me) throw new GameError("You hid it!");
+    return { ...game, end: { found: false }, wins: bump(game.wins, hiderIs) };
+  }
+  if (move.t !== "seek") throw new GameError("That's not a move in this game.");
+  if (game.end) throw new GameError("This round's over. Play again!");
+  if (!game.pin) throw new GameError("Nothing's hidden yet.");
+  const seekerSeat = game.hider === 0 ? 1 : 0;
+  const { seats, seat } = seatOf(game.seats, me, seekerSeat === 1);
+  if (seat !== seekerSeat) throw new GameError(seat === game.hider ? "You hid it! Let them look." : "Two are already playing this one.");
+  const spot = cleanSpot(move.spot);
+  const mi = Math.round(milesBetween(spot, game.pin));
+  const prev = game.guesses[game.guesses.length - 1];
+  const trend = prev?.mi == null ? null : mi < prev.mi - 5 ? "warmer" : mi > prev.mi + 5 ? "colder" : "same";
+  const guesses = [...game.guesses, { ...spot, heat: heatOf(mi), trend: trend as HotColdGame["guesses"][number]["trend"], mi }];
+  const found = mi <= FOUND_MILES;
+  const out = guesses.length >= game.max && !found;
+  return {
+    ...game,
+    seats,
+    guesses,
+    end: found ? { found: true } : out ? { found: false } : null,
+    wins: found ? bump(game.wins, seats[seekerSeat]) : out ? bump(game.wins, hiderIs) : game.wins,
+  };
+}
+
+const clip = (text: string, max: number) => [...String(text ?? "").replace(/\s+/g, " ").trim()].slice(0, max).join("");
+
+function twentyMove(game: TwentyGame, move: GameMove, me: string, people: string[]): TwentyGame {
+  if (move.t === "again") {
+    if (!game.end) throw new GameError("Finish this one first.");
+    // Whoever hasn't thought of one yet goes next (round and round).
+    const fresh = people.find((p) => !game.turns.includes(p));
+    const picker = fresh ?? people[(people.indexOf(game.picker) + 1) % people.length] ?? me;
+    return { ...game, picker, secret: null, cat: null, qs: [], end: null, turns: fresh ? [...game.turns, fresh] : [picker] };
+  }
+  if (move.t === "secret") {
+    if (me !== game.picker) throw new GameError("It's their turn to think of something.");
+    if (game.secret) throw new GameError("You've already picked.");
+    const text = clip(move.text, 60);
+    if (text.length < 2) throw new GameError("Type the thing.");
+    return { ...game, secret: text, cat: clip(move.cat, 30) || "Anything" };
+  }
+  if (move.t === "giveup") {
+    if (!game.secret || game.end) throw new GameError("Nothing to give up on.");
+    if (me === game.picker) throw new GameError("You know what it is!");
+    return { ...game, end: { by: null }, wins: bump(game.wins, game.picker) };
+  }
+  if (move.t === "ask") {
+    if (!game.secret) throw new GameError("They haven't picked yet.");
+    if (game.end) throw new GameError("This round's over.");
+    if (me === game.picker) throw new GameError("You're answering this time.");
+    if (game.qs.length >= game.max) throw new GameError("That's all twenty.");
+    if (game.qs.some((q) => q.a === null && q.by === me)) throw new GameError("Wait for an answer first.");
+    const q = clip(move.q, 120);
+    if (q.length < 2) throw new GameError("Ask something.");
+    return { ...game, qs: [...game.qs, { by: me, q, guess: Boolean(move.guess), a: null }] };
+  }
+  if (move.t === "answer") {
+    if (me !== game.picker) throw new GameError("Only they can answer.");
+    if (game.end) throw new GameError("This round's over.");
+    const i = Math.round(Number(move.i));
+    const q = game.qs[i];
+    if (!q || q.a !== null) throw new GameError("That one's answered.");
+    const allowed: TwentyAnswer[] = q.guess ? ["right", "wrong"] : ["yes", "no", "sort of", "dunno"];
+    if (!allowed.includes(move.a)) throw new GameError("Answer it.");
+    const qs = game.qs.map((row, at) => (at === i ? { ...row, a: move.a } : row));
+    if (move.a === "right") return { ...game, qs, end: { by: q.by }, wins: bump(game.wins, q.by) };
+    const used = qs.length >= game.max && qs.every((row) => row.a !== null);
+    return used ? { ...game, qs, end: { by: null }, wins: bump(game.wins, game.picker) } : { ...game, qs };
+  }
+  throw new GameError("That's not a move in this game.");
+}
+
+function wyrMove(game: WyrGame, move: GameMove, me: string): WyrGame {
+  if (move.t === "pick") {
+    if (move.side !== 0 && move.side !== 1) throw new GameError("Pick one.");
+    return { ...game, picks: { ...game.picks, [me]: move.side } };
+  }
+  if (move.t === "next") {
+    if (!(me in game.picks)) throw new GameError("Pick one first!");
+    const past = Object.keys(game.picks).length ? [...game.past, { q: game.n, picks: game.picks }].slice(-30) : game.past;
+    return { ...game, n: game.n + 1, picks: {}, past };
+  }
+  throw new GameError("That's not a move in this game.");
+}
+
+/** The game as this person may see it: someone else's secrets left out. */
+export function viewFor(state: GameState, me: string): GameState {
+  switch (state.k) {
+    case "duel": {
+      const seat = state.seats.indexOf(me);
+      return { ...state, picks: state.picks.map((p, i) => (i === seat ? p : p ? ("hidden" as DuelPick) : null)) };
+    }
+    case "hotcold": {
+      if (state.end || state.seats[state.hider] === me) return state;
+      return { ...state, pin: state.pin ? { x: -1, y: -1, st: "" } : null, guesses: state.guesses.map(({ mi: _mi, ...g }) => g) };
+    }
+    case "twenty":
+      return state.end || state.picker === me ? state : { ...state, secret: state.secret ? "?" : null };
+    case "wyrroad":
+    case "wyr":
+      return me in state.picks ? state : { ...state, picks: Object.fromEntries(Object.keys(state.picks).map((who) => [who, -1 as unknown as 0])) };
+    default:
+      return state;
+  }
+}
+
+/** Whose move it is, if it's one person's (to say "Your turn" and to nudge). */
+export function waitingOn(state: GameState): string[] {
+  switch (state.k) {
+    case "ttt":
+    case "four":
+      return state.end ? [] : [state.seats[state.turn] ?? ""].filter(Boolean);
+    case "duel":
+      return state.end ? [] : state.seats.filter((who, i) => !state.picks[i] && who);
+    case "hotcold":
+      if (state.end) return [];
+      return state.pin ? [state.seats[state.hider === 0 ? 1 : 0] ?? ""].filter(Boolean) : [state.seats[state.hider] ?? ""].filter(Boolean);
+    case "twenty":
+      if (state.end) return [];
+      return !state.secret || state.qs.some((q) => q.a === null) ? [state.picker] : [];
+    default:
+      return [];
+  }
+}
+
+/** One line for the boards list and the chat list. */
+export function gameLine(state: GameState, name: (id: string) => string): string {
+  switch (state.k) {
+    case "ttt":
+    case "four": {
+      if (state.end) return state.end.seat === -1 ? "A draw" : `${name(state.seats[state.end.seat] ?? "")} won`;
+      const who = state.seats[state.turn];
+      return !who ? "Waiting for a second player" : name(who) === "You" ? "Your turn" : `${name(who)}'s turn`;
+    }
+    case "duel": {
+      const score = [0, 1].map((s) => state.rounds.filter((r) => r.w === s).length);
+      if (state.end) return `${name(state.seats[state.end.seat] ?? "")} won ${score[state.end.seat]}–${score[state.end.seat === 0 ? 1 : 0]}`;
+      return state.rounds.length ? `${score[0]}–${score[1]}, first to ${state.to}` : "Pick your fighter";
+    }
+    case "hotcold":
+      if (state.end) return state.end.found ? `Found in ${state.guesses.length}` : "Got away";
+      return state.pin ? `${state.guesses.length} of ${state.max} guesses` : "Hiding a pin";
+    case "twenty":
+      if (state.end) return state.end.by ? `${name(state.end.by)} got it` : "Nobody got it";
+      return state.secret ? `${state.qs.length} of ${state.max} questions` : `${name(state.picker)} is thinking`;
+    case "wyrroad":
+    case "wyr":
+      return `${state.n + 1} ${state.n ? "questions" : "question"} in`;
+  }
+}
