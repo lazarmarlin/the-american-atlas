@@ -73,7 +73,8 @@ const issueDay = (ms: number) => Math.floor(morningOf(ms) / 86_400_000) % 2 === 
 
 export async function loadIssues(): Promise<Issue[]> {
   if (cache) return cache;
-  cache = (await store.get<Issue[]>("issues").catch(() => undefined)) ?? [];
+  // Throws when the phone can't be read (never "no papers", which would be saved over them).
+  cache = (await store.read<Issue[]>("issues")) ?? [];
   return cache;
 }
 
@@ -88,7 +89,7 @@ export function useIssues(): Issue[] | null {
   const [issues, setIssues] = useState<Issue[] | null>(cache);
   useEffect(() => {
     let live = true;
-    void loadIssues().then((i) => live && setIssues(i));
+    void loadIssues().then((i) => live && setIssues(i)).catch(() => undefined);
     listeners.add(setIssues);
     return () => {
       live = false;

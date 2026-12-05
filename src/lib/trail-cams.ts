@@ -77,11 +77,16 @@ function settle(state: CamState, now = Date.now()): CamState {
   return { ...state, builds: state.builds.filter((b) => now - b.at < ms), ready: state.ready + done.length };
 }
 
+/**
+ * The trail cams as saved. Throws (StorageUnreadable) when the phone can't be read: never an empty
+ * list in their place, which the next save would write over the real ones.
+ */
 export async function loadCams(): Promise<CamState> {
-  const raw = cache ?? (await store.get<CamState>("state").catch(() => undefined)) ?? EMPTY;
-  const next = settle({ ...EMPTY, ...raw });
-  if (next !== raw) await saveCams(next);
+  const raw = cache ?? { ...EMPTY, ...((await store.read<CamState>("state")) ?? {}) };
+  const next = settle(raw);
   cache = next;
+  // Only a build finishing changes anything here.
+  if (next !== raw) await saveCams(next);
   return next;
 }
 
@@ -96,10 +101,12 @@ export function useTrailCams(): CamState | null {
   const [state, setState] = useState<CamState | null>(cache);
   useEffect(() => {
     let live = true;
-    void loadCams().then((s) => live && setState(s));
+    // Couldn't be read just now: tried again with the next tick.
+    const pull = () => void loadCams().then((s) => live && setState(s)).catch(() => undefined);
+    pull();
     listeners.add(setState);
     // A build finishing.
-    const timer = window.setInterval(() => void loadCams().then((s) => live && setState(s)), 15_000);
+    const timer = window.setInterval(pull, 15_000);
     return () => {
       live = false;
       listeners.delete(setState);

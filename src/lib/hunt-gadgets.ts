@@ -52,7 +52,8 @@ function settleKit<K extends Kit>(kit: K, baseMs: number, cap: number, now: numb
 }
 
 export async function loadGadgets(): Promise<Gadgets> {
-  const raw = cache ?? (await store.get<Gadgets>("state").catch(() => undefined)) ?? EMPTY;
+  // Throws when the phone can't be read (never "nothing", which would be saved over what's there).
+  const raw = cache ?? (await store.read<Gadgets>("state")) ?? EMPTY;
   const base: Gadgets = { lens: { ...EMPTY.lens, ...raw.lens }, radar: { ...EMPTY.radar, ...raw.radar } };
   const now = Date.now();
   const next: Gadgets = { lens: settleKit(base.lens, LENS_BUILD_MS, lensCap(savedLevel()), now), radar: settleKit(base.radar, RADAR_BUILD_MS, RADAR_CAP, now) };
@@ -71,9 +72,9 @@ export function useGadgets(): Gadgets | null {
   const [state, setState] = useState<Gadgets | null>(cache);
   useEffect(() => {
     let live = true;
-    void loadGadgets().then((g) => live && setState(g));
+    void loadGadgets().then((g) => live && setState(g)).catch(() => undefined);
     listeners.add(setState);
-    const timer = window.setInterval(() => void loadGadgets().then((g) => live && setState(g)), 15_000);
+    const timer = window.setInterval(() => void loadGadgets().then((g) => live && setState(g)).catch(() => undefined), 15_000);
     return () => {
       live = false;
       listeners.delete(setState);
