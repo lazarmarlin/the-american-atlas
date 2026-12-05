@@ -4,7 +4,7 @@
  */
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useRef, useState } from "react";
-import { Download, X } from "lucide-react";
+import { Download, MessageSquare, X } from "lucide-react";
 import { getFile } from "@/lib/file-get";
 import { savePhoto } from "@/lib/save-photo";
 import { createPortal } from "react-dom";
@@ -46,10 +46,13 @@ export function SharedInChat({
   onOpenTrail,
   onOpenHere,
   onOpenBoard,
+  onShowInChat,
 }: {
   meId: string;
   thread: Thread;
   onClose: () => void;
+  /** Go to this message in the chat (and close this). */
+  onShowInChat?: (id: string) => void;
   onOpenPlace?: (place: ChatPlace) => void;
   onOpenTrail?: (lines: [number, number][][]) => void;
   onOpenHere?: (lat: number, lon: number, label?: string, from?: Thread) => void;
@@ -167,23 +170,64 @@ export function SharedInChat({
         ) : (
           <ul className="grid gap-2">
             {shown.map((row) => (
-              <SharedRow key={row.id} row={row} thread={thread} meId={meId} onPlay={setPlaying} onView={setViewing} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
+              <SharedRow key={row.id} row={row} thread={thread} meId={meId} onPlay={setPlaying} onView={setViewing} onShowInChat={onShowInChat} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
             ))}
           </ul>
         )}
         {here?.busy && here.rows.length ? <p className="py-3 text-center text-xs text-faint">Loading more…</p> : null}
       </div>
       {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
-      {viewing ? <PhotoViewer thread={thread} meId={meId} row={viewing} onClose={() => setViewing(null)} /> : null}
+      {viewing ? (
+        <PhotoViewer
+          thread={thread}
+          meId={meId}
+          row={viewing}
+          rows={shown.filter((r) => r.kind === "photo")}
+          onStep={setViewing}
+          onShowInChat={onShowInChat ? (id) => onShowInChat(id) : undefined}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
     </div>,
     document.body,
   );
 }
 
 /** A photo, full size: the preview first, then the whole picture; save it to the phone. */
-export function PhotoViewer({ thread, meId, row, onClose }: { thread: Thread; meId: string; row: ChatMessage; onClose: () => void }) {
+export function PhotoViewer({
+  thread,
+  meId,
+  row,
+  rows = [],
+  onStep,
+  onShowInChat,
+  onClose,
+}: {
+  thread: Thread;
+  meId: string;
+  row: ChatMessage;
+  /** The photos to swipe through (this one among them). */
+  rows?: ChatMessage[];
+  onStep?: (row: ChatMessage) => void;
+  onShowInChat?: (id: string) => void;
+  onClose: () => void;
+}) {
   const [image, setImage] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
+  const at = rows.findIndex((r) => r.id === row.id);
+  const step = (by: number) => {
+    const next = at >= 0 ? rows[at + by] : undefined;
+    if (next && onStep) onStep(next);
+  };
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") step(-1);
+      if (e.key === "ArrowRight") step(1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
   useEffect(() => {
     let dead = false;
     setImage(null);
@@ -224,14 +268,54 @@ export function PhotoViewer({ thread, meId, row, onClose }: { thread: Thread; me
           </button>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-2" onClick={onClose}>
+      <div
+        className="relative flex min-h-0 flex-1 touch-pan-y items-center justify-center p-2"
+        onClick={onClose}
+        onTouchStart={(e) => (swipe.current = { x: e.touches[0]?.clientX ?? 0, y: e.touches[0]?.clientY ?? 0 })}
+        onTouchEnd={(e) => {
+          const from = swipe.current;
+          swipe.current = null;
+          const t = e.changedTouches[0];
+          if (!from || !t) return;
+          const dx = t.clientX - from.x;
+          // Sideways, and more sideways than up or down: the next or the one before.
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(t.clientY - from.y) * 1.5) step(dx < 0 ? 1 : -1);
+        }}
+      >
         {image || row.thumb ? (
           <img src={image ?? row.thumb} alt="" onClick={(e) => e.stopPropagation()} className={"max-h-full max-w-full object-contain " + (image ? "" : "opacity-60 blur-sm")} />
         ) : (
           <p className="text-sm text-white/70">Opening…</p>
         )}
+        {rows.length > 1 && at >= 0 ? (
+          <>
+            {at > 0 ? (
+              <button type="button" aria-label="The photo before" onClick={(e) => (e.stopPropagation(), step(-1))} className="absolute top-1/2 left-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl text-white">
+                ‹
+              </button>
+            ) : null}
+            {at < rows.length - 1 ? (
+              <button type="button" aria-label="The next photo" onClick={(e) => (e.stopPropagation(), step(1))} className="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl text-white">
+                ›
+              </button>
+            ) : null}
+          </>
+        ) : null}
       </div>
-      {row.body ? <p className="px-4 pb-6 text-center text-sm text-white/90">{row.body}</p> : null}
+      <div className="flex items-center justify-between gap-3 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <p className="min-w-0 flex-1 text-sm text-white/90">
+          {row.body ? <span className="block">{row.body}</span> : null}
+          <span className="block text-xs text-white/60">
+            {row.fromName}
+            {rows.length > 1 && at >= 0 ? ` · ${at + 1} of ${rows.length}` : ""}
+          </span>
+        </p>
+        {onShowInChat ? (
+          <button type="button" onClick={() => onShowInChat(row.id)} className="shrink-0 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black">
+            Show in chat
+          </button>
+        ) : null}
+      </div>
     </div>,
     document.body,
   );
@@ -243,6 +327,7 @@ function SharedRow({
   meId,
   onPlay,
   onView,
+  onShowInChat,
   onNote,
   onOpenPlace,
   onOpenTrail,
@@ -255,6 +340,7 @@ function SharedRow({
   meId: string;
   onPlay: (row: ChatMessage) => void;
   onView: (row: ChatMessage) => void;
+  onShowInChat?: (id: string) => void;
   onNote: (note: string | null) => void;
   onOpenPlace?: (place: ChatPlace) => void;
   onOpenTrail?: (lines: [number, number][][]) => void;
@@ -337,8 +423,8 @@ function SharedRow({
     }
   };
   return (
-    <li>
-      <button type="button" onClick={open} className="flex w-full items-center gap-3 rounded-xl border border-line px-2 py-2 text-left">
+    <li className="flex items-stretch gap-1.5">
+      <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-line px-2 py-2 text-left">
         {(row.kind === "photo" || row.kind === "video") && row.thumb ? (
           <span className="relative size-14 shrink-0 overflow-hidden rounded-lg">
             <img src={row.thumb} alt="" className="size-full object-cover" />
@@ -360,6 +446,12 @@ function SharedRow({
           </span>
         </span>
       </button>
+      {onShowInChat ? (
+        <button type="button" onClick={() => onShowInChat(row.id)} aria-label="Show in chat" className="flex w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-line text-[10px] leading-tight text-muted">
+          <MessageSquare className="size-4" />
+          In chat
+        </button>
+      ) : null}
     </li>
   );
 }

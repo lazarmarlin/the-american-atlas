@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { sendSealed } from "@/lib/chat-outbox";
 import { Check, Play, Search, Send, Users } from "lucide-react";
 import { Sheet } from "@/components/friend-chat";
 import { YouMarkerFace } from "@/components/you-marker-face";
@@ -226,7 +227,7 @@ export function SendPlaceSheet({ mark, onClose }: { mark: Mark; onClose: () => v
       hint={lastVisit ? `A card of the place, with your visit on ${lastVisit}.` : "A card of the place."}
       onClose={onClose}
       onSend={async (thread) => {
-        await sendToThread({
+        await sendSealed({
           data: {
             thread,
             id: newId(),

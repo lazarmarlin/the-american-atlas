@@ -391,7 +391,12 @@ export function ChatThread({
     if (index < 0) return;
     const need = list.length - index + 20;
     if (need > shownCount) setShownCount(need);
-    window.requestAnimationFrame(() => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" }));
+    // Up there now, not at the newest: pictures loading shouldn't pull back down.
+    atBottom.current = false;
+    const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" });
+    window.requestAnimationFrame(center);
+    // Once the pictures around it have their size.
+    window.setTimeout(center, 450);
   }
   const pullNow = useRef<() => void>(() => {});
   /** A chat's full photo, voice note, video or file, opened when it's locked (as an object URL with `blob`). */
@@ -534,9 +539,25 @@ export function ChatThread({
       setUnseen(false);
     } else setUnseen(true);
   }, [lastId, lastFrom, focusId, meId]);
+  // A message to go to (a search hit, Show in chat): once, loading older pages first if it's further
+  // back than what's here, then a moment's highlight so you can see which one.
+  const wentTo = useRef<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => {
-    if (!focusId || !rows?.some((row) => row.id === focusId)) return;
-    reveal(focusId);
+    if (!focusId) {
+      wentTo.current = null;
+      return;
+    }
+    if (!rows || wentTo.current === focusId) return;
+    if (rows.some((row) => row.id === focusId)) {
+      wentTo.current = focusId;
+      reveal(focusId);
+      setFlash(focusId);
+      const t = window.setTimeout(() => setFlash(null), 1800);
+      return () => window.clearTimeout(t);
+    }
+    // Not here yet: older pages until it is (or the start).
+    if (!atStart.current && !olderBusy.current) void loadOlder();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, rows]);
   // Older messages drawn above: keep what you were looking at in the same spot.
@@ -1062,6 +1083,14 @@ export function ChatThread({
     }
   }
 
+  // The chat's photos, to swipe through in the viewer (oldest first, as in the chat).
+  const chatPhotos = useMemo(() => (rows ?? []).filter((row) => row.kind === "photo"), [rows]);
+  const photoAt = viewing ? chatPhotos.findIndex((row) => row.id === viewing.id) : -1;
+  const photoSwipe = useRef<{ x: number; y: number } | null>(null);
+  function stepPhoto(by: number) {
+    const next = photoAt >= 0 ? chatPhotos[photoAt + by] : undefined;
+    if (next) view(next);
+  }
   function view(message: ChatMessage) {
     setMenu(null);
     setViewing({ id: message.id, thumb: message.thumb, image: null });
@@ -1247,7 +1276,7 @@ export function ChatThread({
             ? " rounded-br-md" + (joinedAbove ? " rounded-tr-md" : "")
             : " rounded-bl-md" + (joinedAbove ? " rounded-tl-md" : "");
           return (
-            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col " + (mine ? "items-end" : "items-start") + (!index ? "" : joinedAbove ? " mt-0.5" : " mt-3")} data-joined={joinedAbove ? (joinedBelow ? "both" : "above") : joinedBelow ? "below" : undefined}>
+            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col rounded-2xl transition-colors duration-700 " + (flash === row.id ? "bg-accent/20 " : "") + (mine ? "items-end" : "items-start") + (!index ? "" : joinedAbove ? " mt-0.5" : " mt-3")} data-joined={joinedAbove ? (joinedBelow ? "both" : "above") : joinedBelow ? "below" : undefined}>
               {stamp ? <p className="my-1 w-full text-center text-[11px] text-faint">{stampText(row.at)}</p> : null}
               {group && !mine && !joinedAbove ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
               {swipe?.id === row.id ? (
@@ -2127,13 +2156,36 @@ export function ChatThread({
               </button>
             </div>
           </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center p-2">
+          <div
+            className="relative flex min-h-0 flex-1 touch-pan-y items-center justify-center p-2"
+            onTouchStart={(e) => (photoSwipe.current = { x: e.touches[0]?.clientX ?? 0, y: e.touches[0]?.clientY ?? 0 })}
+            onTouchEnd={(e) => {
+              const from = photoSwipe.current;
+              photoSwipe.current = null;
+              const t = e.changedTouches[0];
+              if (!from || !t) return;
+              const dx = t.clientX - from.x;
+              // Sideways (more than up or down): the next photo in the chat, or the one before.
+              if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(t.clientY - from.y) * 1.5) stepPhoto(dx < 0 ? 1 : -1);
+            }}
+          >
             <img
               src={viewing.image ?? viewing.thumb}
               alt=""
               className={"max-h-full max-w-full object-contain " + (viewing.image ? "" : "opacity-60 blur-sm")}
             />
+            {photoAt > 0 ? (
+              <button type="button" aria-label="The photo before" onClick={() => stepPhoto(-1)} className="absolute top-1/2 left-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl text-white">
+                ‹
+              </button>
+            ) : null}
+            {photoAt >= 0 && photoAt < chatPhotos.length - 1 ? (
+              <button type="button" aria-label="The next photo" onClick={() => stepPhoto(1)} className="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl text-white">
+                ›
+              </button>
+            ) : null}
           </div>
+          {chatPhotos.length > 1 && photoAt >= 0 ? <p className="pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-xs text-white/60">{photoAt + 1} of {chatPhotos.length}</p> : null}
         </div>,
         document.body,
       ) : null}
@@ -2351,6 +2403,8 @@ export function ChatScreen({
   const [more, setMore] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
   const [sharedOpen, setSharedOpen] = useState(false);
+  /** A message to go to (Shared in this chat › Show in chat). */
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wallpaper, setWallpaper] = useState<string | null>(null);
   const [look, setLook] = useState<ChatLook>(LOOK_DEFAULT);
@@ -2451,7 +2505,7 @@ export function ChatScreen({
       />
       {note ? <p className="shrink-0 border-b border-line px-3 py-2 text-sm text-muted">{note}</p> : null}
       {chat.thread.kind === "friend" ? <EncryptionLine name={title} seal={sealed.seal} status={sealed.status} earlier={earlier} onOpen={() => setSealOpen(true)} /> : null}
-      <ChatThread {...chat} wallpaper={wallpaper} look={look} fill />
+      <ChatThread {...chat} focusId={jumpTo ?? chat.focusId} wallpaper={wallpaper} look={look} fill />
       {more ? (
         <Sheet label={title} onClose={() => setMore(false)}>
           <div className="overflow-hidden rounded-xl border border-line">
@@ -2545,6 +2599,12 @@ export function ChatScreen({
           meId={chat.meId}
           thread={chat.thread}
           onClose={() => setSharedOpen(false)}
+          onShowInChat={(id) => {
+            setSharedOpen(false);
+            // The same one twice: let go first, so it goes there again.
+            setJumpTo(null);
+            window.setTimeout(() => setJumpTo(id), 0);
+          }}
           onOpenPlace={chat.onOpenPlace}
           onOpenTrail={chat.onOpenTrail}
           onOpenHere={chat.onOpenHere}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { sendSealed } from "@/lib/chat-outbox";
 import { ScreenHeader } from "@/components/screen-header";
 import { createPortal } from "react-dom";
 import { useBackClose } from "@/lib/sheet-back";
@@ -232,7 +233,7 @@ function SendTripSheet({ card, onClose }: { card: TripCard; onClose: () => void 
       hint={card.states.length ? `Through ${card.states.join(", ")}.` : undefined}
       onClose={onClose}
       onSend={async (thread) => {
-        await sendToThread({ data: { thread, id: `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, kind: "trip", trip: card } });
+        await sendSealed({ data: { thread, id: `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, kind: "trip", trip: card } });
       }}
     />
   );

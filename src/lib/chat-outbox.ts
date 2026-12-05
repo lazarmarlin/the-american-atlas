@@ -12,8 +12,23 @@ import { sendToThread, type ChatMessage, type Thread } from "@/lib/messages";
 /** Locked first when its chat is encrypted (e2e-client.ts). Straight out, no outbox. */
 export async function send(data: SendData) {
   const me = useOutbox.getState().me;
-  const { sealForSend } = await import("@/lib/e2e-client");
-  return sendToThread({ data: me ? await sealForSend(me, data) : data });
+  const { sealForSend, sealWith } = await import("@/lib/e2e-client");
+  try {
+    return await sendToThread({ data: me ? await sealForSend(me, data) : data });
+  } catch (err) {
+    // Encryption came on a moment ago and this phone hadn't heard yet: ask again, lock it, send again.
+    if (!me || data.thread.kind !== "friend" || !/This chat is encrypted/.test(err instanceof Error ? err.message : "")) throw err;
+    await sealWith(data.thread.id, true);
+    return sendToThread({ data: await sealForSend(me, data) });
+  }
+}
+
+/**
+ * sendToThread for sends from outside a chat (Send to…, the camera, a cryptid's photo, a share from
+ * another app): locked first when the chat is encrypted, like a message typed in it.
+ */
+export function sendSealed({ data }: { data: SendData }) {
+  return send(data);
 }
 
 /** What sendToThread takes (checked on the server). */

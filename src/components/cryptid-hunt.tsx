@@ -3,6 +3,7 @@
  * the specimen card, and the field guide.
  */
 import { TownTab } from "@/components/hunt-town";
+import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
@@ -2590,7 +2591,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
             const picture = await chatPhotoData(blob);
             const caption = `📸 ${creature.name}${photo.clear ? " (clear!)" : ""} · ${where}`;
             const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-            await sendToThread({ data: { thread, id, kind: "photo", body: caption.slice(0, 200), ...picture, lat: null, lon: null, takenAt: specimen.caughtAt } });
+            await sendSealed({ data: { thread, id, kind: "photo", body: caption.slice(0, 200), ...picture, lat: null, lon: null, takenAt: specimen.caughtAt } });
           }}
         />
       ) : null}
