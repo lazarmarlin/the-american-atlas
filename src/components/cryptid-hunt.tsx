@@ -2,6 +2,7 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
+import { nativeApp } from "@/lib/native";
 import { TownTab } from "@/components/hunt-town";
 import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
@@ -295,24 +296,43 @@ export function CryptidHunt({
       return;
     }
     let id: number | null = null;
+    let rough = false;
+    const onComputer = () => !nativeApp && typeof window.matchMedia === "function" && !window.matchMedia("(pointer: coarse)").matches;
+    const found = (pos: GeolocationPosition) => {
+      setError(null);
+      const next = {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+        mph: pos.coords.speed != null && Number.isFinite(pos.coords.speed) ? pos.coords.speed * 2.237 : null,
+        at: pos.timestamp || Date.now(),
+      };
+      setFix(next);
+      setHuntFix(next);
+      noteLiveFix({ lat: next.lat, lon: next.lon, t: next.at });
+      onFixRef.current?.({ lat: next.lat, lon: next.lon, t: next.at });
+    };
     const start = () => {
       if (id != null) return;
       id = navigator.geolocation.watchPosition(
-      (pos) => {
-        setError(null);
-        const next = {
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
-          mph: pos.coords.speed != null && Number.isFinite(pos.coords.speed) ? pos.coords.speed * 2.237 : null,
-          at: pos.timestamp || Date.now(),
-        };
-        setFix(next);
-        setHuntFix(next);
-        noteLiveFix({ lat: next.lat, lon: next.lon, t: next.at });
-        onFixRef.current?.({ lat: next.lat, lon: next.lon, t: next.at });
+      (pos) => found(pos),
+      (err) => {
+        if (err.code === 1) {
+          setError("Location is blocked. Allow it for The American Atlas to hunt.");
+          return;
+        }
+        // No GPS fix (a computer has none, or indoors): a rougher one from Wi-Fi will do to start.
+        if (!rough) {
+          rough = true;
+          navigator.geolocation.getCurrentPosition(
+            (pos) => found(pos),
+            () => setError(onComputer() ? "Couldn't find this computer's location. Check that location is turned on for your browser in the computer's settings, then try again." : "Couldn't read your location. Step outside or try again."),
+            { enableHighAccuracy: false, maximumAge: 10 * 60_000, timeout: 20_000 },
+          );
+          return;
+        }
+        setError(onComputer() ? "Couldn't find this computer's location. Check that location is turned on for your browser in the computer's settings, then try again." : "Couldn't read your location. Step outside or try again.");
       },
-      (err) => setError(err.code === 1 ? "Location is blocked. Allow it for The American Atlas to hunt." : "Couldn't read your location. Step outside or try again."),
       // No cached positions: a fresh one each time, as often as the phone has one.
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
       );

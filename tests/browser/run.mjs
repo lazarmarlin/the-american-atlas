@@ -42,6 +42,7 @@ const CORE = [
   "photo-viewer-test",
   "draw-ships-test",
   "keyboard-tabs-test",
+  "hunt-desktop-test",
   "link-preview-test",
 ];
 const args = process.argv.slice(2);

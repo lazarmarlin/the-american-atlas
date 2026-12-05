@@ -3050,7 +3050,7 @@ function AtlasShell() {
 
   return (
     <main
-      className={"app-shell bg-bg text-ink" + (sheetInstant ? " sheet-drag" : "") + (cardOnly ? " sheet-card" : "") + (driving ? " drive-mode" : "") + (tabsOn ? " has-tabs" : "")}
+      className={"app-shell bg-bg text-ink" + (sheetInstant ? " sheet-drag" : "") + (cardOnly ? " sheet-card" : "") + (driving ? " drive-mode" : "") + (tabsOn ? " has-tabs" : "") + (hunting ? " hunting" : "")}
       // The hunt's own map: no list sheet under it.
       style={cardOnly ? undefined : { ["--sheet" as string]: hunting ? "0px" : sheet <= 12 ? "var(--sheet-peek)" : `${sheet}dvh` }}
     >
