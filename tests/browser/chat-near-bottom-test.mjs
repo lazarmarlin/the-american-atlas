@@ -45,6 +45,14 @@ await A.page.waitForTimeout(6500);
 const far = await gap();
 check("a long way up: you stay put", far > 1000, far);
 check("…with the New message button", (await A.page.getByRole("button", { name: /New message/ }).count()) >= 1);
+// A reply to an old message: tapping its quote goes up to it.
+await B.call(M, "sendToThread", { thread: { kind: "friend", id: aId }, id: `m-${stamp}r1`, kind: "text", body: "replying to that", replyTo: `m-${stamp}x3` });
+await A.page.getByRole("button", { name: /New message/ }).click().catch(() => {}); await A.page.waitForTimeout(6000);
+await A.page.evaluate((js) => { const n = eval(js); n.scrollTop = n.scrollHeight; }, scroller); await A.page.waitForTimeout(800);
+await A.page.locator(`#chat-m-${stamp}r1`).getByRole("button", { name: /Go to the message/ }).click(); await A.page.waitForTimeout(1500);
+const there = await A.page.evaluate((id) => { const el = document.getElementById(id); if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), lit: el.className.includes("bg-accent") }; }, `chat-m-${stamp}x3`);
+check("tapping a reply's quote goes up to the message it answers", there && there.top > 0 && there.bottom < 844, there);
+check("…and lights it up", there?.lit, there);
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");

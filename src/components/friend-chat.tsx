@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { haptic } from "@/lib/haptic";
 import { useKeyboardArea } from "@/lib/keyboard-area";
 import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
@@ -631,35 +632,37 @@ export function ChatThread({
       return;
     }
     if (!rows || wentTo.current === focusId) return;
+    wentTo.current = focusId;
+    return goTo(focusId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, rows]);
+  /**
+   * Goes to a message and lights it up for a moment: in what's showing, in the chat on the phone, or
+   * (further back than that) the stretch around it fetched for it.
+   */
+  function goTo(id: string): (() => void) | undefined {
+    atBottom.current = false;
+    nearBottom.current = false;
     // Already in the stretch from further back that's showing: just go to it.
-    if (historyRef.current?.some((row) => row.id === focusId)) {
-      wentTo.current = focusId;
-      atBottom.current = false;
-      const id = focusId;
-      const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" });
+    if (historyRef.current?.some((row) => row.id === id)) {
+      const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
       window.requestAnimationFrame(center);
-      const again = window.setTimeout(center, 450);
       setFlash(id);
       const t = window.setTimeout(() => setFlash(null), 1800);
-      return () => {
-        window.clearTimeout(t);
-        window.clearTimeout(again);
-      };
+      return () => window.clearTimeout(t);
     }
-    if (rows.some((row) => row.id === focusId)) {
-      wentTo.current = focusId;
+    if ((rowsRef.current ?? []).some((row) => row.id === id)) {
       // On the phone: leave the far-back stretch for the chat as it is.
       if (historyRef.current) setHistory(null);
-      reveal(focusId);
-      setFlash(focusId);
+      reveal(id);
+      setFlash(id);
       const t = window.setTimeout(() => setFlash(null), 1800);
       return () => window.clearTimeout(t);
     }
     // Not on the phone: fetch the stretch around it.
-    wentTo.current = focusId;
-    void goAround(focusId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusId, rows]);
+    void goAround(id);
+    return undefined;
+  }
   /** Fetches the messages around one (it, before and after), shows them, and goes to it. */
   async function goAround(id: string) {
     try {
@@ -1296,6 +1299,7 @@ export function ChatThread({
     const timer = window.setTimeout(() => {
       press.current = null;
       menuHeld.current = true;
+      haptic("press");
       setMenu(message);
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
@@ -1325,7 +1329,7 @@ export function ChatThread({
           const cur = swipeRef.current;
           if (!cur) return;
           cur.armed = true;
-          navigator.vibrate?.(15);
+          haptic("tick");
           setSwipe((s) => (s ? { ...s, armed: true } : s));
         }, 250);
     } else {
@@ -1466,6 +1470,7 @@ export function ChatThread({
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.
+                  if (press.current != null && !menuHeld.current) haptic("press");
                   menuHeld.current = press.current != null || menuHeld.current;
                   holdEnd();
                   setMenu(row);
@@ -1485,10 +1490,20 @@ export function ChatThread({
                 }}
               >
                 {row.reply ? (
-                  <p className="mb-1 truncate border-l-2 border-line pl-2 text-xs text-faint">
+                  // Tap the quote: up to the message it answers.
+                  <button
+                    type="button"
+                    aria-label={`Go to the message: ${row.reply.text}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (row.reply?.id) goTo(row.reply.id);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="mb-1 block w-full truncate border-l-2 border-line pl-2 text-left text-xs text-faint active:opacity-60"
+                  >
                     {row.reply.name ? `${row.reply.name}: ` : ""}
                     {row.reply.text}
-                  </p>
+                  </button>
                 ) : null}
                 {album && album.length > 1 ? (
                   <div className={"grid gap-1 " + (album.length === 2 ? "grid-cols-2" : "grid-cols-3")} aria-label={`${album.length} photos`}>
@@ -3077,7 +3092,7 @@ export function MessageBoard({
                   onPointerDown={() => {
                     const timer = window.setTimeout(() => {
                       if (press.current) press.current.fired = true;
-                      navigator.vibrate?.(12);
+                      haptic("press");
                       setRowMenu(row);
                     }, 480);
                     press.current = { timer, fired: false };
