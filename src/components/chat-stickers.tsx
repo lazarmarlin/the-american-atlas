@@ -565,8 +565,537 @@ function art(id: string, me: string): ReactNode {
           </Word>
         </>
       );
+    // ---- With you, more
+    case "me-thanks":
+      return (
+        <>
+          <path d={heart(16, 22, 9)} fill={PINK} />
+          <path d={sparkle(104, 18, 9)} fill={YELLOW} />
+          <path d={sparkle(92, 6, 4)} fill="#fff" />
+          <Avatar url={me} x={24} y={16} size={72} />
+          <Word y={111} size={19} fill={PINK}>
+            THANK YOU
+          </Word>
+        </>
+      );
+    case "me-sorry":
+      return (
+        <>
+          <path d="M28 20 q-6 10 0 16 q6 -6 0 -16 Z" fill="#9fd3f7" strokeWidth={2} />
+          <path d="M96 26 q-5 8 0 13 q5 -5 0 -13 Z" fill="#9fd3f7" strokeWidth={2} />
+          <Avatar url={me} x={24} y={18} size={72} />
+          <Word y={111} size={22} fill="#9fd3f7">
+            SORRY!
+          </Word>
+        </>
+      );
+    case "me-yay":
+      return (
+        <>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+            const a = (i * Math.PI) / 4;
+            return <path key={i} d={`M${(60 + Math.cos(a) * 44).toFixed(1)} ${(52 + Math.sin(a) * 44).toFixed(1)} L${(60 + Math.cos(a) * 54).toFixed(1)} ${(52 + Math.sin(a) * 54).toFixed(1)}`} stroke={[YELLOW, PINK, BLUE, GREEN][i % 4]} strokeWidth={5} />;
+          })}
+          <Avatar url={me} x={24} y={16} size={72} />
+          <Word y={111} size={26} fill={YELLOW}>
+            YAY!
+          </Word>
+        </>
+      );
+    case "me-hungry":
+      return (
+        <>
+          <Avatar url={me} x={10} y={14} size={66} />
+          <ellipse cx={88} cy={66} rx={22} ry={8} fill="#fff" />
+          <path d="M70 62 q18 -24 36 0 Z" fill={ORANGE} />
+          <path d="M78 52 q4 -6 8 0 M88 50 q4 -6 8 0" fill="none" strokeWidth={2} />
+          <path d="M96 22 q4 6 0 12 M104 18 q4 6 0 12" fill="none" strokeWidth={2.5} stroke="#bbb" />
+          <Word y={111} size={21} fill={ORANGE}>
+            HUNGRY
+          </Word>
+        </>
+      );
+    case "me-cool":
+      return (
+        <>
+          <path d={sparkle(14, 18, 8)} fill={YELLOW} />
+          <path d={sparkle(108, 64, 6)} fill="#fff" />
+          <Avatar url={me} x={24} y={16} size={72} />
+          <path d="M34 42 h52 l-4 12 q-10 4 -18 -4 h-8 q-8 8 -18 4 Z" fill={INK} />
+          <path d="M40 46 l6 -2 M70 46 l6 -2" stroke="#fff" strokeWidth={2} />
+          <Word y={111} size={19} fill={BLUE}>
+            TOO COOL
+          </Word>
+        </>
+      );
+    case "me-cry":
+      return (
+        <>
+          <Avatar url={me} x={24} y={10} size={72} />
+          <path d="M30 70 q-8 14 -20 18 q16 4 26 -12 Z M90 70 q8 14 20 18 q-16 4 -26 -12 Z" fill="#9fd3f7" />
+          <Word y={111} size={19} fill="#9fd3f7">
+            SO SAD
+          </Word>
+        </>
+      );
+    case "me-miss":
+      return (
+        <>
+          <path d="M8 40 Q30 20 52 40" fill="none" strokeWidth={3} strokeDasharray="5 6" />
+          <path d={heart(16, 22, 8)} fill={PINK} />
+          <Avatar url={me} x={36} y={16} size={70} />
+          <path d={heart(104, 30, 11)} fill={RED} />
+          <Word y={111} size={19} fill={PINK}>
+            MISS YOU
+          </Word>
+        </>
+      );
+    case "me-gn":
+      return (
+        <>
+          <rect x={4} y={4} width={112} height={88} rx={18} fill="#2b3a6b" />
+          <path d="M96 14 A12 12 0 1 0 108 30 A9 9 0 1 1 96 14 Z" fill={YELLOW} strokeWidth={2} />
+          <path d={sparkle(20, 18, 5)} fill="#fff" strokeWidth={1.5} />
+          <path d={sparkle(80, 10, 3)} fill="#fff" strokeWidth={1.5} />
+          <Avatar url={me} x={26} y={20} size={66} />
+          <Word y={111} size={18} fill="#c9b8ff">
+            GOOD NIGHT
+          </Word>
+        </>
+      );
+    case "me-ok":
+      return (
+        <>
+          <Avatar url={me} x={14} y={16} size={68} />
+          <circle cx={96} cy={40} r={16} fill={GREEN} />
+          <path d="M88 40 l6 6 l11 -12" fill="none" stroke="#fff" strokeWidth={4.5} />
+          <Word y={111} size={26} fill={GREEN}>
+            OK!
+          </Word>
+        </>
+      );
+    case "me-shrug":
+      return (
+        <>
+          <path d="M6 46 l14 -4 l-4 -10 M114 46 l-14 -4 l4 -10" fill="none" strokeWidth={4} />
+          <Avatar url={me} x={24} y={14} size={72} />
+          <Word x={60} y={14} size={14} fill={YELLOW} rotate={0}>
+            ¯\_(ツ)_/¯
+          </Word>
+          <Word y={111} size={24} fill={YELLOW}>
+            IDK
+          </Word>
+        </>
+      );
+    case "me-wow":
+      return (
+        <>
+          <path d="M60 2 L66 14 L80 8 L76 22 L90 26 L78 34 L86 46" fill="none" stroke={YELLOW} strokeWidth={4} />
+          <path d={sparkle(16, 24, 9)} fill={YELLOW} />
+          <Avatar url={me} x={20} y={20} size={70} />
+          <Word y={111} size={26} fill={ORANGE}>
+            WOW
+          </Word>
+        </>
+      );
+    case "me-hug":
+      return (
+        <>
+          <path d={heart(60, 22, 14)} fill={PINK} />
+          <Avatar url={me} x={26} y={22} size={68} />
+          <path d="M14 66 q-6 -24 18 -26 M106 66 q6 -24 -18 -26" fill="none" stroke={YELLOW} strokeWidth={9} />
+          <path d="M14 66 q-6 -24 18 -26 M106 66 q6 -24 -18 -26" fill="none" strokeWidth={2} />
+          <Word y={111} size={22} fill={PINK}>
+            HUGS
+          </Word>
+        </>
+      );
+    // ---- On the road, more
+    case "are-we-there":
+      return (
+        <>
+          <rect x={14} y={8} width={92} height={56} rx={6} fill={GREEN} />
+          <rect x={20} y={14} width={80} height={44} rx={3} fill="none" stroke="#fff" strokeWidth={2.5} />
+          <Word y={34} size={13} rotate={0}>
+            ARE WE
+          </Word>
+          <Word y={52} size={13} rotate={0}>
+            THERE YET?
+          </Word>
+          <path d="M52 64 v34 M68 64 v34" strokeWidth={5} />
+          <Word y={113} size={13} fill={YELLOW}>
+            NO. NO WE'RE NOT
+          </Word>
+        </>
+      );
+    case "pit-stop":
+      return (
+        <>
+          <rect x={14} y={30} width={32} height={60} rx={5} fill={RED} />
+          <rect x={20} y={38} width={20} height={16} rx={3} fill="#fff" />
+          <path d="M46 48 q16 0 16 14 v14 q0 6 6 6" fill="none" strokeWidth={4} />
+          <rect x={64} y={70} width={14} height={20} rx={3} fill="#555" />
+          <path d="M74 16 q-12 18 0 26 q12 -8 0 -26 Z" fill={YELLOW} />
+          <path d="M96 30 h14 M100 40 h10" strokeWidth={3} />
+          <Word y={112} size={20} fill={YELLOW}>
+            PIT STOP
+          </Word>
+        </>
+      );
+    case "flat-tire":
+      return (
+        <>
+          <path d="M14 82 Q14 52 60 50 Q106 52 106 82 Z" fill="#3a3a3a" />
+          <ellipse cx={60} cy={80} rx={46} ry={8} fill="#3a3a3a" />
+          <ellipse cx={60} cy={68} rx={18} ry={10} fill="#ddd" />
+          <path d="M48 42 l-6 -12 M60 40 v-14 M72 42 l6 -12" stroke={YELLOW} strokeWidth={4} />
+          <Word x={60} y={22} size={16} fill={RED} rotate={0}>
+            pssss
+          </Word>
+          <Word y={112} size={20} fill={RED}>
+            FLAT TIRE
+          </Word>
+        </>
+      );
+    case "motel":
+      return (
+        <>
+          <path d="M60 94 V54" strokeWidth={5} />
+          <rect x={14} y={8} width={92} height={48} rx={8} fill="#2b3a6b" />
+          <Word y={30} size={17} fill={PINK} rotate={0}>
+            MOTEL
+          </Word>
+          <rect x={26} y={38} width={68} height={14} rx={4} fill={GREEN} />
+          <text x={60} y={49} textAnchor="middle" fontSize={10} fontWeight={900} fill="#fff" stroke="none">
+            VACANCY
+          </text>
+          <path d={sparkle(108, 10, 6)} fill={YELLOW} />
+          <Word y={112} size={16} fill={PINK}>
+            CRASHING HERE
+          </Word>
+        </>
+      );
+    case "scenic":
+      return (
+        <>
+          <rect x={6} y={8} width={108} height={74} rx={10} fill="#bfe0ef" />
+          <path d="M6 72 L34 34 L54 58 L74 26 L114 72 V82 H6 Z" fill="#7f8fa6" />
+          <path d="M66 38 L74 26 L82 38 L78 35 L74 40 L70 35 Z" fill="#fff" strokeWidth={2} />
+          <path d="M6 82 Q40 66 60 82 T114 76" fill={GREEN} />
+          <circle cx={98} cy={22} r={8} fill={YELLOW} />
+          <Word y={110} size={17} fill={GREEN}>
+            SCENIC ROUTE
+          </Word>
+        </>
+      );
+    case "photo-op":
+      return (
+        <>
+          <rect x={14} y={30} width={92} height={60} rx={10} fill="#4a4a4a" />
+          <rect x={40} y={20} width={26} height={14} rx={4} fill="#4a4a4a" />
+          <circle cx={60} cy={60} r={21} fill="#9ec7e8" />
+          <circle cx={60} cy={60} r={11} fill={INK} />
+          <circle cx={55} cy={55} r={4} fill="#fff" stroke="none" />
+          <rect x={86} y={38} width={12} height={7} rx={2} fill={YELLOW} />
+          <path d="M18 14 l8 8 M34 6 v10 M102 12 l-8 8" stroke={YELLOW} strokeWidth={3.5} />
+          <Word y={112} size={20} fill={YELLOW}>
+            PHOTO OP!
+          </Word>
+        </>
+      );
+    case "detour":
+      return (
+        <>
+          <path d="M60 4 L112 50 L60 96 L8 50 Z" fill={ORANGE} />
+          <path d="M40 66 V48 h28 M60 38 l10 10 l-10 10" fill="none" strokeWidth={6} />
+          <Word y={113} size={22} fill={ORANGE}>
+            DETOUR
+          </Word>
+        </>
+      );
+    case "souvenir":
+      return (
+        <>
+          <rect x={22} y={40} width={76} height={52} rx={6} fill={RED} />
+          <rect x={16} y={30} width={88} height={16} rx={4} fill={RED} />
+          <path d="M60 30 V92" stroke={YELLOW} strokeWidth={8} />
+          <path d="M60 30 V92" strokeWidth={2} />
+          <path d="M60 30 q-22 -24 -26 -6 q2 8 26 6 q24 2 26 -6 q-4 -18 -26 6 Z" fill={YELLOW} />
+          <Word y={113} size={14} fill={YELLOW}>
+            GOT YOU A THING
+          </Word>
+        </>
+      );
+    // ---- Talk
+    case "yes":
+      return (
+        <>
+          <path d={sparkle(16, 18, 8)} fill={YELLOW} />
+          <path d={sparkle(106, 86, 7)} fill="#fff" />
+          <Word y={70} size={44} fill={GREEN} rotate={-8}>
+            YES!
+          </Word>
+        </>
+      );
+    case "no":
+      return (
+        <>
+          <circle cx={60} cy={52} r={38} fill={RED} />
+          <path d="M34 26 L86 78" stroke="#fff" strokeWidth={10} />
+          <Word y={66} size={34} rotate={0}>
+            NO
+          </Word>
+          <Word y={113} size={14} fill={RED}>
+            ABSOLUTELY NOT
+          </Word>
+        </>
+      );
+    case "omg":
+      return (
+        <>
+          <path d="M60 2 L70 24 L94 14 L86 38 L112 44 L90 58 L104 80 L78 76 L72 100 L60 82 L48 100 L42 76 L16 80 L30 58 L8 44 L34 38 L26 14 L50 24 Z" fill={YELLOW} />
+          <Word y={64} size={30} fill={PINK} rotate={-6}>
+            OMG
+          </Word>
+        </>
+      );
+    case "same":
+      return (
+        <>
+          <rect x={10} y={24} width={46} height={50} rx={12} fill={BLUE} />
+          <rect x={64} y={24} width={46} height={50} rx={12} fill={BLUE} />
+          <circle cx={26} cy={44} r={4} fill={INK} stroke="none" />
+          <circle cx={40} cy={44} r={4} fill={INK} stroke="none" />
+          <circle cx={80} cy={44} r={4} fill={INK} stroke="none" />
+          <circle cx={94} cy={44} r={4} fill={INK} stroke="none" />
+          <path d="M26 58 q7 6 14 0 M80 58 q7 6 14 0" fill="none" strokeWidth={3} />
+          <Word y={106} size={28} fill={YELLOW}>
+            SAME
+          </Word>
+        </>
+      );
+    case "hbd":
+      return (
+        <>
+          <rect x={22} y={50} width={76} height={40} rx={8} fill={PINK} />
+          <path d="M22 62 q10 8 19 0 q10 8 19 0 q10 8 19 0 q10 8 19 0" fill="none" stroke="#fff" strokeWidth={4} />
+          {[38, 60, 82].map((x) => (
+            <g key={x}>
+              <rect x={x - 3} y={32} width={6} height={18} rx={2} fill={BLUE} strokeWidth={2} />
+              <path d={`M${x} 18 q-6 8 0 12 q6 -4 0 -12 Z`} fill={YELLOW} strokeWidth={2} />
+            </g>
+          ))}
+          <Word y={112} size={15} fill={YELLOW}>
+            HAPPY BIRTHDAY
+          </Word>
+        </>
+      );
+    case "congrats":
+      return (
+        <>
+          <path d="M16 96 L40 34 L80 74 Z" fill={YELLOW} />
+          <path d="M26 72 L50 46 M22 84 L62 58" stroke={PINK} strokeWidth={4} />
+          {[
+            [70, 14, BLUE],
+            [96, 30, PINK],
+            [86, 50, GREEN],
+            [104, 66, YELLOW],
+            [56, 22, RED],
+          ].map(([x, y, fill], i) => (
+            <rect key={i} x={Number(x)} y={Number(y)} width={8} height={5} rx={1} fill={String(fill)} strokeWidth={1.5} transform={`rotate(${i * 41} ${Number(x) + 4} ${Number(y) + 2})`} />
+          ))}
+          <path d="M60 30 q16 -20 30 -6 M70 46 q20 -6 26 10" fill="none" stroke={BLUE} strokeWidth={3} />
+          <Word y={113} size={18} fill={YELLOW}>
+            CONGRATS!
+          </Word>
+        </>
+      );
+    case "nice":
+      return (
+        <>
+          <path d="M40 54 h-18 v40 h18 Z" fill={YELLOW} />
+          <path d="M40 56 q14 -6 16 -26 q2 -12 10 -10 q8 4 2 30 h26 q10 0 8 10 q4 6 -2 10 q4 8 -4 10 q2 10 -10 10 H40 Z" fill={YELLOW} />
+          <path d={sparkle(102, 18, 9)} fill="#fff" />
+          <Word y={112} size={24} fill={YELLOW}>
+            NICE
+          </Word>
+        </>
+      );
+    case "hmm":
+      return (
+        <>
+          <circle cx={60} cy={50} r={36} fill={YELLOW} />
+          <circle cx={46} cy={42} r={4} fill={INK} stroke="none" />
+          <circle cx={74} cy={42} r={4} fill={INK} stroke="none" />
+          <path d="M40 32 l12 -4 M70 28 l12 2" strokeWidth={3} />
+          <path d="M48 62 h22" strokeWidth={3} />
+          <path d="M44 86 q-8 -16 6 -18 q10 -2 14 6" fill={ORANGE} />
+          <Word y={112} size={22} fill={YELLOW}>
+            HMM…
+          </Word>
+        </>
+      );
+    // ---- Out there
+    case "bigfoot-seen":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={84} rx={8} fill="#3d6b2e" />
+          <path d="M14 86 L30 30 L46 86 Z M70 86 L90 22 L110 86 Z" fill="#2c4f22" />
+          <path d="M52 86 C46 66 48 44 60 42 C72 44 74 66 68 86 Z" fill={BROWN} />
+          <circle cx={60} cy={40} r={9} fill={BROWN} />
+          <path d="M54 54 q-10 6 -12 16 M66 54 q10 6 12 16" fill="none" stroke={BROWN} strokeWidth={6} />
+          <circle cx={57} cy={38} r={1.6} fill="#fff" stroke="none" />
+          <circle cx={63} cy={38} r={1.6} fill="#fff" stroke="none" />
+          <circle cx={100} cy={16} r={4} fill={RED} />
+          <text x={92} y={30} fontSize={8} fontWeight={900} fill="#fff" stroke="none">
+            REC
+          </text>
+          <Word y={112} size={18} fill={YELLOW}>
+            I SAW HIM
+          </Word>
+        </>
+      );
+    case "ufo-seen":
+      return (
+        <>
+          <path d="M44 50 L28 96 H92 L76 50 Z" fill="#fff6a8" strokeWidth={0} opacity={0.8} />
+          <ellipse cx={60} cy={40} rx={44} ry={13} fill="#a7b0bd" />
+          <path d="M38 34 q22 -32 44 0 Z" fill="#9ef0d9" />
+          {[26, 44, 60, 76, 94].map((x) => (
+            <circle key={x} cx={x} cy={44} r={3} fill={YELLOW} strokeWidth={1.5} />
+          ))}
+          <path d="M60 80 l-4 8 h8 Z" fill={BROWN} strokeWidth={2} />
+          <Word y={113} size={13} fill={GREEN}>
+            DID YOU SEE THAT?
+          </Word>
+        </>
+      );
+    case "campfire":
+      return (
+        <>
+          <path d="M60 86 C38 86 32 68 40 54 C44 46 50 44 50 34 C58 40 60 46 60 50 C64 40 66 28 62 16 C76 24 84 40 80 56 C86 52 86 46 86 44 C94 56 92 74 84 80 C78 86 70 86 60 86 Z" fill={ORANGE} />
+          <path d="M60 84 C48 84 46 74 50 66 C52 62 56 60 56 56 C62 60 62 64 62 66 C66 60 68 54 66 48 C74 54 76 62 74 70 C78 68 78 66 78 64 C82 72 80 78 76 80 C72 84 68 84 60 84 Z" fill={YELLOW} strokeWidth={2.5} />
+          <path d="M22 96 L98 82 M22 82 L98 96" stroke={BROWN} strokeWidth={9} />
+          <path d="M22 96 L98 82 M22 82 L98 96" strokeWidth={2} />
+          <Word y={114} size={18} fill={ORANGE}>
+            CAMPFIRE
+          </Word>
+        </>
+      );
+    case "smores":
+      return (
+        <>
+          <rect x={22} y={68} width={76} height={18} rx={4} fill="#d9a066" />
+          <rect x={28} y={50} width={64} height={18} rx={4} fill={BROWN} />
+          <path d="M24 50 q4 -18 36 -18 q32 0 36 18 q-4 6 -10 0 q-6 6 -12 0 q-6 6 -14 0 q-8 6 -14 0 q-6 6 -12 0 q-6 6 -10 0 Z" fill="#fff" />
+          <rect x={22} y={14} width={76} height={18} rx={4} fill="#d9a066" />
+          <circle cx={46} cy={42} r={3} fill={INK} stroke="none" />
+          <circle cx={74} cy={42} r={3} fill={INK} stroke="none" />
+          <path d="M54 44 q6 6 12 0" fill="none" strokeWidth={2.5} />
+          <Word y={112} size={18} fill={YELLOW}>
+            S'MORES?
+          </Word>
+        </>
+      );
+    case "storm":
+      return (
+        <>
+          <path d="M24 56 Q8 56 10 40 Q12 26 28 28 Q32 10 54 12 Q72 6 82 22 Q104 18 108 36 Q114 56 92 56 Z" fill="#7f8fa6" />
+          <circle cx={44} cy={38} r={3.5} fill={INK} stroke="none" />
+          <circle cx={72} cy={38} r={3.5} fill={INK} stroke="none" />
+          <path d="M38 30 l10 4 M78 30 l-10 4" strokeWidth={3} />
+          <path d="M52 48 q6 -5 12 0" fill="none" strokeWidth={3} />
+          <path d="M62 56 L50 76 H62 L54 96 L78 70 H66 L74 56 Z" fill={YELLOW} />
+          <path d="M28 64 l-4 10 M40 66 l-4 10 M90 64 l-4 10 M100 66 l-4 10" stroke={BLUE} strokeWidth={3} />
+          <Word y={113} size={14} fill={YELLOW}>
+            STORM'S COMING
+          </Word>
+        </>
+      );
+    case "sunset":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={12} fill="#f7a072" />
+          <path d="M6 30 H114 V56 H6 Z" fill="#f08fb0" strokeWidth={0} />
+          <circle cx={60} cy={64} r={22} fill={YELLOW} />
+          <path d="M6 66 H114 V80 Q114 92 102 92 H18 Q6 92 6 80 Z" fill="#2b3a6b" />
+          <path d="M30 74 h18 M58 78 h26 M44 84 h14" stroke={YELLOW} strokeWidth={3} />
+          <Word y={113} size={20} fill={ORANGE}>
+            SUNSET
+          </Word>
+        </>
+      );
+    case "beach":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={12} fill="#bfe0ef" />
+          <path d="M6 54 Q30 46 60 54 T114 52 V70 H6 Z" fill={BLUE} strokeWidth={2} />
+          <path d="M6 70 H114 V80 Q114 92 102 92 H18 Q6 92 6 80 Z" fill="#f5d99a" />
+          <circle cx={92} cy={24} r={10} fill={YELLOW} />
+          <path d="M34 86 L46 34" strokeWidth={3} />
+          <path d="M20 40 Q46 14 72 40 Z" fill={RED} />
+          <path d="M33 40 Q46 20 59 40" fill="none" stroke="#fff" strokeWidth={4} />
+          <Word y={113} size={19} fill={BLUE}>
+            BEACH DAY
+          </Word>
+        </>
+      );
+    case "fishing":
+      return (
+        <>
+          <path d="M14 94 L86 12" strokeWidth={4} stroke={BROWN} />
+          <path d="M86 12 Q100 30 96 52" fill="none" strokeWidth={1.5} />
+          <path d="M72 56 Q96 40 108 62 Q96 80 72 66 L62 74 L64 61 L62 48 Z" fill={GREEN} />
+          <circle cx={98} cy={60} r={3} fill={INK} stroke="none" />
+          <path d="M80 58 q4 4 0 8" fill="none" strokeWidth={2} />
+          <Word y={112} size={17} fill={GREEN}>
+            GONE FISHIN'
+          </Word>
+        </>
+      );
+    case "bear-alert":
+      return (
+        <>
+          <path d="M60 4 L114 94 H6 Z" fill={YELLOW} />
+          <circle cx={46} cy={46} r={7} fill={INK} />
+          <circle cx={74} cy={46} r={7} fill={INK} />
+          <circle cx={60} cy={64} r={20} fill={INK} />
+          <ellipse cx={60} cy={72} rx={9} ry={6} fill={YELLOW} strokeWidth={0} />
+          <circle cx={52} cy={60} r={2.5} fill={YELLOW} stroke="none" />
+          <circle cx={68} cy={60} r={2.5} fill={YELLOW} stroke="none" />
+          <Word y={115} size={22} fill={YELLOW}>
+            BEAR!
+          </Word>
+        </>
+      );
+    case "stars":
+      return (
+        <>
+          <rect x={6} y={6} width={108} height={86} rx={12} fill="#1f2a4d" />
+          {[
+            [24, 22, 6],
+            [56, 14, 4],
+            [92, 26, 7],
+            [74, 46, 4],
+            [38, 50, 5],
+            [100, 64, 3],
+            [18, 70, 3],
+          ].map(([x, y, r], i) => (
+            <path key={i} d={sparkle(x, y, r)} fill={i % 2 ? "#fff" : YELLOW} strokeWidth={1.5} />
+          ))}
+          <path d="M24 22 L38 50 L74 46 L92 26" fill="none" stroke="#c9b8ff" strokeWidth={1.5} strokeDasharray="3 4" />
+          <path d="M6 80 Q34 70 60 80 T114 78 V80 Q114 92 102 92 H18 Q6 92 6 80 Z" fill="#2c4f22" />
+          <Word y={113} size={17} fill="#c9b8ff">
+            STARGAZING
+          </Word>
+        </>
+      );
     default:
-      return <Word y={66}>?</Word>;
+      return (
+        <Word y={66} size={40}>
+          {stickerInfo(id)?.emoji ?? "?"}
+        </Word>
+      );
   }
 }
 
@@ -621,7 +1150,7 @@ export function ChatStickerView({ id, icon, color }: { id: string; icon: string;
 
 /** The sticker drawer: yours (with your avatar), then the road ones. Tap one to send it. */
 export function StickerTray({ icon, color, onPick }: { icon: string; color: string; onPick: (sticker: StickerInfo) => void }) {
-  const [tab, setTab] = useState<"you" | "road">("you");
+  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild">("you");
   // Draw a few at a time, so the drawer opens straight away.
   const [shown, setShown] = useState(8);
   useEffect(() => {
@@ -629,14 +1158,16 @@ export function StickerTray({ icon, color, onPick }: { icon: string; color: stri
     const id = window.setTimeout(() => setShown((n) => n + 8), 40);
     return () => window.clearTimeout(id);
   }, [shown]);
-  const list = STICKERS.filter((sticker) => (tab === "you" ? sticker.you : !sticker.you));
+  const list = STICKERS.filter((sticker) => (sticker.you ? "you" : (sticker.set ?? "road")) === tab);
   return (
     <div>
-      <div className="grid grid-cols-2 rounded-xl bg-bg/60 p-1">
+      <div className="grid grid-cols-4 rounded-xl bg-bg/60 p-1">
         {(
           [
             ["you", "With you"],
-            ["road", "On the road"],
+            ["road", "Road"],
+            ["talk", "Say it"],
+            ["wild", "Outside"],
           ] as const
         ).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg text-sm " + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
