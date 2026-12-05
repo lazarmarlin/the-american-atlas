@@ -46,6 +46,37 @@ export const MARKER_ICONS = [
   { id: "marshmallow", label: "Marshmallow" },
   { id: "mug", label: "Coffee" },
   { id: "cone", label: "Traffic cone" },
+  { id: "bear", label: "Snack bear" },
+  { id: "fox", label: "Sly fox" },
+  { id: "owl", label: "Night owl" },
+  { id: "penguin", label: "Penguin" },
+  { id: "dino", label: "Tiny T. rex" },
+  { id: "shark", label: "Hug shark" },
+  { id: "octopus", label: "Octopus" },
+  { id: "bee", label: "Bumblebee" },
+  { id: "snail", label: "Snail" },
+  { id: "turtle", label: "Turtle" },
+  { id: "crab", label: "Crab" },
+  { id: "axolotl", label: "Axolotl" },
+  { id: "sloth", label: "Sloth" },
+  { id: "pig", label: "Pig" },
+  { id: "cow", label: "Cow" },
+  { id: "chicken", label: "Chicken" },
+  { id: "bat", label: "Bat" },
+  { id: "unicorn", label: "Unicorn" },
+  { id: "robot", label: "Robot" },
+  { id: "astronaut", label: "Astronaut" },
+  { id: "snowman", label: "Snowman" },
+  { id: "pumpkin", label: "Pumpkin" },
+  { id: "avocado", label: "Avocado" },
+  { id: "burger", label: "Burger" },
+  { id: "fries", label: "Fries" },
+  { id: "icecream", label: "Soft serve" },
+  { id: "watermelon", label: "Watermelon" },
+  { id: "egg", label: "Sunny egg" },
+  { id: "boba", label: "Boba" },
+  { id: "bison", label: "Bison" },
+  { id: "beaver", label: "Beaver" },
 ] as const;
 
 /** Markers people picked before the characters: each becomes the closest one. */
@@ -1178,6 +1209,881 @@ function drawIcon(g: Pen, icon: string, color: string) {
       g.ellipse(32, 39, 2.4, 2.8, 0, 0, TAU);
       g.fillStyle = INK;
       g.fill();
+      return;
+    }
+    case "bear": {
+      // A bear who'd like your snacks, politely.
+      blob(g, color, () => g.arc(15, 16, 8, 0, TAU));
+      blob(g, color, () => g.arc(49, 16, 8, 0, TAU));
+      dot(g, 15, 16, 3.6, light);
+      dot(g, 49, 16, 3.6, light);
+      blob(g, color, () => g.ellipse(32, 35, 24, 21, 0, 0, TAU));
+      shine(g, 20, 24, 4, 2.4);
+      blob(g, light, () => g.ellipse(32, 43, 11, 8, 0, 0, TAU));
+      blob(g, INK, () => g.ellipse(32, 39, 4, 3, 0, 0, TAU));
+      eye(g, 23, 31, 4.6, 0.3, 0.2);
+      eye(g, 41, 31, 4.6, -0.3, 0.2);
+      smile(g, 32, 47, 4);
+      blush(g, 15, 40);
+      blush(g, 49, 40);
+      return;
+    }
+    case "fox": {
+      // A fox, being sly about absolutely nothing.
+      blob(g, color, () => {
+        g.moveTo(8, 6);
+        g.lineTo(24, 18);
+        g.lineTo(40, 18);
+        g.lineTo(56, 6);
+        g.lineTo(55, 30);
+        g.quadraticCurveTo(50, 48, 32, 56);
+        g.quadraticCurveTo(14, 48, 9, 30);
+        g.closePath();
+      });
+      blob(g, INK, () => {
+        g.moveTo(12, 11);
+        g.lineTo(20, 18);
+        g.lineTo(13, 21);
+        g.closePath();
+        g.moveTo(52, 11);
+        g.lineTo(44, 18);
+        g.lineTo(51, 21);
+        g.closePath();
+      });
+      blob(g, WHITE, () => {
+        g.moveTo(10, 32);
+        g.quadraticCurveTo(22, 34, 32, 44);
+        g.quadraticCurveTo(42, 34, 54, 32);
+        g.quadraticCurveTo(48, 50, 32, 56);
+        g.quadraticCurveTo(16, 50, 10, 32);
+        g.closePath();
+      });
+      eye(g, 23, 30, 4.4, 0.4, 0);
+      eye(g, 41, 30, 4.4, 0.4, 0);
+      dot(g, 32, 45, 3.2);
+      g.beginPath();
+      g.moveTo(27, 50);
+      g.quadraticCurveTo(32, 53, 37, 50);
+      g.stroke();
+      return;
+    }
+    case "owl": {
+      // An owl, up way past bedtime.
+      blob(g, color, () => {
+        g.moveTo(12, 6);
+        g.lineTo(22, 14);
+        g.quadraticCurveTo(32, 11, 42, 14);
+        g.lineTo(52, 6);
+        g.quadraticCurveTo(60, 34, 52, 50);
+        g.quadraticCurveTo(32, 64, 12, 50);
+        g.quadraticCurveTo(4, 34, 12, 6);
+        g.closePath();
+      });
+      blob(g, light, () => g.ellipse(32, 46, 12, 10, 0, 0, TAU));
+      g.lineWidth = 1.8;
+      for (const [x, y] of [[27, 43], [37, 43], [32, 49]] as const) {
+        g.beginPath();
+        g.arc(x, y, 3, 0.2 * Math.PI, 0.8 * Math.PI);
+        g.stroke();
+      }
+      g.lineWidth = 3;
+      blob(g, WHITE, () => g.arc(22, 27, 9, 0, TAU));
+      blob(g, WHITE, () => g.arc(42, 27, 9, 0, TAU));
+      dot(g, 23, 27, 4.6);
+      dot(g, 41, 27, 4.6);
+      dot(g, 21.6, 25.4, 1.6, WHITE);
+      dot(g, 39.6, 25.4, 1.6, WHITE);
+      blob(g, "#e2b15a", () => {
+        g.moveTo(28, 34);
+        g.lineTo(36, 34);
+        g.lineTo(32, 41);
+        g.closePath();
+      });
+      return;
+    }
+    case "penguin": {
+      // A penguin in its one good suit.
+      blob(g, "#26303a", () => g.ellipse(32, 34, 22, 25, 0, 0, TAU));
+      blob(g, WHITE, () => g.ellipse(32, 40, 15, 18, 0, 0, TAU));
+      blob(g, "#26303a", () => g.ellipse(9, 38, 5, 11, 0.35, 0, TAU));
+      blob(g, "#26303a", () => g.ellipse(55, 38, 5, 11, -0.35, 0, TAU));
+      eye(g, 25, 27, 4.4, 0.3, 0);
+      eye(g, 39, 27, 4.4, -0.3, 0);
+      blob(g, "#e2b15a", () => {
+        g.moveTo(27, 34);
+        g.lineTo(37, 34);
+        g.lineTo(32, 40);
+        g.closePath();
+      });
+      blob(g, color, () => {
+        g.moveTo(22, 48);
+        g.lineTo(32, 52);
+        g.lineTo(42, 48);
+        g.lineTo(42, 55);
+        g.lineTo(32, 51);
+        g.lineTo(22, 55);
+        g.closePath();
+      });
+      blob(g, "#e07a3d", () => g.ellipse(23, 60, 6, 2.5, 0, 0, TAU));
+      blob(g, "#e07a3d", () => g.ellipse(41, 60, 6, 2.5, 0, 0, TAU));
+      return;
+    }
+    case "dino": {
+      // A little T. rex, arms too short to wave, waving anyway.
+      blob(g, color, () => {
+        g.moveTo(10, 58);
+        g.lineTo(14, 40);
+        g.quadraticCurveTo(10, 30, 16, 22);
+        g.quadraticCurveTo(18, 8, 34, 8);
+        g.lineTo(52, 10);
+        g.quadraticCurveTo(60, 12, 58, 22);
+        g.lineTo(56, 28);
+        g.lineTo(36, 28);
+        g.quadraticCurveTo(38, 36, 36, 42);
+        g.lineTo(42, 58);
+        g.lineTo(32, 58);
+        g.lineTo(28, 50);
+        g.lineTo(22, 58);
+        g.closePath();
+      });
+      for (const [x, y] of [[20, 30], [24, 40], [17, 46]] as const) dot(g, x, y, 1.8, dark);
+      blob(g, WHITE, () => {
+        g.moveTo(40, 28);
+        g.lineTo(42, 31);
+        g.lineTo(44, 28);
+        g.moveTo(46, 28);
+        g.lineTo(48, 31);
+        g.lineTo(50, 28);
+      });
+      eye(g, 38, 16, 4.6, 0.5, 0);
+      dot(g, 54, 16, 1.4);
+      g.beginPath();
+      g.moveTo(36, 34);
+      g.lineTo(44, 36);
+      g.lineTo(46, 32);
+      g.stroke();
+      return;
+    }
+    case "shark": {
+      // A shark who's mostly here for the hugs.
+      blob(g, color, () => {
+        g.moveTo(4, 36);
+        g.quadraticCurveTo(14, 20, 28, 18);
+        g.lineTo(34, 4);
+        g.lineTo(40, 19);
+        g.quadraticCurveTo(54, 22, 60, 36);
+        g.quadraticCurveTo(50, 52, 30, 52);
+        g.quadraticCurveTo(12, 52, 4, 36);
+        g.closePath();
+      });
+      blob(g, WHITE, () => {
+        g.moveTo(10, 40);
+        g.quadraticCurveTo(32, 42, 54, 40);
+        g.quadraticCurveTo(46, 50, 30, 50);
+        g.quadraticCurveTo(16, 50, 10, 40);
+        g.closePath();
+      });
+      g.beginPath();
+      g.moveTo(18, 40);
+      for (let x = 18; x <= 44; x += 4.4) {
+        g.lineTo(x + 2.2, 44.5);
+        g.lineTo(x + 4.4, 40);
+      }
+      g.stroke();
+      eye(g, 22, 30, 4.4, 0.3, 0);
+      eye(g, 40, 30, 4.4, -0.3, 0);
+      blush(g, 14, 36);
+      blush(g, 50, 36);
+      return;
+    }
+    case "octopus": {
+      // An octopus with eight arms and one plan: snacks.
+      for (let i = 0; i < 6; i++) {
+        const x = 12 + i * 8;
+        blob(g, color, () => {
+          g.moveTo(x - 3.5, 38);
+          g.quadraticCurveTo(x - 5, 54, x + (i % 2 ? 4 : -4), 58);
+          g.quadraticCurveTo(x + 3, 54, x + 3.5, 38);
+          g.closePath();
+        });
+      }
+      blob(g, color, () => {
+        g.moveTo(8, 42);
+        g.bezierCurveTo(4, 8, 60, 8, 56, 42);
+        g.quadraticCurveTo(32, 48, 8, 42);
+        g.closePath();
+      });
+      shine(g, 22, 18, 5, 3);
+      eye(g, 24, 30, 5, 0.3, 0.3);
+      eye(g, 40, 30, 5, -0.3, 0.3);
+      smile(g, 32, 39, 4);
+      blush(g, 15, 36);
+      blush(g, 49, 36);
+      return;
+    }
+    case "bee": {
+      // A bumblebee, round as a meatball.
+      g.save();
+      g.globalAlpha = 0.8;
+      blob(g, WHITE, () => g.ellipse(22, 14, 9, 7, -0.5, 0, TAU));
+      blob(g, WHITE, () => g.ellipse(42, 14, 9, 7, 0.5, 0, TAU));
+      g.restore();
+      blob(g, color, () => g.ellipse(32, 36, 24, 20, 0, 0, TAU));
+      g.save();
+      g.beginPath();
+      g.ellipse(32, 36, 24, 20, 0, 0, TAU);
+      g.clip();
+      g.fillStyle = INK;
+      g.fillRect(26, 14, 7, 46);
+      g.fillRect(42, 14, 7, 46);
+      g.restore();
+      g.beginPath();
+      g.ellipse(32, 36, 24, 20, 0, 0, TAU);
+      g.stroke();
+      blob(g, INK, () => {
+        g.moveTo(55, 36);
+        g.lineTo(62, 33);
+        g.lineTo(62, 39);
+        g.closePath();
+      });
+      eye(g, 15, 32, 4.4, -0.4, 0);
+      eye(g, 23, 30, 3.6, -0.4, 0);
+      smile(g, 18, 41, 3.4);
+      g.beginPath();
+      g.moveTo(14, 20);
+      g.quadraticCurveTo(10, 10, 6, 10);
+      g.moveTo(20, 18);
+      g.quadraticCurveTo(20, 8, 16, 6);
+      g.stroke();
+      return;
+    }
+    case "snail": {
+      // A snail, in no hurry whatsoever.
+      blob(g, light, () => {
+        g.moveTo(4, 54);
+        g.lineTo(50, 54);
+        g.quadraticCurveTo(58, 54, 56, 44);
+        g.lineTo(52, 24);
+        g.quadraticCurveTo(50, 16, 44, 18);
+        g.quadraticCurveTo(40, 22, 42, 34);
+        g.lineTo(40, 46);
+        g.lineTo(4, 48);
+        g.closePath();
+      });
+      g.beginPath();
+      g.moveTo(46, 18);
+      g.lineTo(42, 6);
+      g.moveTo(51, 19);
+      g.lineTo(55, 7);
+      g.stroke();
+      dot(g, 42, 6, 2.6);
+      dot(g, 55, 7, 2.6);
+      blob(g, color, () => g.arc(24, 34, 16, 0, TAU));
+      g.beginPath();
+      g.moveTo(24, 34);
+      for (let a = 0; a < Math.PI * 5; a += 0.2) g.lineTo(24 + Math.cos(a) * a * 0.95, 34 + Math.sin(a) * a * 0.95);
+      g.stroke();
+      shine(g, 16, 25, 3.6, 2);
+      eye(g, 47, 30, 3.4, 0.3, 0);
+      smile(g, 50, 41, 3);
+      return;
+    }
+    case "turtle": {
+      // A turtle, cruising at a firm 1 mph.
+      blob(g, light, () => g.ellipse(13, 50, 5, 4, 0, 0, TAU));
+      blob(g, light, () => g.ellipse(43, 50, 5, 4, 0, 0, TAU));
+      blob(g, light, () => g.ellipse(52, 32, 10, 9, 0, 0, TAU));
+      blob(g, color, () => {
+        g.moveTo(4, 46);
+        g.bezierCurveTo(4, 16, 48, 16, 48, 46);
+        g.closePath();
+      });
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.moveTo(26, 22);
+      g.lineTo(26, 46);
+      g.moveTo(10, 34);
+      g.lineTo(42, 34);
+      g.moveTo(14, 26);
+      g.lineTo(38, 42);
+      g.moveTo(38, 26);
+      g.lineTo(14, 42);
+      g.stroke();
+      g.lineWidth = 3;
+      shine(g, 16, 26, 4, 2.2);
+      eye(g, 54, 29, 3.8, 0.4, 0);
+      smile(g, 54, 36, 3);
+      return;
+    }
+    case "crab": {
+      // A crab, sideways and proud of it.
+      g.beginPath();
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          g.moveTo(32 + s * 16, 40 + i * 4);
+          g.lineTo(32 + s * 26, 46 + i * 5);
+        }
+      }
+      g.stroke();
+      blob(g, color, () => g.ellipse(32, 40, 18, 12, 0, 0, TAU));
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(32 + s * 14, 34);
+        g.lineTo(32 + s * 20, 26);
+        g.stroke();
+        // A pincer: a round claw with a bite out of the top.
+        blob(g, color, () => {
+          const cx = 32 + s * 22;
+          const [from, to] = s > 0 ? [-0.22 * Math.PI, 1.45 * Math.PI] : [-0.45 * Math.PI, 1.22 * Math.PI];
+          g.moveTo(cx, 17);
+          g.arc(cx, 17, 8, from, to, false);
+          g.closePath();
+        });
+      }
+      g.beginPath();
+      g.moveTo(27, 30);
+      g.lineTo(26, 22);
+      g.moveTo(37, 30);
+      g.lineTo(38, 22);
+      g.stroke();
+      eye(g, 26, 20, 4.2, 0, 0.3);
+      eye(g, 38, 20, 4.2, 0, 0.3);
+      grin(g, 32, 41, 5);
+      return;
+    }
+    case "axolotl": {
+      // An axolotl, smiling at a joke from 1997.
+      g.lineWidth = 3;
+      for (const s of [-1, 1]) {
+        for (const [dy, len] of [[-8, 13], [0, 15], [8, 12]] as const) {
+          blob(g, PINK, () => g.ellipse(32 + s * (22 + len * 0.3), 30 + dy, len * 0.5, 3.4, s * (dy / 20), 0, TAU));
+        }
+      }
+      blob(g, color, () => g.ellipse(32, 34, 22, 18, 0, 0, TAU));
+      shine(g, 22, 24, 4, 2.4);
+      dot(g, 23, 32, 3.4);
+      dot(g, 41, 32, 3.4);
+      dot(g, 22, 31, 1.2, WHITE);
+      dot(g, 40, 31, 1.2, WHITE);
+      g.beginPath();
+      g.moveTo(20, 40);
+      g.quadraticCurveTo(32, 50, 44, 40);
+      g.stroke();
+      blush(g, 16, 38);
+      blush(g, 48, 38);
+      return;
+    }
+    case "sloth": {
+      // A sloth, hanging in there.
+      blob(g, color, () => g.ellipse(32, 34, 25, 23, 0, 0, TAU));
+      blob(g, light, () => g.ellipse(32, 36, 18, 14, 0, 0, TAU));
+      blob(g, dark, () => g.ellipse(24, 34, 7, 5, -0.4, 0, TAU));
+      blob(g, dark, () => g.ellipse(40, 34, 7, 5, 0.4, 0, TAU));
+      shut(g, 24, 35, 3);
+      shut(g, 40, 35, 3);
+      blob(g, INK, () => g.ellipse(32, 41, 3.2, 2.2, 0, 0, TAU));
+      smile(g, 32, 48, 4);
+      g.fillStyle = INK;
+      g.font = "bold 9px sans-serif";
+      g.fillText("z", 50, 14);
+      g.font = "bold 6px sans-serif";
+      g.fillText("z", 56, 8);
+      return;
+    }
+    case "pig": {
+      // A pig who just heard about bacon. Unbothered.
+      blob(g, color, () => {
+        g.moveTo(12, 14);
+        g.lineTo(22, 14);
+        g.lineTo(14, 24);
+        g.closePath();
+        g.moveTo(52, 14);
+        g.lineTo(42, 14);
+        g.lineTo(50, 24);
+        g.closePath();
+      });
+      blob(g, color, () => g.ellipse(32, 34, 24, 21, 0, 0, TAU));
+      shine(g, 20, 24, 4, 2.4);
+      blob(g, light, () => g.ellipse(32, 40, 10, 7, 0, 0, TAU));
+      dot(g, 28.5, 40, 2.2, dark);
+      dot(g, 35.5, 40, 2.2, dark);
+      eye(g, 22, 29, 4, 0.2, 0);
+      eye(g, 42, 29, 4, -0.2, 0);
+      blush(g, 14, 40);
+      blush(g, 50, 40);
+      return;
+    }
+    case "cow": {
+      // A cow, moo-ving along.
+      blob(g, "#b9733f", () => g.ellipse(16, 12, 3, 6, -0.5, 0, TAU));
+      blob(g, "#b9733f", () => g.ellipse(48, 12, 3, 6, 0.5, 0, TAU));
+      blob(g, WHITE, () => g.ellipse(9, 24, 7, 4, 0.3, 0, TAU));
+      blob(g, WHITE, () => g.ellipse(55, 24, 7, 4, -0.3, 0, TAU));
+      blob(g, WHITE, () => g.ellipse(32, 30, 20, 20, 0, 0, TAU));
+      g.save();
+      g.beginPath();
+      g.ellipse(32, 30, 20, 20, 0, 0, TAU);
+      g.clip();
+      dot(g, 18, 18, 8, color);
+      dot(g, 46, 28, 6, color);
+      g.restore();
+      g.beginPath();
+      g.ellipse(32, 30, 20, 20, 0, 0, TAU);
+      g.stroke();
+      blob(g, "#f3b6c4", () => g.ellipse(32, 46, 16, 11, 0, 0, TAU));
+      dot(g, 26, 46, 2.4);
+      dot(g, 38, 46, 2.4);
+      eye(g, 24, 28, 4, 0.3, 0);
+      eye(g, 40, 28, 4, -0.3, 0);
+      return;
+    }
+    case "chicken": {
+      // A chicken that has questions.
+      blob(g, "#e23d2b", () => {
+        g.moveTo(24, 12);
+        g.quadraticCurveTo(24, 2, 30, 6);
+        g.quadraticCurveTo(34, 0, 37, 7);
+        g.quadraticCurveTo(43, 4, 41, 13);
+        g.closePath();
+      });
+      blob(g, color, () => {
+        g.moveTo(14, 56);
+        g.quadraticCurveTo(8, 34, 20, 22);
+        g.quadraticCurveTo(32, 8, 44, 18);
+        g.quadraticCurveTo(52, 26, 50, 36);
+        g.quadraticCurveTo(58, 34, 58, 44);
+        g.quadraticCurveTo(54, 56, 40, 58);
+        g.closePath();
+      });
+      blob(g, "#e2b15a", () => {
+        g.moveTo(16, 26);
+        g.lineTo(6, 30);
+        g.lineTo(16, 32);
+        g.closePath();
+      });
+      blob(g, "#e23d2b", () => g.ellipse(17, 36, 2.6, 4, 0, 0, TAU));
+      eye(g, 26, 24, 5, -0.4, -0.2);
+      g.beginPath();
+      g.moveTo(34, 42);
+      g.quadraticCurveTo(42, 38, 46, 46);
+      g.stroke();
+      return;
+    }
+    case "bat": {
+      // A bat: upside down on the inside.
+      blob(g, color, () => {
+        g.moveTo(22, 30);
+        g.quadraticCurveTo(10, 18, 2, 24);
+        g.quadraticCurveTo(6, 30, 4, 38);
+        g.quadraticCurveTo(10, 34, 14, 40);
+        g.quadraticCurveTo(18, 36, 24, 42);
+        g.closePath();
+        g.moveTo(42, 30);
+        g.quadraticCurveTo(54, 18, 62, 24);
+        g.quadraticCurveTo(58, 30, 60, 38);
+        g.quadraticCurveTo(54, 34, 50, 40);
+        g.quadraticCurveTo(46, 36, 40, 42);
+        g.closePath();
+      });
+      blob(g, color, () => {
+        g.moveTo(22, 20);
+        g.lineTo(22, 8);
+        g.lineTo(28, 16);
+        g.quadraticCurveTo(32, 15, 36, 16);
+        g.lineTo(42, 8);
+        g.lineTo(42, 20);
+        g.quadraticCurveTo(48, 34, 42, 46);
+        g.quadraticCurveTo(32, 54, 22, 46);
+        g.quadraticCurveTo(16, 34, 22, 20);
+        g.closePath();
+      });
+      eye(g, 27, 28, 4, 0, 0.3);
+      eye(g, 37, 28, 4, 0, 0.3);
+      blob(g, WHITE, () => {
+        g.moveTo(27, 38);
+        g.lineTo(29, 42);
+        g.lineTo(31, 38);
+        g.moveTo(33, 38);
+        g.lineTo(35, 42);
+        g.lineTo(37, 38);
+      });
+      return;
+    }
+    case "unicorn": {
+      // A unicorn. Obviously real.
+      blob(g, "#f6c343", () => {
+        g.moveTo(26, 16);
+        g.lineTo(32, 0);
+        g.lineTo(38, 16);
+        g.closePath();
+      });
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(28, 11);
+      g.lineTo(35, 9);
+      g.moveTo(30, 6);
+      g.lineTo(34, 5);
+      g.stroke();
+      g.lineWidth = 3;
+      blob(g, WHITE, () => g.ellipse(32, 36, 20, 20, 0, 0, TAU));
+      for (const [x, y, c] of [[14, 22, "#e58ab0"], [12, 34, "#8b7ad6"], [14, 46, "#3dbebf"]] as const) blob(g, c, () => g.ellipse(x, y, 7, 6, 0, 0, TAU));
+      blob(g, color, () => g.ellipse(36, 48, 12, 8, 0, 0, TAU));
+      dot(g, 32, 48, 1.8);
+      dot(g, 40, 48, 1.8);
+      eye(g, 30, 32, 4.4, 0.3, 0);
+      eye(g, 44, 32, 4.4, 0.3, 0);
+      blush(g, 48, 40);
+      return;
+    }
+    case "robot": {
+      // A robot, beeping happily.
+      g.beginPath();
+      g.moveTo(32, 12);
+      g.lineTo(32, 4);
+      g.stroke();
+      blob(g, "#e23d2b", () => g.arc(32, 4, 3.4, 0, TAU));
+      blob(g, light, () => g.roundRect(2, 26, 8, 14, 3));
+      blob(g, light, () => g.roundRect(54, 26, 8, 14, 3));
+      blob(g, color, () => g.roundRect(8, 12, 48, 44, 10));
+      shine(g, 18, 20, 4, 2.4);
+      blob(g, "#26303a", () => g.roundRect(14, 22, 36, 20, 6));
+      g.save();
+      g.fillStyle = "#9ef0d9";
+      g.beginPath();
+      g.arc(24, 31, 4.2, 0, TAU);
+      g.arc(40, 31, 4.2, 0, TAU);
+      g.fill();
+      g.restore();
+      g.strokeStyle = "#9ef0d9";
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.arc(32, 34, 5, 0.25 * Math.PI, 0.75 * Math.PI);
+      g.stroke();
+      g.strokeStyle = INK;
+      g.lineWidth = 3;
+      for (const x of [22, 32, 42]) blob(g, light, () => g.roundRect(x - 3, 46, 6, 5, 1.5));
+      return;
+    }
+    case "astronaut": {
+      // An astronaut, a long way from home and loving it.
+      blob(g, WHITE, () => g.roundRect(18, 48, 28, 12, 5));
+      blob(g, WHITE, () => g.arc(32, 30, 23, 0, TAU));
+      blob(g, color, () => g.ellipse(32, 30, 16, 13, 0, 0, TAU));
+      g.save();
+      g.globalAlpha = 0.6;
+      dot(g, 25, 24, 4, WHITE);
+      dot(g, 21, 30, 1.8, WHITE);
+      g.restore();
+      eye(g, 27, 30, 3.8, 0.3, 0);
+      eye(g, 38, 30, 3.8, 0.3, 0);
+      smile(g, 33, 38, 3.4);
+      blob(g, "#e23d2b", () => g.roundRect(29, 51, 6, 5, 1.5));
+      dot(g, 10, 12, 1.6, "#f6c343");
+      dot(g, 56, 8, 1.4, "#f6c343");
+      return;
+    }
+    case "snowman": {
+      // A snowman, chill.
+      blob(g, WHITE, () => g.arc(32, 44, 16, 0, TAU));
+      blob(g, WHITE, () => g.arc(32, 20, 12, 0, TAU));
+      blob(g, color, () => g.roundRect(18, 28, 28, 6, 3));
+      blob(g, color, () => g.roundRect(38, 30, 7, 14, 3));
+      dot(g, 32, 41, 2);
+      dot(g, 32, 49, 2);
+      eye(g, 27, 18, 3.2, 0.3, 0);
+      eye(g, 37, 18, 3.2, 0.3, 0);
+      blob(g, "#e07a3d", () => {
+        g.moveTo(31, 22);
+        g.lineTo(44, 24);
+        g.lineTo(31, 26);
+        g.closePath();
+      });
+      g.beginPath();
+      g.moveTo(16, 40);
+      g.lineTo(4, 32);
+      g.moveTo(8, 34);
+      g.lineTo(4, 38);
+      g.moveTo(48, 40);
+      g.lineTo(60, 32);
+      g.moveTo(56, 34);
+      g.lineTo(60, 28);
+      g.stroke();
+      return;
+    }
+    case "pumpkin": {
+      // A pumpkin, carved with joy.
+      blob(g, "#5bb26a", () => {
+        g.moveTo(30, 14);
+        g.quadraticCurveTo(28, 6, 34, 2);
+        g.lineTo(36, 6);
+        g.quadraticCurveTo(34, 10, 35, 14);
+        g.closePath();
+      });
+      blob(g, color, () => g.ellipse(32, 36, 27, 22, 0, 0, TAU));
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.ellipse(32, 36, 9, 21, 0, -Math.PI / 2, Math.PI / 2);
+      g.ellipse(32, 36, 9, 21, 0, Math.PI / 2, Math.PI * 1.5);
+      g.stroke();
+      g.lineWidth = 3;
+      shine(g, 16, 26, 4, 2.4);
+      blob(g, INK, () => {
+        g.moveTo(16, 30);
+        g.lineTo(22, 24);
+        g.lineTo(26, 31);
+        g.closePath();
+        g.moveTo(48, 30);
+        g.lineTo(42, 24);
+        g.lineTo(38, 31);
+        g.closePath();
+      });
+      blob(g, INK, () => {
+        g.moveTo(16, 40);
+        g.quadraticCurveTo(32, 56, 48, 40);
+        g.lineTo(40, 42);
+        g.lineTo(36, 38);
+        g.lineTo(32, 43);
+        g.lineTo(28, 38);
+        g.lineTo(24, 42);
+        g.closePath();
+      });
+      return;
+    }
+    case "avocado": {
+      // An avocado, extremely ripe for a good time.
+      blob(g, "#3d6b2e", () => {
+        g.moveTo(32, 4);
+        g.bezierCurveTo(48, 4, 50, 26, 54, 38);
+        g.bezierCurveTo(58, 54, 46, 60, 32, 60);
+        g.bezierCurveTo(18, 60, 6, 54, 10, 38);
+        g.bezierCurveTo(14, 26, 16, 4, 32, 4);
+        g.closePath();
+      });
+      blob(g, color, () => {
+        g.moveTo(32, 9);
+        g.bezierCurveTo(44, 9, 45, 28, 49, 38);
+        g.bezierCurveTo(52, 50, 44, 55, 32, 55);
+        g.bezierCurveTo(20, 55, 12, 50, 15, 38);
+        g.bezierCurveTo(19, 28, 20, 9, 32, 9);
+        g.closePath();
+      });
+      blob(g, "#9a5b35", () => g.arc(32, 40, 9, 0, TAU));
+      shine(g, 29, 36, 2.6, 1.6);
+      eye(g, 26, 24, 3.8, 0.2, 0.2);
+      eye(g, 38, 24, 3.8, -0.2, 0.2);
+      smile(g, 32, 31, 3);
+      return;
+    }
+    case "burger": {
+      // A burger, stacked and smug about it.
+      blob(g, color, () => {
+        g.moveTo(6, 30);
+        g.bezierCurveTo(6, 4, 58, 4, 58, 30);
+        g.closePath();
+      });
+      for (const [x, y] of [[20, 16], [30, 12], [40, 16], [46, 22], [16, 24]] as const) dot(g, x, y, 1.4, WHITE);
+      blob(g, "#5bb26a", () => {
+        g.moveTo(4, 32);
+        for (let x = 4; x <= 60; x += 7) g.quadraticCurveTo(x + 3.5, 38, x + 7, 32);
+        g.lineTo(60, 30);
+        g.lineTo(4, 30);
+        g.closePath();
+      });
+      blob(g, "#f6c343", () => {
+        g.moveTo(6, 36);
+        g.lineTo(58, 36);
+        g.lineTo(48, 44);
+        g.lineTo(40, 38);
+        g.closePath();
+      });
+      blob(g, "#7a4a26", () => g.roundRect(5, 38, 54, 9, 4));
+      blob(g, color, () => g.roundRect(6, 47, 52, 10, [2, 2, 8, 8]));
+      eye(g, 24, 22, 4, 0.2, 0.2);
+      eye(g, 40, 22, 4, -0.2, 0.2);
+      return;
+    }
+    case "fries": {
+      // Fries, all of them talking at once.
+      for (const [x, h, r] of [[16, 10, -0.25], [24, 4, -0.1], [32, 2, 0], [40, 5, 0.1], [48, 10, 0.25]] as const) {
+        g.save();
+        g.translate(x, 30);
+        g.rotate(r);
+        blob(g, "#f6c343", () => g.roundRect(-3.5, h - 28, 7, 30, 2));
+        g.restore();
+      }
+      blob(g, color, () => {
+        g.moveTo(8, 26);
+        g.lineTo(56, 26);
+        g.lineTo(50, 60);
+        g.lineTo(14, 60);
+        g.closePath();
+      });
+      shine(g, 17, 34, 2.4, 4, 0.2);
+      eye(g, 25, 40, 4.6, 0, 0.2);
+      eye(g, 39, 40, 4.6, 0, 0.2);
+      grin(g, 32, 48, 5);
+      return;
+    }
+    case "icecream": {
+      // A soft serve, melting with happiness.
+      blob(g, "#e2b15a", () => {
+        g.moveTo(18, 34);
+        g.lineTo(46, 34);
+        g.lineTo(32, 62);
+        g.closePath();
+      });
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(22, 38);
+      g.lineTo(38, 54);
+      g.moveTo(30, 36);
+      g.lineTo(42, 46);
+      g.moveTo(42, 38);
+      g.lineTo(26, 54);
+      g.moveTo(34, 36);
+      g.lineTo(22, 46);
+      g.stroke();
+      g.lineWidth = 3;
+      blob(g, color, () => {
+        g.moveTo(12, 36);
+        g.quadraticCurveTo(8, 26, 16, 22);
+        g.quadraticCurveTo(14, 12, 26, 12);
+        g.quadraticCurveTo(30, 0, 40, 8);
+        g.quadraticCurveTo(52, 8, 50, 20);
+        g.quadraticCurveTo(58, 26, 52, 36);
+        g.quadraticCurveTo(48, 42, 44, 36);
+        g.quadraticCurveTo(32, 40, 20, 36);
+        g.quadraticCurveTo(16, 42, 12, 36);
+        g.closePath();
+      });
+      shine(g, 22, 18, 4, 2.2);
+      eye(g, 26, 24, 4, 0.2, 0.2);
+      eye(g, 39, 24, 4, -0.2, 0.2);
+      smile(g, 32, 31, 3.2);
+      dot(g, 44, 14, 1.6, "#e23d2b");
+      return;
+    }
+    case "watermelon": {
+      // A watermelon slice, summer in a smile.
+      blob(g, "#3d8f5a", () => {
+        g.moveTo(2, 18);
+        g.quadraticCurveTo(32, 74, 62, 18);
+        g.closePath();
+      });
+      blob(g, WHITE, () => {
+        g.moveTo(6, 18);
+        g.quadraticCurveTo(32, 66, 58, 18);
+        g.closePath();
+      });
+      blob(g, color, () => {
+        g.moveTo(9, 18);
+        g.quadraticCurveTo(32, 60, 55, 18);
+        g.closePath();
+      });
+      for (const [x, y] of [[18, 26], [46, 26], [32, 40], [24, 36], [40, 36]] as const) blob(g, INK, () => g.ellipse(x, y, 1.6, 2.6, 0.3, 0, TAU));
+      eye(g, 24, 24, 4.2, 0.3, 0);
+      eye(g, 40, 24, 4.2, -0.3, 0);
+      smile(g, 32, 31, 3.4);
+      return;
+    }
+    case "egg": {
+      // A fried egg, sunny side up and staying that way.
+      blob(g, WHITE, () => {
+        g.moveTo(10, 30);
+        g.bezierCurveTo(4, 12, 24, 4, 34, 10);
+        g.bezierCurveTo(46, 2, 62, 16, 56, 32);
+        g.bezierCurveTo(62, 48, 46, 60, 32, 54);
+        g.bezierCurveTo(18, 62, 2, 48, 10, 30);
+        g.closePath();
+      });
+      blob(g, color, () => g.arc(32, 32, 14, 0, TAU));
+      shine(g, 26, 26, 3.6, 2.2);
+      eye(g, 27, 32, 3.6, 0.2, 0);
+      eye(g, 37, 32, 3.6, -0.2, 0);
+      smile(g, 32, 39, 3);
+      return;
+    }
+    case "boba": {
+      // Bubble tea, with a lot of bubbles and a lot of tea.
+      g.save();
+      g.lineWidth = 5;
+      g.strokeStyle = INK;
+      g.beginPath();
+      g.moveTo(36, 18);
+      g.lineTo(44, 0);
+      g.stroke();
+      g.restore();
+      blob(g, light, () => g.roundRect(12, 12, 40, 7, 3));
+      blob(g, color, () => {
+        g.moveTo(14, 19);
+        g.lineTo(50, 19);
+        g.lineTo(46, 60);
+        g.lineTo(18, 60);
+        g.closePath();
+      });
+      for (const [x, y] of [[22, 54], [29, 56], [36, 54], [42, 56], [25, 49], [39, 49]] as const) dot(g, x, y, 2.6);
+      eye(g, 25, 31, 4.2, 0.2, 0.2);
+      eye(g, 39, 31, 4.2, -0.2, 0.2);
+      smile(g, 32, 39, 3.4);
+      blush(g, 19, 37);
+      blush(g, 45, 37);
+      return;
+    }
+    case "bison": {
+      // A bison. Big mood, bigger head.
+      blob(g, dark, () => {
+        g.moveTo(8, 30);
+        g.bezierCurveTo(2, 8, 62, 8, 56, 30);
+        g.quadraticCurveTo(56, 40, 50, 40);
+        g.lineTo(14, 40);
+        g.quadraticCurveTo(8, 40, 8, 30);
+        g.closePath();
+      });
+      blob(g, WHITE, () => {
+        g.moveTo(10, 24);
+        g.quadraticCurveTo(2, 22, 4, 12);
+        g.quadraticCurveTo(8, 20, 14, 20);
+        g.closePath();
+        g.moveTo(54, 24);
+        g.quadraticCurveTo(62, 22, 60, 12);
+        g.quadraticCurveTo(56, 20, 50, 20);
+        g.closePath();
+      });
+      blob(g, color, () => g.ellipse(32, 38, 16, 18, 0, 0, TAU));
+      blob(g, light, () => g.ellipse(32, 48, 10, 7, 0, 0, TAU));
+      dot(g, 28, 48, 1.8);
+      dot(g, 36, 48, 1.8);
+      eye(g, 25, 34, 3.6, 0.3, 0.2);
+      eye(g, 39, 34, 3.6, -0.3, 0.2);
+      g.beginPath();
+      g.moveTo(26, 56);
+      g.quadraticCurveTo(32, 62, 38, 56);
+      g.stroke();
+      return;
+    }
+    case "beaver": {
+      // A beaver, busy, but never too busy to smile.
+      blob(g, "#6b4a2e", () => g.ellipse(32, 54, 18, 6, 0, 0, TAU));
+      g.lineWidth = 1.4;
+      g.beginPath();
+      for (let x = 20; x <= 44; x += 6) {
+        g.moveTo(x, 50);
+        g.lineTo(x + 3, 58);
+      }
+      g.stroke();
+      g.lineWidth = 3;
+      blob(g, color, () => g.arc(16, 14, 6, 0, TAU));
+      blob(g, color, () => g.arc(48, 14, 6, 0, TAU));
+      blob(g, color, () => g.ellipse(32, 30, 22, 20, 0, 0, TAU));
+      blob(g, light, () => g.ellipse(32, 38, 12, 9, 0, 0, TAU));
+      dot(g, 32, 33, 3.2);
+      blob(g, WHITE, () => g.roundRect(28.5, 41, 7, 8, 1.5));
+      g.beginPath();
+      g.moveTo(32, 41);
+      g.lineTo(32, 49);
+      g.stroke();
+      eye(g, 23, 25, 4.2, 0.3, 0);
+      eye(g, 41, 25, 4.2, -0.3, 0);
       return;
     }
     default: {

@@ -11,6 +11,8 @@ export type StickerInfo = {
   motion: StickerMotion;
   /** Drawn with the sender's own map avatar in it. */
   you?: boolean;
+  /** Which tab of the drawer: the "you" ones, the road, things to say, out in nature. */
+  set?: "road" | "talk" | "wild";
 };
 
 export const STICKERS: StickerInfo[] = [
@@ -40,6 +42,48 @@ export const STICKERS: StickerInfo[] = [
   { id: "bucket-list", label: "Bucket list ✓", emoji: "✅", motion: "pop" },
   { id: "good-morning", label: "Good morning", emoji: "🌄", motion: "float" },
   { id: "on-fire", label: "On fire", emoji: "🔥", motion: "wobble" },
+  // You, more.
+  { id: "me-thanks", label: "Thank you", emoji: "🙏", motion: "float", you: true },
+  { id: "me-sorry", label: "Sorry!", emoji: "🥺", motion: "wobble", you: true },
+  { id: "me-yay", label: "Yay!", emoji: "🙌", motion: "pop", you: true },
+  { id: "me-hungry", label: "Hungry", emoji: "🍽️", motion: "wobble", you: true },
+  { id: "me-cool", label: "Too cool", emoji: "😎", motion: "bounce", you: true },
+  { id: "me-cry", label: "So sad", emoji: "😭", motion: "shake", you: true },
+  { id: "me-miss", label: "Miss you", emoji: "🥹", motion: "float", you: true },
+  { id: "me-gn", label: "Good night", emoji: "🌙", motion: "float", you: true },
+  { id: "me-ok", label: "OK!", emoji: "👌", motion: "pop", you: true },
+  { id: "me-shrug", label: "IDK", emoji: "🤷", motion: "wobble", you: true },
+  { id: "me-wow", label: "Wow", emoji: "🤩", motion: "pop", you: true },
+  { id: "me-hug", label: "Hugs", emoji: "🤗", motion: "bounce", you: true },
+  // The road, more.
+  { id: "are-we-there", label: "Are we there yet?", emoji: "🚗", motion: "wobble" },
+  { id: "pit-stop", label: "Pit stop", emoji: "⛽", motion: "bounce" },
+  { id: "flat-tire", label: "Flat tire", emoji: "🛞", motion: "shake" },
+  { id: "motel", label: "Crashing here", emoji: "🏨", motion: "float" },
+  { id: "scenic", label: "Scenic route", emoji: "🏞️", motion: "float" },
+  { id: "photo-op", label: "Photo op!", emoji: "📸", motion: "pop" },
+  { id: "detour", label: "Detour", emoji: "🚧", motion: "wobble" },
+  { id: "souvenir", label: "Got you a thing", emoji: "🎁", motion: "bounce" },
+  // Things to say.
+  { id: "yes", label: "Yes!", emoji: "✅", motion: "pop", set: "talk" },
+  { id: "no", label: "Absolutely not", emoji: "🚫", motion: "shake", set: "talk" },
+  { id: "omg", label: "OMG", emoji: "😱", motion: "pop", set: "talk" },
+  { id: "same", label: "Same", emoji: "👯", motion: "bounce", set: "talk" },
+  { id: "hbd", label: "Happy birthday", emoji: "🎂", motion: "bounce", set: "talk" },
+  { id: "congrats", label: "Congrats!", emoji: "🎉", motion: "pop", set: "talk" },
+  { id: "nice", label: "Nice", emoji: "👍", motion: "bounce", set: "talk" },
+  { id: "hmm", label: "Hmm…", emoji: "🤔", motion: "wobble", set: "talk" },
+  // Out there.
+  { id: "bigfoot-seen", label: "I saw him", emoji: "🦶", motion: "shake", set: "wild" },
+  { id: "ufo-seen", label: "Did you see that?", emoji: "🛸", motion: "float", set: "wild" },
+  { id: "campfire", label: "Campfire", emoji: "🔥", motion: "wobble", set: "wild" },
+  { id: "smores", label: "S'mores?", emoji: "🍫", motion: "bounce", set: "wild" },
+  { id: "storm", label: "Storm's coming", emoji: "⛈️", motion: "shake", set: "wild" },
+  { id: "sunset", label: "Sunset", emoji: "🌅", motion: "float", set: "wild" },
+  { id: "beach", label: "Beach day", emoji: "🏖️", motion: "bounce", set: "wild" },
+  { id: "fishing", label: "Gone fishin'", emoji: "🎣", motion: "wobble", set: "wild" },
+  { id: "bear-alert", label: "Bear!", emoji: "🐻", motion: "shake", set: "wild" },
+  { id: "stars", label: "Stargazing", emoji: "✨", motion: "float", set: "wild" },
 ];
 
 const BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
