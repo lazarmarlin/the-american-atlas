@@ -43,7 +43,9 @@ for (let i = 0; i < 600; i++) {
   const from = i % 3 ? aId : bId;
   const at = start + i * 3600_000;
   const id = `m-${stamp}i${i}`;
-  if (i % 40 === 5) rows.push({ id, from, name: from === aId ? "Ana" : "Ben", at, kind: "photo", body: "", thumb: thumbs[(i / 40) % 4 | 0], image: images[(i / 40) % 4 | 0] });
+  // One whose whole picture won't draw (a kind the phone can't show): the preview stands in, full size.
+  if (i === 445) rows.push({ id, from, name: from === aId ? "Ana" : "Ben", at, kind: "photo", body: "", thumb: thumbs[1], image: "data:image/jpeg;base64," + Buffer.from("not a picture, just bytes ".repeat(40)).toString("base64") });
+  else if (i % 40 === 5) rows.push({ id, from, name: from === aId ? "Ana" : "Ben", at, kind: "photo", body: "", thumb: thumbs[(i / 40) % 4 | 0], image: images[(i / 40) % 4 | 0] });
   else rows.push({ id, from, name: from === aId ? "Ana" : "Ben", at, kind: "text", body: i % 50 === 7 ? `look https://example.com/page-${i}` : `old message ${i}` });
 }
 for (let i = 0; i < rows.length; i += 200) {
@@ -54,6 +56,8 @@ for (let i = 0; i < rows.length; i += 200) {
 for (let i = 0; i < 250; i++) await A.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: bId }, id: `m-${stamp}n${i}`, kind: "text", body: `new ${i}` });
 
 const photoIds = rows.filter((r) => r.kind === "photo").map((r) => r.id);
+// The phone keeps the newest 300 here (10,000 for real): the old photos are further back than that.
+await B.page.evaluate(() => (window.__atlasThreadMax = 300));
 await B.openChat("ana"); await B.page.waitForTimeout(3500);
 await B.page.getByRole("button", { name: "More" }).click(); await B.page.waitForTimeout(400);
 await B.page.getByRole("button", { name: /Shared in this chat/ }).click(); await B.page.waitForTimeout(2500);
@@ -85,6 +89,30 @@ const where = await B.page.evaluate((id) => { const el = document.getElementById
 check("Show in chat: the chat, at that photo (450 messages back)", there && !(await shared.count()), { there, where, shared: await shared.count() });
 check("…lit up for a moment", await B.page.evaluate((id) => document.getElementById(`chat-${id}`)?.className.includes("bg-accent"), want));
 await B.page.screenshot({ path: "tests/browser/.run/sc/show-in-chat.png" });
+check("further back than the phone keeps: Back to the newest", await B.page.getByRole("button", { name: /Back to the newest/ }).count() === 1);
+const shownH = await B.page.evaluate((id) => document.querySelector(`#chat-${id} img`)?.getBoundingClientRect().height ?? 0, want);
+check("the photo there drawn full size", shownH > 100, shownH);
+// The one that won't draw whole: scroll to it; its preview, not a sliver.
+await B.page.locator(`#chat-m-${stamp}i445`).scrollIntoViewIfNeeded().catch(() => {}); await B.page.waitForTimeout(2500);
+const badH = await B.page.evaluate((id) => { const img = document.querySelector(`#chat-${id} img`); return img ? { h: Math.round(img.getBoundingClientRect().height), thumb: img.src.length < 20000 } : null; }, `m-${stamp}i445`);
+check("a photo whose whole copy won't draw: the preview, full size", badH && badH.h > 100, badH);
+const scrollerOf = `(() => { let n = document.getElementById("chat-${want}"); while (n && !(n.scrollHeight > n.clientHeight + 10 && getComputedStyle(n).overflowY !== "visible")) n = n.parentElement; return n; })()`;
+for (let i = 0; i < 8 && !(await B.page.locator(`#chat-m-${stamp}i300`).count()); i++) { await B.page.evaluate((js) => { eval(js).scrollTop = 0; }, scrollerOf); await B.page.waitForTimeout(1500); }
+check("scrolling up, further back still", await B.page.locator(`#chat-m-${stamp}i300`).count() === 1);
+await B.page.getByRole("button", { name: /Back to the newest/ }).click(); await B.page.waitForTimeout(2000);
+const atNew = await B.page.evaluate((id) => { const el = document.getElementById(id); if (!el) return false; const r = el.getBoundingClientRect(); return r.top < innerHeight; }, `chat-m-${stamp}n249`);
+check("Back to the newest: the newest message, button gone", atNew && !(await B.page.getByRole("button", { name: /Back to the newest/ }).count()));
+await B.page.locator(`#chat-m-${stamp}n249`).scrollIntoViewIfNeeded().catch(() => {});
+await B.page.evaluate(() => document.querySelector("[role=dialog] .overflow-y-auto")?.scrollBy(0, 1e6));
+// Back where it was for the rest.
+const wantAgain = await B.page.locator(`#chat-${want}`).count();
+if (!wantAgain) {
+  await B.page.getByRole("button", { name: "More" }).click(); await B.page.waitForTimeout(400);
+  await B.page.getByRole("button", { name: /Shared in this chat/ }).click(); await B.page.waitForTimeout(2500);
+  await shared.getByRole("button", { name: "Photos", exact: true }).click(); await B.page.waitForTimeout(2500);
+  await shared.getByRole("button", { name: "See the photo" }).nth(2).click(); await B.page.waitForTimeout(1500);
+  await B.page.getByRole("dialog", { name: "Photo" }).last().getByRole("button", { name: "Show in chat" }).click(); await B.page.waitForTimeout(4000);
+}
 
 // The chat's own viewer: arrows through the chat's photos.
 await B.page.locator(`#chat-${want}`).getByRole("button", { name: "See the photo" }).click(); await B.page.waitForTimeout(1000);
@@ -107,7 +135,7 @@ for (let i = 0; i < 40 && !linkThere; i++) {
   await B.page.waitForTimeout(500);
   linkThere = await B.page.evaluate((id) => { const el = document.getElementById(`chat-${id}`); if (!el) return false; const r = el.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }, linkId);
 }
-check("a link's In chat: there too", linkThere);
+check("a link's In chat: there too", linkThere, await B.page.evaluate((id) => ({ el: !!document.getElementById(`chat-${id}`), back: [...document.querySelectorAll("button")].some((b) => /Back to the newest/.test(b.textContent)), shared: !!document.querySelector('[role=dialog][aria-label="Shared in this chat"]'), ids: [...document.querySelectorAll("[id^=chat-m-]")].slice(0, 2).map((e) => e.id) }), linkId));
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");

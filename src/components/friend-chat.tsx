@@ -14,7 +14,7 @@ import { categoryName } from "@/lib/place-kinds";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 import { nameHere } from "@/lib/here";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
-import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread } from "@/lib/chat-cache";
+import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread, forgetPhoto } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
 import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-trail";
 import { useSettings } from "@/lib/atlas-settings";
@@ -96,6 +96,58 @@ function reactionList(reactions: ChatMessage["reactions"]): [string, string, num
   for (const [mark, glyph] of FIXED_MARKS) if (reactions[mark]) out.push([mark, glyph, reactions[mark]]);
   for (const [emoji, n] of Object.entries(reactions.more ?? {})) if (n > 0) out.push([emoji, emoji, n]);
   return out;
+}
+
+/** The first web address in a message (the one that gets a preview card). */
+function firstLink(text: string) {
+  const url = /https?:\/\/[^\s<>"]+/i.exec(text ?? "")?.[0]?.replace(/[).,!?;:'"]+$/, "");
+  return url && !PHOTO_LINK.test(url) ? url : null;
+}
+
+const previews = new Map<string, Promise<import("@/lib/link-preview").LinkPreview | null>>();
+/**
+ * A link's preview under the message: its picture, title and site (link-preview.ts), fetched once it
+ * scrolls into view. `keep`: false in an encrypted chat (the server doesn't keep it).
+ */
+function LinkCard({ url, keep }: { url: string; keep: boolean }) {
+  const [got, setGot] = useState<import("@/lib/link-preview").LinkPreview | null | undefined>(undefined);
+  const box = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let dead = false;
+    const load = () => {
+      let job = previews.get(url);
+      if (!job) {
+        job = import("@/lib/link-preview").then(({ linkPreview }) => linkPreview({ data: { url, keep } })).catch(() => null);
+        previews.set(url, job);
+      }
+      void job.then((p) => !dead && setGot(p));
+    };
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        seen.disconnect();
+        load();
+      }
+    }, { rootMargin: "400px" });
+    seen.observe(el);
+    return () => {
+      dead = true;
+      seen.disconnect();
+    };
+  }, [url, keep]);
+  if (got === null) return null;
+  return (
+    <a ref={box} href={url} target="_blank" rel="noopener noreferrer" className={"mt-1.5 block w-64 max-w-full overflow-hidden rounded-xl bg-black/10 " + (got ? "" : "h-0")} aria-label={got?.title ? `Open ${got.title}` : "Open the link"}>
+      {got?.image ? <img src={got.image} alt="" className="block max-h-44 w-full object-cover" /> : null}
+      {got && (got.title || got.site) ? (
+        <span className="block px-2.5 py-2">
+          {got.title ? <span className="line-clamp-2 block text-sm leading-snug font-semibold">{got.title}</span> : null}
+          {got.site ? <span className="mt-0.5 block truncate text-xs opacity-70">{got.site}</span> : null}
+        </span>
+      ) : null}
+    </a>
+  );
 }
 
 function linkParts(text: string) {
@@ -210,6 +262,13 @@ export function ChatThread({
   fill?: boolean;
 }) {
   const [rows, setRows] = useState<ChatMessage[] | null>(null);
+  // Gone to a message further back than the phone keeps (Show in chat, a search hit): the stretch around
+  // it, fetched for the purpose, drawn instead of the newest until "Back to the newest".
+  const [history, setHistory] = useState<ChatMessage[] | null>(null);
+  const historyRef = useRef<ChatMessage[] | null>(null);
+  historyRef.current = history;
+  const historyBusy = useRef(false);
+  const historyStart = useRef(false);
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -352,7 +411,7 @@ export function ChatThread({
         setRows((now) => {
           const merged = withPage(now ?? [], page, upTo, toStart);
           rowsRef.current = merged;
-          if (merged.length >= THREAD_CACHE_MAX) atStart.current = true;
+          if (merged.length >= threadMax()) atStart.current = true;
           return merged;
         });
         checkedFrom.current = page[0] ?? upTo;
@@ -474,7 +533,7 @@ export function ChatThread({
     let filling = false;
     const fillHistory = async () => {
       filling = true;
-      for (let pages = 0; pages < THREAD_CACHE_MAX / PAGE_SIZE && !dead && !atStart.current; pages++) {
+      for (let pages = 0; pages < threadMax() / PAGE_SIZE && !dead && !atStart.current; pages++) {
         if (document.visibilityState !== "visible") break;
         const at = checkedFrom.current?.id;
         await loadOlder();
@@ -549,17 +608,81 @@ export function ChatThread({
       return;
     }
     if (!rows || wentTo.current === focusId) return;
+    // Already in the stretch from further back that's showing: just go to it.
+    if (historyRef.current?.some((row) => row.id === focusId)) {
+      wentTo.current = focusId;
+      atBottom.current = false;
+      const id = focusId;
+      const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" });
+      window.requestAnimationFrame(center);
+      const again = window.setTimeout(center, 450);
+      setFlash(id);
+      const t = window.setTimeout(() => setFlash(null), 1800);
+      return () => {
+        window.clearTimeout(t);
+        window.clearTimeout(again);
+      };
+    }
     if (rows.some((row) => row.id === focusId)) {
       wentTo.current = focusId;
+      // On the phone: leave the far-back stretch for the chat as it is.
+      if (historyRef.current) setHistory(null);
       reveal(focusId);
       setFlash(focusId);
       const t = window.setTimeout(() => setFlash(null), 1800);
       return () => window.clearTimeout(t);
     }
-    // Not here yet: older pages until it is (or the start).
-    if (!atStart.current && !olderBusy.current) void loadOlder();
+    // Not on the phone: fetch the stretch around it.
+    wentTo.current = focusId;
+    void goAround(focusId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, rows]);
+  /** Fetches the messages around one (it, before and after), shows them, and goes to it. */
+  async function goAround(id: string) {
+    try {
+      const page = await openSealed(await listThread({ data: { thread, around: id, media: true } }));
+      if (!page.some((row) => row.id === id)) {
+        setNote("Couldn't find that message.");
+        return;
+      }
+      historyStart.current = false;
+      atBottom.current = false;
+      setHistory(page);
+      const center = () => document.getElementById(`chat-${id}`)?.scrollIntoView({ block: "center" });
+      window.requestAnimationFrame(() => window.requestAnimationFrame(center));
+      window.setTimeout(center, 450);
+      setFlash(id);
+      window.setTimeout(() => setFlash(null), 1800);
+    } catch {
+      setNote("No connection: couldn't go back that far.");
+    }
+  }
+  /** In a stretch from further back: more of what came before it, at the top. */
+  async function historyOlder() {
+    const list = historyRef.current;
+    if (!list?.length || historyBusy.current || historyStart.current) return;
+    historyBusy.current = true;
+    try {
+      const page = await openSealed(await listThread({ data: { thread, before: list[0]!.id, media: true } }));
+      if (page.length < PAGE_SIZE) historyStart.current = true;
+      const node = scroller.current;
+      if (node) keepPlace.current = { height: node.scrollHeight, top: node.scrollTop };
+      const have = new Set(list.map((row) => row.id));
+      setHistory([...page.filter((row) => !have.has(row.id)), ...list]);
+    } catch {
+      /* try again on the next scroll */
+    } finally {
+      historyBusy.current = false;
+    }
+  }
+  function backToNewest() {
+    setHistory(null);
+    atBottom.current = true;
+    window.requestAnimationFrame(() => {
+      const node = scroller.current;
+      if (node) node.scrollTop = node.scrollHeight;
+    });
+  }
   // Older messages drawn above: keep what you were looking at in the same spot.
   useLayoutEffect(() => {
     const node = scroller.current;
@@ -567,7 +690,7 @@ export function ChatThread({
     if (!node || !keep) return;
     keepPlace.current = null;
     node.scrollTop = node.scrollHeight - keep.height + keep.top;
-  }, [shownCount]);
+  }, [shownCount, history]);
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   // The keyboard opening shrinks the screen: keep the newest message in view.
   useEffect(() => {
@@ -621,7 +744,8 @@ export function ChatThread({
   // Messages still waiting to go out: shown in the chat (also after the app was closed).
   const waiting = useOutbox((state) => state.entries);
   const loaded = rows !== null;
-  const shownRows = rows ? rows.slice(-shownCount) : null;
+  const shownRows = history ?? (rows ? rows.slice(-shownCount) : null);
+  const viewRows = history ?? rows;
   const lastMineId = useMemo(() => (rows ? [...rows].reverse().find((item) => item.fromId === meId)?.id : undefined), [rows, meId]);
   const waitingHere = useMemo(() => new Map(waiting.filter((e) => e.thread.kind === thread.kind && e.thread.id === thread.id).map((e) => [e.id, e])), [waiting, thread.kind, thread.id]);
   useEffect(() => {
@@ -684,6 +808,7 @@ export function ChatThread({
   }
 
   async function sendText() {
+    if (historyRef.current) backToNewest();
     if (editing) return saveEdit();
     const body = draft.trim();
     if (!body || busy) return;
@@ -1038,6 +1163,18 @@ export function ChatThread({
     setMenu(null);
     const mark = markOf(emoji);
     if (!mark) return;
+    const flip = (row: ChatMessage): ChatMessage => {
+      const current = row.reactions ?? emptyReactions();
+      const on = current.mine.includes(mark);
+      const step = on ? -1 : 1;
+      const mine = on ? current.mine.filter((item) => item !== mark) : [...current.mine, mark];
+      if (isFixedMark(mark)) return { ...row, reactions: { ...current, [mark]: Math.max(0, current[mark] + step), mine } };
+      const more = { ...(current.more ?? {}) };
+      more[mark] = Math.max(0, (more[mark] ?? 0) + step);
+      if (!more[mark]) delete more[mark];
+      return { ...row, reactions: { ...current, more, mine } };
+    };
+    setHistory((prev) => (prev ? prev.map((row) => (row.id === message.id ? flip(row) : row)) : prev));
     setRows((prev) =>
       (prev ?? []).map((row) => {
         if (row.id !== message.id) return row;
@@ -1084,7 +1221,7 @@ export function ChatThread({
   }
 
   // The chat's photos, to swipe through in the viewer (oldest first, as in the chat).
-  const chatPhotos = useMemo(() => (rows ?? []).filter((row) => row.kind === "photo"), [rows]);
+  const chatPhotos = useMemo(() => (viewRows ?? []).filter((row) => row.kind === "photo"), [viewRows]);
   const photoAt = viewing ? chatPhotos.findIndex((row) => row.id === viewing.id) : -1;
   const photoSwipe = useRef<{ x: number; y: number } | null>(null);
   function stepPhoto(by: number) {
@@ -1238,7 +1375,9 @@ export function ChatThread({
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
           if (atBottom.current) setUnseen(false);
-          if (node.scrollTop < 400 && !keepPlace.current && !olderBusy.current && rows && (rows.length > shownCount || !atStart.current)) void showOlder();
+          if (history) {
+            if (node.scrollTop < 400 && !keepPlace.current) void historyOlder();
+          } else if (node.scrollTop < 400 && !keepPlace.current && !olderBusy.current && rows && (rows.length > shownCount || !atStart.current)) void showOlder();
         }}
         // A picture that finishes loading makes the list taller: stay at the newest message.
         onLoadCapture={() => {
@@ -1488,6 +1627,7 @@ export function ChatThread({
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? <p className="break-words">{linkParts(row.body)}</p> : null}
+                {row.kind === "text" && firstLink(row.body) ? <LinkCard url={firstLink(row.body)!} keep={!row.sealed} /> : null}
                 {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
               </div>
               {reactionList(row.reactions).length ? (
@@ -1585,7 +1725,18 @@ export function ChatThread({
         </div>
       ) : null}
       {note ? <p className="mt-2 px-3 text-sm text-muted">{note}</p> : null}
-      {unseen ? (
+      {history ? (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={backToNewest}
+            className="absolute -top-12 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-ink px-3.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg"
+          >
+            Back to the newest <ArrowDown className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      {unseen && !history ? (
         <div className="relative">
           <button
             type="button"
@@ -2169,10 +2320,13 @@ export function ChatThread({
               if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(t.clientY - from.y) * 1.5) stepPhoto(dx < 0 ? 1 : -1);
             }}
           >
+            {/* The whole picture won't draw on this phone: the preview, sharp, rather than a blank. */}
             <img
-              src={viewing.image ?? viewing.thumb}
+              key={viewing.id + (viewing.image ? ":full" : ":thumb")}
+              src={viewing.image || viewing.thumb}
               alt=""
-              className={"max-h-full max-w-full object-contain " + (viewing.image ? "" : "opacity-60 blur-sm")}
+              onError={() => setViewing((cur) => (cur?.id === viewing.id && cur.image ? { ...cur, image: "" } : cur))}
+              className={"max-h-full max-w-full object-contain " + (viewing.image === null ? "opacity-60 blur-sm" : "")}
             />
             {photoAt > 0 ? (
               <button type="button" aria-label="The photo before" onClick={() => stepPhoto(-1)} className="absolute top-1/2 left-1 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-2xl text-white">
@@ -2185,7 +2339,46 @@ export function ChatThread({
               </button>
             ) : null}
           </div>
-          {chatPhotos.length > 1 && photoAt >= 0 ? <p className="pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-xs text-white/60">{photoAt + 1} of {chatPhotos.length}</p> : null}
+          {(() => {
+            // React or reply right here, without going back to the chat.
+            const live = (viewRows ?? []).find((row) => row.id === viewing.id);
+            return (
+              <div className="px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                {chatPhotos.length > 1 && photoAt >= 0 ? <p className="mb-2 text-center text-xs text-white/60">{photoAt + 1} of {chatPhotos.length}</p> : null}
+                {live ? (
+                  <div className="mx-auto flex max-w-md items-center gap-1 rounded-full bg-white/10 p-1 backdrop-blur">
+                    {reactionRow.slice(0, 6).map((glyph) => {
+                      const mark = markOf(glyph);
+                      const on = Boolean(mark && live.reactions?.mine.includes(mark));
+                      return (
+                        <button
+                          key={glyph}
+                          type="button"
+                          aria-label={`React ${glyph}`}
+                          aria-pressed={on}
+                          onClick={() => void react(live, glyph)}
+                          className={"grid h-10 flex-1 place-items-center rounded-full text-xl " + (on ? "bg-white/30" : "")}
+                        >
+                          {glyph}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyTo(live);
+                        setViewing(null);
+                        window.setTimeout(() => draftBox.current?.focus(), 50);
+                      }}
+                      className="h-10 shrink-0 rounded-full bg-white px-4 text-sm font-semibold text-black"
+                    >
+                      Reply
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })()}
         </div>,
         document.body,
       ) : null}
@@ -3012,7 +3205,14 @@ function MenuRow({ icon, label, onClick, danger = false }: { icon: React.ReactNo
   );
 }
 
+// How many messages the phone keeps of a chat (tests in development set a smaller number to reach past it).
+function threadMax() {
+  const test = import.meta.env.DEV && typeof window !== "undefined" ? Number((window as { __atlasThreadMax?: number }).__atlasThreadMax) : 0;
+  return test > 0 ? test : THREAD_CACHE_MAX;
+}
 const sharpCache = new Map<string, string>();
+// Whole pictures that came through but won't draw here: shown as the preview, not fetched again this visit.
+const sharpFailed = new Set<string>();
 
 /**
  * A photo in a chat bubble: the small preview straight away, then the full
@@ -3023,7 +3223,7 @@ function ChatImage({ thread, meId, id, thumb, tile = false }: { thread: Thread; 
   const [sharp, setSharp] = useState<string | null>(() => sharpCache.get(id) ?? null);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (sharp || !box.current) return;
+    if (sharp || !box.current || sharpFailed.has(id)) return;
     let dead = false;
     const load = async () => {
       const saved = await cachedPhoto(meId, id);
@@ -3048,14 +3248,25 @@ function ChatImage({ thread, meId, id, thumb, tile = false }: { thread: Thread; 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  const src = sharp ?? thumb;
+  // The whole picture won't draw (a kind this phone can't show, or a copy that got cut short): go back to
+  // the preview rather than an empty sliver, and don't keep the bad copy. Neither draws: the placeholder.
+  const [broken, setBroken] = useState(false);
+  const bad = () => {
+    if (sharp) {
+      sharpCache.delete(id);
+      void forgetPhoto(meId, id);
+      setSharp(null);
+      sharpFailed.add(id);
+    } else setBroken(true);
+  };
+  const src = sharp ?? (broken ? "" : thumb);
   // The full width of the bubble, at the picture's own shape (at most 320 px tall): the preview and the
   // whole picture are the same shape, so swapping one for the other doesn't move anything.
   // No preview (it didn't come through): a placeholder the size of a photo until the picture's here.
   return (
     <span ref={box} className={tile ? "block size-full" : "block w-full"}>
       {src ? (
-        <img src={src} alt="" className={tile ? "size-full object-cover" : "mx-auto block h-auto max-h-80 w-full rounded-md object-contain"} />
+        <img src={src} alt="" onError={bad} className={tile ? "size-full object-cover" : "mx-auto block h-auto max-h-80 w-full rounded-md object-contain"} />
       ) : (
         <span className={(tile ? "size-full" : "aspect-[4/3] w-full rounded-md") + " block animate-pulse bg-elevated"} />
       )}

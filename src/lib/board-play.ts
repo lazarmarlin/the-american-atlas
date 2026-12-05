@@ -20,6 +20,8 @@ export type GamePlay = {
   me: string;
   /** A line about how it stands ("Sam to play"). */
   line: string;
+  /** The server's clock when this was sent (a phone's clock can be off: Draw it's minute goes by this). */
+  now: number;
 };
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -47,13 +49,16 @@ async function load(sql: Sql, me: string, id: string) {
     if (!saved.length) return load(sql, me, id);
     return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
   }
-  return { kind, title: board.title, owner: board.owner_id, state: state && state.k === kind ? state : newGame(kind, board.owner_id), version: Number(rows[0]?.version ?? -1), people };
+  // Not played yet: the same fresh game every time it's opened (its shuffle from the board's id), so
+  // the three things to draw don't change between looking and picking.
+  const fresh = () => newGame(kind, board.owner_id, [...id].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7));
+  return { kind, title: board.title, owner: board.owner_id, state: state && state.k === kind ? state : fresh(), version: Number(rows[0]?.version ?? -1), people };
 }
 
 function out(id: string, me: string, game: Awaited<ReturnType<typeof load>>): GamePlay {
   const names = new Map(game.people.map((p) => [p.id, p.name]));
   const name = (who: string) => (who === me ? "You" : names.get(who) ?? "Someone");
-  return { id, kind: game.kind, title: game.title, state: viewFor(game.state, me), version: game.version, people: game.people, me, line: gameLine(game.state, name) };
+  return { id, kind: game.kind, title: game.title, state: viewFor(game.state, me), version: game.version, people: game.people, me, line: gameLine(game.state, name), now: Date.now() };
 }
 
 /**

@@ -1226,3 +1226,25 @@ export const TWENTY: { cat: string; things: string[] }[] = [
   ]
  }
 ];
+
+/** Draw it: things you can sketch in a minute, plenty of them on the road. */
+export const DRAW_WORDS: string[] = (
+  "bigfoot,ufo,jackalope,mothman,loch ness monster,alien,ghost,vampire,zombie,werewolf," +
+  "car,truck,school bus,motorcycle,bicycle,tractor,train,airplane,helicopter,hot air balloon,sailboat,canoe,submarine,rocket,rv,taxi,fire truck,ambulance,police car,ice cream truck," +
+  "gas station,stop sign,traffic light,road sign,map,compass,tent,campfire,sleeping bag,backpack,flashlight,lantern,suitcase,passport,postcard,camera,binoculars,steering wheel,tire,seatbelt," +
+  "mountain,volcano,waterfall,river,lake,beach,island,desert,cactus,canyon,cave,glacier,geyser,tornado,lightning,rainbow,snowman,sun,moon,star," +
+  "statue of liberty,golden gate bridge,mount rushmore,space needle,gateway arch,lighthouse,windmill,barn,silo,water tower,castle,igloo,pyramid,skyscraper,ferris wheel,roller coaster,carousel,drive-in movie,motel,diner," +
+  "hot dog,hamburger,pizza,taco,burrito,french fries,pancakes,waffle,donut,pretzel,popcorn,cotton candy,ice cream cone,corn dog,watermelon,banana,apple,pineapple,lobster,crab," +
+  "corn,pumpkin,peach,cherry,grapes,cupcake,birthday cake,pie,cookie,sandwich,spaghetti,sushi,cheese,egg,bacon,coffee,milkshake,lemonade,peanut butter,jelly beans," +
+  "dog,cat,horse,cow,pig,chicken,duck,goose,sheep,goat,bison,moose,bear,wolf,fox,raccoon,skunk,squirrel,beaver,deer," +
+  "eagle,owl,flamingo,penguin,parrot,alligator,snake,turtle,frog,shark,whale,dolphin,octopus,jellyfish,starfish,butterfly,bee,spider,snail,ladybug," +
+  "cowboy hat,cowboy boot,sunglasses,baseball cap,crown,umbrella,glove,sock,scarf,flip flops,t-shirt,necktie,backpack,purse,ring,watch,glasses,mustache,beard,wig," +
+  "guitar,drum,piano,trumpet,microphone,headphones,radio,television,phone,laptop,robot,light bulb,battery,magnet,key,lock,door,window,ladder,bridge," +
+  "baseball,football,basketball,soccer ball,bowling,golf,skateboard,surfboard,skis,fishing rod,trophy,medal,kite,yo-yo,balloon,teddy bear,dice,chess,puzzle,jump rope," +
+  "toothbrush,toilet,bathtub,bed,pillow,couch,lamp,clock,mirror,scissors,hammer,saw,shovel,broom,bucket,candle,campfire marshmallow,fireworks,flag,trash can," +
+  "snowflake,cloud,volcano eruption,sunset,shooting star,planet,comet,astronaut,mermaid,dragon,unicorn,pirate,ninja,wizard,knight,king,queen,clown,chef,firefighter," +
+  "scarecrow,haunted house,treasure chest,map pin,anchor,parachute,jetpack,time machine,magic wand,genie"
+)
+  .split(",")
+  .map((w) => w.trim())
+  .filter((w, i, all) => w && all.indexOf(w) === i);

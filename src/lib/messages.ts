@@ -561,7 +561,7 @@ export const PAGE_SIZE = 100;
  * Shared in this chat: only these kinds (and, with `links`, texts with a web address in them),
  * from the whole conversation, a page at a time. Encrypted texts can't be looked in; they're left out.
  */
-export type SharedOnly = { kinds: string[]; links: boolean };
+export type SharedOnly = { kinds: string[]; links: boolean; q?: string };
 const SHARED_TABS: Record<string, SharedOnly> = {
   all: { kinds: ["photo", "video", "file", "link", "place", "here", "trail", "day", "trip", "board", "poll", "where", "voice"], links: true },
   photos: { kinds: ["photo", "video"], links: false },
@@ -624,8 +624,43 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
       `;
 }
 
+/** From a message on (it included), oldest first, `limit` of them: the stretch after it, for going to it. */
+async function listFrom(sql: Sql, userId: string, thread: Thread, from: string, limit = 80): Promise<Row[]> {
+  if (thread.kind === "group") {
+    const anchor = (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${from} and group_id = ${thread.id}`)[0];
+    if (!anchor) return [];
+    return sql<Row>`
+      select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
+      from group_messages m
+      where group_id = ${thread.id}
+        and (created_at > ${anchor.created_at} or (created_at = ${anchor.created_at} and id >= ${from}))
+        and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+      order by created_at, id
+      limit ${limit}
+    `;
+  }
+  const anchor = (
+    await sql<{ created_at: unknown }>`
+      select created_at from messages
+      where id = ${from} and ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+    `
+  )[0];
+  if (!anchor) return [];
+  return sql<Row>`
+    select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
+    from messages m
+    where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+      and (created_at > ${anchor.created_at} or (created_at = ${anchor.created_at} and id >= ${from}))
+      and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+    order by created_at, id
+    limit ${limit}
+  `;
+}
+
 async function listShared(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly): Promise<Row[]> {
   const { kinds, links } = only;
+  // Searching: words anywhere in it (a caption, a link, a file's or a place's name). % and _ taken as themselves.
+  const like = only.q ? `%${only.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   if (thread.kind === "group") {
     const anchor = before ? (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${before} and group_id = ${thread.id}`)[0] : null;
     if (before && !anchor) return [];
@@ -634,6 +669,7 @@ async function listShared(sql: Sql, userId: string, thread: Thread, before: stri
       from group_messages m
       where group_id = ${thread.id}
         and (kind = any(${kinds}::text[]) or (${links} and kind = 'text' and body ~* 'https?://'))
+        and (${!like} or body ilike ${like})
         and (${!anchor} or created_at < ${anchor?.created_at ?? null} or (created_at = ${anchor?.created_at ?? null} and id < ${before}))
         and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
       order by created_at desc, id desc
@@ -654,6 +690,7 @@ async function listShared(sql: Sql, userId: string, thread: Thread, before: stri
     from messages m
     where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
       and (kind = any(${kinds}::text[]) or (${links} and kind = 'text' and not enc and body ~* 'https?://'))
+      and (${!like} or (not enc and body ilike ${like}))
       and (${!anchor} or created_at < ${anchor?.created_at ?? null} or (created_at = ${anchor?.created_at ?? null} and id < ${before}))
       and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
     order by created_at desc, id desc
@@ -665,7 +702,7 @@ async function listShared(sql: Sql, userId: string, thread: Thread, before: stri
 export const listThread = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown; before?: unknown; only?: unknown };
+    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown; before?: unknown; only?: unknown; q?: unknown; around?: unknown };
     // Photo messages whose preview the phone already has: their preview isn't sent again,
     // so checking for new messages every few seconds stays small.
     const have = Array.isArray(row.have) ? row.have.filter((id): id is string => typeof id === "string").slice(0, 500) : [];
@@ -673,12 +710,19 @@ export const listThread = createServerFn({ method: "POST" })
     // Older messages: the page before this one (scrolling back, or saving the whole chat on the phone).
     const before = row.before == null ? null : parseMessageId(row.before);
     // Shared in this chat: one kind of thing, from the whole conversation.
-    const only = typeof row.only === "string" ? (SHARED_TABS[row.only] ?? null) : null;
-    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true, before, only };
+    const tab = typeof row.only === "string" ? (SHARED_TABS[row.only] ?? null) : null;
+    const q = typeof (row as { q?: unknown }).q === "string" ? (row as { q: string }).q.trim().slice(0, 80) : "";
+    const only = tab ? { ...tab, ...(q ? { q } : {}) } : null;
+    // Going to a message far back: the stretch around it (it, what came before, and after).
+    const aroundRaw = (row as { around?: unknown }).around;
+    const around = typeof aroundRaw === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(aroundRaw) ? aroundRaw : null;
+    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true, before, only, around };
   })
-  .handler(async ({ context, data: { thread, have, media, before, only } }): Promise<ChatMessage[]> => {
+  .handler(async ({ context, data: { thread, have, media, before, only, around } }): Promise<ChatMessage[]> => {
     const sql = await openThread(context.userId, thread);
-    const rows = (await listRows(sql, context.userId, thread, before, only)).reverse();
+    const rows = around
+      ? [...(await listFrom(sql, context.userId, thread, around)).reverse(), ...(await listRows(sql, context.userId, thread, around))].reverse()
+      : (await listRows(sql, context.userId, thread, before, only)).reverse();
     const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())

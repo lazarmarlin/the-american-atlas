@@ -4,7 +4,7 @@
  */
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useRef, useState } from "react";
-import { Download, MessageSquare, X } from "lucide-react";
+import { Download, MessageSquare, Search, X } from "lucide-react";
 import { getFile } from "@/lib/file-get";
 import { savePhoto } from "@/lib/save-photo";
 import { createPortal } from "react-dom";
@@ -34,6 +34,14 @@ function matches(row: ChatMessage, tab: Tab) {
   return Boolean(row.pinned) || (row.reactions?.pin ?? 0) > 0;
 }
 
+/** The words in a shared thing, for searching on the phone (encrypted chats, and what's saved here). */
+function wordsOf(row: ChatMessage) {
+  return [row.body, row.place?.name, row.trip?.name, row.trail?.name, row.here?.label, row.media?.name, row.board?.title, row.poll?.q]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
 /** Each tab's kind of thing, looked for on the server through the whole chat (Pins: the latest messages). */
 const ONLY: Partial<Record<Tab, string>> = { All: "all", Photos: "photos", Files: "files", Links: "links", Places: "places", Trails: "trails", Trips: "trips" };
 type Found = { rows: ChatMessage[]; done: boolean; busy: boolean; error?: string };
@@ -58,13 +66,30 @@ export function SharedInChat({
   onOpenHere?: (lat: number, lon: number, label?: string, from?: Thread) => void;
   onOpenBoard?: (id: string) => void;
 }) {
-  const [found, setFound] = useState<Partial<Record<Tab, Found>>>({});
+  const [found, setFound] = useState<Record<string, Found>>({});
   const [saved, setSaved] = useState<ChatMessage[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("All");
+  // Searching: what's typed, and (a moment later) what's asked for.
+  const [typed, setTyped] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setQ(typed.trim().toLowerCase()), 300);
+    return () => window.clearTimeout(t);
+  }, [typed]);
+  // An encrypted chat: the server can't look inside, so the phone searches what it opens.
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    if (thread.kind !== "friend") return;
+    void import("@/lib/e2e-client")
+      .then((e) => e.sealWith(thread.id))
+      .then((seal) => setLocked(Boolean(seal.on)))
+      .catch(() => undefined);
+  }, [thread]);
+  const keyOf = (which: Tab) => `${which}|${q}`;
   const [playing, setPlaying] = useState<ChatMessage | null>(null);
   const [viewing, setViewing] = useState<ChatMessage | null>(null);
-  const busy = useRef(new Set<Tab>());
+  const busy = useRef(new Set<string>());
   useBackClose(() => {
     if (viewing) setViewing(null);
     else onClose();
@@ -76,28 +101,29 @@ export function SharedInChat({
     return open.some((r) => /^https?:\/\//.test(r.thumb ?? "")) ? (await import("@/lib/thumb-inline")).inlineThumbs(open) : open;
   };
 
-  /** The next page of this tab (older than what's shown), newest first. */
+  /** The next page of this tab (older than what's shown), newest first; for a search, its matches. */
   function more(which: Tab) {
     const only = ONLY[which];
-    const cur = found[which];
-    if (!only || busy.current.has(which) || cur?.done) return;
-    busy.current.add(which);
-    setFound((all) => ({ ...all, [which]: { rows: cur?.rows ?? [], done: false, busy: true } }));
+    const key = keyOf(which);
+    const cur = found[key];
+    if (!only || busy.current.has(key) || cur?.done) return;
+    busy.current.add(key);
+    setFound((all) => ({ ...all, [key]: { rows: cur?.rows ?? [], done: false, busy: true } }));
     const before = cur?.rows[cur.rows.length - 1]?.id;
-    listThread({ data: { thread, media: true, only, ...(before ? { before } : {}) } })
+    // An encrypted chat is searched here, page by page; otherwise the server finds the matches.
+    const ask = q && !locked ? { q } : {};
+    listThread({ data: { thread, media: true, only, ...ask, ...(before ? { before } : {}) } })
       .then(opened)
       .then((page) =>
         setFound((all) => {
-          const have = all[which]?.rows ?? [];
+          const have = all[key]?.rows ?? [];
           const ids = new Set(have.map((r) => r.id));
           const rows = [...have, ...page.slice().reverse().filter((r) => !ids.has(r.id))];
-          return { ...all, [which]: { rows, done: page.length < PAGE_SIZE, busy: false } };
+          return { ...all, [key]: { rows, done: page.length < PAGE_SIZE, busy: false } };
         }),
       )
-      .catch(() =>
-        setFound((all) => ({ ...all, [which]: { rows: all[which]?.rows ?? [], done: true, busy: false, error: "No connection. Showing what's saved on this phone." } })),
-      )
-      .finally(() => busy.current.delete(which));
+      .catch(() => setFound((all) => ({ ...all, [key]: { rows: all[key]?.rows ?? [], done: true, busy: false, error: "No connection. Showing what's saved on this phone." } })))
+      .finally(() => busy.current.delete(key));
   }
 
   useEffect(() => {
@@ -110,20 +136,27 @@ export function SharedInChat({
     };
   }, [meId, thread]);
   useEffect(() => {
-    if (!found[tab]) more(tab);
+    if (!found[keyOf(tab)]) more(tab);
     // Pins: the latest messages are enough (pins are few).
-    if (tab === "Pins" && !found.Pins) {
+    if (tab === "Pins" && !found[keyOf("Pins")]) {
+      const key = keyOf("Pins");
       listThread({ data: { thread, media: true } })
         .then(opened)
-        .then((rows) => setFound((all) => ({ ...all, Pins: { rows: rows.slice().reverse(), done: true, busy: false } })))
+        .then((rows) => setFound((all) => ({ ...all, [key]: { rows: rows.slice().reverse(), done: true, busy: false } })))
         .catch(() => setNote("No connection. Showing what's saved on this phone."));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, q, locked]);
 
-  const here = found[tab];
+  const here = found[keyOf(tab)];
+  const hit = (row: ChatMessage) => !q || wordsOf(row).includes(q);
   // No connection: what this phone has saved, newest first.
-  const shown = here && !here.error ? here.rows.filter((row) => matches(row, tab)) : (saved ?? []).filter((row) => matches(row, tab)).reverse();
+  const shown = (here && !here.error ? here.rows.filter((row) => matches(row, tab)) : (saved ?? []).filter((row) => matches(row, tab)).reverse()).filter(hit);
+  // Searching an encrypted chat on the phone: keep opening older pages until there's a screenful (or the start).
+  useEffect(() => {
+    if (q && locked && here && !here.busy && !here.done && shown.length < 24) more(tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, locked, here?.busy, here?.done, shown.length]);
   const loading = !here || (here.busy && !here.rows.length);
   const grid = tab === "Photos";
   return createPortal(
@@ -141,6 +174,24 @@ export function SharedInChat({
           </button>
         ))}
       </div>
+      <div className="shrink-0 px-3 pb-2">
+        <label className="flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3">
+          <Search className="size-4 shrink-0 text-faint" />
+          <input
+            type="search"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder={`Search ${tab === "All" ? "everything shared" : tab.toLowerCase()}`}
+            aria-label="Search what's shared"
+            className="min-w-0 flex-1 bg-transparent text-base outline-none"
+          />
+          {typed ? (
+            <button type="button" aria-label="Clear the search" onClick={() => setTyped("")} className="text-faint">
+              <X className="size-4" />
+            </button>
+          ) : null}
+        </label>
+      </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto px-3 pb-6"
         onScroll={(event) => {
@@ -150,7 +201,7 @@ export function SharedInChat({
       >
         {note || here?.error ? <p className="mb-2 text-sm text-muted">{here?.error ?? note}</p> : null}
         {loading && !shown.length ? <p className="text-sm text-muted">Loading…</p> : null}
-        {!loading && !shown.length ? <p className="text-sm text-muted">Nothing here yet.</p> : null}
+        {!loading && !shown.length ? <p className="text-sm text-muted">{q ? (here?.busy ? "Looking…" : `Nothing matching "${typed.trim()}".`) : "Nothing here yet."}</p> : null}
         {grid ? (
           <ul className="grid grid-cols-3 gap-1">
             {shown.map((row) => (

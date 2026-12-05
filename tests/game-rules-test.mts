@@ -1,7 +1,7 @@
 // Chat games' rules (src/lib/game-rules.ts): turns, wins, and secrets kept from the other player.
 //   npx tsx --tsconfig tsconfig.json tests/game-rules-test.mts
-import { applyMove, newGame, viewFor, waitingOn, wyrQuestion, GameError, type GameMove, type GameState } from "../src/lib/game-rules.ts";
-import { TWENTY, WYR_ANY, WYR_ROAD } from "../src/lib/game-decks.ts";
+import { applyMove, newGame, viewFor, waitingOn, wyrQuestion, GameError, randomFleet, sameWord, nudgesFor, type GameMove, type GameState, type DrawGame, type ShipsGame } from "../src/lib/game-rules.ts";
+import { DRAW_WORDS, TWENTY, WYR_ANY, WYR_ROAD } from "../src/lib/game-decks.ts";
 
 let fails = 0;
 const check = (ok: unknown, what: string) => {
@@ -123,6 +123,13 @@ let w = newGame("wyrroad", A, 12345);
 const first = wyrQuestion(w as Extract<GameState, { k: "wyrroad" }>);
 check(Array.isArray(first) && first.length === 2, "wyr: a question with two sides");
 check(refused(() => play(w, A, { t: "next" })), "wyr: pick before moving on");
+{
+  // Two of you: no skipping past the other one before they've picked.
+  const duo = applyMove(newGame("wyr", A, 3), { t: "pick", side: 0 }, A, [A, B]);
+  check(refused(() => applyMove(duo, { t: "next" }, A, [A, B])), "wyr: Next waits for the other one to pick");
+  const both = applyMove(duo, { t: "pick", side: 1 }, B, [A, B]);
+  check(applyMove(both, { t: "next" }, A, [A, B]).k === "wyr", "wyr: then on you go");
+}
 w = play(w, A, { t: "pick", side: 1 });
 const bobWyr = viewFor(w, B);
 check(bobWyr.k === "wyrroad" && bobWyr.picks[A] !== 1, "wyr: you don't see their pick till you pick");
@@ -166,6 +173,85 @@ const things = TWENTY.reduce((n, c) => n + c.things.length, 0);
 check(things >= 1000 && TWENTY.every((c) => c.things.length >= 30), `decks: ${things} twenty-questions things in ${TWENTY.length} kinds`);
 const dupes = TWENTY.flatMap((c) => c.things.filter((t, i) => c.things.findIndex((u) => u.toLowerCase() === t.toLowerCase()) !== i));
 check(!dupes.length, "decks: no repeats within a kind");
+
+// --- Draw it
+{
+  const t0 = 1_000_000;
+  const at = (s: GameState, who: string, move: GameMove, now: number) => applyMove(s, move, who, people, now);
+  let d = newGame("draw", A, t0) as DrawGame;
+  check(d.choices.length === 3 && new Set(d.choices).size === 3, "draw: three different things to pick from");
+  check((viewFor(d, B) as DrawGame).choices.length === 0, "draw: the others don't see the choices");
+  check(refused(() => at(d, B, { t: "word", i: 0 }, t0)), "draw: only the drawer picks");
+  d = at(d, A, { t: "word", i: 1 }, t0) as DrawGame;
+  const word = d.word!;
+  check(word === d.choices[1], "draw: picks the word");
+  const shape = (viewFor(d, B) as DrawGame).word!;
+  check(shape.length === word.length && !/[a-z]/i.test(shape), "draw: the others see only its shape");
+  check(refused(() => at(d, B, { t: "guess", text: word }, t0)), "draw: no guessing before the drawing");
+  check(refused(() => at(d, A, { t: "draw", strokes: [] }, t0)), "draw: an empty drawing isn't sent");
+  check(refused(() => at(d, A, { t: "draw", strokes: [{ c: 0, w: 2, d: "zzzz" }] }, t0)), "draw: points past 999 refused");
+  d = at(d, A, { t: "draw", strokes: [{ c: 1, w: 2, d: "0a0a0b0b2s2s" }] }, t0 + 5000) as DrawGame;
+  check(d.sentAt === t0 + 5000, "draw: the minute starts when it's sent");
+  check(nudgesFor({ ...d, strokes: null }, d, A, (x) => x, people).length === 2, "draw: the others hear it's ready");
+  check(refused(() => at(d, A, { t: "guess", text: "x" }, t0 + 6000)), "draw: the drawer can't guess");
+  d = at(d, B, { t: "guess", text: "definitely not it" }, t0 + 6000) as DrawGame;
+  check(!d.end && d.guesses.length === 1 && !d.guesses[0]!.right, "draw: a wrong guess is kept");
+  check(refused(() => at(d, C, { t: "timeup" }, t0 + 20000)), "draw: no time-up early");
+  const late = at(d, C, { t: "guess", text: word }, t0 + 5000 + 64_000) as DrawGame;
+  check(late.end?.by === null, "draw: a guess after the minute ends it, nobody got it");
+  const won = at(d, C, { t: "guess", text: "The " + word.toUpperCase() + "!" }, t0 + 30_000) as DrawGame;
+  check(won.end?.by === C && won.wins[C] === 1 && won.wins[A] === 1, "draw: a right guess (loosely matched) scores the guesser and the drawer");
+  check((viewFor(won, B) as DrawGame).word === word, "draw: the word shows once it's over");
+  const next = at(won, B, { t: "again" }, t0 + 40_000) as DrawGame;
+  check(next.drawer === B && !next.word && !next.strokes && next.choices.join() !== won.choices.join(), "draw: next round, the next person draws new things");
+  const third = at(at(at(at(next, B, { t: "word", i: 0 }, t0), B, { t: "draw", strokes: [{ c: 0, w: 1, d: "0000" }] }, t0), A, { t: "timeup" }, t0 + 61_000), A, { t: "again" }, t0 + 62_000) as DrawGame;
+  check(third.drawer === C, "draw: everyone gets a turn");
+  check(sameWord("hot dogs", "hot dog") && sameWord("UFO", "ufo") && !sameWord("dog", "hot dog"), "draw: loose matching, but not too loose");
+  check(DRAW_WORDS.length >= 250, `draw: plenty of things to draw (${DRAW_WORDS.length})`);
+}
+
+// --- Battleship
+{
+  const two = [A, B];
+  const mv = (s: GameState, who: string, move: GameMove) => applyMove(s, move, who, two);
+  let g = newGame("ships", A) as ShipsGame;
+  const fleetA = [{ at: 0, down: false }, { at: 8, down: false }, { at: 16, down: false }, { at: 24, down: false }];
+  check(refused(() => mv(g, A, { t: "fleet", ships: [{ at: 6, down: false }, ...fleetA.slice(1)] })), "ships: off the edge refused");
+  check(refused(() => mv(g, A, { t: "fleet", ships: [{ at: 0, down: true }, ...fleetA.slice(1)] })), "ships: overlapping refused");
+  g = mv(g, A, { t: "fleet", ships: fleetA }) as ShipsGame;
+  check(waitingOn(g).length === 0 || waitingOn(g).every((w) => w !== A), "ships: placed, not waiting on me");
+  check(refused(() => mv(g, A, { t: "shot", i: 0 })), "ships: no shots till both fleets are out");
+  const fleetB = [{ at: 63 - 3, down: false }, { at: 32, down: true }, { at: 33, down: true }, { at: 34, down: true }];
+  g = mv(g, B, { t: "fleet", ships: fleetB }) as ShipsGame;
+  check(g.seats[1] === B && g.fleets.every(Boolean), "ships: second player seated by placing");
+  const seen = viewFor(g, B) as ShipsGame;
+  check(seen.fleets[0]!.length === 0 && seen.fleets[1]!.length === 4, "ships: you can't see their ships");
+  check(refused(() => mv(g, B, { t: "shot", i: 0 })), "ships: not your turn");
+  g = mv(g, A, { t: "shot", i: 60 }) as ShipsGame;
+  check(g.shots[0]![0]!.hit && g.turn === 1, "ships: a hit, then it's their turn");
+  check(refused(() => mv(mv(g, B, { t: "shot", i: 63 }), A, { t: "shot", i: 60 })), "ships: can't fire at the same spot twice");
+  // Alice fires at all of Bob's ships, Bob fires at empty water.
+  const targets = [61, 62, 63, 32, 40, 48, 33, 41, 49, 34, 42];
+  let water = 63;
+  for (const i of targets) {
+    g = mv(g, B, { t: "shot", i: water-- }) as ShipsGame;
+    g = mv(g, A, { t: "shot", i }) as ShipsGame;
+  }
+  check(g.shots[0]!.filter((s) => s.sunk).length === 4 && g.end?.seat === 0 && g.wins[A] === 1, "ships: all sunk, a win");
+  check((viewFor(g, A) as ShipsGame).fleets[1]!.length === 4, "ships: their ships show at the end");
+  const sunkView = viewFor({ ...g, end: null }, A) as ShipsGame;
+  check(sunkView.fleets[1]!.length === 4, "ships: the ones you sank show");
+  g = mv(g, B, { t: "again" }) as ShipsGame;
+  check(!g.fleets[0] && !g.fleets[1] && g.turn === 1, "ships: again, the other one fires first");
+  for (let n = 0; n < 50; n++) {
+    const r = randomFleet();
+    const cells = r.flatMap((s, k) => Array.from({ length: [4, 3, 3, 2][k]! }, (_, j) => (s.down ? s.at + j * 8 : s.at + j)));
+    if (new Set(cells).size !== 12 || r.some((s, k) => (s.down ? Math.floor(s.at / 8) + [4, 3, 3, 2][k]! > 8 : (s.at % 8) + [4, 3, 3, 2][k]! > 8))) {
+      check(false, "ships: random fleets fit");
+      break;
+    }
+  }
+}
 
 if (fails) {
   console.log(`\n${fails} failed`);

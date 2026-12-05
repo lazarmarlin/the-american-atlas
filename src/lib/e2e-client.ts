@@ -403,6 +403,19 @@ export function rememberSealed(rows: ChatMessage[]) {
  * URL, or a link). Not locked: as it is. Locked: fetched, opened, and given back as a data: URL (or,
  * with `blob`, an object URL: better for a big video).
  */
+/** What kind of picture these bytes really are (brought-in photos aren't always JPEGs). */
+export function pictureKind(b: Uint8Array): string {
+  const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (at(0, 0x47, 0x49, 0x46, 0x38)) return "image/gif";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  if (at(4, 0x66, 0x74, 0x79, 0x70)) {
+    const brand = String.fromCharCode(...b.slice(8, 12));
+    return brand.startsWith("avi") ? "image/avif" : "image/heic";
+  }
+  return "image/jpeg";
+}
+
 export async function chatFile(userId: string, thread: Thread, id: string, got: string, blob = false): Promise<string> {
   const row = sealedRows.get(id);
   if (!row || thread.kind !== "friend") return got;
@@ -412,7 +425,7 @@ export async function chatFile(userId: string, thread: Thread, id: string, got: 
   const plain = await openBytes(k.key, bytes);
   const payload = JSON.parse(td.decode(await openBytes(k.key, unb64(k.env.d)))) as { a?: string; m?: { type?: string; gz?: boolean } };
   // A packed file stays packed (the opener unpacks it); otherwise its real type.
-  const type = row.kind === "photo" ? "image/jpeg" : row.kind === "voice" ? (payload.a ?? "audio/webm") : payload.m?.gz ? "application/gzip" : (payload.m?.type ?? "application/octet-stream");
+  const type = row.kind === "photo" ? pictureKind(plain) : row.kind === "voice" ? (payload.a ?? "audio/webm") : payload.m?.gz ? "application/gzip" : (payload.m?.type ?? "application/octet-stream");
   if (blob) return URL.createObjectURL(new Blob([buf(plain)], { type }));
   return `data:${type};base64,${b64(plain)}`;
 }

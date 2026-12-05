@@ -48,6 +48,17 @@ await A.page.getByRole("button", { name: "Send", exact: true }).click(); await A
 rows = await thread();
 const photos = rows.filter((r) => r.kind === "photo");
 check("two photos, one album, the words on the first", photos.length === 2 && photos[0].album && photos[0].album === photos[1].album && photos.some((p) => p.body === "from the trip"), photos.map((p) => ({ album: p.album, body: p.body })));
+// A file (a PDF from another app): through the chat's uploads, its name kept.
+const pdfUrl = await A.page.evaluate(() => URL.createObjectURL(new Blob(["%PDF-1.4\n" + "route notes ".repeat(500)], { type: "application/pdf" })));
+const logs = []; A.page.on("console", (m) => m.type() === "error" && logs.push(m.text().slice(0, 200)));
+await A.page.evaluate((url) => window.__shareIn({ files: [{ url, name: "route-66-notes.pdf", type: "application/pdf", size: 6009 }] }), pdfUrl);
+await A.page.waitForTimeout(1200);
+check("a file: says so", await A.page.getByText("Send the file").count() > 0);
+await A.page.getByRole("button", { name: /^ben/ }).first().click();
+await A.page.getByRole("button", { name: "Send", exact: true }).click();
+let file;
+for (let i = 0; i < 20 && !file; i++) { await A.page.waitForTimeout(1000); file = (await B.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: aId }, media: true })).ok?.find((r) => r.kind === "file"); }
+check("the file goes to the chat, with its name", file?.media?.name === "route-66-notes.pdf", { file, kinds: (await thread()).slice(-3).map((r) => r.kind + ":" + r.body?.slice(0, 30)), up: await A.page.evaluate(async () => (await import("/src/lib/chat-media.ts")).useUploads.getState().list.map((u) => ({ phase: u.phase, error: u.error }))), logs, screen: (await A.page.locator("body").innerText()).slice(-400) });
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
