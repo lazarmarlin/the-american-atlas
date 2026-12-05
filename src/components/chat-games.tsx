@@ -11,6 +11,8 @@ import {
   DUEL_PICKS,
   ROWS,
   dropRow,
+  triviaReady,
+  type TriviaGame,
   waitingOn,
   wyrQuestion,
   type DuelGame,
@@ -165,6 +167,8 @@ function Game({ ctx }: { ctx: Ctx }) {
     case "wyrroad":
     case "wyr":
       return <Wyr ctx={ctx} game={s} />;
+    case "roadtrivia":
+      return <Trivia ctx={ctx} game={s} />;
   }
 }
 
@@ -809,6 +813,86 @@ function Wyr({ ctx, game }: { ctx: Ctx; game: WyrGame }) {
           {agree.map(([who, row]) => `You and ${ctx.name(who)} agree ${row.same} of ${row.both}`).join(" · ")}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+// ---- Road trip trivia
+
+function Trivia({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
+  const people = ctx.play.people.map((p) => p.id);
+  const q = game.qs[game.n];
+  const mine = game.picks[ctx.me];
+  const answered = mine !== undefined && mine >= 0;
+  const choiceText = (c: string) => (c === "@all" ? (people.length === 2 ? "Both of you" : "All of you") : c.startsWith("@") ? ctx.name(c.slice(1)) : c);
+  const scores = [...new Set([...people, ...Object.keys(game.score)])];
+  const tally = (
+    <p className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-muted">
+      {scores.map((id) => (
+        <span key={id}>
+          {ctx.name(id)} <b className="text-ink tabular-nums">{game.score[id] ?? 0}</b>
+        </span>
+      ))}
+    </p>
+  );
+  if (game.end) {
+    const best = Math.max(0, ...Object.values(game.score));
+    const top = Object.entries(game.score).filter(([, p]) => p === best && best > 0).map(([id]) => id);
+    return (
+      <div>
+        <Status>{top.length ? (top.includes(ctx.me) ? (top.length > 1 ? "A tie at the top!" : "You know your trips best!") : `${top.map((id) => ctx.name(id)).join(" and ")} won`) : "Nobody scored!"}</Status>
+        <p className="text-center text-sm text-muted">
+          {best} of {game.qs.length} right
+        </p>
+        {tally}
+        <Again ctx={ctx} label="Another round" />
+        <Tally ctx={ctx} ids={people} wins={game.wins} />
+      </div>
+    );
+  }
+  if (!q || !q.choices.length) return <Status>Making up questions…</Status>;
+  const others = Object.entries(game.picks).filter(([who]) => who !== ctx.me);
+  const ready = triviaReady(game, ctx.me, people);
+  return (
+    <div>
+      <p className="mb-1 text-center text-[11px] tracking-[0.14em] text-faint uppercase">
+        Question {game.n + 1} of {game.qs.length}
+        {q.about === "you" ? " · about your trips" : ""}
+      </p>
+      <p className={"mb-3 text-center font-serif leading-snug " + (ctx.compact ? "text-lg" : "text-xl")}>{q.q}</p>
+      <div className="grid gap-1.5">
+        {q.choices.map((c, i) => {
+          const right = answered && i === q.a;
+          const wrong = answered && i === mine && i !== q.a;
+          const who = answered ? Object.entries(game.picks).filter(([, p]) => p === i).map(([id]) => ctx.name(id)) : [];
+          return (
+            <button
+              key={i}
+              type="button"
+              disabled={answered || ctx.busy}
+              onClick={() => ctx.send({ t: "choose", pick: i })}
+              className={"flex min-h-11 items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-left text-sm " + (right ? "border-[#3a9d5d] bg-[#3a9d5d] text-white" : wrong ? "border-[#d7263d] bg-[#d7263d]/10" : "border-line bg-bg") + (!answered ? " active:bg-elevated" : "")}
+            >
+              <span>{choiceText(c)}</span>
+              {who.length ? <span className={"shrink-0 text-xs " + (right ? "text-white/90" : "text-muted")}>{who.join(", ")}</span> : null}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-center text-xs text-muted">
+        {!answered
+          ? others.length
+            ? `${others.map(([who]) => ctx.name(who)).join(", ")} answered. Your turn!`
+            : "Pick one"
+          : mine === q.a
+            ? "Right!"
+            : "Not quite."}
+        {answered && !ready ? " Waiting on the others…" : ""}
+      </p>
+      <button type="button" disabled={!ready || ctx.busy} onClick={() => ctx.send({ t: "next" })} className="mt-2 h-10 w-full rounded-full bg-ink text-sm text-bg disabled:bg-elevated disabled:text-faint">
+        {game.n + 1 < game.qs.length ? "Next question" : "See who won"}
+      </button>
+      {tally}
     </div>
   );
 }

@@ -10,3 +10,4 @@ create table if not exists game_nudges (
   created_at timestamptz not null default now()
 );
 create index if not exists game_nudges_user on game_nudges (user_id, created_at desc);
+

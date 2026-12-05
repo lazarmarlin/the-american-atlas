@@ -33,6 +33,20 @@ async function load(sql: Sql, me: string, id: string) {
   const raw = rows[0]?.state;
   const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as GameState | undefined;
   const people = await boardPeople(sql, id, board.owner_id);
+  // Road trip trivia: a round's questions, made when it starts (and kept, so everyone gets the same ones).
+  if (kind === "roadtrivia" && (!state || (state.k === "roadtrivia" && !state.qs.length))) {
+    const base = state && state.k === "roadtrivia" ? state : (newGame("roadtrivia", board.owner_id) as Extract<GameState, { k: "roadtrivia" }>);
+    const { makeTrivia } = await import("@/lib/road-trivia.server");
+    const filled: GameState = { ...base, qs: await makeTrivia(sql, people) };
+    const version = Number(rows[0]?.version ?? -1);
+    const saved =
+      version < 0
+        ? await sql<{ version: number }>`insert into board_play (board_id, state, version) values (${id}, ${JSON.stringify(filled)}::jsonb, 1) on conflict (board_id) do nothing returning version`
+        : await sql<{ version: number }>`update board_play set state = ${JSON.stringify(filled)}::jsonb, version = version + 1, updated_at = now() where board_id = ${id} and version = ${version} returning version`;
+    // Someone else made them at the same moment: theirs it is.
+    if (!saved.length) return load(sql, me, id);
+    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
+  }
   return { kind, title: board.title, owner: board.owner_id, state: state && state.k === kind ? state : newGame(kind, board.owner_id), version: Number(rows[0]?.version ?? -1), people };
 }
 
@@ -144,6 +158,8 @@ export const playGame = createServerFn({ method: "POST" })
       if (!saved.length) continue;
       await sql`update boards set updated_at = now() where id = ${data.id}`;
       await nudge(sql, data.id, game, next, context.userId).catch(() => undefined);
+      // A new round of trivia: its questions, made now.
+      if (next.k === "roadtrivia" && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));
       return out(data.id, context.userId, { ...game, state: next, version: Number(saved[0].version) });
     }
     throw new Error("Busy board. Try that again.");
