@@ -43,7 +43,7 @@ export function startMock(port = 8098) {
       const keys = [...store.keys()].sort().filter((k) => k > after);
       const page = keys.slice(0, max);
       res.setHeader("content-type", "application/xml");
-      res.end(`<?xml version="1.0"?><ListBucketResult><IsTruncated>${keys.length > max}</IsTruncated>${page.map((k) => `<Contents><Key>${k}</Key><LastModified>${new Date(store.get(k).at).toISOString()}</LastModified></Contents>`).join("")}</ListBucketResult>`);
+      res.end(`<?xml version="1.0"?><ListBucketResult><IsTruncated>${keys.length > max}</IsTruncated>${page.map((k) => `<Contents><Key>${k}</Key><LastModified>${new Date(store.get(k).at).toISOString()}</LastModified><Size>${store.get(k).body.length}</Size></Contents>`).join("")}</ListBucketResult>`);
       return;
     }
     if (req.method === "GET") {

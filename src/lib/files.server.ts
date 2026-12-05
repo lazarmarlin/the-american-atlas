@@ -152,7 +152,7 @@ export async function headFile(key: string): Promise<{ size: number; type: strin
 }
 
 /** One page of the bucket's keys (for the sweep), oldest-first within the page as R2 lists them. */
-export async function listFiles(after: string | null, max = 500): Promise<{ keys: { key: string; at: number }[]; next: string | null }> {
+export async function listFiles(after: string | null, max = 500): Promise<{ keys: { key: string; at: number; size: number }[]; next: string | null }> {
   const files = r2();
   if (!files) return { keys: [], next: null };
   const url = new URL(files.base);
@@ -165,6 +165,7 @@ export async function listFiles(after: string | null, max = 500): Promise<{ keys
   const keys = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => ({
     key: (/<Key>([\s\S]*?)<\/Key>/.exec(m[1]!)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"),
     at: Date.parse(/<LastModified>([\s\S]*?)<\/LastModified>/.exec(m[1]!)?.[1] ?? "") || 0,
+    size: Number(/<Size>(\d+)<\/Size>/.exec(m[1]!)?.[1] ?? 0),
   }));
   const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
   return { keys, next: truncated && keys.length ? keys[keys.length - 1]!.key : null };
