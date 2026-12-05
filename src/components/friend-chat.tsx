@@ -1218,7 +1218,7 @@ export function ChatThread({
         }}
         // Long-pressing a message opens our menu, never the system's copy / select / save-image menu.
         onContextMenu={(event) => event.preventDefault()}
-        className={"chat-messages flex flex-col gap-2 overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
+        className={"chat-messages flex flex-col overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
       >
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? (
@@ -1239,10 +1239,17 @@ export function ChatThread({
           const prev = index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1];
           // A date and time line when the day changes or after a 30-minute gap.
           const stamp = !prev || dayOf(prev.at) !== dayOf(row.at) || row.at - prev.at > 30 * 60 * 1000;
+          // Messages in a row from the same person clump together: close up, with the corners between them squarer.
+          const next = shownRows[index + 1];
+          const joinedAbove = Boolean(prev && !stamp && prev.fromId === row.fromId && !reactionList(prev.reactions).length);
+          const joinedBelow = Boolean(next && next.fromId === row.fromId && dayOf(next.at) === dayOf(row.at) && next.at - row.at <= 30 * 60 * 1000 && !reactionList(row.reactions).length);
+          const corners = mine
+            ? " rounded-br-md" + (joinedAbove ? " rounded-tr-md" : "")
+            : " rounded-bl-md" + (joinedAbove ? " rounded-tl-md" : "");
           return (
-            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col " + (mine ? "items-end" : "items-start")}>
+            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col " + (mine ? "items-end" : "items-start") + (!index ? "" : joinedAbove ? " mt-0.5" : " mt-3")} data-joined={joinedAbove ? (joinedBelow ? "both" : "above") : joinedBelow ? "below" : undefined}>
               {stamp ? <p className="my-1 w-full text-center text-[11px] text-faint">{stampText(row.at)}</p> : null}
-              {group && !mine ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
+              {group && !mine && !joinedAbove ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
               {swipe?.id === row.id ? (
                 <span
                   aria-hidden="true"
@@ -1274,7 +1281,7 @@ export function ChatThread({
                   // Stickers and games stand on their own, without a bubble.
                   row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
                     ? "max-w-[78%] select-none " + textClass
-                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + (mine ? " rounded-br-md bg-elevated" : " rounded-bl-md border border-line")
+                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
                 }
                 style={{
                   ...(row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind)) ? {} : bubblePaint(mine, look)),
