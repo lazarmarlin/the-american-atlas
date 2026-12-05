@@ -35,6 +35,20 @@
                 <data android:scheme="com.lazarmarlin.americanatlas" android:host="auth" />
             </intent-filter>
 
+            <!-- In Android's share menu: links and text (an Instagram post, a YouTube video) and photos,
+                 sent on to a chat (ShareInPlugin.java, src/lib/share-in.ts). -->
+            <intent-filter android:label="Send to a chat">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="Send to a chat">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+
         </activity>
 
         <!-- The every-minute message check while tracking (MessageAlarm.java). -->
