@@ -110,6 +110,7 @@ import { pushBack } from "@/lib/sheet-back";
 import { isMarkerColor, isMarkerIcon } from "@/lib/you-marker";
 import { useOfflinePack } from "@/lib/offline-pack";
 import { nativeApp } from "@/lib/native";
+import { sharedLabel } from "@/lib/share-label";
 import { COUNTY_COUNTS } from "@/lib/county-counts";
 import { askNotifyOnce, notifyFriendLive } from "@/lib/live-notify";
 import { notifyNote, notifyPlacesAdded } from "@/lib/place-notifications";
@@ -4459,8 +4460,8 @@ function AtlasShell() {
       {snapVideo ? <SendVideoSheet file={snapVideo} onClose={() => setSnapVideo(null)} /> : null}
       {shared ? (
         <SendToSheet
-          label={shared.images?.length ? (shared.images.length > 1 ? `Send ${shared.images.length} photos` : "Send the photo") : "Send to a chat"}
-          hint={shared.images?.length ? undefined : (() => {
+          label={sharedLabel(shared)}
+          hint={shared.files?.length && !shared.images?.length ? shared.files.map((f) => f.name).join(", ").slice(0, 90) : shared.images?.length ? undefined : (() => {
             const text = shared.text ?? "";
             return text.length > 90 ? `${text.slice(0, 90)}…` : text;
           })()}
@@ -4477,7 +4478,19 @@ function AtlasShell() {
                 const picture = await chatPhotoData(await (await fetch(url)).blob());
                 await sendSealed({ data: { thread, id: newId(), kind: "photo", body: i === 0 ? text.slice(0, 500) : "", ...picture, lat: null, lon: null, takenAt: Date.now(), ...(album ? { album } : {}) } });
               }
-            } else if (text) await sendSealed({ data: { thread, id: newId(), kind: "text", body: text } });
+            } else if (text && !shared.files?.length) await sendSealed({ data: { thread, id: newId(), kind: "text", body: text } });
+            // Videos and files: through the chat's own uploads (shrunk or packed, with progress in the chat).
+            if (shared.files?.length) {
+              const { sharedFile } = await import("@/lib/share-in");
+              const { sendMedia } = await import("@/lib/chat-media");
+              // Words with no photo to carry them (a caption from the app that shared): a message of their own.
+              if (text && !shared.images?.length && !/^\S+\.\w{2,5}$/.test(text)) await sendSealed({ data: { thread, id: newId(), kind: "text", body: text } });
+              for (const item of shared.files) {
+                const file = await sharedFile(item);
+                const result = await sendMedia(thread, file, item.type.startsWith("video/") ? "video" : "file", newId());
+                if (typeof result === "object" && result.error !== "Cancelled.") throw new Error(result.error);
+              }
+            }
           }}
         />
       ) : null}

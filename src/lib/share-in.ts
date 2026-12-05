@@ -5,13 +5,29 @@
 import { registerPlugin } from "@capacitor/core";
 import { nativeApp } from "@/lib/native";
 
-export type Shared = { text?: string; subject?: string; images?: string[] };
+/** A shared video or file, copied into the app's cache by ShareInPlugin.java (`url`: what the page reads). */
+export type SharedFile = { path?: string; url?: string; name: string; type: string; size: number };
+export type Shared = { text?: string; subject?: string; images?: string[]; files?: SharedFile[] };
 type ShareInNative = {
   take: () => Promise<Shared>;
   addListener: (event: "shared", fn: (got: Shared) => void) => Promise<{ remove: () => Promise<void> }>;
 };
 
-const has = (got: Shared | null | undefined): got is Shared => Boolean(got && (got.text?.trim() || got.images?.length));
+const has = (got: Shared | null | undefined): got is Shared => Boolean(got && (got.text?.trim() || got.images?.length || got.files?.length));
+
+/** The shared video or file, read back from where the app copied it, ready to send. */
+export async function sharedFile(file: SharedFile): Promise<File> {
+  let url = file.url;
+  if (!url && file.path) {
+    const { Capacitor } = await import("@capacitor/core");
+    url = Capacitor.convertFileSrc("file://" + file.path);
+  }
+  if (!url) throw new Error("That file didn't come through.");
+  const blob = await (await fetch(url)).blob();
+  return new File([blob], file.name, { type: file.type || blob.type, lastModified: Date.now() });
+}
+
+
 
 /**
  * What a share should say in the chat: the text, with the subject in front when it isn't already
