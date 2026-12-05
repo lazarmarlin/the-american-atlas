@@ -609,13 +609,14 @@ export function ChatThread({
   const lastId = rows?.at(-1)?.id ?? null;
   const lastFrom = rows?.at(-1)?.fromId ?? null;
   const shownLast = useRef<string | null>(null);
+  const nearBottom = useRef(true);
   useEffect(() => {
     const node = scroller.current;
     if (!node || focusId || !lastId) return;
     const first = shownLast.current == null;
     if (shownLast.current === lastId) return;
     shownLast.current = lastId;
-    if (first || lastFrom === meId || atBottom.current) {
+    if (first || lastFrom === meId || atBottom.current || (nearBottom.current && !history)) {
       node.scrollTo({ top: node.scrollHeight, behavior: first ? "auto" : "smooth" });
       setUnseen(false);
     } else setUnseen(true);
@@ -1396,6 +1397,8 @@ export function ChatThread({
         onScroll={(event) => {
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
+          // Just a few texts up (glancing back): a new one still brings you down to it.
+          nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM;
           if (atBottom.current) setUnseen(false);
           if (history) {
             if (node.scrollTop < 400 && !keepPlace.current) void historyOlder();
@@ -1720,7 +1723,7 @@ export function ChatThread({
                   <YouMarkerFace icon={who.icon} color={who.color} size={here.length > 2 ? 38 : 48} />
                 </div>
                 {who.typing ? (
-                  <span className="chat-typing absolute -top-2.5 left-[70%] flex h-6 items-center gap-1 rounded-full border border-line bg-surface px-2 shadow-sm">
+                  <span className="chat-typing absolute -top-2 left-[70%] flex h-5 items-center gap-[3px] rounded-full border border-line bg-surface px-1.5 shadow-sm">
                     <i />
                     <i />
                     <i />
@@ -3239,6 +3242,8 @@ function threadMax() {
   const test = import.meta.env.DEV && typeof window !== "undefined" ? Number((window as { __atlasThreadMax?: number }).__atlasThreadMax) : 0;
   return test > 0 ? test : THREAD_CACHE_MAX;
 }
+/** Scrolled up less than this (a few texts' worth, in px): a new text brings you back down. Further: a "New message" button. */
+const NEAR_BOTTOM = 420;
 const sharpCache = new Map<string, string>();
 // Whole pictures that came through but won't draw here: shown as the preview, not fetched again this visit.
 const sharpFailed = new Set<string>();

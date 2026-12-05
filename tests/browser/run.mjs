@@ -43,6 +43,7 @@ const CORE = [
   "draw-ships-test",
   "keyboard-tabs-test",
   "hunt-desktop-test",
+  "chat-near-bottom-test",
   "link-preview-test",
 ];
 const args = process.argv.slice(2);

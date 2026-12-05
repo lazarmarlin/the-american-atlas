@@ -5,6 +5,7 @@ import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.service.notification.StatusBarNotification;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -241,7 +242,7 @@ final class MessageWatch {
             if (quietIds(p).contains(thread)) continue;
             // In that chat already: no banner. Still marked seen below.
             if (foreground && !openThread.isEmpty() && openThread.equals(thread)) continue;
-            post(app, "m:" + item[0], item[1], item[2], thread);
+            postChat(app, item[1], item[2], thread);
         }
         for (String[] item : items) ids.add(item[0]);
         ids.addAll(seen);
@@ -257,7 +258,81 @@ final class MessageWatch {
     /** Extra on the notification's tap: which chat to open ("friend:<id>", "group:<id>" or "likes"). */
     static final String EXTRA_THREAD = "atlasThread";
 
+    /** How many of a chat's texts its notification shows (the newest). */
+    private static final int CHAT_LINES = 6;
+
+    /** The notification id for a chat: one per chat, so texts in a row land in the same one. */
+    private static int chatId(String thread) {
+        return ("chat:" + thread).hashCode();
+    }
+
+    /** Is this notification still in the shade (not swiped away or tapped)? */
+    private static boolean showing(Context ctx, int id) {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        try {
+            for (StatusBarNotification sbn : manager.getActiveNotifications()) if (sbn.getId() == id) return true;
+        } catch (Exception ignored) {
+            // Can't tell: start afresh.
+        }
+        return false;
+    }
+
+    /**
+     * A text from a chat: added to that chat's notification if it's still up (back-to-back texts
+     * read as one conversation, "3 new messages"), else a new one.
+     */
+    private static void postChat(Context ctx, String title, String body, String thread) {
+        if (thread == null || thread.isEmpty()) {
+            post(ctx, "m:" + body.hashCode(), title, body, thread);
+            return;
+        }
+        SharedPreferences p = prefs(ctx);
+        int id = chatId(thread);
+        String key = "lines:" + thread;
+        JSONArray lines = new JSONArray();
+        int count = 0;
+        if (showing(ctx, id)) {
+            try {
+                lines = new JSONArray(p.getString(key, "[]"));
+            } catch (Exception ignored) {
+                lines = new JSONArray();
+            }
+            count = p.getInt("count:" + thread, lines.length());
+        }
+        lines.put(body);
+        count += 1;
+        JSONArray kept = new JSONArray();
+        for (int i = Math.max(0, lines.length() - CHAT_LINES); i < lines.length(); i++) kept.put(lines.optString(i));
+        p.edit().putString(key, kept.toString()).putInt("count:" + thread, count).apply();
+        if (kept.length() <= 1) {
+            post(ctx, id, title, body, thread, null, 0);
+            return;
+        }
+        NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle().setBigContentTitle(title);
+        for (int i = 0; i < kept.length(); i++) style.addLine(kept.optString(i));
+        if (count > kept.length()) style.setSummaryText((count - kept.length()) + " more");
+        post(ctx, id, title, body, thread, style, count);
+    }
+
+    /** A chat's notification gone (the chat's been opened): its texts start over next time. */
+    static void clearChat(Context ctx, String thread) {
+        if (thread == null || thread.isEmpty()) return;
+        Context app = ctx.getApplicationContext();
+        prefs(app).edit().remove("lines:" + thread).remove("count:" + thread).apply();
+        try {
+            NotificationManagerCompat.from(app).cancel(chatId(thread));
+        } catch (Exception ignored) {
+            // Nothing to take down.
+        }
+    }
+
     private static void post(Context ctx, String key, String title, String body, String thread) {
+        post(ctx, key.hashCode(), title, body, thread, null, 0);
+    }
+
+    private static void post(Context ctx, int id, String title, String body, String thread, NotificationCompat.Style style, int count) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager manager = ctx.getSystemService(NotificationManager.class);
@@ -270,19 +345,20 @@ final class MessageWatch {
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (thread != null && !thread.isEmpty()) open.putExtra(EXTRA_THREAD, thread);
-        PendingIntent tap = PendingIntent.getActivity(ctx, key.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent tap = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         NotificationCompat.Builder n = new NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_atlas)
             .setColor(0xFFE2B15A)
             .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setContentText(count > 1 ? count + " new messages · " + body : body)
+            .setStyle(style != null ? style : new NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true);
         if (tap != null) n.setContentIntent(tap);
         try {
-            NotificationManagerCompat.from(ctx).notify(key.hashCode(), n.build());
+            if (count > 1) n.setNumber(count);
+            NotificationManagerCompat.from(ctx).notify(id, n.build());
         } catch (SecurityException ignored) {
             // Notifications turned off.
         }
