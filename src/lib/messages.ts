@@ -557,7 +557,22 @@ function cleanDay(value: unknown): ChatDay {
 
 /** One page of a conversation, newest first: the latest messages, or (with `before`) the ones before that message. */
 export const PAGE_SIZE = 100;
-async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null): Promise<Row[]> {
+/**
+ * Shared in this chat: only these kinds (and, with `links`, texts with a web address in them),
+ * from the whole conversation, a page at a time. Encrypted texts can't be looked in; they're left out.
+ */
+export type SharedOnly = { kinds: string[]; links: boolean };
+const SHARED_TABS: Record<string, SharedOnly> = {
+  all: { kinds: ["photo", "video", "file", "link", "place", "here", "trail", "day", "trip", "board", "poll", "where", "voice"], links: true },
+  photos: { kinds: ["photo", "video"], links: false },
+  files: { kinds: ["file"], links: false },
+  links: { kinds: ["link"], links: true },
+  places: { kinds: ["place", "here"], links: false },
+  trails: { kinds: ["trail", "day"], links: false },
+  trips: { kinds: ["trip"], links: false },
+};
+async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null): Promise<Row[]> {
+  if (only) return listShared(sql, userId, thread, before, only);
   if (thread.kind === "group") {
     const anchor = before ? (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${before} and group_id = ${thread.id}`)[0] : null;
     if (before && !anchor) return [];
@@ -609,22 +624,61 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
       `;
 }
 
+async function listShared(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly): Promise<Row[]> {
+  const { kinds, links } = only;
+  if (thread.kind === "group") {
+    const anchor = before ? (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${before} and group_id = ${thread.id}`)[0] : null;
+    if (before && !anchor) return [];
+    return sql<Row>`
+      select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
+      from group_messages m
+      where group_id = ${thread.id}
+        and (kind = any(${kinds}::text[]) or (${links} and kind = 'text' and body ~* 'https?://'))
+        and (${!anchor} or created_at < ${anchor?.created_at ?? null} or (created_at = ${anchor?.created_at ?? null} and id < ${before}))
+        and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+      order by created_at desc, id desc
+      limit ${PAGE_SIZE}
+    `;
+  }
+  const anchor = before
+    ? (
+        await sql<{ created_at: unknown }>`
+          select created_at from messages
+          where id = ${before} and ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+        `
+      )[0]
+    : null;
+  if (before && !anchor) return [];
+  return sql<Row>`
+    select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
+    from messages m
+    where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
+      and (kind = any(${kinds}::text[]) or (${links} and kind = 'text' and not enc and body ~* 'https?://'))
+      and (${!anchor} or created_at < ${anchor?.created_at ?? null} or (created_at = ${anchor?.created_at ?? null} and id < ${before}))
+      and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
+    order by created_at desc, id desc
+    limit ${PAGE_SIZE}
+  `;
+}
+
 /** The conversation, oldest first. Opening it marks it read. */
 export const listThread = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown; before?: unknown };
+    const row = (input ?? {}) as { thread?: unknown; have?: unknown; media?: unknown; before?: unknown; only?: unknown };
     // Photo messages whose preview the phone already has: their preview isn't sent again,
     // so checking for new messages every few seconds stays small.
     const have = Array.isArray(row.have) ? row.have.filter((id): id is string => typeof id === "string").slice(0, 500) : [];
     // An app that shows videos and files says so; older ones get a line of text for those.
     // Older messages: the page before this one (scrolling back, or saving the whole chat on the phone).
     const before = row.before == null ? null : parseMessageId(row.before);
-    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true, before };
+    // Shared in this chat: one kind of thing, from the whole conversation.
+    const only = typeof row.only === "string" ? (SHARED_TABS[row.only] ?? null) : null;
+    return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true, before, only };
   })
-  .handler(async ({ context, data: { thread, have, media, before } }): Promise<ChatMessage[]> => {
+  .handler(async ({ context, data: { thread, have, media, before, only } }): Promise<ChatMessage[]> => {
     const sql = await openThread(context.userId, thread);
-    const rows = (await listRows(sql, context.userId, thread, before)).reverse();
+    const rows = (await listRows(sql, context.userId, thread, before, only)).reverse();
     const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
@@ -641,7 +695,9 @@ export const listThread = createServerFn({ method: "POST" })
       for (let i = 0; i < onR2.length; i += 12) {
         await Promise.all(
           onR2.slice(i, i + 12).map(async (row) => {
-            const got = await (serveFile(row.thumb!, false) as Promise<string>).catch(() => "");
+            // A hiccup fetching one shouldn't leave the photo with no picture: once more before giving up.
+            const fetchThumb = () => serveFile(row.thumb!, false) as Promise<string>;
+            const got = await fetchThumb().catch(() => fetchThumb()).catch(() => "");
             thumbLinks.set(row.id, got);
           }),
         );

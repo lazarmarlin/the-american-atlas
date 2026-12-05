@@ -1281,7 +1281,7 @@ export function ChatThread({
                   // Stickers and games stand on their own, without a bubble.
                   row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
                     ? "max-w-[78%] select-none " + textClass
-                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
+                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" && !(album && album.length > 1) ? " w-64" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
                 }
                 style={{
                   ...(row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind)) ? {} : bubblePaint(mine, look)),
@@ -1301,11 +1301,11 @@ export function ChatThread({
                   <div className={"grid gap-1 " + (album.length === 2 ? "grid-cols-2" : "grid-cols-3")} aria-label={`${album.length} photos`}>
                     {album.map((r) => (
                       <button key={r.id} type="button" onClick={() => view(r)} className="block aspect-square w-20 overflow-hidden rounded-lg" aria-label="See the photo">
-                        {r.thumb ? <ChatImage thread={thread} meId={meId} id={r.id} thumb={r.thumb} /> : <span className="block size-full bg-elevated" />}
+                        <ChatImage thread={thread} meId={meId} id={r.id} thumb={r.thumb} tile />
                       </button>
                     ))}
                   </div>
-                ) : row.kind === "photo" && row.thumb ? (
+                ) : row.kind === "photo" ? (
                   <button type="button" onClick={() => view(row)} className="block w-full" aria-label="See the photo">
                     <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
                   </button>
@@ -2956,9 +2956,9 @@ const sharpCache = new Map<string, string>();
  * photo (saved on the phone after the first time) once it's on screen, so
  * it isn't blurry.
  */
-function ChatImage({ thread, meId, id, thumb }: { thread: Thread; meId: string; id: string; thumb: string }) {
+function ChatImage({ thread, meId, id, thumb, tile = false }: { thread: Thread; meId: string; id: string; thumb: string; tile?: boolean }) {
   const [sharp, setSharp] = useState<string | null>(() => sharpCache.get(id) ?? null);
-  const box = useRef<HTMLImageElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (sharp || !box.current) return;
     let dead = false;
@@ -2985,8 +2985,19 @@ function ChatImage({ thread, meId, id, thumb }: { thread: Thread; meId: string; 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  // The whole picture at its own shape, at most 320 px tall (a fixed size, so the keyboard opening doesn't squeeze it).
-  return <img ref={box} src={sharp ?? thumb} alt="" className="mx-auto block h-auto max-h-80 w-auto max-w-full rounded-md" />;
+  const src = sharp ?? thumb;
+  // The full width of the bubble, at the picture's own shape (at most 320 px tall): the preview and the
+  // whole picture are the same shape, so swapping one for the other doesn't move anything.
+  // No preview (it didn't come through): a placeholder the size of a photo until the picture's here.
+  return (
+    <span ref={box} className={tile ? "block size-full" : "block w-full"}>
+      {src ? (
+        <img src={src} alt="" className={tile ? "size-full object-cover" : "mx-auto block h-auto max-h-80 w-full rounded-md object-contain"} />
+      ) : (
+        <span className={(tile ? "size-full" : "aspect-[4/3] w-full rounded-md") + " block animate-pulse bg-elevated"} />
+      )}
+    </span>
+  );
 }
 
 function initials(name: string) {
