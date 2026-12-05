@@ -121,6 +121,29 @@ await A2.page.evaluate(async () => (await import("/src/lib/sheet-back.ts")).hide
 await A2.page.screenshot({ path: "tests/browser/.run/sc/e2e-newdevice.png" });
 check("with the passphrase, the new device reads them all", (await A2.page.getByText("meet at the quarry, bring the plaster").count()) >= 1 && (await A2.page.getByText("on my way").count()) >= 1);
 
+// A long encrypted chat on another new device: it saves the history while still locked; after the
+// passphrase, the older messages (further up than the newest page) open too, not just the newest.
+await A.page.evaluate(async ([me, bId, stamp]) => {
+  const e = await import("/src/lib/e2e-client.ts");
+  const { sendToThread } = await import("/src/lib/messages.ts");
+  for (let i = 0; i < 230; i++) await sendToThread({ data: await e.sealForSend(me, { thread: { kind: "friend", id: bId }, id: `m-${stamp}old${i}`, kind: "text", body: `old note ${i}` }) });
+}, [aId, bId, stamp]);
+const A3 = await person("ana", false);
+await A3.openChat("ben"); await A3.page.waitForTimeout(9000);
+check("a third device, locked: it can't read them", (await A3.page.getByText(/key this device doesn't have/).count()) >= 1);
+await A3.page.getByRole("button", { name: "Encryption" }).first().click(); await A3.page.waitForTimeout(400);
+await A3.page.getByLabel("Your passphrase").fill("moose lamps at dawn");
+await A3.page.getByRole("button", { name: "Open", exact: true }).click(); await A3.page.waitForTimeout(3500);
+await A3.page.evaluate(async () => (await import("/src/lib/sheet-back.ts")).hideCoveringSheet()); await A3.page.waitForTimeout(8000);
+// Up through the history to the first messages.
+for (let i = 0; i < 40 && !(await A3.page.getByText("old note 2", { exact: true }).count()); i++) {
+  await A3.page.evaluate(() => { const n = document.querySelector('[role=dialog][aria-label^="Chat with"] .overflow-y-auto') ?? [...document.querySelectorAll(".overflow-y-auto")].sort((a, b) => b.scrollHeight - a.scrollHeight)[0]; n.scrollTop = 0; });
+  await A3.page.waitForTimeout(700);
+}
+await A3.page.screenshot({ path: "tests/browser/.run/sc/e2e-older.png" });
+check("after the passphrase, older messages open too", (await A3.page.getByText("old note 2", { exact: true }).count()) >= 1, await A3.page.getByText(/old note \d+$/).count());
+check("…with nothing left unreadable", (await A3.page.getByText(/key this device doesn't have/).count()) === 0, await A3.page.getByText(/key this device doesn't have/).count());
+
 // A file, locked before upload, opens on Ben's phone (name, size and contents).
 await A.page.locator('input[aria-label="Pick a file"]').setInputFiles([{ name: "map-notes.txt", mimeType: "text/plain", buffer: Buffer.from("Tracks by the old mill, 40 paces north. ".repeat(20)) }]);
 await A.page.waitForTimeout(6000);

@@ -402,8 +402,11 @@ export function ChatThread({
         const cur = rowsRef.current ?? [];
         // Everything here was already saved, unchanged: the rest of what's saved is good too.
         const before = cur.filter((row) => earlier(row, upTo) && (!page[0] || !earlier(row, page[0])));
+        // Saved ones this device couldn't read at the time (encryption not open yet): not "the same", so
+        // they're fetched again and opened, however far back they go.
         const same =
           !toStart &&
+          !cur.some((row) => row.locked && earlier(row, upTo)) &&
           before.length === page.length &&
           page.every((row) => {
             const old = cur.find((item) => item.id === row.id);
@@ -459,6 +462,7 @@ export function ChatThread({
     window.setTimeout(center, 450);
   }
   const pullNow = useRef<() => void>(() => {});
+  const unwatchE2e = useRef<() => void>(() => {});
   /** A chat's full photo, voice note, video or file, opened when it's locked (as an object URL with `blob`). */
   const plainOf = (id: string, got: string, blob = false) => import("@/lib/e2e-client").then(({ chatFile }) => chatFile(meId, thread, id, got, blob));
   /** Encrypted messages (e2e-client.ts), opened on this device before they're shown. */
@@ -544,6 +548,22 @@ export function ChatThread({
       filling = false;
     };
     pullNow.current = pull;
+    // Encryption opened on this device (the passphrase) while the chat's open: go back through the
+    // history again, so the messages that couldn't be read before are fetched and opened.
+    let unwatch: (() => void) | null = null;
+    void import("@/lib/e2e-client").then(({ useE2e }) => {
+      if (dead) return;
+      unwatch = useE2e.subscribe((now, before) => {
+        if (now.status !== "ready" || (before.status === "ready" && now.held === before.held)) return;
+        if (!(rowsRef.current ?? []).some((row) => row.locked)) return;
+        checkedFrom.current = null;
+        atStart.current = false;
+        pull();
+      });
+    });
+    unwatchE2e.current = () => {
+      unwatch?.();
+    };
     setRows(null);
     rowsRef.current = null;
     checkedFrom.current = null;
@@ -579,6 +599,7 @@ export function ChatThread({
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("focus", tick);
       useChat.getState().setOpen(null);
+      unwatchE2e.current();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadKey]);
