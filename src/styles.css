@@ -769,3 +769,13 @@ html.real-ar body > *:not(.real-ar-layer) {
 :root[data-theme="light"] .glyph-lit {
   filter: contrast(1.05);
 }
+
+/* Four in a row: a piece falls into its slot (chat-games.tsx sets --drop to how far above). */
+@keyframes drop {
+  from {
+    transform: translateY(var(--drop, -300%));
+  }
+  to {
+    transform: none;
+  }
+}

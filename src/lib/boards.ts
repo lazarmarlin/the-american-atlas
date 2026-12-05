@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Thread } from "@/lib/messages";
+import { GAME_KINDS, gameLine, isGameKind, type GameKind, type GameState } from "@/lib/game-rules";
 
 export type BoardKind =
   | "todo"
@@ -29,9 +30,10 @@ export type BoardKind =
   | "guess"
   | "county"
   | "trivia"
-  | "squares";
-export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares"];
-type BoardCategory = "plan" | "money" | "car" | "play" | "memories";
+  | "squares"
+  | GameKind;
+export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+type BoardCategory = "plan" | "money" | "car" | "play" | "games" | "memories";
 /** Small extra facts on an item or a board (a game's score, a fill-up's gallons). */
 export type BoardMeta = Record<string, string | number | boolean | null>;
 export type BoardRole = "owner" | "edit" | "check";
@@ -118,6 +120,7 @@ export const BOARD_CATEGORIES: { id: BoardCategory; name: string }[] = [
   { id: "money", name: "Money" },
   { id: "car", name: "Car" },
   { id: "play", name: "Play" },
+  { id: "games", name: "Chat games" },
   { id: "memories", name: "Memories" },
 ];
 
@@ -142,6 +145,13 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "county", name: "Name that county", line: "Drive mode asks before each county line.", cats: ["play"] },
   { id: "trivia", name: "State trivia", line: "A question about each state as you cross into it.", cats: ["play"] },
   { id: "squares", name: "City squares", line: "Cut a city or a park into squares and visit every one.", cats: ["play"] },
+  { id: "ttt", name: "Tic-tac-toe", line: "Three in a row. Send it to a chat and play right there.", cats: ["games"] },
+  { id: "four", name: "Four in a row", line: "Drop your pieces; first to four in a line wins.", cats: ["games"] },
+  { id: "duel", name: "Cryptid duel", line: "Bigfoot stomps the jackalope, the jackalope outruns the UFO, the UFO beams up Bigfoot.", cats: ["games"] },
+  { id: "hotcold", name: "Hot or cold", line: "Hide a pin on the map. They tap around till they're on fire.", cats: ["games"] },
+  { id: "twenty", name: "Twenty questions", line: "Think of something. They get twenty yes-or-no questions.", cats: ["games"] },
+  { id: "wyrroad", name: "Would you rather: road", line: "Road trip would-you-rathers. See who picks the same.", cats: ["games"] },
+  { id: "wyr", name: "Would you rather", line: "Would-you-rathers about anything at all.", cats: ["games"] },
   { id: "journal", name: "Trip journal", line: "A line a day, with where you went.", cats: ["memories"] },
   { id: "bestof", name: "Best of the trip", line: "Best meal, best view, worst motel. Everyone picks.", cats: ["memories"] },
   { id: "postcards", name: "Postcards", line: "Who to send one to, and who's had theirs.", cats: ["memories"] },
@@ -743,6 +753,22 @@ async function squaresSummary(sql: Sql, boardId: string): Promise<string | null>
   }
 }
 
+/** A game's line for the list ("Sam to play"). */
+async function gameSummary(sql: Sql, boardId: string, me: string): Promise<string | null> {
+  try {
+    const rows = await sql<{ state: unknown }>`select state from board_play where board_id = ${boardId}`;
+    const raw = rows[0]?.state;
+    if (!raw) return "Not started";
+    const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as GameState;
+    const { namesFor } = await import("@/lib/messages");
+    const ids = [...("seats" in state ? state.seats : []), ...(state.k === "twenty" ? [state.picker, state.end?.by ?? ""] : []), ...("wins" in state ? Object.keys(state.wins) : [])].filter(Boolean);
+    const names = await namesFor(sql, ids);
+    return gameLine(state, (id) => (id === me ? "You" : names.get(id) ?? "Someone"));
+  } catch {
+    return null;
+  }
+}
+
 export const listBoards = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<BoardInfo[]> => {
@@ -765,7 +791,7 @@ export const listBoards = createServerFn({ method: "GET" })
       if (kind === "chains") doc = (await tickChains(sql, row.id, row.owner_id, doc)).doc;
       if (kind === "car") extra = { due: carDue(doc, await carMiles(sql, row.owner_id, doc)), cars: doc.cars?.length ?? 0 };
       if (kind === "split") extra = { spent: spentOf(doc) };
-      extra = { ...extra, summary: kind === "squares" ? await squaresSummary(sql, row.id) : boardSummary(kind, doc) };
+      extra = { ...extra, summary: kind === "squares" ? await squaresSummary(sql, row.id) : isGameKind(kind) ? await gameSummary(sql, row.id, context.userId) : boardSummary(kind, doc) };
       out.push({
         id: row.id,
         kind: kindOf(row.kind),
@@ -869,6 +895,7 @@ export const deleteBoard = createServerFn({ method: "POST" })
     await sql`delete from square_pauses where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from square_cards where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from square_games where board_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from board_play where board_id = ${data.id}`.catch(() => undefined);
     return { ok: true };
   });
 

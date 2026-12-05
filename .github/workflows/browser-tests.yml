@@ -39,6 +39,8 @@ jobs:
         run: npx --yes tsx --tsconfig tsconfig.json tests/signal-backup-test.mts
       - name: Pickup reach (no browser)
         run: npx --yes tsx --tsconfig tsconfig.json tests/hunt-reach-test.mts
+      - name: Chat game rules (no browser)
+        run: npx --yes tsx --tsconfig tsconfig.json tests/game-rules-test.mts
       - name: Start the stand-ins and the dev server
         run: bash tests/browser/start.sh
       - name: Run the tests

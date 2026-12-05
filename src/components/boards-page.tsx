@@ -9,6 +9,8 @@
  * people can work on one board without undoing each other.
  */
 import { DateField } from "@/components/date-field";
+import { GAME_KINDS, isGameKind } from "@/lib/game-rules";
+import { GameBoard } from "@/components/chat-games";
 import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -59,7 +61,7 @@ const IDEAS: Partial<Record<BoardKind, string[]>> = {
 };
 
 /** Boards with their own screen (no plain list, no progress bar). */
-const OWN_SCREEN = new Set<BoardKind>(["budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares"]);
+const OWN_SCREEN = new Set<BoardKind>(["budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS]);
 
 /** Which state you're in now, for the state line guess. */
 async function stateHere() {
@@ -74,7 +76,10 @@ export function BoardsPage({
   bump,
   onClose,
   onSent,
+  category: startCategory = "all",
 }: {
+  /** Open on this category ("games" from a chat's Game button). */
+  category?: string;
   /** Open this board straight away (from a chat card). */
   focusId?: string | null;
   /** When set, Send puts the board in this chat instead of picking a friend. */
@@ -125,6 +130,13 @@ export function BoardsPage({
     setNote(null);
     try {
       const made = await createBoard({ data: { kind } });
+      if (made.kind === kind && thread && isGameKind(kind)) {
+        // A game from a chat goes straight into it, to be played there.
+        await sendBoardTo({ data: { id: made.id, thread, role: "check" } });
+        onSent?.();
+        onClose();
+        return;
+      }
       if (made.kind !== kind) {
         // An older server that doesn't know this kind yet (the app updated first) made something else: undo it.
         await deleteBoard({ data: { id: made.id } }).catch(() => undefined);
@@ -140,7 +152,7 @@ export function BoardsPage({
     }
   }
 
-  const [category, setCategory] = useState<string>("all");
+  const [category, setCategory] = useState<string>(startCategory);
   const inCategory = (row: BoardInfo) => category === "all" || !!BOARD_KINDS.find((kind) => kind.id === row.kind)?.cats.includes(category as never);
   const mine = (rows ?? []).filter((row) => row.role === "owner");
   const shared = (rows ?? []).filter((row) => row.role !== "owner");
@@ -516,6 +528,8 @@ function BoardEditor({
         <SquaresBoard api={api} />
       ) : board.kind === "county" || board.kind === "trivia" ? (
         <QuizBoard api={api} />
+      ) : isGameKind(board.kind) ? (
+        <GameBoard id={board.id} />
       ) : board.kind === "car" ? (
         <CarJobs board={board} car={car} canEdit={canEdit} onSave={update} onRemove={remove} />
       ) : board.kind === "split" ? (
