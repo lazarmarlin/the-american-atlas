@@ -40,6 +40,7 @@ const CORE = [
   "share-sealed-test",
   "show-in-chat-test",
   "photo-viewer-test",
+  "draw-ships-test",
   "link-preview-test",
 ];
 const args = process.argv.slice(2);

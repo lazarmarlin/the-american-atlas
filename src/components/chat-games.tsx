@@ -4,7 +4,7 @@
  * src/lib/game-rules.ts; moves go through src/lib/board-play.ts.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Flag, RotateCcw, Shuffle } from "lucide-react";
+import { Eraser, Flag, RotateCcw, Send, Shuffle, Undo2 } from "lucide-react";
 import { openGame, playGame, type GamePlay } from "@/lib/board-play";
 import {
   COLS,
@@ -25,6 +25,16 @@ import {
   type TwentyAnswer,
   type TwentyGame,
   type WyrGame,
+  DRAW_COLORS,
+  DRAW_SECONDS,
+  FLEET,
+  SEA,
+  randomFleet,
+  shipCells,
+  strokePoints,
+  type DrawGame,
+  type DrawStroke,
+  type ShipsGame,
 } from "@/lib/game-rules";
 import { TWENTY } from "@/lib/game-decks";
 import { paintYouMarker } from "@/lib/you-marker";
@@ -41,6 +51,8 @@ type Ctx = {
   busy: boolean;
   send: (move: GameMove) => void;
   compact: boolean;
+  /** The server's clock (the phone's can be off). */
+  clock: () => number;
 };
 
 /**
@@ -55,11 +67,13 @@ export function GameBoard({ id, compact = false }: { id: string; compact?: boole
   const box = useRef<HTMLDivElement>(null);
   const seen = useRef(true);
   const version = useRef(-2);
+  const skew = useRef(0);
 
   const take = (next: GamePlay) => {
     // A slow answer from before a newer one shouldn't undo it.
     if (next.version < version.current) return;
     version.current = next.version;
+    if (next.now) skew.current = next.now - Date.now();
     setPlay(next);
   };
 
@@ -131,7 +145,7 @@ export function GameBoard({ id, compact = false }: { id: string; compact?: boole
       .finally(() => setBusy(false));
   }
 
-  const ctx: Ctx | null = play ? { play, me: play.me, name, busy, send, compact } : null;
+  const ctx: Ctx | null = play ? { play, me: play.me, name, busy, send, compact, clock: () => Date.now() + skew.current } : null;
   return (
     <div ref={box} className={"text-ink " + (compact ? "w-[min(19rem,72vw)] rounded-2xl border border-line bg-surface p-3" : "mx-4 mt-4")}>
       {compact && play ? (
@@ -169,6 +183,10 @@ function Game({ ctx }: { ctx: Ctx }) {
       return <Wyr ctx={ctx} game={s} />;
     case "roadtrivia":
       return <Trivia ctx={ctx} game={s} />;
+    case "draw":
+      return <DrawIt ctx={ctx} game={s} />;
+    case "ships":
+      return <Ships ctx={ctx} game={s} />;
   }
 }
 
@@ -893,6 +911,425 @@ function Trivia({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
         {game.n + 1 < game.qs.length ? "Next question" : "See who won"}
       </button>
       {tally}
+    </div>
+  );
+}
+
+// ---- Draw it
+
+/** Draws strokes on a canvas (0–999 both ways); `upTo`: how many points to draw so far (a replay). */
+function paintStrokes(canvas: HTMLCanvasElement, strokes: DrawStroke[], upTo = Infinity) {
+  const g = canvas.getContext("2d");
+  if (!g) return;
+  const size = canvas.width;
+  const k = size / 1000;
+  g.fillStyle = "#fffdf7";
+  g.fillRect(0, 0, size, size);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  let left = upTo;
+  for (const stroke of strokes) {
+    if (left <= 0) break;
+    const pts = strokePoints(stroke.d);
+    const n = Math.min(pts.length / 2, left);
+    left -= n;
+    g.strokeStyle = DRAW_COLORS[stroke.c] ?? DRAW_COLORS[0]!;
+    g.fillStyle = g.strokeStyle;
+    g.lineWidth = [0, 6, 14, 34][stroke.w]! * k;
+    if (n === 1) {
+      g.beginPath();
+      g.arc(pts[0]! * k, pts[1]! * k, g.lineWidth / 2, 0, Math.PI * 2);
+      g.fill();
+      continue;
+    }
+    g.beginPath();
+    g.moveTo(pts[0]! * k, pts[1]! * k);
+    for (let i = 1; i < n; i++) g.lineTo(pts[i * 2]! * k, pts[i * 2 + 1]! * k);
+    g.stroke();
+  }
+}
+
+const enc = (v: number) => Math.max(0, Math.min(999, Math.round(v))).toString(36).padStart(2, "0");
+
+function useCanvasSize() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const px = Math.round(c.getBoundingClientRect().width * Math.min(2, window.devicePixelRatio || 1)) || 600;
+    c.width = px;
+    c.height = px;
+  }, []);
+  return ref;
+}
+
+/** The pad the drawer draws on. */
+function DrawPad({ ctx, onSend }: { ctx: Ctx; onSend: (strokes: DrawStroke[]) => void }) {
+  const canvas = useCanvasSize();
+  const [strokes, setStrokes] = useState<DrawStroke[]>([]);
+  const [color, setColor] = useState(0);
+  const [width, setWidth] = useState(2);
+  const live = useRef<{ pts: number[]; c: number; w: number } | null>(null);
+  const points = strokes.reduce((n, s) => n + s.d.length / 4, 0);
+
+  const all = () => [...strokes, ...(live.current ? [{ c: live.current.c, w: live.current.w, d: live.current.pts.map(enc).join("") }] : [])];
+  useEffect(() => {
+    if (canvas.current) paintStrokes(canvas.current, strokes);
+  }, [strokes, canvas]);
+
+  const at = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * 1000, ((e.clientY - r.top) / r.height) * 1000];
+  };
+  return (
+    <div>
+      <canvas
+        ref={canvas}
+        aria-label="Drawing pad"
+        className="mx-auto block aspect-square w-full max-w-[22rem] touch-none rounded-xl border border-line bg-[#fffdf7]"
+        onPointerDown={(e) => {
+          if (points > 3800) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const [x, y] = at(e);
+          live.current = { pts: [x!, y!], c: color, w: width };
+          if (canvas.current) paintStrokes(canvas.current, all());
+        }}
+        onPointerMove={(e) => {
+          const line = live.current;
+          if (!line) return;
+          const [x, y] = at(e);
+          const lx = line.pts[line.pts.length - 2]!;
+          const ly = line.pts[line.pts.length - 1]!;
+          // Only points far enough apart: a drawing stays small.
+          if (Math.hypot(x! - lx, y! - ly) < 6) return;
+          line.pts.push(x!, y!);
+          if (canvas.current) paintStrokes(canvas.current, all());
+        }}
+        onPointerUp={() => {
+          const line = live.current;
+          live.current = null;
+          if (line) setStrokes((now) => [...now, { c: line.c, w: line.w, d: line.pts.map(enc).join("") }]);
+        }}
+        onPointerCancel={() => {
+          live.current = null;
+          if (canvas.current) paintStrokes(canvas.current, strokes);
+        }}
+      />
+      <div className="mx-auto mt-2 flex max-w-[22rem] flex-wrap items-center justify-center gap-1.5">
+        {DRAW_COLORS.map((c, i) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={`Colour ${i + 1}`}
+            aria-pressed={color === i}
+            onClick={() => setColor(i)}
+            className={"size-7 rounded-full border " + (color === i ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : "border-line")}
+            style={{ background: c }}
+          />
+        ))}
+      </div>
+      <div className="mx-auto mt-2 flex max-w-[22rem] items-center justify-center gap-1.5">
+        {[1, 2, 3].map((w) => (
+          <button key={w} type="button" aria-label={["Thin", "Medium", "Thick"][w - 1]} aria-pressed={width === w} onClick={() => setWidth(w)} className={"grid size-9 place-items-center rounded-full " + (width === w ? "bg-elevated" : "")}>
+            <span className="rounded-full bg-ink" style={{ width: [0, 4, 8, 16][w], height: [0, 4, 8, 16][w] }} />
+          </button>
+        ))}
+        <button type="button" aria-label="Undo" disabled={!strokes.length} onClick={() => setStrokes((now) => now.slice(0, -1))} className="grid size-9 place-items-center rounded-full disabled:opacity-40">
+          <Undo2 className="size-4" />
+        </button>
+        <button type="button" aria-label="Clear" disabled={!strokes.length} onClick={() => setStrokes([])} className="grid size-9 place-items-center rounded-full disabled:opacity-40">
+          <Eraser className="size-4" />
+        </button>
+      </div>
+      <button
+        type="button"
+        disabled={!strokes.length || ctx.busy}
+        onClick={() => onSend(strokes)}
+        className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-ink text-sm text-bg disabled:opacity-50"
+      >
+        <Send className="size-4" />
+        Send it. The minute starts
+      </button>
+    </div>
+  );
+}
+
+/** The drawing, played back line by line the first time you see it. */
+function DrawingView({ strokes, replay }: { strokes: DrawStroke[]; replay: boolean }) {
+  const canvas = useCanvasSize();
+  const key = strokes.map((s) => s.d.length).join(".");
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const total = strokes.reduce((n, s) => n + s.d.length / 4, 0);
+    if (!replay || typeof window.requestAnimationFrame !== "function") {
+      paintStrokes(c, strokes);
+      return;
+    }
+    const ms = Math.min(4000, 600 + total * 6);
+    const start = performance.now();
+    let frame = 0;
+    const step = (t: number) => {
+      const done = Math.min(1, (t - start) / ms);
+      paintStrokes(c, strokes, Math.ceil(total * done));
+      if (done < 1) frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, canvas]);
+  return <canvas ref={canvas} aria-label="The drawing" className="mx-auto block aspect-square w-full max-w-[22rem] rounded-xl border border-line bg-[#fffdf7]" />;
+}
+
+function DrawIt({ ctx, game }: { ctx: Ctx; game: DrawGame }) {
+  const drawing = game.drawer === ctx.me;
+  const [text, setText] = useState("");
+  const [now, setNow] = useState(() => ctx.clock());
+  const deadline = game.sentAt !== null ? game.sentAt + DRAW_SECONDS * 1000 : null;
+  const left = deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
+  const sentTimeUp = useRef<number | null>(null);
+  // Seen this drawing arrive already (no replay when you scroll back to it).
+  const seenKey = `draw:${ctx.play.id}:${game.round}`;
+  const [replay] = useState(() => {
+    try {
+      return !sessionStorage.getItem(seenKey);
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    if (!game.strokes) return;
+    try {
+      sessionStorage.setItem(seenKey, "1");
+    } catch {
+      /* fine */
+    }
+  }, [game.strokes, seenKey]);
+
+  useEffect(() => {
+    if (deadline === null || game.end) return;
+    const t = window.setInterval(() => setNow(ctx.clock()), 250);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadline, game.end]);
+  // Time's up on this phone: say so (once a round; the server checks it really is).
+  useEffect(() => {
+    if (left === 0 && !game.end && sentTimeUp.current !== game.round) {
+      sentTimeUp.current = game.round;
+      ctx.send({ t: "timeup" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left, game.end, game.round]);
+
+  const scoreIds = [...new Set([game.drawer, ...ctx.play.people.map((p) => p.id)])];
+  const word = game.word ?? "";
+  const status = game.end
+    ? game.end.by
+      ? game.end.by === ctx.me
+        ? "You got it!"
+        : `${ctx.name(game.end.by)} got it!`
+      : "Time's up!"
+    : !game.word
+      ? drawing
+        ? "Pick something to draw"
+        : `${ctx.name(game.drawer)} is picking something to draw`
+      : !game.strokes
+        ? drawing
+          ? `Draw: ${word}`
+          : `${ctx.name(game.drawer)} is drawing…`
+        : drawing
+          ? "They're guessing…"
+          : "What is it?";
+
+  return (
+    <div>
+      <Status>{status}</Status>
+      {game.end ? <p className="-mt-1 mb-2 text-center text-sm text-muted">It was <b className="text-ink">{word}</b></p> : null}
+      {!game.end && game.word && !drawing ? (
+        <p aria-label={`${word.replace(/[^_]/g, "").length} letters`} className="-mt-1 mb-2 text-center font-mono text-base tracking-[0.3em] text-muted">
+          {word}
+        </p>
+      ) : null}
+
+      {!game.end && drawing && !game.word ? (
+        <div className="grid gap-2">
+          {game.choices.map((w, i) => (
+            <button key={w} type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "word", i })} className="h-11 rounded-full border border-line bg-bg text-base capitalize active:bg-elevated">
+              {w}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {!game.end && drawing && game.word && !game.strokes ? <DrawPad ctx={ctx} onSend={(strokes) => ctx.send({ t: "draw", strokes })} /> : null}
+      {game.strokes ? <DrawingView strokes={game.strokes} replay={replay && !drawing} /> : null}
+      {!game.end && !drawing && game.word && !game.strokes ? <p className="py-8 text-center text-sm text-faint">The drawing shows up here when it's sent.</p> : null}
+
+      {left !== null && !game.end ? (
+        <div className="mx-auto mt-2 h-1.5 max-w-[22rem] overflow-hidden rounded-full bg-elevated" aria-label={`${left} seconds left`}>
+          <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${(left / DRAW_SECONDS) * 100}%`, background: left <= 10 ? "#e8705f" : "#4fae7a" }} />
+        </div>
+      ) : null}
+      {left !== null && !game.end ? <p className="mt-1 text-center text-xs text-muted tabular-nums">{left}s left</p> : null}
+
+      {game.guesses.length ? (
+        <ul className="mx-auto mt-2 flex max-w-[22rem] flex-wrap justify-center gap-1.5 text-xs">
+          {game.guesses.slice(-12).map((g, i) => (
+            <li key={i} className={"rounded-full px-2.5 py-1 " + (g.right ? "bg-[#4fae7a] text-white" : "bg-elevated text-muted")}>
+              {ctx.name(g.by)}: {g.text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {!game.end && !drawing && game.strokes ? (
+        <form
+          className="mt-2 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!text.trim() || ctx.busy) return;
+            ctx.send({ t: "guess", text });
+            setText("");
+          }}
+        >
+          <input value={text} onChange={(e) => setText(e.target.value.slice(0, 40))} placeholder="Your guess" aria-label="Your guess" className="h-10 min-w-0 flex-1 rounded-full border border-line bg-bg px-4 text-base outline-none" />
+          <button type="submit" disabled={!text.trim() || ctx.busy} className="h-10 shrink-0 rounded-full bg-ink px-4 text-sm text-bg disabled:opacity-50">
+            Guess
+          </button>
+        </form>
+      ) : null}
+
+      {game.end ? <Again ctx={ctx} label={ctx.play.people.length > 1 ? "Next round" : "Play again"} /> : null}
+      <Tally ctx={ctx} ids={scoreIds} wins={game.wins} />
+    </div>
+  );
+}
+
+// ---- Battleship
+
+const COLS_AZ = "ABCDEFGH";
+const cellName = (i: number) => `${COLS_AZ[i % SEA]}${Math.floor(i / SEA) + 1}`;
+
+function Sea({
+  label,
+  ships,
+  shots,
+  onFire,
+  onShip,
+  small,
+}: {
+  label: string;
+  ships: number[][];
+  shots: { i: number; hit: boolean; sunk?: number[] }[];
+  onFire?: (i: number) => void;
+  onShip?: (n: number) => void;
+  small?: boolean;
+}) {
+  const shipAt = new Map<number, number>();
+  ships.forEach((cells, n) => cells.forEach((c) => shipAt.set(c, n)));
+  const shotAt = new Map(shots.map((s) => [s.i, s]));
+  const sunk = new Set(shots.flatMap((s) => s.sunk ?? []));
+  const last = shots.at(-1)?.i;
+  return (
+    <div className={"mx-auto w-full " + (small ? "max-w-[11rem]" : "max-w-[20rem]")}>
+      <p className="mb-1 text-center text-[11px] tracking-[0.14em] text-faint uppercase">{label}</p>
+      <div className="grid gap-0.5 rounded-lg bg-[#1d4f8a] p-1" style={{ gridTemplateColumns: `repeat(${SEA}, 1fr)` }}>
+        {Array.from({ length: SEA * SEA }, (_, i) => {
+          const ship = shipAt.get(i);
+          const shot = shotAt.get(i);
+          const fire = onFire && !shot;
+          return (
+            <button
+              key={i}
+              type="button"
+              aria-label={`${cellName(i)}${shot ? (shot.hit ? ", hit" : ", miss") : ship !== undefined ? ", ship" : ""}`}
+              disabled={!fire && !(onShip && ship !== undefined)}
+              onClick={() => (fire ? onFire!(i) : ship !== undefined ? onShip?.(ship) : undefined)}
+              className={"relative grid aspect-square place-items-center rounded-[3px] " + (fire ? "bg-[#2a64a8] active:bg-[#3a7cc8]" : "bg-[#2a64a8]")}
+              style={ship !== undefined ? { background: sunk.has(i) ? "#6b2a24" : "#8a97a6" } : undefined}
+            >
+              {shot ? (
+                shot.hit ? (
+                  <span className={"size-[60%] rounded-full bg-[#e8705f] " + (last === i ? "animate-pulse" : "")} />
+                ) : (
+                  <span className="size-[30%] rounded-full bg-white/70" />
+                )
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Ships({ ctx, game }: { ctx: Ctx; game: ShipsGame }) {
+  const seat = game.seats.indexOf(ctx.me);
+  const canSit = seat < 0 && game.seats.length < 2;
+  const mine = seat >= 0 ? game.fleets[seat] : null;
+  const them = seat === 0 ? 1 : 0;
+  const ready = Boolean(game.fleets[0] && game.fleets[1]);
+  const myTurn = ready && !game.end && seat === game.turn;
+  const [plan, setPlan] = useState(() => randomFleet());
+  const planCells = plan.map((s, n) => shipCells(s.at, FLEET[n]!, s.down) ?? []);
+  // Tap a ship to turn it (if it fits that way and doesn't land on another).
+  const turn = (n: number) => {
+    const s = plan[n]!;
+    const cells = shipCells(s.at, FLEET[n]!, !s.down);
+    const others = new Set(planCells.filter((_, k) => k !== n).flat());
+    if (!cells || cells.some((c) => others.has(c))) return;
+    setPlan(plan.map((p, k) => (k === n ? { ...p, down: !p.down } : p)));
+  };
+  const placing = !game.end && (seat >= 0 || canSit) && !mine;
+  const otherName = ctx.name(game.seats[them] ?? opponent(ctx));
+
+  const status = game.end
+    ? game.seats[game.end.seat] === ctx.me
+      ? "You sank them all!"
+      : `${ctx.name(game.seats[game.end.seat])} wins`
+    : placing
+      ? "Place your ships"
+      : !ready
+        ? `Waiting for ${otherName} to place ships`
+        : myTurn
+          ? "Your shot"
+          : seat < 0
+            ? `${ctx.name(game.seats[game.turn])}'s shot`
+            : `${otherName}'s shot`;
+  const lastShot = game.shots[game.turn === 0 ? 1 : 0]?.at(-1);
+
+  return (
+    <div>
+      <Status tone={game.end ? SIDE[game.end.seat] : undefined}>{status}</Status>
+      {placing ? (
+        <div>
+          <Sea label="Your sea" ships={planCells} shots={[]} onShip={turn} />
+          <p className="mt-1.5 text-center text-xs text-muted">Tap a ship to turn it.</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" onClick={() => setPlan(randomFleet())} className="flex h-10 flex-1 items-center justify-center gap-2 rounded-full border border-line text-sm">
+              <Shuffle className="size-4" />
+              Shuffle
+            </button>
+            <button type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "fleet", ships: plan })} className="h-10 flex-1 rounded-full bg-ink text-sm text-bg disabled:opacity-60">
+              Ready
+            </button>
+          </div>
+        </div>
+      ) : seat >= 0 ? (
+        <div className="grid gap-3">
+          {lastShot && ready && !game.end ? (
+            <p className="-mt-1 text-center text-xs text-muted">
+              {game.seats[game.turn === 0 ? 1 : 0] === ctx.me ? "You" : ctx.name(game.seats[game.turn === 0 ? 1 : 0])} fired at {cellName(lastShot.i)}: {lastShot.sunk ? "sunk!" : lastShot.hit ? "hit!" : "miss"}
+            </p>
+          ) : null}
+          <Sea label={`${otherName}'s sea`} ships={game.fleets[them] ?? []} shots={game.shots[seat] ?? []} onFire={myTurn && !ctx.busy ? (i) => ctx.send({ t: "shot", i }) : undefined} />
+          <Sea label="Your sea" ships={mine ?? []} shots={game.shots[them] ?? []} small />
+        </div>
+      ) : (
+        <p className="py-4 text-center text-sm text-muted">Two are already playing this one.</p>
+      )}
+      {game.end && seat >= 0 ? <Again ctx={ctx} /> : null}
+      <Tally ctx={ctx} ids={game.seats} wins={game.wins} />
     </div>
   );
 }

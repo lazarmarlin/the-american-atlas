@@ -5,10 +5,10 @@
  * (boards.ts); its state lives in board_play (board-play.ts), and the same
  * board plays inside the chat it was sent to (chat-games.tsx).
  */
-import { WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
+import { DRAW_WORDS, WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
 
-export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia";
-export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia"];
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships";
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships"];
 export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
 
 /** A tally of wins by person, kept across rematches. */
@@ -107,7 +107,53 @@ export type TriviaGame = {
   round: number;
 };
 
-export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame;
+/**
+ * A line drawn: colour (index into DRAW_COLORS), width (1–3), and the points, four characters each
+ * (x then y, 0–999 in two base-36 digits each) so a drawing stays small.
+ */
+export type DrawStroke = { c: number; w: number; d: string };
+export const DRAW_COLORS = ["#1d1d1f", "#e8705f", "#3d8fd4", "#4fae7a", "#e0a640", "#8b7ad6", "#8a5a3c", "#ffffff"];
+/** How long the others get to guess, from when the drawing's sent. */
+export const DRAW_SECONDS = 60;
+export type DrawGame = {
+  k: "draw";
+  /** Who's drawing this round; everyone else guesses. */
+  drawer: string;
+  /** Three things to draw, to pick from (only the drawer sees them). */
+  choices: string[];
+  /** The one picked (only the drawer sees it, until the round's over; the others see its shape: "_____ ___"). */
+  word: string | null;
+  strokes: DrawStroke[] | null;
+  /** When the drawing was sent (server time): the minute runs from here. */
+  sentAt: number | null;
+  guesses: { by: string; text: string; right: boolean }[];
+  end: { by: string | null } | null;
+  /** Everyone who's drawn, in turn, so the next round goes to someone new. */
+  turns: string[];
+  seed: number;
+  round: number;
+  /** Points: a right guess gets the guesser one and the drawer one. */
+  wins: Wins;
+};
+
+/** Battleship: an 8 by 8 sea, four ships each. */
+export const SEA = 8;
+export const FLEET = [4, 3, 3, 2];
+export type Shot = { i: number; hit: boolean; sunk?: number[] };
+export type ShipsGame = {
+  k: "ships";
+  seats: string[];
+  /** Each seat's ships (the cells of each), or null till they're placed. The other side's are hidden: just the sunk ones. */
+  fleets: (number[][] | null)[];
+  /** The shots each seat has fired, in order. */
+  shots: Shot[][];
+  turn: 0 | 1;
+  starter: 0 | 1;
+  end: { seat: 0 | 1 } | null;
+  wins: Wins;
+};
+
+export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame;
 
 export type GameMove =
   | { t: "cell"; i: number }
@@ -121,6 +167,12 @@ export type GameMove =
   | { t: "pick"; side: 0 | 1 }
   | { t: "next" }
   | { t: "choose"; pick: number }
+  | { t: "word"; i: number }
+  | { t: "draw"; strokes: DrawStroke[] }
+  | { t: "guess"; text: string }
+  | { t: "timeup" }
+  | { t: "fleet"; ships: { at: number; down: boolean }[] }
+  | { t: "shot"; i: number }
   | { t: "again" };
 
 /** A move that can't be played, in words for the person who tried. */
@@ -151,6 +203,104 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
       return { k: kind, n: 0, seed: now % 100000, picks: {}, past: [] };
     case "roadtrivia":
       return { k: "roadtrivia", qs: [], n: 0, picks: {}, score: {}, end: false, wins: {}, round: 1 };
+    case "draw": {
+      const seed = now % 100000;
+      return { k: "draw", drawer: owner, choices: drawChoices(seed, 0), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: [owner], seed, round: 0, wins: {} };
+    }
+    case "ships":
+      return { k: "ships", seats: [owner], fleets: [null, null], shots: [[], []], turn: 0, starter: 0, end: null, wins: {} };
+  }
+}
+
+/** Round n's three things to draw, from the shuffled list (a new shuffle each time round). */
+export function drawChoices(seed: number, round: number) {
+  const per = 3;
+  const laps = Math.floor((round * per) / DRAW_WORDS.length);
+  const order = shuffled(DRAW_WORDS.length, seed + laps * 7919);
+  return Array.from({ length: per }, (_, j) => DRAW_WORDS[order[(round * per + j) % DRAW_WORDS.length]]!);
+}
+
+/** A guess and the answer, compared loosely: case, spaces, punctuation, a plural "s", "the"/"a" in front. */
+export function sameWord(guess: string, word: string) {
+  const norm = (v: string) =>
+    v
+      .toLowerCase()
+      .replace(/^(the|a|an)\s+/, "")
+      .replace(/[^a-z0-9]/g, "")
+      .replace(/(es|s)$/, "");
+  const g = norm(guess);
+  return g.length > 0 && g === norm(word);
+}
+
+/** The drawing's points as numbers: [x, y, x, y, …], each 0–999. */
+export function strokePoints(d: string) {
+  const out: number[] = [];
+  for (let i = 0; i + 1 < d.length; i += 2) out.push(parseInt(d.slice(i, i + 2), 36));
+  return out;
+}
+
+const MAX_POINTS = 4000;
+function cleanStrokes(input: unknown): DrawStroke[] {
+  if (!Array.isArray(input) || !input.length) throw new GameError("Draw something first!");
+  if (input.length > 400) throw new GameError("That's a lot of lines. Keep it simpler.");
+  let points = 0;
+  const out: DrawStroke[] = [];
+  for (const raw of input as Partial<DrawStroke>[]) {
+    const d = String(raw?.d ?? "");
+    if (!/^[0-9a-z]+$/.test(d) || d.length % 4) throw new GameError("That drawing didn't come through.");
+    if (strokePoints(d).some((v) => v > 999)) throw new GameError("That drawing didn't come through.");
+    points += d.length / 4;
+    const c = Math.round(Number(raw?.c));
+    const w = Math.round(Number(raw?.w));
+    out.push({ c: c >= 0 && c < DRAW_COLORS.length ? c : 0, w: w >= 1 && w <= 3 ? w : 2, d });
+  }
+  if (points > MAX_POINTS) throw new GameError("That's a lot of drawing. Keep it simpler.");
+  return out;
+}
+
+/** The cells a ship covers, placed at `at` going right (or down), or null if it runs off the sea. */
+export function shipCells(at: number, len: number, down: boolean): number[] | null {
+  const r = Math.floor(at / SEA);
+  const c = at % SEA;
+  if (!(at >= 0 && at < SEA * SEA)) return null;
+  if (down ? r + len > SEA : c + len > SEA) return null;
+  return Array.from({ length: len }, (_, k) => (down ? at + k * SEA : at + k));
+}
+
+/** A fleet that fits: every ship on the sea, none touching another's cells. */
+export function placeFleet(ships: { at: number; down: boolean }[]): number[][] {
+  if (!Array.isArray(ships) || ships.length !== FLEET.length) throw new GameError("Place all four ships.");
+  const used = new Set<number>();
+  return FLEET.map((len, n) => {
+    const cells = shipCells(Math.round(Number(ships[n]?.at)), len, Boolean(ships[n]?.down));
+    if (!cells) throw new GameError("A ship's hanging off the edge.");
+    for (const cell of cells) {
+      if (used.has(cell)) throw new GameError("Two ships are on top of each other.");
+      used.add(cell);
+    }
+    return cells;
+  });
+}
+
+/** A random fleet (the Shuffle button). */
+export function randomFleet(rand: () => number = Math.random): { at: number; down: boolean }[] {
+  for (;;) {
+    const used = new Set<number>();
+    const out: { at: number; down: boolean }[] = [];
+    for (const len of FLEET) {
+      let placed = false;
+      for (let tries = 0; tries < 100 && !placed; tries++) {
+        const down = rand() < 0.5;
+        const at = Math.floor(rand() * SEA * SEA);
+        const cells = shipCells(at, len, down);
+        if (!cells || cells.some((c) => used.has(c))) continue;
+        cells.forEach((c) => used.add(c));
+        out.push({ at, down });
+        placed = true;
+      }
+      if (!placed) break;
+    }
+    if (out.length === FLEET.length) return out;
   }
 }
 
@@ -257,7 +407,7 @@ function shuffled(length: number, seed: number) {
  * Plays a move. `people`: everyone on the board (a group chat can have more
  * than two). Throws a GameError with words when the move isn't allowed.
  */
-export function applyMove(state: GameState, move: GameMove, me: string, people: string[]): GameState {
+export function applyMove(state: GameState, move: GameMove, me: string, people: string[], now = Date.now()): GameState {
   if (!people.includes(me)) throw new GameError("You're not in this game.");
   switch (state.k) {
     case "ttt":
@@ -274,7 +424,96 @@ export function applyMove(state: GameState, move: GameMove, me: string, people: 
       return wyrMove(state, move, me);
     case "roadtrivia":
       return triviaMove(state, move, me, people);
+    case "draw":
+      return drawMove(state, move, me, people, now);
+    case "ships":
+      return shipsMove(state, move, me);
   }
+}
+
+/** The minute's up (a little grace for a guess sent on the last second). */
+export const drawOver = (game: DrawGame, now: number, grace = 0) => game.sentAt !== null && now > game.sentAt + DRAW_SECONDS * 1000 + grace;
+
+function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], now: number): DrawGame {
+  if (move.t === "again") {
+    if (!game.end) throw new GameError("Finish this round first.");
+    // The next drawer: someone who hasn't had a turn, else round the table again.
+    const fresh = people.find((p) => !game.turns.includes(p));
+    const at = people.indexOf(game.drawer);
+    const drawer = fresh ?? people[(at + 1) % people.length] ?? me;
+    const round = game.round + 1;
+    return { ...game, drawer, choices: drawChoices(game.seed, round), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: fresh ? [...game.turns, fresh] : [drawer], round };
+  }
+  if (game.end) throw new GameError("This round's over. Play again!");
+  if (move.t === "word") {
+    if (me !== game.drawer) throw new GameError("It's their turn to draw.");
+    if (game.word) throw new GameError("You've already picked.");
+    const word = game.choices[Math.round(Number(move.i))];
+    if (!word) throw new GameError("Pick one of the three.");
+    return { ...game, word };
+  }
+  if (move.t === "draw") {
+    if (me !== game.drawer) throw new GameError("It's their turn to draw.");
+    if (!game.word) throw new GameError("Pick what to draw first.");
+    if (game.strokes) throw new GameError("You've already sent it.");
+    return { ...game, strokes: cleanStrokes(move.strokes), sentAt: now };
+  }
+  if (move.t === "timeup") {
+    if (!game.strokes || !drawOver(game, now, -1500)) throw new GameError("There's still time!");
+    return { ...game, end: { by: null } };
+  }
+  if (move.t === "guess") {
+    if (me === game.drawer) throw new GameError("You drew it!");
+    if (!game.strokes || !game.word) throw new GameError("They're still drawing.");
+    if (drawOver(game, now, 3000)) return { ...game, end: { by: null } };
+    const text = String(move.text ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    if (!text) throw new GameError("Type a guess.");
+    if (game.guesses.filter((g) => g.by === me).length >= 20) throw new GameError("That's twenty guesses!");
+    const right = sameWord(text, game.word);
+    const guesses = [...game.guesses, { by: me, text, right }];
+    if (!right) return { ...game, guesses };
+    return { ...game, guesses, end: { by: me }, wins: bump(bump(game.wins, me), game.drawer) };
+  }
+  throw new GameError("That's not a move in this game.");
+}
+
+function shipsMove(game: ShipsGame, move: GameMove, me: string): ShipsGame {
+  if (move.t === "again") {
+    if (!game.end) throw new GameError("Finish this one first.");
+    if (!game.seats.includes(me)) throw new GameError("Only the players can start another.");
+    const starter = (game.starter === 0 ? 1 : 0) as 0 | 1;
+    return { ...game, fleets: [null, null], shots: [[], []], turn: starter, starter, end: null };
+  }
+  if (game.end) throw new GameError("This one's over. Start another!");
+  if (move.t === "fleet") {
+    const { seats, seat } = seatOf(game.seats, me, true);
+    if (seat === null) throw new GameError("Two are already playing this one.");
+    if (game.fleets[seat]) throw new GameError("Your ships are already out there.");
+    const fleets = [...game.fleets];
+    fleets[seat] = placeFleet(move.ships);
+    return { ...game, seats, fleets };
+  }
+  if (move.t === "shot") {
+    const seat = game.seats.indexOf(me);
+    if (seat !== 0 && seat !== 1) throw new GameError("Two are already playing this one.");
+    const them = (seat === 0 ? 1 : 0) as 0 | 1;
+    const theirs = game.fleets[them];
+    if (!game.fleets[seat] || !theirs) throw new GameError("Waiting for both fleets.");
+    if (seat !== game.turn) throw new GameError("It's not your turn.");
+    const i = Math.round(Number(move.i));
+    if (!(i >= 0 && i < SEA * SEA)) throw new GameError("That's off the sea.");
+    if (game.shots[seat]!.some((s) => s.i === i)) throw new GameError("You already fired there.");
+    const ship = theirs.find((cells) => cells.includes(i));
+    const hitsBefore = new Set(game.shots[seat]!.filter((s) => s.hit).map((s) => s.i));
+    hitsBefore.add(i);
+    const sunk = ship && ship.every((c) => hitsBefore.has(c)) ? ship : undefined;
+    const shot: Shot = { i, hit: Boolean(ship), ...(sunk ? { sunk } : {}) };
+    const shots = game.shots.map((list, n) => (n === seat ? [...list, shot] : list));
+    const allSunk = theirs.every((cells) => cells.every((c) => hitsBefore.has(c)));
+    if (allSunk) return { ...game, shots, end: { seat }, wins: bump(game.wins, me) };
+    return { ...game, shots, turn: them };
+  }
+  throw new GameError("That's not a move in this game.");
 }
 
 /** Everyone's answered (or, in a group, at least two have and you have): the next question can come. */
@@ -493,6 +732,23 @@ export function viewFor(state: GameState, me: string): GameState {
       const picks = me in state.picks ? state.picks : Object.fromEntries(Object.keys(state.picks).map((who) => [who, -1]));
       return { ...state, qs, picks };
     }
+    case "draw": {
+      if (state.end || state.drawer === me) return state;
+      return { ...state, choices: [], word: state.word ? state.word.replace(/[^ -]/g, "_") : null };
+    }
+    case "ships": {
+      if (state.end) return state;
+      const seat = state.seats.indexOf(me);
+      // The other side's ships: only the ones you've sunk (and whether they're out there at all).
+      return {
+        ...state,
+        fleets: state.fleets.map((fleet, n) => {
+          if (n === seat || !fleet) return fleet;
+          const mine = state.shots[n === 0 ? 1 : 0] ?? [];
+          return mine.filter((s) => s.sunk).map((s) => s.sunk!);
+        }),
+      };
+    }
     default:
       return state;
   }
@@ -514,6 +770,12 @@ export function waitingOn(state: GameState): string[] {
       return !state.secret || state.qs.some((q) => q.a === null) ? [state.picker] : [];
     case "roadtrivia":
       return [];
+    case "draw":
+      return state.end || state.strokes ? [] : [state.drawer];
+    case "ships":
+      if (state.end) return [];
+      if (!state.fleets[0] || !state.fleets[1]) return state.seats.filter((who, n) => who && !state.fleets[n]);
+      return [state.seats[state.turn] ?? ""].filter(Boolean);
     default:
       return [];
   }
@@ -548,6 +810,15 @@ export function gameLine(state: GameState, name: (id: string) => string): string
       const top = Object.entries(state.score).filter(([, p]) => p === best && best > 0).map(([who]) => name(who));
       return top.length ? `${top.join(" and ")} won, ${best} right` : "Nobody scored";
     }
+    case "draw":
+      if (state.end) return state.end.by ? `${name(state.end.by)} got it` : "Nobody got it";
+      return state.strokes ? "Guess the drawing" : name(state.drawer) === "You" ? "Your turn to draw" : `${name(state.drawer)} is drawing`;
+    case "ships": {
+      if (state.end) return `${name(state.seats[state.end.seat] ?? "")} won`;
+      if (!state.fleets[0] || !state.fleets[1]) return "Placing ships";
+      const who = state.seats[state.turn];
+      return name(who) === "You" ? "Your shot" : `${name(who)}'s shot`;
+    }
   }
 }
 
@@ -560,6 +831,8 @@ const GAME_NAMES: Record<GameKind, string> = {
   wyrroad: "would you rather",
   wyr: "would you rather",
   roadtrivia: "road trip trivia",
+  draw: "draw it",
+  ships: "battleship",
 };
 
 /**
@@ -635,6 +908,36 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
       } else if (!after.end && b.end) everyone(`${moverName} started another round of road trip trivia.`, `again:${after.round}`);
       else if (Object.keys(b.picks).length === 0 && Object.keys(after.picks).length === 1 && after.n === b.n) {
         others.filter((o) => !(o in after.picks)).forEach((o) => tell(o, `${moverName} answered trivia question ${after.n + 1}. Your turn!`, `q:${after.round}:${after.n}`));
+      }
+      break;
+    }
+    case "draw": {
+      const b = before as DrawGame;
+      const r = after.round;
+      if (after.strokes && !b.strokes) everyone(`${moverName} drew something. You've got ${DRAW_SECONDS} seconds to guess!`, `drew:${r}`);
+      else if (after.end && !b.end) {
+        if (after.end.by) {
+          tell(after.drawer, `${moverName} guessed your drawing: ${after.word}.`, `end:${r}`);
+          others.filter((o) => o !== after.drawer).forEach((o) => tell(o, `${moverName} guessed it: ${after.word}.`, `end:${r}`));
+        } else everyone(`Time's up! The drawing was ${after.word}.`, `end:${r}`);
+      } else if (!after.end && b.end) tell(after.drawer, `Your turn to draw.`, `turn:${r}`);
+      break;
+    }
+    case "ships": {
+      const b = before as ShipsGame;
+      const placed = after.fleets.filter(Boolean).length;
+      const round = Object.values(after.wins).reduce((n, w) => n + w, 0);
+      if (placed > b.fleets.filter(Boolean).length) {
+        if (placed === 2 && after.seats[after.turn] === mover) everyone(`${moverName}'s ships are out too. They fire first.`, `ready:${round}`);
+        else if (placed === 2) tell(after.seats[after.turn], `Both fleets are out. Your shot!`, `ready:${round}`);
+        else everyone(`${moverName} placed their ships in battleship. Place yours!`, `placed:${round}`);
+      } else if (after.end && !b.end) everyone(`${moverName} sank all your ships.`, `end:${round}`);
+      else if (!after.end && b.end) everyone(`${moverName} wants another round of battleship.`, `again:${round}`);
+      else {
+        const seat = after.seats.indexOf(mover);
+        const shot = after.shots[seat]?.at(-1);
+        const n = after.shots.reduce((t, l) => t + l.length, 0);
+        if (shot) tell(after.seats[after.turn], shot.sunk ? `${moverName} sank one of your ships. Your shot!` : shot.hit ? `${moverName} hit a ship. Your shot!` : `${moverName} missed. Your shot!`, `shot:${round}:${n}`);
       }
       break;
     }
