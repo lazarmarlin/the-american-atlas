@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useKeyboardArea } from "@/lib/keyboard-area";
 import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
@@ -2856,6 +2857,7 @@ export function MessageBoard({
   bump?: React.ReactNode;
 }) {
   const [rows, setRows] = useState<BoardItem[] | null>(null);
+  const keys = useKeyboardArea();
   const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState<BoardItem | null>(null);
   // Back to Chats soon after leaving a chat (another tab, the map): straight back into that chat.
@@ -2979,8 +2981,14 @@ export function MessageBoard({
     );
   }
   return createPortal(
-    <div role="dialog" aria-label="Messages" className={(tabbed ? "tab-screen " : "") + "screen-top fixed inset-0 z-40 flex flex-col bg-bg"}>
-      {tabbed ? bump : null}
+    <div
+      role="dialog"
+      aria-label="Messages"
+      className={(tabbed && !keys.up ? "tab-screen " : "") + "screen-top fixed inset-0 z-40 flex flex-col bg-bg"}
+      // The keyboard's up: just the space above it, over the tab bar.
+      style={keys.up ? { top: keys.top, height: keys.height, bottom: "auto" } : undefined}
+    >
+      {tabbed && !keys.up ? bump : null}
       <ScreenHeader title="Messages" onBack={onClose} />
       <form
         className="px-3 pt-3"

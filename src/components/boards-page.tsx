@@ -8,6 +8,7 @@
  * Changes are merged on the server (src/lib/boards.ts mergeDoc), so two
  * people can work on one board without undoing each other.
  */
+import { useKeyboardArea } from "@/lib/keyboard-area";
 import { DateField } from "@/components/date-field";
 import { GAME_KINDS, isGameKind } from "@/lib/game-rules";
 import { GameBoard } from "@/components/chat-games";
@@ -92,6 +93,7 @@ export function BoardsPage({
   onSent?: () => void;
 }) {
   const [rows, setRows] = useState<BoardInfo[] | null>(null);
+  const keys = useKeyboardArea();
   const [open, setOpen] = useState<BoardOpen | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,8 +160,14 @@ export function BoardsPage({
   const shared = (rows ?? []).filter((row) => row.role !== "owner");
 
   return createPortal(
-    <div role="dialog" aria-label="Boards" className={(tabbed ? "tab-screen " : "") + "screen-top fixed inset-0 z-50 flex flex-col bg-bg"}>
-      {tabbed ? bump : null}
+    <div
+      role="dialog"
+      aria-label="Boards"
+      className={(tabbed && !keys.up ? "tab-screen " : "") + "screen-top fixed inset-0 z-50 flex flex-col bg-bg"}
+      // The keyboard's up: just the space above it, over the tab bar.
+      style={keys.up ? { top: keys.top, height: keys.height, bottom: "auto" } : undefined}
+    >
+      {tabbed && !keys.up ? bump : null}
       <ScreenHeader
         title="Boards"
         onBack={back}

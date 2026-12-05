@@ -41,6 +41,7 @@ const CORE = [
   "show-in-chat-test",
   "photo-viewer-test",
   "draw-ships-test",
+  "keyboard-tabs-test",
   "link-preview-test",
 ];
 const args = process.argv.slice(2);
