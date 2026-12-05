@@ -13,7 +13,7 @@ start meteo-mock
 start xai-mock
 start r2-mock-run
 XAI_API_KEY=test-xai XAI_URL=http://127.0.0.1:8095/v1 \
-ADMIN_EMAILS=econ-boss@test.dev \
+ADMIN_EMAILS=econ-boss@test.dev LINK_PREVIEW_LOCAL=1 \
 ANTHROPIC_API_KEY=test-key ANTHROPIC_URL=http://127.0.0.1:8096/v1/messages \
 OPEN_METEO_URL=http://127.0.0.1:8097/ OVERPASS_URL=http://127.0.0.1:8099/ \
 R2_ENDPOINT=http://127.0.0.1:8098 R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s R2_BUCKET=atlas \

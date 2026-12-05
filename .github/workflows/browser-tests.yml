@@ -43,6 +43,8 @@ jobs:
         run: npx --yes tsx --tsconfig tsconfig.json tests/game-rules-test.mts
       - name: Seasonal hunt events (no browser)
         run: npx --yes tsx --tsconfig tsconfig.json tests/hunt-events-test.mts
+      - name: Link preview rules
+        run: npx --yes tsx --tsconfig tsconfig.json tests/link-preview-test.mts
       - name: Start the stand-ins and the dev server
         run: bash tests/browser/start.sh
       - name: Run the tests

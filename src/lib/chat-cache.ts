@@ -40,6 +40,11 @@ export function cachePhoto(me: string, id: string, image: string) {
   return write(`${me}:photo:${id}`, image);
 }
 
+/** A kept copy that won't draw (half-saved, or a kind of picture this phone can't show): fetch it again next time. */
+export function forgetPhoto(me: string, id: string) {
+  return store.drop([`${me}:photo:${id}`]);
+}
+
 /** Messages waiting to go out (see chat-outbox.ts). */
 export function cachedOutbox<T>(me: string) {
   return read<T[]>(`${me}:outbox`);
