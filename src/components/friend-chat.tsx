@@ -1453,6 +1453,20 @@ export function ChatThread({
           </span>
         </button>
       ) : null}
+      {turn && !turnInView ? (
+        // A game waiting on you, out of sight: at the top of the chat, where the game went.
+        <div className="relative z-10 h-0">
+          <button
+            type="button"
+            onClick={() => goTo(turn.rowId)}
+            aria-label={`${turn.label} in ${turn.game}`}
+            className="chat-turn-chip absolute top-2 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-3.5 text-sm font-medium whitespace-nowrap text-accent-ink shadow-lg"
+          >
+            <Gamepad2 className="size-4" />
+            {turn.label} · {turn.game}
+          </button>
+        </div>
+      ) : null}
       <div
         ref={scroller}
         onScroll={(event) => {
@@ -1831,19 +1845,6 @@ export function ChatThread({
             className="absolute -top-12 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-ink px-3.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg"
           >
             Back to the newest <ArrowDown className="size-4" />
-          </button>
-        </div>
-      ) : null}
-      {turn && !turnInView ? (
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => goTo(turn.rowId)}
-            aria-label={`${turn.label} in ${turn.game}`}
-            className={"chat-turn-chip absolute left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-accent px-3.5 text-sm font-medium whitespace-nowrap text-accent-ink shadow-lg " + ((unseen && !history) || history ? "-top-[5.5rem]" : "-top-12")}
-          >
-            <Gamepad2 className="size-4" />
-            {turn.label} · {turn.game}
           </button>
         </div>
       ) : null}
