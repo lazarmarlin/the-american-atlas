@@ -41,10 +41,12 @@ import { TWENTY } from "@/lib/game-decks";
 import { paintYouMarker } from "@/lib/you-marker";
 import { BoardKindIcon } from "@/components/board-ui";
 import { KIND_LOOK } from "@/lib/board-look";
+import { MadLibs } from "@/components/madlibs-game";
 
 /** The two sides' colours: the first seat and the second. */
 const SIDE = ["#e8705f", "#3d8fd4"] as const;
 
+export type GameCtx = Ctx;
 type Ctx = {
   play: GamePlay;
   me: string;
@@ -188,6 +190,8 @@ function Game({ ctx }: { ctx: Ctx }) {
       return <DrawIt ctx={ctx} game={s} />;
     case "ships":
       return <Ships ctx={ctx} game={s} />;
+    case "madlibs":
+      return <MadLibs ctx={ctx} game={s} />;
   }
 }
 
