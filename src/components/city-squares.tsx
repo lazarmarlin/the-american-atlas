@@ -41,7 +41,7 @@ import { Label } from "@/components/board-ui";
 import { KIND_LOOK } from "@/lib/board-look";
 import { SquareCardArt } from "@/components/square-card-art";
 import { CardGallery } from "@/components/card-gallery";
-import { cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
+import { CARD_REACH_FEET, cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
 import { lastSquaresFix } from "@/lib/squares-tracker";
 import { Card, Pill, type BoardApi } from "@/components/board-kinds";
 
@@ -1174,7 +1174,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
     return null;
   })();
 
-  /** "I'm here": a location read right now, and the card's nearest place has to be within 100 feet. */
+  /** "I'm here": a location read right now, and the card's nearest place has to be within CARD_REACH_FEET. */
   async function imHere() {
     if (!card || !targets.length || checking) return;
     setChecking(true);
@@ -1186,8 +1186,8 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
       const feetTo = (t: [string, string, number, number]) => Math.hypot((t[2] - fix.lat) * 69, (t[3] - fix.lon) * 69 * Math.cos((fix.lat * Math.PI) / 180)) * 5280;
       const nearest = [...targets].sort((a, b) => feetTo(a) - feetTo(b))[0];
       const feet = feetTo(nearest);
-      if (feet > 100) {
-        setMsg(`Not quite: ${nearest[1]} is ${feet < 1000 ? `${Math.round(feet)} ft` : `${(feet / 5280).toFixed(1)} mi`} away. Get within 100 ft.${fix.feet > 100 ? " (Your phone's location is fuzzy right now; try again in a moment.)" : ""}`);
+      if (feet > CARD_REACH_FEET) {
+        setMsg(`Not quite: ${nearest[1]} is ${feet < 1000 ? `${Math.round(feet)} ft` : `${(feet / 5280).toFixed(1)} mi`} away. Get within ${CARD_REACH_FEET} ft.${fix.feet > CARD_REACH_FEET ? " (Your phone's location is fuzzy right now; try again in a moment.)" : ""}`);
         return;
       }
       const res = await playCard({ data: { id: board, place: nearest[0], lat: fix.lat, lon: fix.lon } });
@@ -1236,7 +1236,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
             <p className="mt-2 text-xs text-faint">
               {left != null ? `${left} min to go. ` : ""}No squares count for you until it's done
               {targets.length
-                ? ". Stop at one of these, then tap the card: you need to be within 100 ft (somewhere you've been before counts)."
+                ? `. Stop at one of these, then tap the card: you need to be within ${CARD_REACH_FEET} ft (somewhere you've been before counts).`
                 : gridCard
                   ? ". The app checks as you go: get there with tracking on."
                   : "; it checks itself off."}

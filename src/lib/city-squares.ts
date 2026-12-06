@@ -19,7 +19,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARD_SURE_AFTER, cardEvery, CARD_REACH_MILES, CARD_SWAPS, DECK_MAX, SQUARE_CARDS, cardById, drawCard, type DealContext, type Deck, type GridRule, type SquareCard } from "@/lib/square-cards";
+import { CARD_SURE_AFTER, cardEvery, CARD_REACH_FEET, CARD_REACH_MILES, CARD_SWAPS, DECK_MAX, SQUARE_CARDS, cardById, drawCard, type DealContext, type Deck, type GridRule, type SquareCard } from "@/lib/square-cards";
 import {
   MAX_SQUARES,
   SQUARE_SIZES,
@@ -1091,7 +1091,7 @@ export const swapCard = createServerFn({ method: "POST" })
 
 /**
  * "I'm here": you've stopped at one of the card's places and tapped the card.
- * Your location (fresh from the phone) has to be within 100 feet of the
+ * Your location (fresh from the phone) has to be within 300 feet of the
  * place; the place has to be one of the card's (inside the game's area) and
  * not one that's already done a card for you in this game.
  */
@@ -1179,7 +1179,7 @@ export const playCard = createServerFn({ method: "POST" })
     const place = targets.find(([id]) => id === data.place);
     if (!place) return { done: false, why: "That place doesn't do this card (or it already did one)." };
     const feet = Math.hypot((place[2] - data.lat) * 69, (place[3] - data.lon) * 69 * Math.cos((data.lat * Math.PI) / 180)) * 5280;
-    if (feet > CARD_REACH_MILES * 5280) return { done: false, why: `You're ${Math.round(feet).toLocaleString()} ft from ${place[1]}. Get within 100 ft.` };
+    if (feet > CARD_REACH_MILES * 5280) return { done: false, why: `You're ${Math.round(feet).toLocaleString()} ft from ${place[1]}. Get within ${CARD_REACH_FEET} ft.` };
     await sql`update square_cards set done_at = now(), place = ${data.place} where board_id = ${data.id} and user_id = ${context.userId} and done_at is null`;
     await sql`update boards set updated_at = now() where id = ${data.id}`;
     return { done: true, card: held.card, place: place[1], at: Date.now() };

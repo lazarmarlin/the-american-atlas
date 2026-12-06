@@ -16,8 +16,8 @@ function groups(): Group[] {
   const grid = SQUARE_CARDS.filter((c) => c.grid);
   const other = SQUARE_CARDS.filter((c) => !c.cats && !c.osm && !c.grid);
   return [
-    { title: "Go somewhere", line: "A place from the atlas inside the game's area. Get within 100 feet and tap the card: I'm here.", cards: placeCards },
-    { title: "Everyday places", line: "Places from OpenStreetMap inside the area. Get within 100 feet and tap the card.", cards: everyday },
+    { title: "Go somewhere", line: "A place from the atlas inside the game's area. Get within 300 feet and tap the card: I'm here.", cards: placeCards },
+    { title: "Everyday places", line: "Places from OpenStreetMap inside the area. Get within 300 feet and tap the card.", cards: everyday },
     { title: "The grid", line: "Something about the squares themselves. The phone spots it as you go (you have to be standing in the square).", cards: grid },
     { title: "Breaks and wild cards", line: "A photo, a wait, or nothing at all.", cards: other },
   ];

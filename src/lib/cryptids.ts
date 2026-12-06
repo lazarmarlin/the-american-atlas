@@ -95,7 +95,7 @@ export const windowOf = (ms: number) => Math.floor(ms / WINDOW_MS);
 /** Legendaries turn up for hunters from this level; creatures passing through or straying over from this one. */
 export const LEGEND_LEVEL = 5;
 export const PASSING_LEVEL = 3;
-/** How close a sighting has to be: the same 100 feet as "I'm here". */
+/** How close a sighting has to be (the hunt's own; City squares' "I'm here" is CARD_REACH_FEET). */
 export const SIGHT_FEET = 100;
 /**
  * With binoculars, from this far (feet): for a spot you can't walk to (the end of a fenced-off dock,
