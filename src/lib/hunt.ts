@@ -564,6 +564,26 @@ export const huntBag = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<HuntBag> => bagFor(await openSql(), context.userId));
 
+/**
+ * A trail camera from your bag (bought, or picked up at an outdoor store), unpacked to put out as a
+ * trail cam: one comes out of the bag. The phone then adds it to its trail cams (trail-cams.ts) and places it.
+ */
+export const unpackTrailCam = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<HuntBag> => {
+    const sql = await openSql();
+    const kind: GearKind = "trail-cam";
+    // Which one goes (a brand's label with it), the same way a catch picks.
+    const { gearToUse } = await import("@/lib/brands");
+    const labels = await sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${context.userId} and item like ${`brand:${kind}:%`} and n > 0`;
+    const have = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = ${gearItem(kind)} and n > 0`;
+    const took = await sql<{ n: number }>`update cryptid_bag set n = n - 1 where user_id = ${context.userId} and item = ${gearItem(kind)} and n > 0 returning n`;
+    if (!took.length) throw new Error("There's no trail camera in your bag.");
+    const best = gearToUse(Number(have[0]?.n ?? 0), labels.map((l) => ({ brand: l.item.split(":")[2] as BrandId, n: Number(l.n) })));
+    if (best) await (await import("@/lib/bounty")).dropLabel(sql, context.userId, kind, best.id);
+    return bagFor(sql, context.userId);
+  });
+
 type Where = { tile: string; lat: number; lon: number; accuracy: number | null; mocked: boolean; /** How fast the phone says you were going. */ mph?: number | null };
 function readWhere(row: Record<string, unknown>): Where {
   const tile = String(row.tile ?? "");

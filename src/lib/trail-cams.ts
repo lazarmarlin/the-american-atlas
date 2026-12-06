@@ -336,6 +336,13 @@ export async function drawSighting(cam: TrailCam, s: Sighting): Promise<string> 
   return out.toDataURL("image/jpeg", 0.8);
 }
 
+/** Why another trail cam can't go out right now (too many out already), or null if it can. */
+export async function camRoomLeft(): Promise<string | null> {
+  const state = await loadCams();
+  const most = maxCamsOut(savedLevel());
+  return state.cams.filter((c) => camLive(c)).length >= most ? `You already have ${most} trail cams out (more as you level up).` : null;
+}
+
 /** Take a ready trail cam rig (built, not out) to sell it; false if there's none. */
 export async function takeReadyCam(): Promise<boolean> {
   const state = await loadCams();

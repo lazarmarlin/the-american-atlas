@@ -148,6 +148,14 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
     const timer = window.setInterval(() => tick((n) => n + 1), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+  // Trail cameras in the bag (bought, or picked up at outdoor stores) go out the same way.
+  const [inBag, setInBag] = useState(0);
+  useEffect(() => {
+    void import("@/lib/hunt")
+      .then(({ huntBag }) => huntBag())
+      .then((bag) => setInBag(bag.gear["trail-cam"] ?? 0))
+      .catch(() => undefined);
+  }, []);
   const now = Date.now();
   const cam = state?.cams.find((c) => c.id === open) ?? null;
   const live = state?.cams.filter((c) => camLive(c, now)).length ?? 0;
@@ -155,8 +163,8 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
     <Screen title="Trail cams" onClose={onClose}>
       <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
         <div className="rounded-xl border border-line p-3">
-          <p className="text-2xl font-semibold">{state?.ready ?? 0}</p>
-          <p className="text-muted">ready to place</p>
+          <p className="text-2xl font-semibold">{(state?.ready ?? 0) + inBag}</p>
+          <p className="text-muted">ready to place{inBag ? ` (${inBag} in your bag)` : ""}</p>
         </div>
         <div className="rounded-xl border border-line p-3">
           <p className="text-2xl font-semibold">
@@ -179,7 +187,7 @@ export function TrailCamsScreen({ openCam, onClose }: { openCam?: string | null;
           })}
         </ul>
       ) : null}
-      <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (about an hour, quicker as you level up). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
+      <p className="mt-3 text-xs text-muted">Build trail cams at hardware stores (about an hour, quicker as you level up), or use a trail camera from your bag (bought, or picked up at an outdoor store). Place one from the hunt card: it'll ask for a photo of the spot, then let you know when something walks past. Batteries last 3 days.</p>
       <h3 className="mt-6 text-xs font-semibold tracking-wide text-muted uppercase">Your trail cams</h3>
       {state && openCam && open === openCam && !cam ? (
         <p role="status" className="mt-2 rounded-xl border border-line p-3 text-sm text-muted">
