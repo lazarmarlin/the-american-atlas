@@ -29,7 +29,7 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -50,7 +50,7 @@ import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
 import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
-import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Streak } from "@/lib/chat-pulse";
+import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
 import { History, Sticker } from "lucide-react";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { nativeApp } from "@/lib/native";
@@ -2806,7 +2806,10 @@ export function ChatScreen({
   const [wallpaper, setWallpaper] = useState<string | null>(null);
   const [look, setLook] = useState<ChatLook>(LOOK_DEFAULT);
   const [streakOpen, setStreakOpen] = useState(false);
-  const streak = usePulseFor(chat.thread)?.streak ?? null;
+  const pulseHere = usePulseFor(chat.thread);
+  const streak = pulseHere?.streak ?? null;
+  // What they're listening to, if they share it (Settings › Share what I'm listening to).
+  const listening = pulseHere?.listening ?? null;
   // Encrypted chats (between two people only).
   const sealed = useChatSeal(chat.meId, chat.thread);
   // Encryption on (and this phone holds the key): what was said before it gets encrypted too, once.
@@ -2883,10 +2886,11 @@ export function ChatScreen({
       <ScreenHeader
         className="screen-top"
         title={
-          streak && streak.days >= STREAK_SHOWS ? (
+          (streak && streak.days >= STREAK_SHOWS) || listening ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate">{nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)}</span>
-              <StreakChip streak={streak} onClick={() => setStreakOpen(true)} />
+              <span className={"min-w-0 truncate" + (listening ? " max-w-[55%] shrink-0" : "")}>{nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)}</span>
+              {streak && streak.days >= STREAK_SHOWS ? <StreakChip streak={streak} onClick={() => setStreakOpen(true)} /> : null}
+              {listening ? <NowPlayingLine listening={listening} /> : null}
             </span>
           ) : (
             nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)
@@ -3461,6 +3465,53 @@ const MemoRow = memo(
     a.group === b.group &&
     (a.album === b.album || (!!a.album && !!b.album && a.album.length === b.album.length && a.album.every((r, i) => r === b.album![i]))),
 );
+
+/**
+ * "Listening to Shake It Off by Taylor Swift on Spotify", small, beside a friend's name. Too long
+ * to fit: it slides sideways to the end and back instead of being cut off.
+ */
+function NowPlayingLine({ listening }: { listening: Listening }) {
+  const text = `Listening to ${listening.title}${listening.artist ? ` by ${listening.artist}` : ""}${listening.app ? ` on ${listening.app}` : ""}`;
+  return (
+    <span className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted" aria-label={text}>
+      <Music className="size-3 shrink-0" aria-hidden />
+      <Slide text={text} />
+    </span>
+  );
+}
+
+/** One line of text that slides to show the rest when it's wider than its room. */
+function Slide({ text }: { text: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [over, setOver] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const b = box.current;
+      const i = inner.current;
+      if (!b || !i) return;
+      const d = i.scrollWidth - b.clientWidth;
+      setOver(d > 2 ? d : 0);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined" || !box.current) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [text]);
+  return (
+    <span ref={box} className="block min-w-0 flex-1 overflow-hidden whitespace-nowrap" aria-hidden>
+      <span
+        ref={inner}
+        className={"inline-block" + (over ? " slide-text" : "")}
+        // About 30 px a second, with a pause at each end.
+        style={over ? ({ ["--slide" as string]: `-${over}px`, animationDuration: `${Math.max(5, over / 30 + 3)}s` } as CSSProperties) : undefined}
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
 
 /** Scrolled up less than this (a few texts' worth, in px): a new text brings you back down. Further: a "New message" button. */
 const NEAR_BOTTOM = 420;

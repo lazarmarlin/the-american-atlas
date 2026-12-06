@@ -220,6 +220,7 @@ export function SettingsPage({
 
       {page === "chats" ? (
         <>
+          {nativeApp ? <ListeningSetting /> : null}
           <ReactionRow />
           <ChatLooks meId={meId} />
           <ChatBackups meId={meId} meName={profile.name} />
@@ -1107,6 +1108,62 @@ function ChatLooks({ meId }: { meId: string }) {
       </ul>
       {ready && !friends?.length && !groups?.length ? <p className="mt-4 text-sm text-muted">Add a friend first, from the Friends tab.</p> : null}
     </div>
+  );
+}
+
+/**
+ * Settings › Chats › Share what I'm listening to: friends see the song you're playing by your name
+ * in your chat. Turning it on asks for Android's notification access the first time (the only way
+ * an app can see what's playing), and says so.
+ */
+function ListeningSetting() {
+  const [status, setStatus] = useState<import("@/lib/now-playing").NowPlayingStatus | null>(null);
+  const load = () =>
+    void import("@/lib/now-playing")
+      .then(({ nowPlayingStatus }) => nowPlayingStatus())
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  useEffect(() => {
+    load();
+    // Back from Android's settings (access just granted): look again.
+    const back = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
+  if (!status) return null;
+  const toggle = async () => {
+    const np = await import("@/lib/now-playing");
+    const on = !status.on;
+    await np.setSharingListening(on);
+    setStatus({ ...status, on });
+    if (on && !status.access) await np.openListeningAccess();
+  };
+  const playing = status.playing;
+  return (
+    <section className="mt-8">
+      <h2 className="font-serif text-2xl">Listening</h2>
+      <SwitchRow
+        label="Share what I'm listening to"
+        hint="Friends see the song by your name in your chat while it plays (Spotify, YouTube Music and the rest)."
+        on={status.on}
+        onToggle={() => void toggle()}
+      />
+      {status.on && !status.access ? (
+        <button
+          type="button"
+          onClick={() => void import("@/lib/now-playing").then(({ openListeningAccess }) => openListeningAccess())}
+          className="mt-2 w-full rounded-lg border border-accent/40 bg-accent/10 px-3 py-2.5 text-left text-sm"
+        >
+          <span className="block font-medium">Allow it in Android's settings</span>
+          <span className="block text-xs text-muted">
+            Android only lets an app see what's playing with notification access. Find The American Atlas and switch it on. The app reads no notifications, just the song.
+          </span>
+        </button>
+      ) : null}
+      {status.on && status.access ? (
+        <p className="mt-2 text-xs text-muted">{playing ? `Sharing: ${playing.title}${playing.artist ? ` by ${playing.artist}` : ""}${playing.app ? ` on ${playing.app}` : ""}` : "Nothing playing right now."}</p>
+      ) : null}
+    </section>
   );
 }
 

@@ -115,6 +115,18 @@ final class MessageWatch {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** An address on the app's server next to the message check's ("/api/now-playing"), or "" before sign-in. */
+    static String apiUrl(Context ctx, String path) {
+        String url = prefs(ctx.getApplicationContext()).getString("url", "");
+        int at = url.indexOf("/api/");
+        return at < 0 ? "" : url.substring(0, at) + path;
+    }
+
+    /** This device's token for the server (as the message check uses), or "". */
+    static String token(Context ctx) {
+        return prefs(ctx.getApplicationContext()).getString("token", "");
+    }
+
     static boolean configured(Context ctx) {
         SharedPreferences p = prefs(ctx);
         return !p.getString("url", "").isEmpty() && !p.getString("token", "").isEmpty();

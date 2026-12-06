@@ -45,6 +45,7 @@ const CORE = [
   "hunt-desktop-test",
   "chat-near-bottom-test",
   "turn-chip-test",
+  "now-playing-test",
   "link-preview-test",
 ];
 const args = process.argv.slice(2);

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiNotifyRouteImport } from './routes/api/notify'
+import { Route as ApiNowPlayingRouteImport } from './routes/api/now-playing'
 import { Route as ApiPushStatusRouteImport } from './routes/api/push-status'
 import { Route as ApiSquatchWeeklyRouteImport } from './routes/api/squatch-weekly'
 import { Route as ApiTrackRouteImport } from './routes/api/track'
@@ -32,6 +33,11 @@ const LoginRoute = LoginRouteImport.update({
 const ApiNotifyRoute = ApiNotifyRouteImport.update({
   id: '/api/notify',
   path: '/api/notify',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNowPlayingRoute = ApiNowPlayingRouteImport.update({
+  id: '/api/now-playing',
+  path: '/api/now-playing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPushStatusRoute = ApiPushStatusRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
+  '/api/now-playing': typeof ApiNowPlayingRoute
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
+  '/api/now-playing': typeof ApiNowPlayingRoute
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
+  '/api/now-playing': typeof ApiNowPlayingRoute
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/api/notify'
+    | '/api/now-playing'
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/api/notify'
+    | '/api/now-playing'
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/api/notify'
+    | '/api/now-playing'
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
   ApiNotifyRoute: typeof ApiNotifyRoute
+  ApiNowPlayingRoute: typeof ApiNowPlayingRoute
   ApiPushStatusRoute: typeof ApiPushStatusRoute
   ApiSquatchWeeklyRoute: typeof ApiSquatchWeeklyRoute
   ApiTrackRoute: typeof ApiTrackRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/api/notify'
       fullPath: '/api/notify'
       preLoaderRoute: typeof ApiNotifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/now-playing': {
+      id: '/api/now-playing'
+      path: '/api/now-playing'
+      fullPath: '/api/now-playing'
+      preLoaderRoute: typeof ApiNowPlayingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/push-status': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
   ApiNotifyRoute: ApiNotifyRoute,
+  ApiNowPlayingRoute: ApiNowPlayingRoute,
   ApiPushStatusRoute: ApiPushStatusRoute,
   ApiSquatchWeeklyRoute: ApiSquatchWeeklyRoute,
   ApiTrackRoute: ApiTrackRoute,

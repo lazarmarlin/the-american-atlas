@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FolderPlugin.class);
         registerPlugin(ShareInPlugin.class);
         registerPlugin(HapticPlugin.class);
+        registerPlugin(NowPlayingPlugin.class);
         super.onCreate(savedInstanceState);
         // The web view asks again for the microphone even after this app was
         // allowed to use it, and that second ask always fails. If the app
