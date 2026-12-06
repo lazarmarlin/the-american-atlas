@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+// First: the phone app goes quiet in the background (repeating timers pause).
+import { quietNow } from "@/lib/background-quiet";
 import { sendSealed } from "@/lib/chat-outbox";
 import { useTheme } from "@/lib/theme";
 import { DateField, todayIso } from "@/components/date-field";
@@ -1973,6 +1975,14 @@ function AtlasShell() {
             }
             if (!location) return;
             const t = Number(location.time) || Date.now();
+            // A while in the background with nothing to say out loud: the location service has
+            // already posted this fix (live sharing) and logged it, and the app catches up on the
+            // towns, counties, miles and stops from that log when it's opened. Only the cryptid
+            // radar (if it's on) still hears it now.
+            if (quietNow() && useDrive.getState().voice === "off") {
+              radar({ lat: location.latitude, lon: location.longitude, t, speed: location.speed });
+              return;
+            }
             if (!catchingUp) noteHandledFix(t);
             const fix: Fix = { lat: location.latitude, lon: location.longitude, t };
             serviceFixes.add(fix);

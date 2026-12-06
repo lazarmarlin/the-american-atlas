@@ -1,5 +1,5 @@
 diff --git a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
-index ca20b4d..24e2506 100644
+index ca20b4d..0f04381 100644
 --- a/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
 +++ b/node_modules/@capgo/background-geolocation/android/src/main/java/com/capgo/capacitor_background_geolocation/BackgroundGeolocationService.java
 @@ -2,17 +2,26 @@ package com.capgo.capacitor_background_geolocation;
@@ -40,7 +40,7 @@ index ca20b4d..24e2506 100644
  import androidx.core.location.LocationCompat;
  import androidx.core.location.LocationListenerCompat;
  import com.getcapacitor.Logger;
-@@ -63,6 +74,67 @@ public class BackgroundGeolocationService extends Service {
+@@ -63,6 +74,68 @@ public class BackgroundGeolocationService extends Service {
      private int locationLogMaxEntries;
      private PowerManager.WakeLock wakeLock;
  
@@ -74,7 +74,8 @@ index ca20b4d..24e2506 100644
 +    private TriggerEventListener motionTrigger;
 +
 +    // --- Charging, pace and the notification (American Atlas patch) ---
-+    // Plugged in: a fix forwarded every 25 m (at most one per 2 s), never parked,
++    // Plugged in: a fix forwarded every 25 m (at most one per 2 s), parked like on battery
++    // when still (GPS off: a phone left on a charger all night needn't run it),
 +    // and low power's once-a-minute limit is lifted, all without restarting the
 +    // service. On battery, GPS is asked for fixes less often at walking pace
 +    // (still several per distance-filter step), so the CPU can sleep in between.
@@ -108,7 +109,7 @@ index ca20b4d..24e2506 100644
      // How long a GPS fix is considered "fresh" before we allow a NETWORK_PROVIDER fix through.
      private static final long NETWORK_FALLBACK_GRACE_MS = 20000L;
  
-@@ -84,6 +156,59 @@ public class BackgroundGeolocationService extends Service {
+@@ -84,6 +157,57 @@ public class BackgroundGeolocationService extends Service {
      private String nativePostUrl;
      private ExecutorService postExecutor;
  
@@ -152,10 +153,8 @@ index ca20b4d..24e2506 100644
 +        if (client == null || locationCallback == null) {
 +            return;
 +        }
++        // Parked and plugged in (a charger by the bed): stays parked; moving wakes it as usual.
 +        if (parked) {
-+            if (now) {
-+                unpark("plugged in");
-+            }
 +            return;
 +        }
 +        if (requestedIntervalMs != locationIntervalMs()) {
@@ -168,7 +167,7 @@ index ca20b4d..24e2506 100644
      @Override
      public IBinder onBind(Intent intent) {
          return binder;
-@@ -106,6 +231,7 @@ public class BackgroundGeolocationService extends Service {
+@@ -106,6 +230,7 @@ public class BackgroundGeolocationService extends Service {
              client.removeUpdates(locationCallback);
          }
          releaseMediaPlayer();
@@ -176,7 +175,7 @@ index ca20b4d..24e2506 100644
          releaseWakeLock();
          stopWatchdog();
          stopSelf();
-@@ -129,6 +255,10 @@ public class BackgroundGeolocationService extends Service {
+@@ -129,6 +254,10 @@ public class BackgroundGeolocationService extends Service {
      @Override
      public int onStartCommand(Intent intent, int flags, int startId) {
          Context context = getApplicationContext();
@@ -187,7 +186,7 @@ index ca20b4d..24e2506 100644
          if (!LocationStore.isEnabled(context)) {
              // The plugin starts this service with startForegroundService(), and Android
              // kills the app unless startForeground() follows within a few seconds. Promote
-@@ -163,8 +293,21 @@ public class BackgroundGeolocationService extends Service {
+@@ -163,8 +292,21 @@ public class BackgroundGeolocationService extends Service {
          if (client != null && locationCallback != null) {
              client.removeUpdates(locationCallback);
          }
@@ -209,7 +208,7 @@ index ca20b4d..24e2506 100644
          releaseWakeLock();
          stopWatchdog();
          if (postExecutor != null) {
-@@ -188,18 +331,28 @@ public class BackgroundGeolocationService extends Service {
+@@ -188,18 +330,28 @@ public class BackgroundGeolocationService extends Service {
          mediaPlayer = null;
      }
  
@@ -248,7 +247,7 @@ index ca20b4d..24e2506 100644
          } catch (Exception e) {
              Logger.error("Error acquiring wake lock", e);
          }
-@@ -244,7 +397,10 @@ public class BackgroundGeolocationService extends Service {
+@@ -244,7 +396,10 @@ public class BackgroundGeolocationService extends Service {
          if (watchdogRunnable == null) {
              watchdogRunnable = this::restartLocationUpdates;
          }
@@ -260,7 +259,7 @@ index ca20b4d..24e2506 100644
      }
  
      private void stopWatchdog() {
-@@ -269,6 +425,34 @@ public class BackgroundGeolocationService extends Service {
+@@ -269,6 +424,34 @@ public class BackgroundGeolocationService extends Service {
              }
          }
          startWatchdog();
@@ -295,7 +294,7 @@ index ca20b4d..24e2506 100644
          if (locationLogEnabled) {
              boolean locationLogSqlite = LocationStore.getLocationLogSqlite(getApplicationContext());
              if (!locationLogSqlite || nativePostUrl == null) {
-@@ -353,12 +537,213 @@ public class BackgroundGeolocationService extends Service {
+@@ -353,12 +536,212 @@ public class BackgroundGeolocationService extends Service {
      }
  
      private long locationIntervalMs() {
@@ -367,7 +366,6 @@ index ca20b4d..24e2506 100644
 +    private boolean shouldPark() {
 +        return (
 +            !parked &&
-+            !charging &&
 +            currentDistanceFilter > 0 &&
 +            anchor != null &&
 +            SystemClock.elapsedRealtime() - anchorAtMs >= PARK_AFTER_MS
@@ -511,7 +509,7 @@ index ca20b4d..24e2506 100644
          } catch (SecurityException ignore) {
              // According to Android Studio, this method can throw a Security Exception if
              // permissions are not yet granted. Rather than check the permissions, which is fiddly,
-@@ -377,7 +762,7 @@ public class BackgroundGeolocationService extends Service {
+@@ -377,7 +760,7 @@ public class BackgroundGeolocationService extends Service {
                  client.requestLocationUpdates(
                      LocationManager.NETWORK_PROVIDER,
                      locationIntervalMs(),
@@ -520,7 +518,7 @@ index ca20b4d..24e2506 100644
                      locationCallback
                  );
              }
-@@ -393,6 +778,8 @@ public class BackgroundGeolocationService extends Service {
+@@ -393,6 +776,8 @@ public class BackgroundGeolocationService extends Service {
      // it appears that 'startForeground' is idempotent, so we just call it repeatedly
      // each time a background watcher is added.
      private void promoteToForeground(String notificationTitle, String notificationMessage) {
@@ -529,7 +527,7 @@ index ca20b4d..24e2506 100644
          try {
              // This method has been known to fail due to weird
              // permission bugs, so we prevent any exceptions from
-@@ -406,6 +793,7 @@ public class BackgroundGeolocationService extends Service {
+@@ -406,6 +791,7 @@ public class BackgroundGeolocationService extends Service {
              } else {
                  startForeground(NOTIFICATION_ID, createBackgroundNotification(notificationTitle, notificationMessage));
              }
@@ -537,7 +535,7 @@ index ca20b4d..24e2506 100644
          } catch (Exception exception) {
              Logger.error("Failed to foreground service", exception);
          }
-@@ -468,6 +856,9 @@ public class BackgroundGeolocationService extends Service {
+@@ -468,6 +854,9 @@ public class BackgroundGeolocationService extends Service {
                  client.removeUpdates(locationCallback);
              }
              locationCallback = createLocationListener(BackgroundGeolocationService.this);
@@ -547,7 +545,7 @@ index ca20b4d..24e2506 100644
              requestLocationUpdates();
              // Arm the watchdog here so rejected network fixes during the grace period cannot
              // leave tracking without a restart path if GPS_PROVIDER goes silent.
-@@ -479,6 +870,7 @@ public class BackgroundGeolocationService extends Service {
+@@ -479,6 +868,7 @@ public class BackgroundGeolocationService extends Service {
          }
  
          String stop() {
@@ -555,7 +553,7 @@ index ca20b4d..24e2506 100644
              LocationStore.clear(getApplicationContext());
              nativePostUrl = null;
              stopWatchdog();
-@@ -491,6 +883,7 @@ public class BackgroundGeolocationService extends Service {
+@@ -491,6 +881,7 @@ public class BackgroundGeolocationService extends Service {
              ServiceCompat.stopForeground(BackgroundGeolocationService.this, ServiceCompat.STOP_FOREGROUND_REMOVE);
              stopSelf();
              releaseMediaPlayer();
@@ -563,7 +561,7 @@ index ca20b4d..24e2506 100644
              releaseWakeLock();
              return callbackId;
          }
-@@ -529,12 +922,22 @@ public class BackgroundGeolocationService extends Service {
+@@ -529,12 +920,22 @@ public class BackgroundGeolocationService extends Service {
      }
  
      private Notification createBackgroundNotification(String backgroundTitle, String backgroundMessage) {
@@ -586,7 +584,7 @@ index ca20b4d..24e2506 100644
  
          try {
              String name = getAppString("capacitor_background_geolocation_notification_icon", "mipmap/ic_launcher", getApplicationContext());
-@@ -569,11 +972,110 @@ public class BackgroundGeolocationService extends Service {
+@@ -569,11 +970,110 @@ public class BackgroundGeolocationService extends Service {
                      PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE
                  )
              );
