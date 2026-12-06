@@ -32,7 +32,7 @@ import {
   unpackSquares,
   type Grid,
 } from "@/lib/city-grid";
-import { cancelCapture, finishCapture, loadSpots, pauseSquares, playCard, setupSquares, skipSquare, squaresState, startCapture, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
+import { cancelCapture, finishCapture, loadSpots, pauseSquares, playCard, setCardRate as setCardRateFn, setupSquares, skipSquare, squaresState, startCapture, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
 import { CAPTURE_MS, startSquares, type ChainLayout } from "@/lib/square-chain";
 import { headingTo, nearestGap } from "@/lib/square-legs";
 import { cardFinished, setSquaresOnMap, squaresChanged, useSquaresOnMap } from "@/lib/squares-map";
@@ -41,7 +41,7 @@ import { Label } from "@/components/board-ui";
 import { KIND_LOOK } from "@/lib/board-look";
 import { SquareCardArt } from "@/components/square-card-art";
 import { CardGallery } from "@/components/card-gallery";
-import { CARD_REACH_FEET, cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
+import { CARD_RATES, CARD_REACH_FEET, cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
 import { lastSquaresFix } from "@/lib/squares-tracker";
 import { Card, Pill, type BoardApi } from "@/components/board-kinds";
 
@@ -314,6 +314,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   const [layout, setLayout] = useState<ChainLayout>("far");
   const [travel, setTravel] = useState<TravelMode>("car");
   const [cards, setCards] = useState(true);
+  const [cardRate, setCardRate] = useState(1);
   const [hard, setHard] = useState(false);
   const [legs, setLegs] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -394,7 +395,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
     try {
       const g = chosen.grid;
       const d = cards ? (deck ?? (await buildDeck(town.st, g).catch(() => ({})))) : null;
-      await setupSquares({ data: { id: api.board.id, geoid: town.geoid, city: town.name, place: kind, travel, cards, hard, legs: legs && mode !== "chain", deck: d, state: town.st, zoom: g.zoom, mode, layout, x0: g.x0, y0: g.y0, w: g.w, h: g.h, mask: maskToText(g.mask) } });
+      await setupSquares({ data: { id: api.board.id, geoid: town.geoid, city: town.name, place: kind, travel, cards, cardRate, hard, legs: legs && mode !== "chain", deck: d, state: town.st, zoom: g.zoom, mode, layout, x0: g.x0, y0: g.y0, w: g.w, h: g.h, mask: maskToText(g.mask) } });
       // Look up the everyday places (libraries, water towers…) for the game map and the cards.
       void loadSpots({ data: { id: api.board.id } }).catch(() => undefined);
       onStarted();
@@ -512,6 +513,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                 <span className={"absolute top-1 size-5 rounded-full bg-bg transition-all " + (cards ? "left-6" : "left-1")} />
               </button>
             </div>
+            {cards ? <CardDensity rate={cardRate} zoom={chosen?.zoom} onChange={setCardRate} /> : null}
             {cards ? (
               deck ? (
                 <>
@@ -523,7 +525,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                   <button type="button" onClick={() => setGallery(true)} className="mt-2 h-8 rounded-full border border-line px-3 text-xs">
                     What each card does
                   </button>
-                  {gallery ? <CardGallery deck={deck} zoom={chosen?.zoom} onClose={() => setGallery(false)} /> : null}
+                  {gallery ? <CardGallery deck={deck} zoom={chosen?.zoom} rate={cardRate} onClose={() => setGallery(false)} /> : null}
                   <p className="mt-2 text-xs text-faint">
                     {dealable(deck).length} cards can come up here. "Go to" cards only if there's somewhere to go inside {town.name}
                     {SQUARE_CARDS.some((c) => c.cats && !deck[c.id]?.length) ? ` (no ${SQUARE_CARDS.filter((c) => c.cats && !deck[c.id]?.length).map((c) => c.name.toLowerCase()).slice(0, 3).join(", ")}…)` : ""}.
@@ -1137,6 +1139,39 @@ function CaptureBox({ board, state, view, nameOf, onChange }: { board: string; s
 }
 
 /** Your card (if you're holding one), friends' cards, and the ones you've played. */
+/** How often cards come up: a five-stop slider (rare … lots), with about how many new squares per card. */
+function CardDensity({ rate, zoom, onChange, note }: { rate: number; zoom?: number; onChange: (rate: number) => void; note?: string }) {
+  const at = Math.max(0, CARD_RATES.findIndex((s) => s.rate === rate));
+  const every = zoom ? Math.round(cardEvery(zoom, rate)) : null;
+  return (
+    <div className="mt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs text-muted">How many cards</span>
+        <span className="text-xs font-medium">
+          {CARD_RATES[at]!.name}
+          {every ? <span className="font-normal text-faint"> · about 1 in {every} new squares</span> : null}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={CARD_RATES.length - 1}
+        step={1}
+        value={at}
+        aria-label="How many cards"
+        aria-valuetext={CARD_RATES[at]!.name}
+        onChange={(event) => onChange(CARD_RATES[Number(event.target.value)]!.rate)}
+        className="mt-1 w-full accent-ink"
+      />
+      <div className="flex justify-between text-[10px] text-faint">
+        <span>Rare</span>
+        <span>Lots</span>
+      </div>
+      {note ? <p className="mt-1 text-[11px] text-faint">{note}</p> : null}
+    </div>
+  );
+}
+
 function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string; state: SquaresState; nameOf: (id: string) => string; onSwap: () => void; onDone: () => void }) {
   const mine = state.holding[state.me];
   const card = mine ? cardById(mine.card) : null;
@@ -1154,6 +1189,9 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
   const gridCard = mine?.grid ?? null;
   const view = useMemo(() => readSquares(state), [state]);
   const [gallery, setGallery] = useState(false);
+  // Card density: anyone can change it mid-game, for everyone (shown right away, saved in the background).
+  const [rate, setRate] = useState(state.game?.cardRate ?? 1);
+  useEffect(() => setRate(state.game?.cardRate ?? 1), [state.game?.cardRate]);
   /** Where a grid card points, in words. */
   const gridWhere = (() => {
     if (!gridCard || !view) return null;
@@ -1212,7 +1250,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
           All cards
         </button>
       </div>
-      {gallery ? <CardGallery zoom={view?.grid.zoom} onClose={() => setGallery(false)} /> : null}
+      {gallery ? <CardGallery zoom={view?.grid.zoom} rate={rate} onClose={() => setGallery(false)} /> : null}
       {card && mine ? (
         <div className="mt-3 flex gap-4">
           {targets.length ? (
@@ -1249,8 +1287,19 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
           </div>
         </div>
       ) : (
-        <p className="mt-1 text-sm text-muted">No card. About 1 in {cardEvery(view?.grid.zoom ?? 17)} new squares deals one, and a long stretch without one always ends with one.</p>
+        <p className="mt-1 text-sm text-muted">No card. About 1 in {Math.round(cardEvery(view?.grid.zoom ?? 17, rate))} new squares deals one, and a long stretch without one always ends with one.</p>
       )}
+      <CardDensity
+        rate={rate}
+        zoom={view?.grid.zoom}
+        onChange={(next) => {
+          setRate(next);
+          void setCardRateFn({ data: { id: board, rate: next } })
+            .then(() => onDone())
+            .catch((err: unknown) => setMsg(err instanceof Error ? err.message : "Couldn't change that."));
+        }}
+        note="Changes it for everyone in the game."
+      />
       {friends.length ? (
         <div className="mt-4">
           <p className="text-[11px] tracking-[0.14em] text-faint uppercase">Friends holding</p>

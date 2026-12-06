@@ -52,6 +52,7 @@ const CORE = [
   "backup-copies-test",
   "squares-chain-test",
   "squares-legs-test",
+  "card-density-test",
   "quick-round-test",
   "pin-touch-test",
   "critter-share-test",

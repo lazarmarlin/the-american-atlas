@@ -133,8 +133,23 @@ export const SQUARE_CARDS: SquareCard[] = [
  * cross, so they deal more often (about one card per mile or so of new ground, whatever the size).
  */
 const CARD_EVERY_BY_ZOOM: Record<number, number> = { 18: 8, 17: 5, 16: 3 };
-export function cardEvery(zoom: number) {
-  return CARD_EVERY_BY_ZOOM[zoom] ?? 5;
+/** rate: the game's card density (CARD_RATES): 2 deals twice as often, 0.5 half as often. */
+export function cardEvery(zoom: number, rate = 1) {
+  return Math.max(1, (CARD_EVERY_BY_ZOOM[zoom] ?? 5) / (rate > 0 ? rate : 1));
+}
+/** The card density slider's stops, rarest first. */
+export const CARD_RATES = [
+  { rate: 0.4, name: "Rare" },
+  { rate: 0.7, name: "Fewer" },
+  { rate: 1, name: "Normal" },
+  { rate: 1.5, name: "More" },
+  { rate: 2.5, name: "Lots" },
+] as const;
+/** The nearest stop to a stored rate (anything odd: Normal). */
+export function cardRateOf(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  return CARD_RATES.reduce((best, s) => (Math.abs(s.rate - n) < Math.abs(best - n) ? s.rate : best), 1 as number);
 }
 /** No card for this many times the usual number of new squares: the next new square deals one. */
 export const CARD_SURE_AFTER = 2.5;
