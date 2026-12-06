@@ -44,7 +44,7 @@ const out = await page.evaluate(async () => {
   res.card = held?.card; res.targets = held?.targets?.length ?? 0;
   res.allInside = (held?.targets ?? []).every(([, , lat, lon]) => g.squareAt(grid, lat, lon) >= 0);
   if (!held?.targets?.length) return res;
-  // The place with the most room around it (so 200 ft from it isn't near another of the card's places).
+  // The place with the most room around it (so 450 ft from it isn't near another of the card's places).
   const dist = (a, b) => Math.hypot((a[2] - b[2]) * 69, (a[3] - b[3]) * 69 * Math.cos((a[2] * Math.PI) / 180)) * 5280;
   const roomy = [...held.targets].sort((a, b) => Math.min(...held.targets.filter((x) => x !== b).map((x) => dist(b, x)), 1e9) - Math.min(...held.targets.filter((x) => x !== a).map((x) => dist(a, x)), 1e9))[0];
   const [pid, pname, plat, plon] = roomy;
@@ -59,7 +59,7 @@ const out = await page.evaluate(async () => {
   st = await S.squaresState({ data: { id: board.id } });
   res.afterDriveBy = st.holding[st.me]?.card ?? null;
   // The server checks the distance too.
-  res.farPlay = await S.playCard({ data: { id: board.id, place: pid, lat: plat + ft(300) / 69, lon: plon } });
+  res.farPlay = await S.playCard({ data: { id: board.id, place: pid, lat: plat + ft(450) / 69, lon: plon } });
   res.pid = pid; res.plat = plat; res.plon = plon; res.board = board.id;
   // ...but in a new game it's fine.
   const b2 = await Bk.createBoard({ data: { kind: "squares" } });
@@ -78,17 +78,17 @@ const out = await page.evaluate(async () => {
 console.log(JSON.stringify(out));
 check("a 'go to' card points to places inside Columbus", out.targets > 0 && out.allInside, out);
 check("driving right past it doesn't count any more", out.afterDriveBy === out.card, out);
-check("the server turns away an 'I'm here' from 300 ft", out.farPlay?.done === false && /300 ft/.test(out.farPlay.why ?? ""), out.farPlay);
+check("the server turns away an 'I'm here' from 450 ft (the reach is 300)", out.farPlay?.done === false && /4[0-9]{2} ft from .*within 300 ft/.test(out.farPlay.why ?? ""), out.farPlay);
 // At the place: open the card and tap I'm here.
 const ftd = (f) => f / 5280 / 69;
 await page.getByRole("button", { name: /Back/ }).first().click().catch(() => {}); await page.waitForTimeout(600);
 await dlg.getByRole("button", { name: /^Columbus squares/ }).first().click(); await page.waitForTimeout(2500);
 await page.screenshot({ path: "tests/browser/.run/games/sq-dbg.png" });
 console.log("  out:", JSON.stringify({ card: out.card, targets: out.targets, board: out.board }));
-await ctx.setGeolocation({ latitude: out.plat + ftd(200), longitude: out.plon });
+await ctx.setGeolocation({ latitude: out.plat + ftd(450), longitude: out.plon });
 await dlg.getByRole("button", { name: "I'm here", exact: true }).click(); await page.waitForTimeout(2000);
 const notQuite = await dlg.getByText(/Not quite: .* is \d+ ft away/).count();
-check("200 ft away: 'not quite', with how far", notQuite === 1);
+check("450 ft away: 'not quite', with how far", notQuite === 1);
 await dlg.getByText("Your card").scrollIntoViewIfNeeded();
 await page.screenshot({ path: "tests/browser/.run/games/sq-imhere.png" });
 await ctx.setGeolocation({ latitude: out.plat + ftd(30), longitude: out.plon });

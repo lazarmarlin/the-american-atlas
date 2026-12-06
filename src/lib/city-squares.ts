@@ -19,7 +19,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARD_SURE_AFTER, cardEvery, CARD_REACH_FEET, CARD_REACH_MILES, CARD_SWAPS, DECK_MAX, SQUARE_CARDS, cardById, drawCard, type DealContext, type Deck, type GridRule, type SquareCard } from "@/lib/square-cards";
+import { CARD_SURE_AFTER, cardEvery, cardRateOf, CARD_REACH_FEET, CARD_REACH_MILES, CARD_SWAPS, DECK_MAX, SQUARE_CARDS, cardById, drawCard, type DealContext, type Deck, type GridRule, type SquareCard } from "@/lib/square-cards";
 import {
   MAX_SQUARES,
   SQUARE_SIZES,
@@ -68,6 +68,8 @@ export type SquaresGame = {
   travel: TravelMode;
   /** Modifier cards on. */
   cards: boolean;
+  /** How often cards come up (CARD_RATES; 1 is the usual). */
+  cardRate: number;
   /** Hard mode: stay a moment in a square, new squares have to touch yours, small pockets, harder cards later on. */
   hard: boolean;
   /** Legs: always an X to head for (square-legs.ts). Not in a chain race. */
@@ -409,8 +411,8 @@ async function open(sql: Sql, me: string, id: string) {
 }
 
 async function gameOf(sql: Sql, id: string): Promise<SquaresGame | null> {
-  const rows = await sql<{ city: string; place_kind: string; travel: string; cards: boolean; hard: boolean; legs: boolean | null; state: string; geoid: string; zoom: number; mode: string; layout: string | null; start_side: string | null; winner: string | null; won: number | null; x0: number; y0: number; w: number; h: number; mask: string; total: number; started: number }>`
-    select city, place_kind, travel, cards, hard, legs, state, geoid, zoom, mode, layout, start_side, winner, (extract(epoch from won_at) * 1000)::float8 as won,
+  const rows = await sql<{ city: string; place_kind: string; travel: string; cards: boolean; card_rate: number | null; hard: boolean; legs: boolean | null; state: string; geoid: string; zoom: number; mode: string; layout: string | null; start_side: string | null; winner: string | null; won: number | null; x0: number; y0: number; w: number; h: number; mask: string; total: number; started: number }>`
+    select city, place_kind, travel, cards, card_rate, hard, legs, state, geoid, zoom, mode, layout, start_side, winner, (extract(epoch from won_at) * 1000)::float8 as won,
       x0, y0, w, h, mask, total, (extract(epoch from started_at) * 1000)::float8 as started
     from square_games where board_id = ${id}
   `;
@@ -421,6 +423,7 @@ async function gameOf(sql: Sql, id: string): Promise<SquaresGame | null> {
     place: row.place_kind === "state" || row.place_kind === "national" || row.place_kind === "county" ? row.place_kind : "city",
     travel: row.travel === "foot" || row.travel === "bike" ? row.travel : "car",
     cards: Boolean(row.cards),
+    cardRate: cardRateOf(row.card_rate),
     hard: Boolean(row.hard),
     legs: Boolean(row.legs) && modeOf(row.mode) !== "chain",
     state: row.state,
@@ -762,6 +765,7 @@ export const setupSquares = createServerFn({ method: "POST" })
       layout: row.layout === "middle" ? ("middle" as const) : ("far" as const),
       travel: row.travel === "foot" || row.travel === "bike" ? (row.travel as TravelMode) : ("car" as const),
       cards: row.cards === true,
+      cardRate: cardRateOf(row.cardRate),
       hard: row.hard === true,
       legs: row.legs === true && row.mode !== "chain",
       x0: int(row.x0),
@@ -785,8 +789,8 @@ export const setupSquares = createServerFn({ method: "POST" })
     if (total > MAX_SQUARES) throw new Error(`That's ${total.toLocaleString()} squares. Try a bigger size.`);
     if (data.mode === "chain" && (data.w < 4 || data.h < 3 || total < 12)) throw new Error("That's too small for a chain race. Try smaller squares.");
     const made = await sql<{ ok: boolean }>`
-      insert into square_games (board_id, geoid, city, place_kind, travel, cards, hard, legs, deck, state, zoom, mode, layout, x0, y0, w, h, mask, total)
-      values (${data.id}, ${data.geoid}, ${data.city}, ${data.place}, ${data.travel}, ${data.cards}, ${data.hard}, ${data.legs}, ${data.deck ? JSON.stringify(data.deck) : null}::jsonb, ${data.state}, ${data.zoom}, ${data.mode}, ${data.mode === "chain" ? data.layout : null}, ${data.x0}, ${data.y0}, ${data.w}, ${data.h}, ${data.mask}, ${total})
+      insert into square_games (board_id, geoid, city, place_kind, travel, cards, card_rate, hard, legs, deck, state, zoom, mode, layout, x0, y0, w, h, mask, total)
+      values (${data.id}, ${data.geoid}, ${data.city}, ${data.place}, ${data.travel}, ${data.cards}, ${data.cardRate}, ${data.hard}, ${data.legs}, ${data.deck ? JSON.stringify(data.deck) : null}::jsonb, ${data.state}, ${data.zoom}, ${data.mode}, ${data.mode === "chain" ? data.layout : null}, ${data.x0}, ${data.y0}, ${data.w}, ${data.h}, ${data.mask}, ${total})
       on conflict (board_id) do nothing
       returning true as ok
     `;
@@ -940,7 +944,7 @@ export const addSquares = createServerFn({ method: "POST" })
  * of new ground), and for sure once it's been a good while without one.
  */
 async function maybeDeal(sql: Sql, board: string, me: string, game: SquaresGame, added: number[]): Promise<Dealt | null> {
-  const every = cardEvery(game.zoom);
+  const every = cardEvery(game.zoom, game.cardRate);
   let due = added.some(() => Math.random() < 1 / every);
   if (!due) {
     const since = await sql<{ n: number }>`
@@ -954,6 +958,22 @@ async function maybeDeal(sql: Sql, board: string, me: string, game: SquaresGame,
   const last = (await cardsOf(sql, board, me)).at(-1)?.card ?? null;
   return deal(sql, board, me, last, false, added.at(-1) ?? null);
 }
+
+/** Card density, mid-game: anyone playing can turn it up or down, and it changes for everyone. */
+export const setCardRate = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ id: idOf(input), rate: cardRateOf((input as Record<string, unknown> | null)?.rate) }))
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await open(sql, context.userId, data.id);
+    const game = await gameOf(sql, data.id);
+    if (!game) throw new Error("Pick a city first.");
+    if (!game.cards) throw new Error("Cards are off in this game.");
+    await sql`update square_games set card_rate = ${data.rate} where board_id = ${data.id}`;
+    await sql`update boards set updated_at = now() where id = ${data.id}`;
+    return { rate: data.rate };
+  });
 
 /** Skip a square nobody can get into (Together only), or take the skip back. */
 export const skipSquare = createServerFn({ method: "POST" })
