@@ -68,6 +68,8 @@ export type SquaresGame = {
   cards: boolean;
   /** Hard mode: stay a moment in a square, new squares have to touch yours, small pockets, harder cards later on. */
   hard: boolean;
+  /** Legs: always an X to head for (square-legs.ts). Not in a chain race. */
+  legs?: boolean;
   state: string;
   geoid: string;
   zoom: number;
@@ -110,6 +112,10 @@ export type SquaresState = {
   bonus: Record<string, number>;
   /** Chain race only. */
   chain?: ChainView;
+  /** Legs on: your X (n: which leg), and how many legs each player's done. */
+  legs?: { mine: { n: number; target: number; since: number } | null; done: Record<string, number>; others: Record<string, number> };
+  /** When your last new square came in (the after-a-card hint goes once you're filling again). */
+  lastSquareAt?: number;
 };
 
 /** A Chain race as it stands (square-chain.ts); squares packed. */
@@ -399,8 +405,8 @@ async function open(sql: Sql, me: string, id: string) {
 }
 
 async function gameOf(sql: Sql, id: string): Promise<SquaresGame | null> {
-  const rows = await sql<{ city: string; place_kind: string; travel: string; cards: boolean; hard: boolean; state: string; geoid: string; zoom: number; mode: string; layout: string | null; winner: string | null; won: number | null; x0: number; y0: number; w: number; h: number; mask: string; total: number; started: number }>`
-    select city, place_kind, travel, cards, hard, state, geoid, zoom, mode, layout, winner, (extract(epoch from won_at) * 1000)::float8 as won,
+  const rows = await sql<{ city: string; place_kind: string; travel: string; cards: boolean; hard: boolean; legs: boolean | null; state: string; geoid: string; zoom: number; mode: string; layout: string | null; winner: string | null; won: number | null; x0: number; y0: number; w: number; h: number; mask: string; total: number; started: number }>`
+    select city, place_kind, travel, cards, hard, legs, state, geoid, zoom, mode, layout, winner, (extract(epoch from won_at) * 1000)::float8 as won,
       x0, y0, w, h, mask, total, (extract(epoch from started_at) * 1000)::float8 as started
     from square_games where board_id = ${id}
   `;
@@ -412,6 +418,7 @@ async function gameOf(sql: Sql, id: string): Promise<SquaresGame | null> {
     travel: row.travel === "foot" || row.travel === "bike" ? row.travel : "car",
     cards: Boolean(row.cards),
     hard: Boolean(row.hard),
+    legs: Boolean(row.legs) && modeOf(row.mode) !== "chain",
     state: row.state,
     geoid: row.geoid,
     zoom: Number(row.zoom),
@@ -501,6 +508,92 @@ function todayFor(board: string, game: SquaresGame, visits: { square: number; us
     if (first) bonus[first.user] = (bonus[first.user] ?? 0) + 1;
   }
   return { today, bonus };
+}
+
+/* ------------------------------------------------------------------ legs */
+
+type LegRow = { user: string; n: number; target: number; since: number; done: boolean; gone: boolean };
+
+async function legsOf(sql: Sql, board: string): Promise<LegRow[]> {
+  const rows = await sql<{ user_id: string; n: number; target: number; dealt: number; done: boolean; gone: boolean }>`
+    select user_id, n, target, (extract(epoch from dealt_at) * 1000)::float8 as dealt, done_at is not null as done, gone
+    from square_legs where board_id = ${board} order by n
+  `;
+  return rows.map((r) => ({ user: r.user_id, n: Number(r.n), target: Number(r.target), since: Math.round(Number(r.dealt)), done: Boolean(r.done), gone: Boolean(r.gone) }));
+}
+
+/** Every square anyone's been to or skipped (where a leg doesn't go). */
+async function filledOf(sql: Sql, board: string) {
+  const rows = await sql<{ square: number }>`select distinct square from square_visits where board_id = ${board}`;
+  return new Set(rows.map((r) => Number(r.square)));
+}
+
+/** Your next leg, from `from`: an X away from friends' open ones. Null when there's nowhere left. */
+async function dealLeg(sql: Sql, board: string, me: string, game: SquaresGame, from: number, filled: Set<number>, legs: LegRow[]) {
+  const { legTarget } = await import("@/lib/square-legs");
+  const grid = gridOf(game);
+  const avoid = legs.filter((l) => !l.done && l.user !== me).map((l) => l.target);
+  const target = legTarget(grid, inGrid(grid, from) ? from : middleSquare(grid), filled, avoid);
+  if (target == null) return null;
+  const n = Math.max(0, ...legs.filter((l) => l.user === me).map((l) => l.n)) + 1;
+  await sql`insert into square_legs (board_id, user_id, n, target) values (${board}, ${me}, ${n}, ${target}) on conflict do nothing`;
+  return { n, target, since: Date.now() };
+}
+
+/**
+ * Legs for squaresState: yours (dealt now if you haven't one, from where you are, or your latest
+ * square), and one a friend got to first is swapped for the next.
+ */
+async function legsView(sql: Sql, board: string, me: string, game: SquaresGame, players: string[], at: { lat: number; lon: number } | null): Promise<NonNullable<SquaresState["legs"]>> {
+  const grid = gridOf(game);
+  let legs = await legsOf(sql, board);
+  const filled = await filledOf(sql, board);
+  let mine = legs.find((l) => l.user === me && !l.done) ?? null;
+  if (mine && filled.has(mine.target)) {
+    const mineVisited = await sql<{ ok: boolean }>`select true as ok from square_visits where board_id = ${board} and user_id = ${me} and square = ${mine.target} and how = 'visit'`;
+    // Somebody else got there first: a new one (from where you are, below).
+    if (!mineVisited[0]?.ok) {
+      await sql`update square_legs set done_at = now(), gone = true where board_id = ${board} and user_id = ${me} and n = ${mine.n}`;
+      mine = null;
+    }
+  }
+  if (!mine) {
+    // Where you are (inside the area), else your latest square, else the middle.
+    const here = at ? squareAt(grid, at.lat, at.lon) : -1;
+    const last = (await sql<{ square: number }>`select square from square_visits where board_id = ${board} and user_id = ${me} and how = 'visit' order by at desc limit 1`)[0];
+    const from = here >= 0 ? here : last ? Number(last.square) : middleSquare(grid);
+    legs = await legsOf(sql, board);
+    mine = await dealLeg(sql, board, me, game, from, filled, legs).then((l) => (l ? { user: me, ...l, done: false, gone: false } : null));
+    legs = await legsOf(sql, board);
+  }
+  const done: Record<string, number> = {};
+  const others: Record<string, number> = {};
+  for (const l of legs) {
+    // Legs you got to (not ones a friend got to first).
+    if (l.done && !l.gone) done[l.user] = (done[l.user] ?? 0) + 1;
+    else if (l.user !== me && players.includes(l.user)) others[l.user] = l.target;
+  }
+  return { mine: mine ? { n: mine.n, target: mine.target, since: mine.since } : null, done, others };
+}
+
+/** Squares you just filled took you to your X: the squares around it are yours, and the next leg's from there. */
+async function legReached(sql: Sql, board: string, me: string, game: SquaresGame, fresh: number[], at: number) {
+  const open = (await legsOf(sql, board)).find((l) => l.user === me && !l.done);
+  if (!open || !fresh.includes(open.target)) return null;
+  const { legBonus } = await import("@/lib/square-legs");
+  const grid = gridOf(game);
+  const filled = await filledOf(sql, board);
+  const bonus = legBonus(grid, open.target, filled);
+  if (bonus.length)
+    await sql`
+      insert into square_visits (board_id, user_id, square, at, how)
+      select ${board}, ${me}, s, to_timestamp(${at / 1000}), 'visit' from unnest(${bonus}::int[]) as s
+      on conflict (board_id, user_id, square) do update set how = 'visit' where square_visits.how = 'skip'
+    `;
+  await sql`update square_legs set done_at = now() where board_id = ${board} and user_id = ${me} and n = ${open.n}`;
+  for (const n of bonus) filled.add(n);
+  const next = await dealLeg(sql, board, me, game, open.target, filled, await legsOf(sql, board));
+  return { done: open.n, bonus: packSquares(bonus), next };
 }
 
 /* ------------------------------------------------------------ chain race */
@@ -644,6 +737,7 @@ export const setupSquares = createServerFn({ method: "POST" })
       travel: row.travel === "foot" || row.travel === "bike" ? (row.travel as TravelMode) : ("car" as const),
       cards: row.cards === true,
       hard: row.hard === true,
+      legs: row.legs === true && row.mode !== "chain",
       x0: int(row.x0),
       y0: int(row.y0),
       w,
@@ -665,8 +759,8 @@ export const setupSquares = createServerFn({ method: "POST" })
     if (total > MAX_SQUARES) throw new Error(`That's ${total.toLocaleString()} squares. Try a bigger size.`);
     if (data.mode === "chain" && (data.w < 4 || data.h < 3 || total < 12)) throw new Error("That's too small for a chain race. Try smaller squares.");
     const made = await sql<{ ok: boolean }>`
-      insert into square_games (board_id, geoid, city, place_kind, travel, cards, hard, deck, state, zoom, mode, layout, x0, y0, w, h, mask, total)
-      values (${data.id}, ${data.geoid}, ${data.city}, ${data.place}, ${data.travel}, ${data.cards}, ${data.hard}, ${data.deck ? JSON.stringify(data.deck) : null}::jsonb, ${data.state}, ${data.zoom}, ${data.mode}, ${data.mode === "chain" ? data.layout : null}, ${data.x0}, ${data.y0}, ${data.w}, ${data.h}, ${data.mask}, ${total})
+      insert into square_games (board_id, geoid, city, place_kind, travel, cards, hard, legs, deck, state, zoom, mode, layout, x0, y0, w, h, mask, total)
+      values (${data.id}, ${data.geoid}, ${data.city}, ${data.place}, ${data.travel}, ${data.cards}, ${data.hard}, ${data.legs}, ${data.deck ? JSON.stringify(data.deck) : null}::jsonb, ${data.state}, ${data.zoom}, ${data.mode}, ${data.mode === "chain" ? data.layout : null}, ${data.x0}, ${data.y0}, ${data.w}, ${data.h}, ${data.mask}, ${total})
       on conflict (board_id) do nothing
       returning true as ok
     `;
@@ -678,7 +772,13 @@ export const setupSquares = createServerFn({ method: "POST" })
 /** The game as it stands: the grid, who's playing, and everyone's squares. */
 export const squaresState = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => ({ id: idOf(input) }))
+  .validator((input: unknown) => {
+    // Where you are (optional): your first leg starts there.
+    const row = (input ?? {}) as Record<string, unknown>;
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    return { id: idOf(input), at: Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null };
+  })
   .handler(async ({ context, data }): Promise<SquaresState> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
@@ -731,6 +831,10 @@ export const squaresState = createServerFn({ method: "POST" })
       today,
       bonus,
       ...(chain ? { chain } : {}),
+      ...(game?.legs ? { legs: await legsView(sql, data.id, context.userId, game, players.map((p) => p.id), data.at) } : {}),
+      lastSquareAt: game
+        ? Math.round(Number((await sql<{ t: number | null }>`select (extract(epoch from max(at)) * 1000)::float8 as t from square_visits where board_id = ${data.id} and user_id = ${context.userId} and how = 'visit'`)[0]?.t ?? 0))
+        : 0,
       ...(await cardState(sql, data.id, context.userId, game, players.map((p) => p.id))),
     };
   });
@@ -797,9 +901,11 @@ export const addSquares = createServerFn({ method: "POST" })
     // A visited square no longer needs anyone's skip.
     await sql`delete from square_visits where board_id = ${data.id} and how = 'skip' and square = any(${fresh}::int[])`;
     if (added.length) await sql`update boards set updated_at = now() where id = ${data.id}`;
+    // Legs: got to your X.
+    const leg = game.legs && added.length ? await legReached(sql, data.id, context.userId, game, added.map((r) => Number(r.square)), at) : null;
     const dealt = game.cards && added.length ? await maybeDeal(sql, data.id, context.userId, game, added.map((r) => Number(r.square))) : null;
     // kept: which of the squares sent counted (a Hard game turns away ones that don't touch yours).
-    return { added: added.length, dealt, kept: packSquares(fresh) };
+    return { added: added.length, dealt, kept: packSquares(fresh), ...(leg ? { leg } : {}) };
   });
 
 /**
