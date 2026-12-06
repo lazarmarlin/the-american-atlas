@@ -34,6 +34,7 @@ import {
 } from "@/lib/city-grid";
 import { cancelCapture, finishCapture, loadSpots, pauseSquares, playCard, setupSquares, skipSquare, squaresState, startCapture, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
 import { CAPTURE_MS, startSquares, type ChainLayout } from "@/lib/square-chain";
+import { headingTo, nearestGap } from "@/lib/square-legs";
 import { cardFinished, setSquaresOnMap, squaresChanged, useSquaresOnMap } from "@/lib/squares-map";
 import { refreshSquareGames } from "@/lib/squares-tracker";
 import { Label } from "@/components/board-ui";
@@ -150,6 +151,28 @@ export function readSquares(state: SquaresState) {
 }
 
 /**
+ * Where to head next: your leg's X (Legs on), or, after a card in a game without legs, the
+ * nearest patch of empty squares (until you're filling squares again, for up to an hour).
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function aimOf(state: SquaresState, view: NonNullable<ReturnType<typeof readSquares>>, fix: { lat: number; lon: number } | null) {
+  if (view.chain) return null;
+  if (state.legs) return state.legs.mine ? { kind: "leg" as const, square: state.legs.mine.target, n: state.legs.mine.n } : null;
+  const last = state.played?.[0];
+  if (!view.game.cards || state.holding[state.me] || !last || !fix || last.at <= (state.lastSquareAt ?? 0) || Date.now() - last.at > 3_600_000) return null;
+  const here = squareAt(view.grid, fix.lat, fix.lon);
+  if (here < 0) return null;
+  const gap = nearestGap(view.grid, here, new Set([...view.filled, ...view.skips]));
+  return gap == null ? null : { kind: "gap" as const, square: gap, n: 0 };
+}
+
+/** "1.4 mi northeast" to it, from the last location tracking had. */
+function aimText(view: NonNullable<ReturnType<typeof readSquares>>, square: number) {
+  const fix = lastSquaresFix();
+  return fix && Date.now() - fix.t < 10 * 60_000 ? headingTo(view.grid, fix, square).text : null;
+}
+
+/**
  * The game's squares for the main map: each a little square with how it's
  * doing (s: "filled" | "walled" | "skip" | "empty") and its color.
  */
@@ -170,6 +193,12 @@ export function squareFeatures(state: SquaresState): GeoJSON.Feature[] | null {
     const t = s === "empty" && view.today.includes(i) ? 1 : 0;
     const x = s === "empty" && view.next.has(i) ? 1 : 0;
     out.push({ type: "Feature", id: i, properties: { s, c, t, x, n: i }, geometry: { type: "Polygon", coordinates: [squareRing(grid, i)] } });
+  }
+  // Where to head next: your leg's X, or the nearest gap after a card.
+  const aim = aimOf(state, view, lastSquaresFix());
+  if (aim) {
+    const [lat, lon] = squareCenter(grid, aim.square);
+    out.push({ type: "Feature", properties: { s: "target", c: MINE, card: "", name: aim.kind === "leg" ? `Leg ${aim.n}` : "Nearest gap" }, geometry: { type: "Point", coordinates: [lon, lat] } });
   }
   // A chain race's goal.
   if (view.chain) {
@@ -226,6 +255,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   const [travel, setTravel] = useState<TravelMode>("car");
   const [cards, setCards] = useState(true);
   const [hard, setHard] = useState(false);
+  const [legs, setLegs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const owner = api.board.role === "owner";
@@ -304,7 +334,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
     try {
       const g = chosen.grid;
       const d = cards ? (deck ?? (await buildDeck(town.st, g).catch(() => ({})))) : null;
-      await setupSquares({ data: { id: api.board.id, geoid: town.geoid, city: town.name, place: kind, travel, cards, hard, deck: d, state: town.st, zoom: g.zoom, mode, layout, x0: g.x0, y0: g.y0, w: g.w, h: g.h, mask: maskToText(g.mask) } });
+      await setupSquares({ data: { id: api.board.id, geoid: town.geoid, city: town.name, place: kind, travel, cards, hard, legs: legs && mode !== "chain", deck: d, state: town.st, zoom: g.zoom, mode, layout, x0: g.x0, y0: g.y0, w: g.w, h: g.h, mask: maskToText(g.mask) } });
       // Look up the everyday places (libraries, water towers…) for the game map and the cards.
       void loadSpots({ data: { id: api.board.id } }).catch(() => undefined);
       onStarted();
@@ -444,6 +474,28 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
               )
             ) : null}
           </Card>
+          {mode !== "chain" ? (
+            <Card>
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <Label>Legs</Label>
+                  <p className="mt-1 text-xs text-faint">
+                    Always somewhere to head: an X a mile or two off, in the emptiest patch around. Get there and the squares around it are yours, then the next leg. Cards still turn up on the way. With friends, everyone gets their own legs.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={legs}
+                  aria-label="Legs"
+                  onClick={() => setLegs(!legs)}
+                  className={"relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors " + (legs ? "bg-ink" : "bg-line")}
+                >
+                  <span className={"absolute top-1 size-5 rounded-full bg-bg transition-all " + (legs ? "left-6" : "left-1")} />
+                </button>
+              </div>
+            </Card>
+          ) : null}
           <Card>
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
@@ -534,7 +586,7 @@ function colorFor(state: SquaresState, id: string) {
 }
 
 /** The city's squares, drawn small. Tap one for what's there. */
-function SquaresCanvas({ state, view, picked, onPick }: { state: SquaresState; view: NonNullable<ReturnType<typeof readSquares>>; picked: number | null; onPick: (square: number | null) => void }) {
+function SquaresCanvas({ state, view, picked, onPick, aim }: { state: SquaresState; view: NonNullable<ReturnType<typeof readSquares>>; picked: number | null; onPick: (square: number | null) => void; aim?: { kind: "leg" | "gap"; square: number } | null }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const wrap = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(320);
@@ -609,13 +661,43 @@ function SquaresCanvas({ state, view, picked, onPick }: { state: SquaresState; v
       g.arc(gx + cell / 2, gy + cell / 2, Math.max(2, r * 0.35), 0, Math.PI * 2);
       g.fill();
     }
+    // Where to head: an X for your leg (friends' faintly), a dashed ring for the nearest gap.
+    const drawX = (n: number, color: string, alpha: number) => {
+      const cx = (n % grid.w) * cell + cell / 2;
+      const cy = Math.floor(n / grid.w) * cell + cell / 2;
+      const r = Math.max(6, cell * 0.8);
+      g.globalAlpha = alpha;
+      g.strokeStyle = color;
+      g.lineWidth = 3;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(cx - r, cy - r);
+      g.lineTo(cx + r, cy + r);
+      g.moveTo(cx + r, cy - r);
+      g.lineTo(cx - r, cy + r);
+      g.stroke();
+    };
+    for (const [pid, n] of Object.entries(state.legs?.others ?? {})) drawX(n, colorFor(state, pid), 0.45);
+    if (aim?.kind === "leg") drawX(aim.square, MINE, 1);
+    if (aim?.kind === "gap") {
+      const cx = (aim.square % grid.w) * cell + cell / 2;
+      const cy = Math.floor(aim.square / grid.w) * cell + cell / 2;
+      g.globalAlpha = 1;
+      g.strokeStyle = MINE;
+      g.lineWidth = 2;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.arc(cx, cy, Math.max(7, cell * 1.2), 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+    }
     if (picked != null && inGrid(grid, picked)) {
       g.globalAlpha = 1;
       g.strokeStyle = styles.getPropertyValue("--color-ink").trim() || "#f3f0e6";
       g.lineWidth = 2;
       g.strokeRect((picked % grid.w) * cell - 1, Math.floor(picked / grid.w) * cell - 1, cell + 2, cell + 2);
     }
-  }, [state, view, grid, cell, cw, ch, picked]);
+  }, [state, view, grid, cell, cw, ch, picked, aim]);
 
   return (
     <div ref={wrap} className="mt-3 flex justify-center">
@@ -645,7 +727,10 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
   const load = useRef<() => Promise<void>>(async () => undefined);
   load.current = async () => {
     try {
-      setState(await squaresState({ data: { id } }));
+      // Where you are (if tracking's heard lately): a first leg starts from there.
+      const fix = lastSquaresFix();
+      const at = fix && Date.now() - fix.t < 10 * 60_000 ? { lat: fix.lat, lon: fix.lon } : {};
+      setState(await squaresState({ data: { id, ...at } }));
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't load the game.");
     }
@@ -675,6 +760,8 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
     );
 
   const { game } = view;
+  const aim = aimOf(state, view, lastSquaresFix());
+  const aimWay = aim ? aimText(view, aim.square) : null;
   const race = game.mode === "race";
   const chainRace = game.mode === "chain" ? state.chain : undefined;
   const skipsLeft = state.skipsAllowed - view.skips.size;
@@ -762,6 +849,7 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
           <span className="text-xs text-faint">
             {game.city}, {game.state} · {TRAVEL_MODES.find((t) => t.id === game.travel)?.name.toLowerCase()} · {chainRace ? (chainRace.layout === "middle" ? "chain race to the middle" : "chain race") : race ? "race" : "together"}
             {game.hard ? " · hard" : ""}
+            {game.legs ? " · legs" : ""}
           </span>
         </div>
         {chainRace ? (
@@ -784,7 +872,25 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
               : "You got all of today's squares."}
           </p>
         ) : null}
-        <SquaresCanvas state={state} view={view} picked={picked} onPick={setPicked} />
+        {aim && !complete ? (
+          <div className="mt-3 flex items-center gap-3 rounded-xl border border-line px-3 py-2">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full font-semibold text-bg" style={{ background: MINE }} aria-hidden>
+              {aim.kind === "leg" ? "✕" : "◌"}
+            </span>
+            <p className="min-w-0 flex-1 text-sm">
+              {aim.kind === "leg" ? (
+                <>
+                  <span className="font-medium">Leg {aim.n}:</span> head for the X{aimWay ? `, ${aimWay}` : " on the map"}. Get there and the squares around it are yours.
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">Where next?</span> The nearest gap is {aimWay ?? "ringed on the map"}.
+                </>
+              )}
+            </p>
+          </div>
+        ) : null}
+        <SquaresCanvas state={state} view={view} picked={picked} onPick={setPicked} aim={aim} />
         {chainRace && !chainRace.winner ? <CaptureBox board={id} state={state} view={view} nameOf={nameOf} onChange={() => void load.current().then(() => squaresChanged())} /> : null}
         {picked != null ? (
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-bg/60 px-3 py-2 text-sm">
@@ -853,6 +959,7 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
                 <span className="tabular-nums">
                   {p.score.toLocaleString()} <span className="text-xs text-faint">{byPatch ? "in the biggest patch" : "squares"}</span>
                   {state.bonus?.[p.id] ? <span className="ml-1 text-xs text-faint">(+{state.bonus[p.id]} today)</span> : null}
+                  {state.legs ? <span className="ml-1 text-xs text-faint">· {state.legs.done[p.id] ?? 0} legs</span> : null}
                 </span>
               )}
             </li>
@@ -1225,6 +1332,7 @@ export function GamePaused({ state, onCarryOn, onAtlas }: { state: SquaresState;
 export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: number; onOpen: () => void }) {
   const view = useMemo(() => readSquares(state), [state]);
   if (!view) return null;
+  const aim = aimOf(state, view, lastSquaresFix());
   const left = view.today.filter((n) => !view.filled.has(n)).length;
   const held = state.holding[state.me];
   const card = held ? cardById(held.card) : null;
@@ -1236,8 +1344,14 @@ export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: 
         </span>
         <span className="mt-0.5 block font-serif text-2xl leading-none tabular-nums">{view.percent < 10 && view.percent > 0 ? view.percent.toFixed(1) : Math.floor(view.percent)}%</span>
         <span className="mt-1 block truncate text-xs text-muted">
-          {left ? `✨ ${left} of today's left` : view.today.length ? "✨ Today's done" : `${view.done.toLocaleString()} of ${view.game.total.toLocaleString()}`}
-          {spots ? ` · ${spots} places` : ""}
+          {aim
+            ? `${aim.kind === "leg" ? `✕ Leg ${aim.n}` : "◌ Nearest gap"}${aimText(view, aim.square) ? `: ${aimText(view, aim.square)}` : ""}`
+            : left
+              ? `✨ ${left} of today's left`
+              : view.today.length
+                ? "✨ Today's done"
+                : `${view.done.toLocaleString()} of ${view.game.total.toLocaleString()}`}
+          {spots && !aim ? ` · ${spots} places` : ""}
         </span>
       </span>
       {card ? (

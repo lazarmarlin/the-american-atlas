@@ -296,6 +296,18 @@ export async function flushSquares() {
             game.pending.delete(n);
           }
           sent = true;
+          if ("leg" in res && res.leg) {
+            // Got to your X: the squares around it are yours, and here's the next one.
+            for (const n of unpackSquares(res.leg.bonus)) game.mine.add(n);
+            const next = res.leg.next;
+            const here = last;
+            void import("@/lib/square-legs")
+              .then(({ headingTo }) => {
+                const way = next && here ? ` Next leg: ${headingTo(game.grid, here, next.target).text.replace(/ mi /, " miles ").replace(/ ft /, " feet ")}.` : next ? " Next leg's on the map." : " That's the last one.";
+                return import("@/lib/voice").then((v) => v.announce(`Leg ${res.leg!.done} done.${way}`, "highlights", true));
+              })
+              .catch(() => undefined);
+          }
           if ("dealt" in res && res.dealt) {
             // A card: nothing more counts until it's done (wild ones are done already).
             game.blocks = [...game.blocks, [res.dealt.at, res.dealt.wild ? res.dealt.at : null]];
