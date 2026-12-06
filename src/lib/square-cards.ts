@@ -8,7 +8,7 @@
  *          a game starts, the places of each kind inside it are listed (the
  *          deck); only cards with somewhere to go are dealt, the card shows
  *          the nearest. It's done when you stop there, open the card and tap
- *          "I'm here": the phone checks you're within 100 feet of one (a place
+ *          "I'm here": the phone checks you're within 300 feet of one (a place
  *          you've been before counts; in one game each place does one card)
  *   photo: add a photo
  *   county: get a county (a new one)
@@ -145,8 +145,9 @@ export function cardById(id: string) {
   return SQUARE_CARDS.find((card) => card.id === id) ?? null;
 }
 
-/** How close you have to be to a card's place when you tap "I'm here": 100 feet, in miles. */
-export const CARD_REACH_MILES = 100 / 5280;
+/** How close you have to be to a card's place when you tap "I'm here" (a parking lot or a park's edge counts). */
+export const CARD_REACH_FEET = 300;
+export const CARD_REACH_MILES = CARD_REACH_FEET / 5280;
 /** Places listed per card in a game's deck (spread out if there are more). */
 export const DECK_MAX = 300;
 

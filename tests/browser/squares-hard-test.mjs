@@ -85,7 +85,9 @@ const cards = await page.evaluate(async ({ id, home, far }) => {
   const lib = await S.devDealCard({ data: { id, card: "library" } });
   out.libTargets = lib.dealt.targets;
   out.libFar = await S.playCard({ data: { id, place: lib.dealt.targets[0][0], lat: 39.965, lon: -82.99 } });
-  out.libHere = await S.playCard({ data: { id, place: lib.dealt.targets[0][0], lat: 39.96121, lon: -82.99881 } });
+  // About 200 ft north of the place (the reach is 300 ft: a parking lot counts).
+  const [, , tLat, tLon] = lib.dealt.targets[0];
+  out.libHere = await S.playCard({ data: { id, place: lib.dealt.targets[0][0], lat: tLat + 200 / 364000, lon: tLon } });
   const corner = await S.devDealCard({ data: { id, card: "corner" } });
   const cs = corner.dealt.grid.squares[0]; const [clat, clon] = g.squareCenter(grid, cs);
   out.cornerGrid = corner.dealt.grid;
@@ -109,7 +111,7 @@ const cards = await page.evaluate(async ({ id, home, far }) => {
 }, { id: game.id, home: game.home, far: game.far });
 check("everyday-place card: places from the lookup", cards.libTargets.length === 1 && cards.libTargets[0][1] === "Main Library", cards.libTargets);
 check("too far: says how far", cards.libFar.done === false && /ft from Main Library/.test(cards.libFar.why), cards.libFar);
-check("within 100 ft: done", cards.libHere.done === true, cards.libHere);
+check("about 200 ft away (within 300): done", cards.libHere.done === true, cards.libHere);
 check("corner card: one corner square", cards.cornerGrid.rule === "corner" && cards.cornerGrid.squares.length === 1, cards.cornerGrid);
 check("standing somewhere else doesn't do it", cards.cornerWrong.done === false, cards.cornerWrong);
 check("standing in the corner square does, and the square counts", cards.cornerRight.done === true && cards.cornerCounted, cards.cornerRight);
