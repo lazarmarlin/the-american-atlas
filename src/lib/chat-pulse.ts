@@ -23,7 +23,11 @@ export type Streak = {
   endsAt: number | null;
 };
 
-export type ChatPulse = { here: ChatPresent[]; streak: Streak | null };
+/** What a friend's listening to (if they share it): the song, who it's by, and the app. */
+export type Listening = { title: string; artist: string; app: string };
+export type ChatPulse = { here: ChatPresent[]; streak: Streak | null; listening?: Listening | null };
+/** A song shown this long after the phone last said it was playing (a song's a few minutes; this covers a long one). */
+const LISTENING_FRESH_MIN = 20;
 
 /** A streak shows from this many days. */
 export const STREAK_SHOWS = 2;
@@ -170,7 +174,15 @@ export const chatPulse = createServerFn({ method: "POST" })
       };
     });
     const streak = data.thread.kind === "friend" ? await streakBetween(sql, me, data.thread.id, data.zone) : null;
-    return { here, streak };
+    // What they're listening to, if they share it and it's fresh.
+    const playing =
+      data.thread.kind === "friend"
+        ? await sql<Listening>`
+            select title, artist, app from now_playing
+            where user_id = ${data.thread.id} and updated_at > now() - make_interval(mins => ${LISTENING_FRESH_MIN})
+          `.catch(() => [])
+        : [];
+    return { here, streak, listening: playing[0] ?? null };
   });
 
 /** Streaks with every friend, for the list of chats. Only the ones that show. */

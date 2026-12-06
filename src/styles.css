@@ -797,3 +797,11 @@ html.real-ar body > *:not(.real-ar-layer) {
   to { opacity: 1; translate: -50% 0; scale: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .chat-turn-chip { animation: none; } }
+
+/* A line too long for its room (what a friend's listening to): slides to its end and back, pausing at each. */
+.slide-text { animation: slide-text ease-in-out infinite alternate; }
+@keyframes slide-text {
+  0%, 18% { transform: translateX(0); }
+  82%, 100% { transform: translateX(var(--slide)); }
+}
+@media (prefers-reduced-motion: reduce) { .slide-text { animation: none; } }
