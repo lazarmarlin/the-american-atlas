@@ -992,6 +992,7 @@ function DrawPad({ ctx, onSend }: { ctx: Ctx; onSend: (strokes: DrawStroke[]) =>
       <canvas
         ref={canvas}
         aria-label="Drawing pad"
+        data-no-swipe=""
         className="mx-auto block aspect-square w-full max-w-[22rem] touch-none rounded-xl border border-line bg-[#fffdf7]"
         onPointerDown={(e) => {
           if (points > 3800) return;

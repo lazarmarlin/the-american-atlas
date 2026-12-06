@@ -1514,6 +1514,8 @@ export function ChatThread({
   function holdStart(message: ChatMessage, event: React.PointerEvent) {
     menuHeld.current = false;
     if (event.button !== 0) return;
+    // Inside a game (the drawing pad, a guess box…): no swipe to reply, no hold for the menu.
+    if (event.target instanceof Element && event.target.closest("[data-no-swipe], canvas, input, textarea, select, [role='slider']")) return;
     const timer = window.setTimeout(() => {
       press.current = null;
       menuHeld.current = true;
