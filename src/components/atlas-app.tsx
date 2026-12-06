@@ -36,7 +36,7 @@ import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, s
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
 import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracking";
 import { startChatChecks, useChat } from "@/lib/chat-store";
-import { onNotificationOpen } from "@/lib/message-watch";
+import { onMessagePush, onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
 import type { HuntMark } from "@/components/cryptid-hunt";
 const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
@@ -1277,6 +1277,11 @@ function AtlasShell() {
       setMailOpen(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+  // A message push with the app open: the unread counts (and any notification) right away.
+  useEffect(() => {
+    if (!user?.id) return;
+    return onMessagePush(() => void useChat.getState().refresh());
   }, [user?.id]);
   // The home-screen widget (Android): today's new places, this month's points, tracking.
   useEffect(() => {

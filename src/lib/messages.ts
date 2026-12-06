@@ -1125,7 +1125,8 @@ export const sendToThread = createServerFn({ method: "POST" })
         data.thread.kind === "group"
           ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((r) => r.user_id)
           : [data.thread.id];
-      await pokeUsers(to, "message");
+      // Which chat, as the people getting it see it: an open app pulls it straight away.
+      await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${context.userId}` });
     }
     return { id: data.id };
   });

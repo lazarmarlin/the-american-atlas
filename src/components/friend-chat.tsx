@@ -5,6 +5,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
+import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
 import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
@@ -679,19 +680,29 @@ export function ChatThread({
       if (document.visibilityState === "visible") pull();
     };
     // Every few seconds; quicker while someone else has the chat open (a reply's likely soon).
+    // Once pushes are reaching this phone they say the moment a message lands, so the checks
+    // only need to catch who's here and typing: a slower pace saves battery and data.
     let loopTimer = 0;
     const loop = () => {
       tick();
+      const pushed = pushWorking();
       // Their dots showing: it's coming any second, so look often until it does.
-      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? 1500 : 4000);
+      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? (pushed ? 3000 : 1500) : pushed ? 12000 : 4000);
     };
     loopTimer = window.setTimeout(loop, 4000);
+    // A push for this chat: pull it now.
+    const threadKey = `${thread.kind}:${thread.id}`;
+    const onPush = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === threadKey) pull();
+    };
+    window.addEventListener(PUSH_EVENT, onPush);
     // Back in the app (a notification tapped, the screen turned on): check right away.
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("focus", tick);
     return () => {
       dead = true;
       window.clearTimeout(loopTimer);
+      window.removeEventListener(PUSH_EVENT, onPush);
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("focus", tick);
       useChat.getState().setOpen(null);

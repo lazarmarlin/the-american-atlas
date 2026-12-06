@@ -13,6 +13,7 @@ import { apiOrigin, nativeApp } from "@/lib/native";
 type Item = { id: string; title: string; body: string; thread?: string };
 const Watch = registerPlugin<{
   addListener(event: "openThread", cb: (data: { thread: string }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(event: "poke", cb: (data: { what: string; thread: string }) => void): Promise<{ remove: () => Promise<void> }>;
   configure(options: { url: string; token: string; seen: string[]; quiet?: string[] }): Promise<void>;
   setQuiet(options: { quiet: string[] }): Promise<void>;
   show(options: { items: Item[]; seen: string[]; likes: number }): Promise<void>;
@@ -175,6 +176,43 @@ export function onNotificationOpen(onOpen: (thread: string) => void) {
   let handle: { remove: () => Promise<void> } | null = null;
   let dead = false;
   Watch.addListener("openThread", ({ thread }) => onOpen(thread))
+    .then((h) => {
+      if (dead) void h.remove();
+      else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    dead = true;
+    void handle?.remove();
+  };
+}
+
+/** The event an open chat listens for: a push said this chat ("friend:<id>", "group:<id>") has something new. */
+export const PUSH_EVENT = "atlas:push";
+let pushSeenAt = 0;
+
+/**
+ * Pushes are reaching this phone while the app is open (one came in the last half hour), so an
+ * open chat can check less often: the push tells it the moment something arrives.
+ */
+export function pushWorking() {
+  return pushSeenAt > 0 && Date.now() - pushSeenAt < 30 * 60_000;
+}
+
+/**
+ * Message pushes while the app is open (Android): `onPush` gets the chat it was for, and an
+ * open chat hears it through PUSH_EVENT. Returns a stop function. Older app builds never send it.
+ */
+export function onMessagePush(onPush: (thread: string) => void) {
+  if (!nativeApp) return () => {};
+  let handle: { remove: () => Promise<void> } | null = null;
+  let dead = false;
+  Watch.addListener("poke", ({ what, thread }) => {
+    if (what !== "message") return;
+    pushSeenAt = Date.now();
+    onPush(thread);
+    if (thread) window.dispatchEvent(new CustomEvent(PUSH_EVENT, { detail: thread }));
+  })
     .then((h) => {
       if (dead) void h.remove();
       else handle = h;

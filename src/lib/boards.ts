@@ -945,7 +945,7 @@ export const sendBoardTo = createServerFn({ method: "POST" })
         data.thread.kind === "group"
           ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((row) => row.user_id)
           : [data.thread.id];
-      await pokeUsers(to, "message");
+      await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${context.userId}` });
     }
     return { id: messageId, board: card };
   });
