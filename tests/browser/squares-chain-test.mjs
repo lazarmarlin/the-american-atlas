@@ -127,6 +127,23 @@ check("it's over: nothing more fills", r?.added === 0 && r.over === true, r);
 seen = await drawBoard(B, "check");
 check("Bea's board: ann wins", /ann wins/.test(seen), seen.slice(0, 300));
 await B.page.screenshot({ path: "tests/browser/.run/chain-won.png" });
+// The start edge goes to whoever opens it first, nearest them: a new race opened from the east side
+// (after it was first opened from nowhere) starts east, with the goal on the west edge.
+const board2 = (await A.call(BK, "createBoard", { kind: "squares" })).ok;
+await A.call(SQ, "setupSquares", { id: board2.id, city: "Columbus", state: "OH", zoom: 16, mode: "chain", layout: "far", travel: "car", cards: false, ...plan.game });
+const other = { west: "east", east: "west", north: "south", south: "north" }[plan.side];
+const east = await A.page.evaluate(async ([game, other]) => {
+  const g = await import("/src/lib/city-grid.ts"); const c = await import("/src/lib/square-chain.ts");
+  const grid = { ...game, zoom: 16, mask: g.maskFromText(game.mask), count: 0 };
+  const starts = [...c.startSquares(grid, other)];
+  return { at: g.squareCenter(grid, starts[0]), goal: c.goalSquare(grid, "far", other), usual: c.goalSquare(grid, "far") };
+}, [plan.game, other]);
+let s2 = (await A.call(SQ, "squaresState", { id: board2.id })).ok;
+check(`opened from nowhere: ${plan.side} for now`, s2.chain?.sides[s2.me] === plan.side, s2.chain?.sides);
+s2 = (await A.call(SQ, "squaresState", { id: board2.id, lat: east.at[0], lon: east.at[1] })).ok;
+check(`opened from the ${other} side: everyone starts ${other}, the goal's on the ${plan.side} edge`, s2.chain?.sides[s2.me] === other && s2.chain.goal === east.goal && east.goal !== east.usual, { sides: s2.chain?.sides, goal: s2.chain?.goal, want: east.goal });
+s2 = (await A.call(SQ, "squaresState", { id: board2.id, lat: plan.centers[plan.path[0]][0], lon: plan.centers[plan.path[0]][1] })).ok;
+check("…and it stays put once settled", s2.chain?.sides[s2.me] === other, s2.chain?.sides);
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 if (fails) process.exitCode = 1; else console.log("ALL PASS");

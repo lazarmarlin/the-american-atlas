@@ -90,7 +90,7 @@ import { Tour } from "@/components/tour";
 import { BadgeIcon } from "@/components/badge-icon";
 import { resetAccountChoices, setSettingsOwner, settingsOwner, useSettings } from "@/lib/atlas-settings";
 import { fitTrail, freshPoints, GHOST_KEEP_HOURS, loadGhost, mergeLiveCache, syncGhost, thinTrail, trailLines, useGhost, type GhostLines, type GhostPoint } from "@/lib/ghost-trail";
-import { feedSquares, flushSquares, localSquares, refreshSquareGames, withLocalSquares } from "@/lib/squares-tracker";
+import { feedSquares, flushSquares, localSquares, recentFix, refreshSquareGames, withLocalSquares } from "@/lib/squares-tracker";
 import { useSquaresOnMap } from "@/lib/squares-map";
 import { squaresState, type SquaresState } from "@/lib/city-squares";
 import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
@@ -399,7 +399,7 @@ function AtlasShell() {
     let live = true;
     const load = () =>
       document.visibilityState === "visible" &&
-      void squaresState({ data: { id: squaresOnMap } })
+      void squaresState({ data: { id: squaresOnMap, ...recentFix() } })
         .then((state) => live && setSquaresView(state))
         .catch((err: unknown) => {
           if (!live) return;

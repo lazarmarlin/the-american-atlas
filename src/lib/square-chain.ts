@@ -52,11 +52,26 @@ export function around(grid: Grid, i: number): number[] {
 /** The way across that's raced: the long one (west to east when it's wider than tall). */
 const across = (grid: Grid): [Side, Side] => (grid.w >= grid.h ? ["west", "east"] : ["north", "south"]);
 
-/** The side each player starts on, by their turn (0, 1, 2…). */
-export function sideFor(grid: Grid, layout: ChainLayout, turn: number): Side {
+const opposite: Record<Side, Side> = { west: "east", east: "west", north: "south", south: "north" };
+
+/** The start edge nearest a spot (grid coordinates, in squares): the nearer end of the way across. */
+export function nearestStart(grid: Grid, gx: number, gy: number): Side {
+  const [a] = across(grid);
+  return a === "west" ? (gx < grid.w / 2 ? "west" : "east") : gy < grid.h / 2 ? "north" : "south";
+}
+
+/** The game's first edge: the one it was given (nearest the first player), or west/north. */
+const firstSide = (grid: Grid, start?: Side | null): Side => {
   const [a, b] = across(grid);
-  if (layout === "far") return a;
-  const order: Side[] = a === "west" ? ["west", "east", "north", "south"] : ["north", "south", "west", "east"];
+  return start === a || start === b ? start : a;
+};
+
+/** The side each player starts on, by their turn (0, 1, 2…). start: the game's first edge. */
+export function sideFor(grid: Grid, layout: ChainLayout, turn: number, start?: Side | null): Side {
+  const first = firstSide(grid, start);
+  if (layout === "far") return first;
+  const [c, d]: Side[] = across(grid)[0] === "west" ? ["north", "south"] : ["west", "east"];
+  const order: Side[] = [first, opposite[first], c, d];
   return order[turn % 4]!;
 }
 
@@ -107,15 +122,15 @@ export function safeSquares(grid: Grid, side: Side): Set<number> {
 export const CHAIN_SKIPS = 5;
 
 /** The goal: the middle of the area, or (far) the far side's edge square nearest the middle line. */
-export function goalSquare(grid: Grid, layout: ChainLayout): number {
+export function goalSquare(grid: Grid, layout: ChainLayout, start?: Side | null): number {
   const squares = all(grid);
   const cx = squares.reduce((s, i) => s + xy(grid, i)[0], 0) / squares.length;
   const cy = squares.reduce((s, i) => s + xy(grid, i)[1], 0) / squares.length;
   const dist = (i: number) => Math.hypot(xy(grid, i)[0] - cx, xy(grid, i)[1] - cy);
   if (layout === "middle") return [...squares].sort((p, q) => dist(p) - dist(q))[0]!;
-  const [, far] = across(grid);
+  const far = opposite[firstSide(grid, start)];
   const edge = [...startSquares(grid, far)];
-  const off = (i: number) => (far === "east" ? Math.abs(xy(grid, i)[1] - cy) : Math.abs(xy(grid, i)[0] - cx));
+  const off = (i: number) => (far === "east" || far === "west" ? Math.abs(xy(grid, i)[1] - cy) : Math.abs(xy(grid, i)[0] - cx));
   return edge.sort((p, q) => off(p) - off(q))[0]!;
 }
 
