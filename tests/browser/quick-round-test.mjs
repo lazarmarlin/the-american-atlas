@@ -37,6 +37,8 @@ await p.screenshot({ path: "tests/browser/.run/sc/quick-tabs.png" });
 await p.locator('[data-tab="recap"]').click(); await p.waitForTimeout(700);
 const recapIn = await p.evaluate(() => { const b = document.querySelector('[data-tab="recap"]'); const row = b.parentElement; const r = b.getBoundingClientRect(), rr = row.getBoundingClientRect(); return r.left >= rr.left - 1 && r.right <= rr.right + 1; });
 check("tapping one at the end brings it into view", recapIn);
+const fades = await p.evaluate(() => getComputedStyle(document.querySelector('[data-tab="recap"]').parentElement).maskImage || getComputedStyle(document.querySelector('[data-tab="recap"]').parentElement).webkitMaskImage);
+check("at the far end the left edge fades (there's more back that way), not the right", /^linear-gradient\(to right, (rgba\(0, 0, 0, 0\)|transparent)/.test(fades) && !/(rgba\(0, 0, 0, 0\)|transparent)\)$/.test(fades), fades);
 
 // 1. Add people to a group chat.
 const g = (await A.call(G, "createGroup", { name: "Road trip", members: [bea.id] })).ok;

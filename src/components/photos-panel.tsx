@@ -7,7 +7,8 @@ import { matchPlace, readPhotoFile, tripFor, type RecordingTrip } from "@/lib/ph
 import { loadParkShapes, matchPark, choosePhotoPlace } from "@/lib/park-photo";
 import { deletePhoto, loadPhoto, savePhoto, setPhotoAudience, type PhotoAudience, type PhotoInfo } from "@/lib/photos";
 import { listFriends } from "@/lib/friends";
-import { canScanLibrary, forgetAdded, lastScanAt, loadLibraryPhoto, rememberAdded, scanAllowed, scanLibrary, skipSuggested } from "@/lib/photo-scan";
+import { canScanLibrary, forgetAdded, HOME_RADII, homeSkip, lastScanAt, loadLibraryPhoto, nearHome, rememberAdded, scanAllowed, scanLibrary, setHomeSkip, skipSuggested } from "@/lib/photo-scan";
+import { useHome } from "@/lib/home-store";
 import { nativeApp } from "@/lib/native";
 import { deleteLocalPhoto, listLocalPhotos, photoImage, markUploaded, saveLocalPhoto, setLocalShared, type LocalPhoto } from "@/lib/photo-local";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
@@ -566,6 +567,13 @@ export function PhotoFinder({
   addPlace?: (place: Place, takenAt: number | null) => Promise<void>;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  // Leaving out photos near home (a setting, kept on this phone).
+  const homeAt = useHome((st) => st.home?.at ?? null);
+  const [skipHome, setSkipHomeState] = useState(homeSkip);
+  const changeSkipHome = (next: { on: boolean; feet: number }) => {
+    setHomeSkip(next);
+    setSkipHomeState(next);
+  };
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [rows, setRows] = useState<Candidate[] | null>(null);
@@ -573,24 +581,47 @@ export function PhotoFinder({
   const [reviewing, setReviewing] = useState(false);
   const suggestCache = useRef(new Map<string, Promise<Place | null>>());
 
-  /** Phone only: read recent photos with their locations and offer the ones taken at places on the atlas. */
+  /** Phone only: read the camera roll's photos with their locations and offer the ones taken at places on the atlas. */
   async function scanPhone(quiet = false) {
     setBusy(true);
     if (!quiet) setNote(null);
     try {
-      const [found, shapes] = await Promise.all([scanLibrary(), loadParkShapes().catch(() => null)]);
+      const [found, shapes] = await Promise.all([
+        scanLibrary((p) => !quiet && setNote(`Looking through your photos… ${p.checked.toLocaleString()} so far.`)),
+        loadParkShapes().catch(() => null),
+      ]);
       const next: Candidate[] = [];
       let elsewhere = 0;
-      for (const photo of found.photos) {
-        const byPoint = matchPlace(photo.lat, photo.lon, marks);
-        const park = shapes ? matchPark(photo.lat, photo.lon, marks, shapes) : null;
-        let place = choosePhotoPlace(photo.lat, photo.lon, byPoint, park);
+      let byHome = 0;
+      let lookups = 0;
+      // Near home (a setting): left out.
+      const skipHome = homeSkip();
+      const home = skipHome.on ? homeAt : null;
+      // Photos taken in the same spot (about 10 m) are matched once.
+      const matched = new Map<string, Place | null>();
+      // Newest first, so the latest trips come first when there are lots.
+      const photos = [...found.photos].sort((a, b) => (b.takenAt || 0) - (a.takenAt || 0));
+      for (const photo of photos) {
+        if (home && nearHome(photo.lat, photo.lon, home, skipHome.feet)) {
+          byHome += 1;
+          continue;
+        }
+        const spot = `${photo.lat.toFixed(4)},${photo.lon.toFixed(4)}`;
+        let place = matched.get(spot);
+        if (place === undefined) {
+          const byPoint = matchPlace(photo.lat, photo.lon, marks);
+          const park = shapes ? matchPark(photo.lat, photo.lon, marks, shapes) : null;
+          place = choosePhotoPlace(photo.lat, photo.lon, byPoint, park);
+          matched.set(spot, place);
+        }
         let isNew = false;
-        if (!place && suggest) {
+        // Places not on your map yet: looked up (a lot of spots the first time: the rest next scan).
+        if (!place && suggest && (lookups < 300 || suggestCache.current.has(`${photo.lat.toFixed(2)},${photo.lon.toFixed(2)}`))) {
           // Photos taken together share a lookup (about half a mile apart).
           const cell = `${photo.lat.toFixed(2)},${photo.lon.toFixed(2)}`;
           let pending = suggestCache.current.get(cell);
           if (!pending) {
+            lookups += 1;
             pending = suggest(photo.lat, photo.lon).catch(() => null);
             suggestCache.current.set(cell, pending);
           }
@@ -601,7 +632,7 @@ export function PhotoFinder({
           elsewhere += 1;
           continue;
         }
-        if (next.length >= 500) continue;
+        if (next.length >= 1000) continue;
         next.push({
           key: photo.uri,
           uri: photo.uri,
@@ -626,9 +657,11 @@ export function PhotoFinder({
           ? `Found ${shown.length} ${shown.length === 1 ? "photo" : "photos"} taken at atlas places.${
               shown.some((row) => row.isNew) ? " Ones marked New add that place too." : ""
             }`
-          : "No new photos from the last 90 days were taken at atlas places.",
-        elsewhere ? `${elsewhere} ${elsewhere === 1 ? "was" : "were"} taken away from any atlas place.` : "",
-        found.noLocation ? `${found.noLocation} had no location saved.` : "",
+          : "No new photos were taken at atlas places.",
+        elsewhere ? `${elsewhere.toLocaleString()} ${elsewhere === 1 ? "was" : "were"} taken away from any atlas place.` : "",
+        byHome ? `${byHome.toLocaleString()} near home ${byHome === 1 ? "was" : "were"} left out.` : "",
+        found.noLocation ? `${found.noLocation.toLocaleString()} had no location saved.` : "",
+        found.complete ? "" : "That's as far back as it got this time: the next scan carries on further back.",
       ].filter(Boolean);
       setNote(`${parts.join(" ")}${shown.length ? " Nothing is saved until you add them." : ""}`);
     } catch (err) {
@@ -795,8 +828,43 @@ export function PhotoFinder({
             {busy ? "Looking through your photos…" : "Scan my camera roll"}
           </button>
           <p className="mt-2 text-xs text-muted">
-            Finds photos from the last 90 days taken at your places. Nothing uploads until you add it.
+            Goes through your whole camera roll, however far back, for photos taken at your places (and places you haven't added yet). The first time takes a while on a big roll; after that only new photos. Nothing uploads until you add it.
           </p>
+          <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 text-sm">
+                Leave out photos near home
+                {!homeAt ? <span className="block text-xs text-faint">Set your home first (Settings › Your home).</span> : null}
+              </p>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={skipHome.on}
+                aria-label="Leave out photos near home"
+                disabled={!homeAt}
+                onClick={() => changeSkipHome({ ...skipHome, on: !skipHome.on })}
+                className={"relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 " + (skipHome.on && homeAt ? "bg-ink" : "bg-line")}
+              >
+                <span className={"absolute top-1 size-5 rounded-full bg-bg transition-all " + (skipHome.on && homeAt ? "left-6" : "left-1")} />
+              </button>
+            </div>
+            {skipHome.on && homeAt ? (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="How far from home">
+                {HOME_RADII.map((r) => (
+                  <button
+                    key={r.feet}
+                    type="button"
+                    role="radio"
+                    aria-checked={skipHome.feet === r.feet}
+                    onClick={() => changeSkipHome({ ...skipHome, feet: r.feet })}
+                    className={"h-8 rounded-full border px-3 text-xs " + (skipHome.feet === r.feet ? "border-ink bg-elevated" : "border-line text-muted")}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             disabled={busy}

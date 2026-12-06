@@ -798,12 +798,15 @@ function AtlasShell() {
   // The tab row scrolls sideways: whether there's more to the right (its edge fades), and the picked tab kept in view.
   const tabRow = useRef<HTMLDivElement | null>(null);
   const [tabsMore, setTabsMore] = useState(true);
+  /** Scrolled along: the left edge fades too (there's more back that way). */
+  const [tabsBack, setTabsBack] = useState(false);
   useEffect(() => {
     const row = tabRow.current;
     if (!row) return;
     const on = row.querySelector<HTMLElement>(`[data-tab="${tab}"]`);
     if (on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = Math.max(0, on.offsetLeft - 8);
     setTabsMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
+    setTabsBack(row.scrollLeft > 4);
   }, [tab]);
   const toggleRoads = useAtlas((s) => s.toggleRoads);
   const toggleCounties = useAtlas((s) => s.toggleCounties);
@@ -4179,9 +4182,18 @@ function AtlasShell() {
           <div className={"grid grid-cols-[1fr_auto] items-center gap-1.5 " + (headerOpen ? "mt-4" : "")}>
             <div
               ref={tabRow}
-              onScroll={(event) => setTabsMore(event.currentTarget.scrollLeft + event.currentTarget.clientWidth < event.currentTarget.scrollWidth - 4)}
+              onScroll={(event) => {
+                const row = event.currentTarget;
+                setTabsMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
+                setTabsBack(row.scrollLeft > 4);
+              }}
               className="-mx-1 flex min-w-0 snap-x gap-0.5 overflow-x-auto rounded-xl bg-bg/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              style={tabsMore ? { maskImage: "linear-gradient(to right, #000 82%, transparent)", WebkitMaskImage: "linear-gradient(to right, #000 82%, transparent)" } : undefined}
+              style={(() => {
+                // Fade whichever edge has more past it.
+                if (!tabsMore && !tabsBack) return undefined;
+                const mask = `linear-gradient(to right, ${tabsBack ? "transparent, #000 18%" : "#000"}, ${tabsMore ? "#000 82%, transparent" : "#000"})`;
+                return { maskImage: mask, WebkitMaskImage: mask };
+              })()}
             >
               {TABS.map(([id, label]) => {
                 const Icon = TAB_ICONS[id];
