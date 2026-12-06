@@ -25,22 +25,27 @@ const EVERY_MS = 4000;
 /** Typing counts for this long after the last key. */
 const TYPING_MS = 5000;
 
-export function useChatPulse(thread: Thread, draft: string) {
+/**
+ * Keeps the open chat's pulse going. Returns what to call as the message box changes (the box
+ * keeps its own text, so typing doesn't redraw the chat).
+ */
+export function useChatPulse(thread: Thread): (draft: string) => void {
   const typedAt = useRef(0);
   const sentTyping = useRef(false);
   const kick = useRef<() => void>(() => undefined);
   const key = keyOf(thread);
 
-  useEffect(() => {
+  const noteDraft = useRef((draft: string) => {
     if (!draft.trim()) {
+      const was = typedAt.current;
       typedAt.current = 0;
-      if (sentTyping.current) kick.current();
+      if (was && sentTyping.current) kick.current();
       return;
     }
     typedAt.current = Date.now();
     // Started typing: say so now, not at the next check.
     if (!sentTyping.current) kick.current();
-  }, [draft]);
+  }).current;
 
   useEffect(() => {
     let dead = false;
@@ -64,7 +69,9 @@ export function useChatPulse(thread: Thread, draft: string) {
         .then((pulse) => {
           misses = 0;
           sentTyping.current = now;
-          if (!dead) usePulse.setState({ key, pulse });
+          // Unchanged (most beats): leave it, so nothing redraws.
+          const cur = usePulse.getState();
+          if (!dead && (cur.key !== key || JSON.stringify(cur.pulse) !== JSON.stringify(pulse))) usePulse.setState({ key, pulse });
         })
         .catch(() => {
           // A server from before this (or no signal): try less and less often.
@@ -72,7 +79,9 @@ export function useChatPulse(thread: Thread, draft: string) {
         })
         .finally(() => {
           inFlight = false;
-          if (!dead) timer = window.setTimeout(beat, misses ? Math.min(60000, EVERY_MS * 2 ** misses) : EVERY_MS);
+          // Someone else in the chat: their typing dots matter, so check twice as often.
+          const busyChat = (usePulse.getState().pulse?.here.length ?? 0) > 0;
+          if (!dead) timer = window.setTimeout(beat, misses ? Math.min(60000, EVERY_MS * 2 ** misses) : busyChat ? EVERY_MS / 2 : EVERY_MS);
         });
     };
     kick.current = beat;
@@ -95,4 +104,5 @@ export function useChatPulse(thread: Thread, draft: string) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  return noteDraft;
 }

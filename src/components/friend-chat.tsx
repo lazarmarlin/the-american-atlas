@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { haptic } from "@/lib/haptic";
 import { useKeyboardArea } from "@/lib/keyboard-area";
 import { ScreenHeader } from "@/components/screen-header";
@@ -202,6 +202,37 @@ function withPage(cur: ChatMessage[], page: ChatMessage[], upTo: ChatMessage | n
   return [...fresh, ...rest].sort((a, b) => (earlier(a, b) ? -1 : earlier(b, a) ? 1 : 0));
 }
 
+/** The same message as before (nothing about it changed)? Compared field by field. */
+function sameRow(a: ChatMessage, b: ChatMessage) {
+  if (a === b) return true;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof ChatMessage>;
+  for (const k of keys) {
+    const x = a[k];
+    const y = b[k];
+    if (x === y) continue;
+    if (x && y && typeof x === "object" && typeof y === "object" && JSON.stringify(x) === JSON.stringify(y)) continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The new list with every unchanged message kept as the very object already on screen (and the old
+ * list itself if nothing changed at all), so a check that found nothing new redraws nothing.
+ */
+function keepSame(cur: ChatMessage[] | null, next: ChatMessage[]): ChatMessage[] {
+  if (!cur) return next;
+  const had = new Map(cur.map((row) => [row.id, row]));
+  let changed = cur.length !== next.length;
+  const out = next.map((row, i) => {
+    const old = had.get(row.id);
+    const keep = old && sameRow(old, row) ? old : row;
+    if (keep !== cur[i]) changed = true;
+    return keep;
+  });
+  return changed ? out : cur;
+}
+
 /** What's worth saving again: count, ends, and the newest messages' state. */
 function cacheSig(rows: ChatMessage[]) {
   const tail = rows.slice(-PAGE_SIZE).map((row) => [row.id, row.body, row.edited, row.pinned, row.read, row.reactions, row.poll?.votes, row.thumb ? 1 : 0]);
@@ -272,7 +303,10 @@ export function ChatThread({
   historyRef.current = history;
   const historyBusy = useRef(false);
   const historyStart = useRef(false);
-  const [draft, setDraft] = useState("");
+  // The message box keeps its own text (typing mustn't redraw every message): the words here, and
+  // just whether there are any (the send button or the mic) as state.
+  const draftText = useRef("");
+  const [hasText, setHasText] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<ChatMessage | null>(null);
@@ -306,16 +340,39 @@ export function ChatThread({
   const allUploads = useUploads((state) => state.list);
   const uploadsHere = allUploads.filter((u) => u.thread.kind === thread.kind && u.thread.id === thread.id);
   const draftBox = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const box = draftBox.current;
-    if (!box) return;
-    box.style.height = "auto";
-    box.style.height = `${Math.min(box.scrollHeight, 144)}px`;
-  }, [draft]);
   // Who else has this chat open (their avatar peeks in the corner), and the streak.
-  useChatPulse(thread, draft);
+  const noteDraft = useChatPulse(thread);
+  /** What's in the message box, set (typed, cleared after sending, an edit's words put in). */
+  function setDraft(text: string) {
+    draftText.current = text;
+    const box = draftBox.current;
+    if (box) {
+      if (box.value !== text) box.value = text;
+      box.style.height = "auto";
+      box.style.height = `${Math.min(box.scrollHeight, 144)}px`;
+    }
+    setHasText(Boolean(text.trim()));
+    noteDraft(text);
+  }
   const pulse = usePulseFor(thread);
   const here = pulse?.here ?? [];
+  const othersHere = useRef(false);
+  othersHere.current = here.length > 0;
+  // Their typing dots just went: they've most likely sent it. Look now (and once more just after,
+  // in case it's still on its way), so the message follows the dots instead of seconds later.
+  const theyreTyping = here.some((who) => who.typing);
+  const typingRef = useRef(false);
+  typingRef.current = theyreTyping;
+  const wasTyping = useRef(false);
+  useEffect(() => {
+    if (wasTyping.current && !theyreTyping) {
+      pullNow.current();
+      const again = window.setTimeout(() => pullNow.current(), 900);
+      wasTyping.current = false;
+      return () => window.clearTimeout(again);
+    }
+    wasTyping.current = theyreTyping;
+  }, [theyreTyping]);
   const streakDays = pulse?.streak?.days ?? null;
   const lastStreak = useRef<number | null>(null);
   const [cheer, setCheer] = useState<number | null>(null);
@@ -415,7 +472,7 @@ export function ChatThread({
             return old && old.body === row.body && JSON.stringify(old.reactions) === JSON.stringify(row.reactions);
           });
         setRows((now) => {
-          const merged = withPage(now ?? [], page, upTo, toStart);
+          const merged = keepSame(now, withPage(now ?? [], page, upTo, toStart));
           rowsRef.current = merged;
           if (merged.length >= threadMax()) atStart.current = true;
           return merged;
@@ -508,7 +565,7 @@ export function ChatThread({
             // Older history checks start from the oldest message in this page.
             if (!checkedFrom.current) checkedFrom.current = next[0] ?? null;
             const base = withOlder((cur ?? []).filter((row) => !sending.current.has(row.id)), next, whole);
-            const merged = pending.length ? [...base, ...pending].sort((a, b) => a.at - b.at) : base;
+            const merged = keepSame(cur, pending.length ? [...base, ...pending].sort((a, b) => a.at - b.at) : base);
             rowsRef.current = merged;
             return merged;
           });
@@ -591,13 +648,20 @@ export function ChatThread({
     const tick = () => {
       if (document.visibilityState === "visible") pull();
     };
-    const id = window.setInterval(tick, 4000);
+    // Every few seconds; quicker while someone else has the chat open (a reply's likely soon).
+    let loopTimer = 0;
+    const loop = () => {
+      tick();
+      // Their dots showing: it's coming any second, so look often until it does.
+      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? 1500 : 4000);
+    };
+    loopTimer = window.setTimeout(loop, 4000);
     // Back in the app (a notification tapped, the screen turned on): check right away.
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("focus", tick);
     return () => {
       dead = true;
-      window.clearInterval(id);
+      window.clearTimeout(loopTimer);
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("focus", tick);
       useChat.getState().setOpen(null);
@@ -805,6 +869,7 @@ export function ChatThread({
     });
   }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, stickersOpen]);
 
+  const sendChain = useRef<Promise<unknown>>(Promise.resolve());
   function optimistic(row: Omit<ChatMessage, "fromId" | "fromName" | "at">) {
     const full: ChatMessage = { ...row, fromId: meId, fromName: "You", at: Date.now() };
     sending.current.add(full.id);
@@ -817,7 +882,11 @@ export function ChatThread({
    * back; then `refused` gets the reason.
    */
   async function deliver(message: ChatMessage, data: Parameters<typeof sendOrQueue>[1], refused: (reason: string) => void) {
-    const result = await sendOrQueue(thread, data, message);
+    // One after another (texts sent quickly in a row arrive in the order you sent them), each on
+    // screen straight away meanwhile.
+    const run = sendChain.current.then(() => sendOrQueue(thread, data, message));
+    sendChain.current = run.catch(() => undefined);
+    const result = await run;
     if (result === "sent") sent(message.id);
     else if (result !== "queued") {
       drop(message.id);
@@ -856,7 +925,7 @@ export function ChatThread({
   function startEdit(row: ChatMessage) {
     setMenu(null);
     setReplyTo(null);
-    setEditing({ row, before: draft });
+    setEditing({ row, before: draftText.current });
     setDraft(row.body);
     window.setTimeout(() => {
       const box = draftBox.current;
@@ -871,7 +940,7 @@ export function ChatThread({
   }
   async function saveEdit() {
     const target = editing;
-    const body = draft.trim();
+    const body = draftText.current.trim();
     if (!target || !body || busy) return;
     setEditing(null);
     setDraft(target.before);
@@ -893,12 +962,12 @@ export function ChatThread({
   async function sendText() {
     if (historyRef.current) backToNewest();
     if (editing) return saveEdit();
-    const body = draft.trim();
-    if (!body || busy) return;
+    const body = draftText.current.trim();
+    // Not waiting for the last one to go: you can send the next straight away.
+    if (!body) return;
     const kind = PHOTO_LINK.test(body) ? "link" : "text";
     const id = newId();
     const quoting = replyTo;
-    setBusy(true);
     setNote(null);
     setDraft("");
     setReplyTo(null);
@@ -920,10 +989,8 @@ export function ChatThread({
         setNote(reason);
       });
     } finally {
-      setBusy(false);
       const box = draftBox.current;
-      box?.focus();
-      window.setTimeout(() => box?.focus(), 30);
+      if (document.activeElement !== box) box?.focus();
     }
   }
 
@@ -1499,6 +1566,27 @@ export function ChatThread({
           <p className="py-2 text-center text-xs text-faint">{loadingOlder ? "Loading earlier messages…" : "Scroll up for earlier messages"}</p>
         ) : null}
         {shownRows?.map((row, index) => {
+          // Each message drawn again only when something it shows changed (not on every keystroke,
+          // check for new messages or heartbeat): see MemoRow.
+          const albumOf = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
+          if (albumOf && albumOf.length > 1 && albumOf[0]!.id !== row.id) return null;
+          return (
+            <MemoRow
+              key={row.id}
+              row={row}
+              prev={index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1]}
+              next={shownRows[index + 1]}
+              album={albumOf}
+              lastMine={row.id === lastMineId}
+              waiting={waitingHere.get(row.id)}
+              pending={sending.current.has(row.id)}
+              swipe={swipe?.id === row.id ? swipe : null}
+              flash={flash === row.id}
+              opening={opening === row.id}
+              look={look}
+              textClass={textClass}
+              group={group}
+              render={() => {
           // An album (photos sent together): one bubble, drawn at its first photo.
           const album = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
           if (album && album.length > 1 && album[0]!.id !== row.id) return null;
@@ -1795,6 +1883,9 @@ export function ChatThread({
               ) : null}
             </div>
           );
+              }}
+            />
+          );
         })}
         {/* Videos and files on their way (shrinking, uploading): mine, at the bottom. */}
         {uploadsHere.map((upload) => (
@@ -1948,13 +2039,14 @@ export function ChatThread({
         <textarea
           ref={draftBox}
           rows={1}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value.slice(0, 500))}
+          defaultValue=""
+          maxLength={500}
+          onChange={(event) => setDraft(event.target.value)}
           onFocus={() => window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }), 300)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey) return;
             event.preventDefault();
-            if (!draft.trim() || busy) return;
+            if (!draftText.current.trim()) return;
             void sendText();
             draftBox.current?.focus();
           }}
@@ -1973,11 +2065,10 @@ export function ChatThread({
             <Sticker className="size-[18px]" strokeWidth={1.9} />
           </button>
         </div>
-        {draft.trim() ? (
+        {hasText ? (
           <button
             type="submit"
             aria-label={editing ? "Save the edit" : "Send"}
-            disabled={busy}
             onPointerDown={(event) => event.preventDefault()}
             className="ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
           >
@@ -3329,6 +3420,47 @@ function threadMax() {
   const test = import.meta.env.DEV && typeof window !== "undefined" ? Number((window as { __atlasThreadMax?: number }).__atlasThreadMax) : 0;
   return test > 0 ? test : THREAD_CACHE_MAX;
 }
+type MemoRowProps = {
+  row: ChatMessage;
+  prev: ChatMessage | undefined;
+  next: ChatMessage | undefined;
+  album: ChatMessage[] | null;
+  lastMine: boolean;
+  waiting: unknown;
+  pending: boolean;
+  swipe: unknown;
+  flash: boolean;
+  opening: boolean;
+  look: unknown;
+  textClass: string;
+  group: boolean;
+  render: () => ReactNode;
+};
+/**
+ * One message in the chat, drawn again only when what it shows changes: itself, the messages either
+ * side (they decide grouping and the day stamp), its album, sending state, a swipe or highlight on
+ * it, or the chat's look. Its handlers read refs and setters, so an older drawing still acts right.
+ */
+const MemoRow = memo(
+  function MemoRow({ render }: MemoRowProps) {
+    return <>{render()}</>;
+  },
+  (a, b) =>
+    a.row === b.row &&
+    a.prev === b.prev &&
+    a.next === b.next &&
+    a.lastMine === b.lastMine &&
+    a.waiting === b.waiting &&
+    a.pending === b.pending &&
+    a.swipe === b.swipe &&
+    a.flash === b.flash &&
+    a.opening === b.opening &&
+    a.look === b.look &&
+    a.textClass === b.textClass &&
+    a.group === b.group &&
+    (a.album === b.album || (!!a.album && !!b.album && a.album.length === b.album.length && a.album.every((r, i) => r === b.album![i]))),
+);
+
 /** Scrolled up less than this (a few texts' worth, in px): a new text brings you back down. Further: a "New message" button. */
 const NEAR_BOTTOM = 420;
 const sharpCache = new Map<string, string>();
