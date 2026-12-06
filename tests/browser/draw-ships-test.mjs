@@ -47,8 +47,11 @@ const pad = await dA.getByLabel("Drawing pad").boundingBox();
 for (const [x0, y0, x1, y1] of [[0.2, 0.2, 0.8, 0.2], [0.8, 0.2, 0.8, 0.8], [0.2, 0.8, 0.5, 0.5]]) {
   await A.page.mouse.move(pad.x + pad.width * x0, pad.y + pad.height * y0); await A.page.mouse.down();
   for (let k = 1; k <= 10; k++) await A.page.mouse.move(pad.x + pad.width * (x0 + ((x1 - x0) * k) / 10), pad.y + pad.height * (y0 + ((y1 - y0) * k) / 10));
+  await A.page.waitForTimeout(400); // held at the end, like a slow stroke: not a swipe to reply
   await A.page.mouse.up();
 }
+await A.page.waitForTimeout(300);
+check("drawing sideways doesn't start a reply (or the message menu)", (await A.page.getByRole("button", { name: "Cancel reply" }).count()) === 0 && !/Reply to /.test(await A.page.locator("body").innerText()));
 await dA.getByRole("button", { name: "Undo" }).click(); await A.page.waitForTimeout(300);
 await dA.getByRole("button", { name: /Send it/ }).click(); await A.page.waitForTimeout(1500);
 let sv = (await A.call(G, "openGame", { id: draw.id })).ok.state;
