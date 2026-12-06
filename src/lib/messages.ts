@@ -794,6 +794,15 @@ export const listThread = createServerFn({ method: "POST" })
       }
       return { ...card, votes, voters, mine };
     };
+    // Boards in the chat: when each last changed (a move, a tick, an edit), so the chat can bring a
+    // board that's changed since it was sent down to the bottom.
+    const boardIds = [...new Set(rows.filter((row) => row.kind === "board").map((row) => readBoard(row.body)?.id).filter((id): id is string => Boolean(id)))];
+    const boardTimes = new Map(
+      (boardIds.length
+        ? await sql<{ id: string; at: number }>`select id, (extract(epoch from updated_at) * 1000)::float8 as at from boards where id = any(${boardIds}::text[])`.catch(() => [])
+        : []
+      ).map((b) => [b.id, Number(b.at)]),
+    );
     const textIds = rows.filter((row) => row.kind === "text").map((row) => row.id);
     const editedRows = textIds.length
       ? thread.kind === "group"
@@ -852,7 +861,10 @@ export const listThread = createServerFn({ method: "POST" })
         trail: kind === "trail" ? readTrail(row.body) : null,
         here: kind === "here" ? readHere(row.body) : null,
         day: kind === "day" ? readDay(row.body) : null,
-        board: kind === "board" ? readBoard(row.body) : null,
+        board: kind === "board" ? (() => {
+          const b = readBoard(row.body);
+          return b ? { ...b, ...(boardTimes.has(b.id) ? { updatedAt: boardTimes.get(b.id) } : {}) } : null;
+        })() : null,
         poll: kind === "poll" ? pollOf(row) : null,
         where: kind === "where" ? whereOf(row) : null,
         sticker: kind === "sticker" ? readSticker(row.body) : null,
