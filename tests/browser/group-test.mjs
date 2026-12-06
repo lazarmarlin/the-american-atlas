@@ -22,8 +22,21 @@ const A = await person("ann"), B = await person("bob"), C = await person("cal");
 const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
 await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const tile = await A.page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
-const spot = [`osm:n${Date.now() % 1e9}`, "park", "Pioneer Park", HOME.lat, HOME.lon];
-let r = await A.call(H, "devHuntSpots", { tile, spots: [spot], supplies: [] });
+// Not every spot draws a legendary for a group (GROUP_DRAW): one that does this window, one that doesn't.
+const [drawsId, quietId] = await A.page.evaluate(async () => {
+  const c = await import("/src/lib/cryptids.ts");
+  const win = c.windowOf(Date.now());
+  let yes = null, no = null;
+  for (let i = 0; i < 400 && !(yes && no); i++) {
+    const id = `osm:n${(Date.now() % 1e8) * 10 + i}`;
+    if (c.groupCreature(id, win, 2)) yes ??= id;
+    else no ??= id;
+  }
+  return [yes, no];
+});
+const spot = [drawsId, "park", "Pioneer Park", HOME.lat, HOME.lon];
+const quiet = [quietId, "park", "Quiet Park", HOME.lat + 0.0001, HOME.lon];
+let r = await A.call(H, "devHuntSpots", { tile, spots: [spot, quiet], supplies: [] });
 check("dev spot placed", r.ok?.ok, r);
 const where = { spot: spot[0], tile, lat: HOME.lat, lon: HOME.lon, accuracy: 5 };
 let g = (await A.call(H, "gatherHere", where)).ok;
@@ -45,6 +58,29 @@ e = await A.call(H, "catchGroup", where);
 check("once per window", /already caught/.test(e.err ?? ""), e);
 const sb = (await B.call(H, "catchGroup", where)).ok;
 check("Bob catches his own", sb?.kind === g.creature, sb);
+// A spot where nothing turned up this window: says so.
+const whereQ = { ...where, spot: quiet[0], lat: quiet[3], lon: quiet[4] };
+await A.call(H, "gatherHere", whereQ);
+const gq = (await B.call(H, "gatherHere", whereQ)).ok;
+check("not every spot: nothing turned up here", gq?.here.length === 2 && !gq.creature && gq.quiet === "nothing", gq);
+// One group legendary a day each: Ann's had hers, so another spot that would draw one doesn't for her.
+const [nextId] = await A.page.evaluate(async () => {
+  const c = await import("/src/lib/cryptids.ts");
+  const win = c.windowOf(Date.now());
+  for (let i = 0; i < 400; i++) {
+    const id = `osm:n${(Date.now() % 1e8) * 10 + 500 + i}`;
+    if (c.groupCreature(id, win, 2)) return [id];
+  }
+  return [null];
+});
+const next = [nextId, "park", "Next Park", HOME.lat - 0.0001, HOME.lon];
+await A.call(H, "devHuntSpots", { tile, spots: [spot, quiet, next], supplies: [] });
+const whereN = { ...where, spot: next[0], lat: next[3], lon: next[4] };
+await B.call(H, "gatherHere", whereN);
+const gn = (await A.call(H, "gatherHere", whereN)).ok;
+check("one a day: Ann's had hers today", gn?.here.length === 2 && !gn.creature && gn.quiet === "rested", gn);
+e = await A.call(H, "catchGroup", whereN);
+check("…and can't catch another", /legendary with friends today/.test(e.err ?? ""), e);
 const badges = (await A.call("/src/lib/badges.ts", "loadBadges")).ok ?? (await A.call("/src/lib/badges.ts", "myBadges")).ok;
 console.log("    badges fn:", badges ? "ok" : "n/a");
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);

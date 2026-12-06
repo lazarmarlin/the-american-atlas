@@ -98,9 +98,13 @@ export function GroupHunt({
             {!joined
               ? others.length
                 ? `${others.map((o) => o.name).join(", ")} ${others.length === 1 ? "is" : "are"} gathered here. Join them.`
-                : `Gather here with friends: two of you inside ${GROUP_MINUTES} minutes draws out a legendary.`
+                : `Gather here with friends: two of you inside ${GROUP_MINUTES} minutes might draw out a legendary.`
               : others.length
-                ? `With ${others.map((o) => o.name).join(", ")}.${others.length < 2 ? " A third friend draws out a rarer one." : ""}`
+                ? g?.quiet === "rested"
+                  ? `With ${others.map((o) => o.name).join(", ")}. You've had your legendary with friends today: another tomorrow.`
+                  : g?.quiet === "nothing"
+                    ? `With ${others.map((o) => o.name).join(", ")}. Nothing big turned up here this time. Try another spot, or come back next window.${others.length < 2 ? " A third friend gives it another chance." : ""}`
+                    : `With ${others.map((o) => o.name).join(", ")}.${others.length < 2 ? " A third friend might draw out a rarer one." : ""}`
                 : "You're gathered. Waiting for a friend to get here…"}
           </p>
         </div>

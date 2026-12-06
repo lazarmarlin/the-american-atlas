@@ -455,14 +455,22 @@ export function cryptidBadges(specimens: { kind: string; state: string; notable:
 }
 
 // --- Group hunts: two or more friends at the same hunt spot (checked in within GROUP_MINUTES)
-// draw a legendary there for the group; three of you, one of the rarest.
+// may draw a legendary there for the group (GROUP_DRAW: not every spot, not every window); three
+// of you, maybe one of the rarest. One group legendary a day each (GROUP_PER_DAY, hunt.ts).
 
 export const GROUP_MINUTES = 20;
+/** The chance a spot draws one out this window: two of you, and three or more. */
+export const GROUP_DRAW = { two: 0.25, three: 0.35 };
+/** Group legendaries each person can catch in a day (a rolling 24 hours). */
+export const GROUP_PER_DAY = 1;
 
-/** What turns up for a group at a spot this window: a legendary, the rarer ones for three or more. */
+/** What turns up for a group at a spot this window, if anything: a legendary, the rarer ones for three or more. */
 export function groupCreature(spotId: string, win: number, size: number, preview = false): Creature | null {
   const legends = (preview ? CREATURES : CREATURES.filter((c) => !c.preview)).filter((c) => c.tier === "legendary" && !c.sacred);
   if (size < 2 || !legends.length) return null;
+  // Most spots, most windows: nothing (the same for everyone there; hash01-style roll).
+  const roll = (hash(`${spotId}|${win}|group-draw|${size >= 3 ? 3 : 2}`) % 10_000) / 10_000;
+  if (roll >= (size >= 3 ? GROUP_DRAW.three : GROUP_DRAW.two)) return null;
   // The rarer half (by catalog order, which runs famous to obscure) needs three.
   const pool = size >= 3 ? legends : legends.slice(0, Math.ceil(legends.length / 2));
   return pool[hash(`${spotId}|${win}|group|${size >= 3 ? 3 : 2}`) % pool.length]!;

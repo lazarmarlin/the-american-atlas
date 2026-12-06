@@ -2,6 +2,7 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
+import { brandById, gearClearX } from "@/lib/brands";
 import { nativeApp } from "@/lib/native";
 import { TownTab } from "@/components/hunt-town";
 import { sendSealed } from "@/lib/chat-outbox";
@@ -1014,7 +1015,10 @@ export function CryptidHunt({
       }
       return true;
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "It got away.");
+      const msg = err instanceof Error ? err.message : "It got away.";
+      setNote(msg);
+      // Cheap gear let you down: it's gone from here for this window, like one that bolts.
+      if (/let you down/.test(msg)) setFled((cur) => new Set(cur).add(fledKey(target)));
       return false;
     } finally {
       setBusy(false);
@@ -1289,6 +1293,7 @@ export function CryptidHunt({
           creature={camera.creature}
           seed={"spawn" in camera.target ? catchSeed(camera.target.spawn.spot[0], windowOf(Date.now()), camera.creature.id) : `bait:${camera.target.bait}`}
           binoculars={"spawn" in camera.target && camera.target.far === true}
+          gearClear={gearClearFor(bag, [...gearFor(camera.creature), ...("spawn" in camera.target && camera.target.far ? (["binoculars"] as GearKind[]) : [])])}
           onClose={() => setCamera(null)}
           onFled={() => {
             const target = camera.target;
@@ -1988,6 +1993,13 @@ function tracksAway(fix: { lat: number; lon: number }, s: Parameters<typeof trac
   const edge = feetBetween(fix.lat, fix.lon, m.lat, m.lon) - m.feet;
   if (edge > 0) return `${distanceText(edge)} ${bearing(fix, [m.id, "", "", m.lat, m.lon] as unknown as HuntSpot)}`;
   return `${distanceText(s.feet)} ${bearing(fix, s.spot)}`;
+}
+
+/** How the gear a catch uses (its brands; plain: 1) changes the chance of a clear photo. */
+function gearClearFor(bag: HuntBag | null, kinds: GearKind[]) {
+  if (!kinds.length) return 1;
+  const q = kinds.map((k) => (bag?.using?.[k] ? (brandById.get(bag.using[k]!)?.quality ?? 1) : 1));
+  return gearClearX(q.reduce((a, b) => a + b, 0) / q.length);
 }
 
 function bearing(from: { lat: number; lon: number }, spot: HuntSpot) {
