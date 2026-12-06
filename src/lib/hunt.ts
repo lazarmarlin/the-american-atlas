@@ -1265,6 +1265,8 @@ export type Gathering = {
   quiet?: "nothing" | "rested" | "missed";
   /** The team shot, once someone's taken the first one: who has to shoot, who has, and the minute. */
   team?: TeamShot;
+  /** When it's worth trying again (with `quiet`): the next window, or when today's legendary wears off. */
+  nextAt?: number;
 };
 
 export type TeamShot = {
@@ -1306,17 +1308,27 @@ async function gatheringAt(sql: Sql, userId: string, spotId: string, win: number
     ? Boolean((await sql<{ ok: boolean }>`select true as ok from cryptid_specimens where user_id = ${userId} and spot_id = ${`${spotId}#group`} and win = ${win} and form = 'group'`)[0])
     : false;
   if (!mine || here.length < 2) return { here, creature: null, caught: false };
-  if (!drawn) return { here, creature: null, caught: false, quiet: "nothing" };
+  const nextWindow = (win + 1) * WINDOW_MS;
+  if (!drawn) return { here, creature: null, caught: false, quiet: "nothing", nextAt: nextWindow };
   // One group legendary a day each: had yours (somewhere else), this one's not for you today.
   if (!caught) {
     const today = await sql<{ n: number }>`
       select count(*)::int as n from cryptid_specimens
       where user_id = ${userId} and form = 'group' and caught_at > now() - interval '24 hours'
     `;
-    if (Number(today[0]?.n ?? 0) >= GROUP_PER_DAY) return { here, creature: null, caught: false, quiet: "rested" };
+    const had = Number(today[0]?.n ?? 0);
+    if (had >= GROUP_PER_DAY) {
+      // The day's allowance comes back 24 hours after the catch that'll drop out first.
+      const oldest = await sql<{ until: number }>`
+        select (extract(epoch from caught_at + interval '24 hours') * 1000)::float8 as until from cryptid_specimens
+        where user_id = ${userId} and form = 'group' and caught_at > now() - interval '24 hours'
+        order by caught_at offset ${had - GROUP_PER_DAY} limit 1
+      `;
+      return { here, creature: null, caught: false, quiet: "rested", ...(oldest[0] ? { nextAt: oldest[0].until } : {}) };
+    }
   }
   const team = await teamShotAt(sql, userId, spotId, win, here);
-  if (team && !team.done && Date.now() > team.endsAt && !caught) return { here, creature: null, caught: false, quiet: "missed", team };
+  if (team && !team.done && Date.now() > team.endsAt && !caught) return { here, creature: null, caught: false, quiet: "missed", team, nextAt: nextWindow };
   return { here, creature: drawn.id, caught, ...(team ? { team } : {}) };
 }
 

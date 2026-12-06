@@ -59,6 +59,23 @@ export function GroupHunt({
     const t = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(t);
   }, [running]);
+  // Waiting for the next window (or today's legendary to wear off): the countdown, by the minute.
+  const nextAt = g?.quiet ? g.nextAt : undefined;
+  useEffect(() => {
+    if (!nextAt) return;
+    setNow(Date.now());
+    const t = window.setInterval(() => {
+      setNow(Date.now());
+      // Time's up: see what's here now.
+      if (Date.now() >= nextAt)
+        void import("@/lib/hunt")
+          .then(({ gatheringNow }) => gatheringNow({ data: { spot: spot[0], preview } }))
+          .then(setG)
+          .catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(t);
+  }, [nextAt, spot, preview]);
+  const again = nextAt ? untilText(nextAt - now) : null;
   async function gather() {
     if (busy) return;
     setBusy(true);
@@ -131,11 +148,11 @@ export function GroupHunt({
     : !others.length
       ? "You're gathered. Waiting for a friend to get here…"
       : g?.quiet === "rested"
-        ? `With ${names(others)}. You've had your legendary with friends today: another tomorrow.`
+        ? `With ${names(others)}. You've had your legendary with friends today.${again ? ` Your next one ${again}.` : " Another tomorrow."}`
         : g?.quiet === "nothing"
-          ? `With ${names(others)}. Nothing big turned up here this time. Try another spot, or come back next window.${others.length < 2 ? " A third friend gives it another chance." : ""}`
+          ? `With ${names(others)}. Nothing big turned up here this time. Try another spot, or come back${again ? `: next window ${again}` : " next window"}.${others.length < 2 ? " A third friend gives it another chance." : ""}`
           : g?.quiet === "missed"
-            ? `The minute ran out before everyone got a shot, and it slipped away. It'll be back next window.`
+            ? `The minute ran out before everyone got a shot, and it slipped away. It'll be back next window${again ? `, ${again}` : ""}.`
             : creature && !g?.caught
               ? team?.done
                 ? "Everyone got their shot. Developing the best one…"
@@ -187,4 +204,15 @@ export function GroupHunt({
 
 function names(people: { name: string }[]) {
   return people.map((p) => p.name).join(", ");
+}
+
+/** "in 47 min", "in 1 h 12 min", "in about 9 h"; under a minute, "any moment now". */
+export function untilText(ms: number) {
+  if (ms < 60_000) return "any moment now";
+  const min = Math.ceil(ms / 60_000);
+  if (min < 60) return `in ${min} min`;
+  if (min >= 180) return `in about ${Math.round(min / 60)} h`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `in ${h} h ${m} min` : `in ${h} h`;
 }

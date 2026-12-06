@@ -62,7 +62,7 @@ check("Ann shoots first (blurry): the minute starts, Bob still to shoot", t?.tea
 e = await A.call(H, "catchGroup", where);
 check("still can't take it while Bob hasn't shot", /shot in first/.test(e.err ?? ""), e);
 // What each phone shows mid-minute (the group panel, drawn on its own).
-const panel = async (P) => P.page.evaluate(async ([spot, tile, home]) => {
+const panel = async (P, at = spot) => P.page.evaluate(async ([spot, tile, home]) => {
   const Rm = await import("/node_modules/.vite/deps/react.js"); const React = Rm.default ?? Rm;
   const Dm = await import("/node_modules/.vite/deps/react-dom_client.js"); const createRoot = Dm.createRoot ?? Dm.default.createRoot;
   const { GroupHunt } = await import("/src/components/hunt-group.tsx");
@@ -72,7 +72,7 @@ const panel = async (P) => P.page.evaluate(async ([spot, tile, home]) => {
   createRoot(el).render(React.createElement(GroupHunt, { spot, tile, fix: { lat: home.lat, lon: home.lon, accuracy: 5 }, preview: false, county: async () => "Oneida County", onCaught: () => {} }));
   await new Promise((r) => setTimeout(r, 2500));
   return el.innerText;
-}, [spot, tile, HOME]);
+}, [at, tile, HOME]);
 const seenA = await panel(A), seenB = await panel(B);
 await B.page.screenshot({ path: "tests/browser/.run/group-team-bob.png" });
 check("Ann's panel: her shot's in, waiting on Bob, with seconds left", /Your shot's in\. Waiting on bob: \d+s left/.test(seenA) && /✓\s*You/.test(seenA), seenA);
@@ -92,6 +92,12 @@ const whereQ = { ...where, spot: quiet[0], lat: quiet[3], lon: quiet[4] };
 await A.call(H, "gatherHere", whereQ);
 const gq = (await B.call(H, "gatherHere", whereQ)).ok;
 check("not every spot: nothing turned up here", gq?.here.length === 2 && !gq.creature && gq.quiet === "nothing", gq);
+const nextWin = await A.page.evaluate(async () => { const c = await import("/src/lib/cryptids.ts"); return (c.windowOf(Date.now()) + 1) * c.WINDOW_MS; });
+check("…and says when the next window is", gq?.nextAt === nextWin, { nextAt: gq?.nextAt, nextWin });
+const quietSpot = [quietId, "park", "Quiet Park", HOME.lat + 0.0001, HOME.lon];
+const seenQ = await panel(A, quietSpot);
+check("the panel counts down to it", /come back: next window (in \d+ min|in \d+ h( \d+ min)?|any moment now)\./.test(seenQ), seenQ);
+await A.page.evaluate(() => document.getElementById("gh")?.remove());
 // One group legendary a day each: Ann's had hers, so another spot that would draw one doesn't for her.
 const [nextId] = await A.page.evaluate(async () => {
   const c = await import("/src/lib/cryptids.ts");
@@ -108,6 +114,10 @@ const whereN = { ...where, spot: next[0], lat: next[3], lon: next[4] };
 await B.call(H, "gatherHere", whereN);
 const gn = (await A.call(H, "gatherHere", whereN)).ok;
 check("one a day: Ann's had hers today", gn?.here.length === 2 && !gn.creature && gn.quiet === "rested", gn);
+check("…back 24 hours after her catch", gn?.nextAt && Math.abs(gn.nextAt - (sa.caughtAt + 24 * 3600e3)) < 5000, { nextAt: gn?.nextAt, caught: sa?.caughtAt });
+const seenR = await panel(A, next);
+check("the panel says when her next one is", /Your next one in about 2[34] h\./.test(seenR), seenR);
+await A.page.evaluate(() => document.getElementById("gh")?.remove());
 e = await A.call(H, "catchGroup", whereN);
 check("…and can't catch another", /legendary with friends today/.test(e.err ?? ""), e);
 // The minute runs out before everyone shoots: it slips away until the next window.
@@ -133,7 +143,7 @@ await C.call(H, "groupShot", { ...whereM, photo: await jpeg(C.page, "#393"), cle
 console.log("    waiting out the minute…");
 await C.page.waitForTimeout(61_500);
 const gl = (await D.call(H, "gatheringNow", { spot: miss[0] })).ok;
-check("the minute's up: it slipped away", gl && !gl.creature && gl.quiet === "missed", gl);
+check("the minute's up: it slipped away, back next window", gl && !gl.creature && gl.quiet === "missed" && gl.nextAt === nextWin, gl);
 e = await D.call(H, "groupShot", { ...whereM, photo: await jpeg(D.page, "#933"), clear: true, odds: 3 });
 check("a late shot is refused", /minute ran out|Too late/.test(e.err ?? ""), e);
 e = await C.call(H, "catchGroup", whereM);
