@@ -44,19 +44,18 @@ export function MyPinSheet({ pin, at, onSaved, onRemoved, onClose }: { pin: MyPi
 
   return (
     <BottomSheet title={editing ? (pin ? "Change this pin" : "Drop a pin here") : pin!.name} onClose={onClose}>
-      <div className="px-4 pb-4">
+      <div className="px-4 pb-4 select-none [-webkit-touch-callout:none]">
         <p className="text-xs text-faint tabular-nums">
           {where.lat.toFixed(5)}, {where.lon.toFixed(5)} · only you see your pins, and they don't count toward places or badges
         </p>
         {editing ? (
           <>
             <input
-              autoFocus
               value={name}
               onChange={(e) => setName(e.target.value.slice(0, 60))}
               placeholder="Name it (Grandma's, the good fishing spot)"
               aria-label="Pin name"
-              className="mt-3 h-11 w-full rounded-lg border border-line bg-bg px-3 text-sm text-ink outline-none"
+              className="mt-3 h-11 w-full rounded-lg border border-line bg-bg px-3 text-sm text-ink outline-none select-text"
             />
             <div className="mt-3 flex gap-2" role="radiogroup" aria-label="Pin color">
               {PIN_COLORS.map((c) => (
@@ -79,7 +78,7 @@ export function MyPinSheet({ pin, at, onSaved, onRemoved, onClose }: { pin: MyPi
               placeholder="A note (optional)"
               aria-label="Pin note"
               rows={2}
-              className="mt-3 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink outline-none"
+              className="mt-3 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink outline-none select-text"
             />
             {err ? <p className="mt-2 text-sm text-muted">{err}</p> : null}
             <button type="button" disabled={busy} onClick={() => void save()} className="mt-3 h-11 w-full rounded-lg bg-ink text-sm text-bg disabled:opacity-50">
