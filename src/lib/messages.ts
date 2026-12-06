@@ -1384,8 +1384,15 @@ export type UnreadSummary = {
   latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string }[];
 };
 
+/** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
+export const withoutShareTag = (body: string) => {
+  const at = body.lastIndexOf("\ncritter:{");
+  return at >= 0 ? body.slice(0, at) : body;
+};
+
 const preview = (kind: string, body: string) =>
   isSealedBody(body) ? quoteOf(kindOf(kind), body) :
+  kind === "text" ? withoutShareTag(body) :
   kind === "day"
     ? `A day: ${readDay(body)?.day ?? ""}`.trim()
     : kind === "here"

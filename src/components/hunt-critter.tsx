@@ -5,7 +5,8 @@ import { useLiveContent } from "@/lib/content-sync";
  * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { BadgeCheck, Heart, MessageCircle, Repeat2, Tv } from "lucide-react";
+import { BadgeCheck, Heart, MessageCircle, Repeat2, Send, Tv } from "lucide-react";
+import { SendToSheet } from "@/components/chat-send";
 import { Glyph } from "@/components/glyph";
 import { CritterThread } from "@/components/hunt-critter-thread";
 import { accountByHandle, ago, chipResult, DEBATE_MIN, feed, hoaxDebate, localClues, storyPosts, type Post } from "@/lib/critter";
@@ -48,7 +49,7 @@ function Badge({ kind }: { kind?: Post["who"]["badge"] }) {
   return <BadgeCheck className={"size-3.5 shrink-0 " + (kind === "bureau" ? "text-[#c9a54a]" : "text-[#4c8fd6]")} aria-label={kind === "bureau" ? "Bureau" : "Certified analyst"} />;
 }
 
-function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym: string) => void; onOpen?: (p: Post) => void }) {
+function PostRow({ p, now, onSym, onOpen, onShare }: { p: Post; now: number; onSym: (sym: string) => void; onOpen?: (p: Post) => void; onShare?: (p: Post) => void }) {
   const result = chipResult(p, now);
   // A live ad's picture can arrive after the app opens.
   useLiveGlyphs((s) => s.live);
@@ -98,6 +99,11 @@ function PostRow({ p, now, onSym, onOpen }: { p: Post; now: number; onSym: (sym:
           <span className="flex items-center gap-1">
             <Heart className="size-3.5" aria-hidden /> {count(p.likes)}
           </span>
+          {onShare ? (
+            <button type="button" onClick={() => onShare(p)} aria-label="Send to a chat" className="-m-1 flex items-center p-1">
+              <Send className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
         </p>
       </div>
     </li>
@@ -170,6 +176,8 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
     };
   }, [aiTick]);
   const [thread, setThread] = useState<Post | null>(null);
+  /** A post being sent to a chat. */
+  const [sharing, setSharing] = useState<Post | null>(null);
   // A reply's notification tapped: its thread opens (the post came with the notification).
   useEffect(() => {
     const take = () =>
@@ -214,13 +222,26 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
       {posts.length ? (
         <ul className="divide-y divide-line">
           {posts.map((p) => (
-            <PostRow key={p.id} p={p} now={now} onSym={setSym} onOpen={setThread} />
+            <PostRow key={p.id} p={p} now={now} onSym={setSym} onOpen={setThread} onShare={setSharing} />
           ))}
         </ul>
       ) : (
         <p className="mt-6 text-center text-sm text-muted">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : filter === "town" ? "Nothing going on in Hollow Creek right now. The next story starts soon." : filter === "near" ? "Nobody near you is posting yet. Open the hunt map so Critter knows where you are, and check back: new tips come in through every two-hour window." : "Quiet out there. Check back in a few minutes."}</p>
       )}
       {thread ? <CritterThread post={thread} onClose={() => setThread(null)} /> : null}
+      {sharing ? (
+        <SendToSheet
+          label="Send this post"
+          hint={`${sharing.who.name}: ${sharing.text.length > 80 ? `${sharing.text.slice(0, 80)}…` : sharing.text}`}
+          top
+          onClose={() => setSharing(null)}
+          onSend={async (to) => {
+            const [{ critterShareBody }, { sendSealed }] = await Promise.all([import("@/lib/critter-share"), import("@/lib/chat-outbox")]);
+            const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+            await sendSealed({ data: { thread: to, id, kind: "text", body: critterShareBody(sharing) } });
+          }}
+        />
+      ) : null}
       {sym ? <TickerSheet sym={sym} holdings={holdings} onSold={(_, next) => next && onBag?.(next)} onClose={() => setSym(null)} /> : null}
     </section>
   );

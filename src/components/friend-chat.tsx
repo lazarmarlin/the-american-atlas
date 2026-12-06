@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { haptic } from "@/lib/haptic";
 import { useKeyboardArea } from "@/lib/keyboard-area";
 import { ScreenHeader } from "@/components/screen-header";
@@ -40,6 +40,8 @@ import { GameBoard } from "@/components/chat-games";
 import { isGameKind, myTurnIn } from "@/lib/game-rules";
 import { openGame } from "@/lib/board-play";
 import { KIND_LOOK } from "@/lib/board-look";
+import { tickerIn } from "@/lib/exchange-tickers";
+import { OPEN_TICKER, openTicker } from "@/components/chat-ticker-event";
 import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
@@ -89,7 +91,9 @@ function blurb(row: ChatMessage) {
   if (row.kind === "poll") return row.poll ? `Poll: ${row.poll.q}` : "A poll";
   if (row.kind === "where") return "Where am I?";
   if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
-  return row.body;
+  // A shared Critter post: its words, not the card's details on the last line.
+  const tag = row.body.lastIndexOf("\ncritter:{");
+  return tag >= 0 ? row.body.slice(0, tag) : row.body;
 }
 
 /** The reactions on a message, built-ins first: [stored mark, emoji, count]. */
@@ -153,6 +157,7 @@ function LinkCard({ url, keep }: { url: string; keep: boolean }) {
   );
 }
 
+/** A message's words: links you can open, and $TICKERS ($jack, $JACK) that open the stock. */
 function linkParts(text: string) {
   return text.split(/(https?:\/\/\S+)/g).map((part, index) =>
     /^https?:\/\//.test(part) ? (
@@ -160,10 +165,35 @@ function linkParts(text: string) {
         {part.replace(/^https?:\/\//, "")}
       </a>
     ) : (
-      <span key={index}>{part}</span>
+      <span key={index}>
+        {part.split(/(\$[A-Za-z]{3,4}\b)/g).map((bit, j) => {
+          const sym = tickerIn(bit);
+          return sym ? (
+            <button
+              key={j}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openTicker(sym);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="font-semibold underline decoration-dotted underline-offset-2"
+            >
+              {bit}
+            </button>
+          ) : (
+            bit
+          )
+        })}
+      </span>
     ),
   );
 }
+
+const ChatTicker = lazy(() => import("@/components/chat-ticker"));
+const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
+/** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
+const isCritterShare = (body: string) => body.includes("\ncritter:{");
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -676,6 +706,13 @@ export function ChatThread({
   const lastFrom = rows?.at(-1)?.fromId ?? null;
   const shownLast = useRef<string | null>(null);
   const nearBottom = useRef(true);
+  // A $TICKER tapped in this chat: the stock's sheet, over the chat.
+  const [ticker, setTicker] = useState<string | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => setTicker(String((e as CustomEvent).detail ?? ""));
+    window.addEventListener(OPEN_TICKER, open);
+    return () => window.removeEventListener(OPEN_TICKER, open);
+  }, []);
 
   // A game in this chat waiting on you, scrolled out of sight: a chip that takes you to it.
   const [turn, setTurn] = useState<{ rowId: string; label: string; game: string } | null>(null);
@@ -1827,7 +1864,15 @@ export function ChatThread({
                 ) : null}
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
-                {row.kind === "text" ? <p className="break-words">{linkParts(row.body)}</p> : null}
+                {row.kind === "text" ? (
+                  isCritterShare(row.body) ? (
+                    <Suspense fallback={<p className="break-words">{blurb(row)}</p>}>
+                      <ChatCritterCard body={row.body} />
+                    </Suspense>
+                  ) : (
+                    <p className="break-words">{linkParts(row.body)}</p>
+                  )
+                ) : null}
                 {row.kind === "text" && firstLink(row.body) ? <LinkCard url={firstLink(row.body)!} keep={!row.sealed} /> : null}
                 {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
               </div>
@@ -2115,6 +2160,11 @@ export function ChatThread({
           onSendVideo={(file) => sendMediaFile(file, "video")}
         />
       ) : null}
+      {ticker ? (
+        <Suspense fallback={null}>
+          <ChatTicker sym={ticker} onClose={() => setTicker(null)} />
+        </Suspense>
+      ) : null}
       {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
 
       {pollOpen ? (
@@ -2310,6 +2360,8 @@ export function ChatThread({
 
       {menu ? (
         <Sheet label="Message" heldOpen={menuHeld.current} onClose={() => setMenu(null)} bare>
+          {/* Nothing in it selects: the long press that opened it is often still going. */}
+          <div className="select-none [-webkit-touch-callout:none]" onContextMenu={(e) => e.preventDefault()}>
           {/* The message itself, so it's clear which one this is about. */}
           <div className="mb-3 flex items-center gap-3 rounded-xl bg-elevated/60 p-2.5">
             {menu.kind === "photo" && menu.thumb ? <img src={menu.thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" /> : null}
@@ -2449,6 +2501,7 @@ export function ChatThread({
               label={menu.fromId === meId ? "Unsend for everyone" : "Delete for me"}
               onClick={() => void remove(menu)}
             />
+          </div>
           </div>
         </Sheet>
       ) : null}
