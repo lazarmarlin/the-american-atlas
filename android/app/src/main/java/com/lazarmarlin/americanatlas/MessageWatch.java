@@ -212,6 +212,9 @@ final class MessageWatch {
                     if (sealed != null) {
                         String opened = ChatKeys.open(app, sealed);
                         if (opened != null) said = opened;
+                        // A shared Critter post: its words, not the card's details on the last line.
+                        int tag = said.lastIndexOf("\ncritter:{");
+                        if (tag >= 0) said = said.substring(0, tag);
                     }
                     items.add(new String[] { m.optString("id"), m.optString("title"), said, m.optString("thread") });
                     all.add(m.optString("id"));
