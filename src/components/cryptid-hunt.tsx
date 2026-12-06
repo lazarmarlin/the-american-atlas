@@ -55,7 +55,7 @@ import { EverythingOwned } from "@/components/hunt-owned";
 import { pushBack } from "@/lib/sheet-back";
 import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssues } from "@/lib/newspapers";
 import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
-import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
+import { BUILD_MS, camRoomLeft, isHardware, placeCam, returnReadyCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
@@ -565,6 +565,18 @@ export function CryptidHunt({
   }
   async function putCam(photo: string): Promise<string | null> {
     if (!fix) return "Waiting for your location.";
+    // None built: unpack a trail camera from the bag first (only once there's room for it to go out).
+    if ((cams?.ready ?? 0) <= 0 && bagCams > 0) {
+      const full = await camRoomLeft();
+      if (full) return full;
+      try {
+        const { unpackTrailCam } = await import("@/lib/hunt");
+        setBag(await unpackTrailCam());
+      } catch (err) {
+        return err instanceof Error ? err.message : "Couldn't unpack the trail camera.";
+      }
+      await returnReadyCam();
+    }
     const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
     const cam = await placeCam({ lat: fix.lat, lon: fix.lon, photo, spots, preview: TEST_APP });
     if (typeof cam === "string") return cam;
@@ -650,6 +662,8 @@ export function CryptidHunt({
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
+  /** Trail cameras in your bag (bought, or picked up at an outdoor store): each can go out as a trail cam too. */
+  const bagCams = bag?.gear["trail-cam"] ?? 0;
   const [bagOpen, setBagOpen] = useState(false);
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
   const [bagTab, setBagTab] = useState<"town" | "money" | null>(null);
@@ -1198,9 +1212,9 @@ export function CryptidHunt({
               <Hammer className="size-4" /> Build a trail cam here
             </button>
           ) : null}
-          {fix && !tooFast && (cams?.ready ?? 0) > 0 ? (
+          {fix && !tooFast && ((cams?.ready ?? 0) > 0 || bagCams > 0) ? (
             <button type="button" onClick={() => setPlacing(true)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
-              <Cctv className="size-4" /> Place a trail cam here ({cams?.ready} ready)
+              <Cctv className="size-4" /> Place a trail cam here ({(cams?.ready ?? 0) > 0 ? `${cams?.ready} ready` : `${bagCams} in your bag`})
             </button>
           ) : null}
           {paperPin && fix ? (
