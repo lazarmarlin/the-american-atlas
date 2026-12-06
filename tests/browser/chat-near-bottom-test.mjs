@@ -53,6 +53,13 @@ await A.page.locator(`#chat-m-${stamp}r1`).getByRole("button", { name: /Go to th
 const there = await A.page.evaluate((id) => { const el = document.getElementById(id); if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), lit: el.className.includes("bg-accent") }; }, `chat-m-${stamp}x3`);
 check("tapping a reply's quote goes up to the message it answers", there && there.top > 0 && there.bottom < 844, there);
 check("…and lights it up", there?.lit, there);
+// Three texts fired off quickly in a row: none dropped while the last is still going, in order.
+const boxA = A.page.getByPlaceholder("Message");
+for (const w of ["one", "two", "three"]) { await boxA.fill(`quick ${w}`); await boxA.press("Enter"); }
+await A.page.waitForTimeout(4000);
+const got = (await A.call(M, "listThread", { thread: { kind: "friend", id: bId } })).ok.filter((r) => /^quick /.test(r.body)).map((r) => r.body);
+check("quick texts in a row: all sent, in order", got.join(",") === "quick one,quick two,quick three", got);
+check("…and the box is empty after", (await boxA.inputValue()) === "");
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
