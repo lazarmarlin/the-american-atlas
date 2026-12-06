@@ -946,6 +946,7 @@ export function FriendsPanel({
             { label: "Leave this chat", danger: true, onClick: () => setLeaving(true) },
           ]}
           thread={{ kind: "group", id: openGroup.id }}
+          onPeopleChanged={loadGroups}
           meId={meId}
           places={places}
           onAddToMap={onAddToMap}

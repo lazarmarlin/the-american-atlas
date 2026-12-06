@@ -55,7 +55,8 @@ import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
 import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
 import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
-import { History, Sticker } from "lucide-react";
+import { History, Sticker, UserPlus } from "lucide-react";
+import { AddPeopleSheet } from "@/components/chat-add-people";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { nativeApp } from "@/lib/native";
 import { arrangeChats, useChatPins } from "@/lib/chat-pins";
@@ -2858,6 +2859,7 @@ export function ChatScreen({
   subtitle,
   note,
   actions = [],
+  onPeopleChanged,
   onClose,
   ...chat
 }: {
@@ -2865,6 +2867,8 @@ export function ChatScreen({
   subtitle?: string;
   note?: string | null;
   actions?: ChatAction[];
+  /** A group chat: someone was added (Add people), so its list of who's in it can be loaded again. */
+  onPeopleChanged?: () => void;
   onClose: () => void;
 } & React.ComponentProps<typeof ChatThread>) {
   const area = useVisibleArea();
@@ -2907,6 +2911,7 @@ export function ChatScreen({
   const [sealOpen, setSealOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [signalOpen, setSignalOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -3024,6 +3029,16 @@ export function ChatScreen({
                 }}
               />
             ) : null}
+            {chat.thread.kind === "group" ? (
+              <MenuRow
+                icon={<UserPlus className="size-[18px]" />}
+                label="Add people"
+                onClick={() => {
+                  setMore(false);
+                  setAddOpen(true);
+                }}
+              />
+            ) : null}
             <MenuRow
               icon={<Download className="size-[18px]" />}
               label="Export this chat"
@@ -3062,6 +3077,7 @@ export function ChatScreen({
       {sealOpen && chat.thread.kind === "friend" ? (
         <EncryptionSheet meId={chat.meId} friendId={chat.thread.id} name={title} seal={sealed.seal} status={sealed.status} onChanged={() => void sealed.refresh()} onClose={() => setSealOpen(false)} />
       ) : null}
+      {addOpen && chat.thread.kind === "group" ? <AddPeopleSheet groupId={chat.thread.id} title={title} onAdded={onPeopleChanged} onClose={() => setAddOpen(false)} /> : null}
       {signalOpen ? <IntoChatSheet meId={chat.meId} target={{ thread: chat.thread, title }} onClose={() => setSignalOpen(false)} /> : null}
       {exportOpen ? <ExportSheet meId={chat.meId} meName="" chats={[{ thread: chat.thread, title }]} onClose={() => setExportOpen(false)} /> : null}
       {streakOpen && streak ? <StreakSheet streak={streak} name={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)} onClose={() => setStreakOpen(false)} /> : null}
