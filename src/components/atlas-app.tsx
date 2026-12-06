@@ -96,7 +96,10 @@ import { squaresState, type SquaresState } from "@/lib/city-squares";
 import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
 import { squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
-import { BookOpen, Grid3x3, MapPin, Pause, Send } from "lucide-react";
+import { BookOpen, Grid3x3, Info, MapPin, Pause, Send } from "lucide-react";
+import { MapKey } from "@/components/map-key";
+import { MyPinSheet } from "@/components/my-pin-sheet";
+import { listMyPins, type MyPin } from "@/lib/my-pins";
 import { spotLookOf } from "@/lib/spot-icons";
 import { cardSeen, setSquaresOnMap, squaresChanged } from "@/lib/squares-map";
 import { clearLiveTrail, incomingLive, LIVE_SHARE_HOURS, pingLive, pullLiveTrail, pushLiveTrail, seenAgo, useLiveShare, type LiveFriend } from "@/lib/live-share";
@@ -182,17 +185,17 @@ function useLiveTrailOnScreen() {
   return live;
 }
 
-// Your places, then your journeys, then your progress, then friends. All
-// eight fit in one row (icon over a short label), so nothing scrolls sideways.
+// Your places and friends up front, then your journeys and progress. One row
+// that scrolls sideways (the edge fades while there's more), so the labels can be read.
 const TABS = [
   ["yours", "Yours"],
   ["near", "Near"],
   ["add", "Add"],
+  ["friends", "Friends"],
   ["trips", "Trips"],
   ["photos", "Photos"],
   ["badges", "Badges"],
   ["recap", "Recap"],
-  ["friends", "Friends"],
 ] as const;
 
 const TAB_ICONS: Record<(typeof TABS)[number][0], typeof Users> = {
@@ -595,7 +598,24 @@ function AtlasShell() {
   }, []);
   // Closed when the atlas opens: the list covers the map.
   const [typesOpen, setTypesOpen] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
+  // Your own pins (my-pins.ts), and the pin sheet: a new one where you held the map, or one you tapped.
+  const [myPins, setMyPins] = useState<MyPin[]>([]);
+  const [pinSheet, setPinSheet] = useState<{ pin: MyPin | null; at: { lat: number; lon: number } | null } | null>(null);
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const pinsFor = user?.id;
+  useEffect(() => {
+    if (!pinsFor) return;
+    let live = true;
+    void listMyPins()
+      .then((rows) => live && setMyPins(rows))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [pinsFor]);
   const [headerOpen, setHeaderOpen] = useState(true);
+
   const settingsRoute = useSettingsRoute();
   const settingsOpen = settingsRoute.page !== null;
   const [roadBack, setRoadBack] = useState<Mark | null>(null);
@@ -775,6 +795,16 @@ function AtlasShell() {
   const setQuery = useAtlas((s) => s.setQuery);
   const setSelected = useAtlas((s) => s.setSelected);
   const setTab = useAtlas((s) => s.setTab);
+  // The tab row scrolls sideways: whether there's more to the right (its edge fades), and the picked tab kept in view.
+  const tabRow = useRef<HTMLDivElement | null>(null);
+  const [tabsMore, setTabsMore] = useState(true);
+  useEffect(() => {
+    const row = tabRow.current;
+    if (!row) return;
+    const on = row.querySelector<HTMLElement>(`[data-tab="${tab}"]`);
+    if (on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = Math.max(0, on.offsetLeft - 8);
+    setTabsMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
+  }, [tab]);
   const toggleRoads = useAtlas((s) => s.toggleRoads);
   const toggleCounties = useAtlas((s) => s.toggleCounties);
   const friendCode = (useSearch({ strict: false }) as { friend?: string }).friend;
@@ -3144,6 +3174,19 @@ function AtlasShell() {
               huntMode={hunting}
               spots={gameOn && spotFeatures?.board === squaresOnMap ? spotFeatures.features : null}
               photoPins={photoPins}
+              myPins={myPins}
+              onMyPin={(id) => {
+                const pin = myPins.find((p) => p.id === id);
+                if (pin) setPinSheet({ pin, at: null });
+              }}
+              onHold={
+                user?.id && !gameOn && !hunting && !driving
+                  ? (lat, lon) => {
+                      void import("@/lib/haptic").then((h) => h.haptic("press")).catch(() => undefined);
+                      setPinSheet({ pin: null, at: { lat, lon } });
+                    }
+                  : undefined
+              }
               you={you}
               dot={hunting && huntDot && (huntDot.t ?? 0) >= ((tracker ?? you)?.t ?? 0) ? huntDot : locating ? (tracker ?? you) : (you ?? (hunting ? huntDot : null))}
               followZoom={driving && !cardOnly ? driveZoom : undefined}
@@ -3941,6 +3984,29 @@ function AtlasShell() {
               <span className="size-2 rounded-full" style={{ background: countyColor }} />
               Counties
             </button>
+            <button
+              type="button"
+              aria-expanded={keyOpen}
+              onClick={() => setKeyOpen((open) => !open)}
+              className="flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink"
+            >
+              <Info className="size-3.5" aria-hidden />
+              Key
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                // What's around you: the Near list, half up, with the map still showing.
+                setTab("near");
+                setSheet(50);
+                void locate();
+              }}
+              className="flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink"
+            >
+              <Navigation className="size-3.5" aria-hidden />
+              Near me
+            </button>
+            {keyOpen ? <MapKey countyColor={countyColor} ghostColor={ghostColor} onClose={() => setKeyOpen(false)} /> : null}
             {legend.length ? (
               <div className="flex basis-full items-center gap-1">
                 <button
@@ -4111,7 +4177,12 @@ function AtlasShell() {
             </>
           ) : null}
           <div className={"grid grid-cols-[1fr_auto] items-center gap-1.5 " + (headerOpen ? "mt-4" : "")}>
-            <div className="-mx-1 grid min-w-0 grid-cols-8 rounded-xl bg-bg/60 p-0.5">
+            <div
+              ref={tabRow}
+              onScroll={(event) => setTabsMore(event.currentTarget.scrollLeft + event.currentTarget.clientWidth < event.currentTarget.scrollWidth - 4)}
+              className="-mx-1 flex min-w-0 snap-x gap-0.5 overflow-x-auto rounded-xl bg-bg/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              style={tabsMore ? { maskImage: "linear-gradient(to right, #000 82%, transparent)", WebkitMaskImage: "linear-gradient(to right, #000 82%, transparent)" } : undefined}
+            >
               {TABS.map(([id, label]) => {
                 const Icon = TAB_ICONS[id];
                 const on = tab === id;
@@ -4120,18 +4191,20 @@ function AtlasShell() {
                     key={id}
                     type="button"
                     aria-pressed={on}
-                    onClick={() => {
+                    data-tab={id}
+                    onClick={(event) => {
+                      event.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
                       setTab(id);
                       // With the menu lowered only the tabs show; a tab opens it so you see what you picked.
                       if (sheet < 40) setSheet(50);
                     }}
                     className={
-                      "relative flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] transition-colors " +
+                      "relative flex h-12 w-[4.1rem] shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-[10px] transition-colors " +
                       (on ? "bg-elevated text-ink shadow-sm" : "text-faint active:bg-elevated/50")
                     }
                   >
                     <Icon className={"size-[18px] " + (on ? "text-accent" : "")} strokeWidth={on ? 2.2 : 1.8} aria-hidden />
-                    <span className="max-w-full truncate text-[9.5px] leading-none tracking-[-0.02em]">{label}</span>
+                    <span className="max-w-full truncate text-[11px] leading-none">{label}</span>
                     {id === "friends" && unreadTotal ? (
                       <span
                         aria-label={`${unreadTotal} new`}
@@ -4173,6 +4246,53 @@ function AtlasShell() {
 
         <div ref={listScroller} data-scroller className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {error ? <p className="px-2 pb-2 text-sm text-accent">{error}</p> : null}
+          {pinSheet ? (
+            <MyPinSheet
+              pin={pinSheet.pin}
+              at={pinSheet.at}
+              onClose={() => setPinSheet(null)}
+              onSaved={(saved) => {
+                setMyPins((cur) => [saved, ...cur.filter((p) => p.id !== saved.id)]);
+                setPinSheet(null);
+              }}
+              onRemoved={(id) => {
+                setMyPins((cur) => cur.filter((p) => p.id !== id));
+                setPinSheet(null);
+              }}
+            />
+          ) : null}
+          {tab === "yours" && myPins.length ? (
+            <div className="mx-2 mb-2 rounded-xl border border-line">
+              <button type="button" aria-expanded={pinsOpen} onClick={() => setPinsOpen((o) => !o)} className="flex h-11 w-full items-center gap-2 px-3 text-sm">
+                <MapPin className="size-4 text-muted" aria-hidden />
+                <span className="min-w-0 flex-1 text-left">
+                  Your pins <span className="text-faint">· {myPins.length}</span>
+                </span>
+                <ChevronDown className={"size-4 text-muted transition-transform " + (pinsOpen ? "rotate-180" : "")} aria-hidden />
+              </button>
+              {pinsOpen ? (
+                <ul className="border-t border-line">
+                  {myPins.map((pin) => (
+                    <li key={pin.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSheet(30);
+                          setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: [[pin.lon, pin.lat]], maxZoom: 14 }));
+                          setPinSheet({ pin, at: null });
+                        }}
+                        className="flex h-11 w-full items-center gap-2.5 px-3 text-left text-sm"
+                      >
+                        <span className="size-3 shrink-0 rounded-full ring-2 ring-surface" style={{ background: pin.color }} aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">{pin.name}</span>
+                        {pin.note ? <span className="max-w-[40%] truncate text-xs text-faint">{pin.note}</span> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           {tab === "yours" ? (
             <Yours
               onPickHome={pickHomeOnMap}

@@ -1754,3 +1754,12 @@ export const guessWhere = createServerFn({ method: "POST" })
     const mine = await sql<{ state: string; miles: number }>`select state, miles from where_guesses where message_id = ${data.id} and user_id = ${context.userId}`;
     return { state: mine[0]?.state ?? data.state, miles: mine[0]?.miles ?? miles, spot };
   });
+
+/** A line in a group chat from one of its people (someone added someone): an ordinary text, and a poke so it shows up. */
+export async function noteInGroup(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, group: string, from: string, body: string) {
+  const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  await sql`insert into group_messages (id, group_id, from_id, kind, body) values (${id}, ${group}, ${from}, 'text', ${body.slice(0, 4000)}) on conflict (id) do nothing`;
+  const to = (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${group} and user_id <> ${from}`).map((r) => r.user_id);
+  const { pokeUsers } = await import("@/lib/push.server");
+  await pokeUsers(to, "message", { thread: `group:${group}` }).catch(() => undefined);
+}
