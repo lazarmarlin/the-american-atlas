@@ -1,5 +1,5 @@
 /** Each board kind's look (icon, colour, words), and board dates and money in words. */
-import { Brush, Ship, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
+import { Brush, Ship, ScrollText, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
 import type { BoardKind } from "@/lib/boards";
 
 type Look = { icon: typeof ListTodo; tint: string; label: string; done: string; doneSection: string; empty: string; add: string };
@@ -36,6 +36,7 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   roadtrivia: { icon: Milestone, tint: "#e0a640", label: "Road trip trivia", done: "answered", doneSection: "Answered", empty: "", add: "" },
   draw: { icon: Brush, tint: "#e36a9a", label: "Draw it", done: "drawn", doneSection: "Drawn", empty: "", add: "" },
   ships: { icon: Ship, tint: "#3d8fd4", label: "Battleship", done: "played", doneSection: "Played", empty: "", add: "" },
+  madlibs: { icon: ScrollText, tint: "#c98a3e", label: "Mad Libs", done: "told", doneSection: "Stories", empty: "", add: "" },
   wyr: { icon: Scale, tint: "#d98fb0", label: "Would you rather", done: "picked", doneSection: "Picked", empty: "", add: "" },
   squares: { icon: Grid2x2Check, tint: "#4fae7a", label: "City squares", done: "filled", doneSection: "Filled", empty: "", add: "" },
 };

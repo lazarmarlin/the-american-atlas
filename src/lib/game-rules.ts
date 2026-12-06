@@ -6,9 +6,10 @@
  * board plays inside the chat it was sent to (chat-games.tsx).
  */
 import { DRAW_WORDS, WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
+import { TALES, taleBlanks } from "@/lib/madlibs";
 
-export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships";
-export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships"];
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs";
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs"];
 export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
 
 /** A tally of wins by person, kept across rematches. */
@@ -153,7 +154,30 @@ export type ShipsGame = {
   wins: Wins;
 };
 
-export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame;
+/** A finished Mad Libs story: which tale, the words in order, and who put each in. */
+export type MadStory = { tale: number; words: string[]; by: string[] };
+export type MadlibsGame = {
+  k: "madlibs";
+  /** Who picked this story (in "solo" they fill it all in). */
+  teller: string;
+  /** Three tales to pick from (indexes into TALES): a new three each shuffle. */
+  choices: number[];
+  seed: number;
+  round: number;
+  tale: number | null;
+  /** solo: the teller fills every blank. turns: the blanks go back and forth, nobody filling two in a row. */
+  mode: "solo" | "turns";
+  /** The words so far, in order (others' are hidden until the story's done) and who put each in. */
+  words: string[];
+  by: string[];
+  done: boolean;
+  /** Earlier stories, newest first (to read again and share). */
+  past: MadStory[];
+};
+/** How many earlier stories a game keeps. */
+export const MAD_PAST = 30;
+
+export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame | MadlibsGame;
 
 export type GameMove =
   | { t: "cell"; i: number }
@@ -173,6 +197,9 @@ export type GameMove =
   | { t: "timeup" }
   | { t: "fleet"; ships: { at: number; down: boolean }[] }
   | { t: "shot"; i: number }
+  | { t: "tale"; i: number; mode: "solo" | "turns" }
+  | { t: "fill"; text: string }
+  | { t: "shuffle" }
   | { t: "again" };
 
 /** A move that can't be played, in words for the person who tried. */
@@ -209,7 +236,27 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
     }
     case "ships":
       return { k: "ships", seats: [owner], fleets: [null, null], shots: [[], []], turn: 0, starter: 0, end: null, wins: {} };
+    case "madlibs": {
+      const seed = now % 100000;
+      return { k: "madlibs", teller: owner, choices: taleChoices(seed, 0), seed, round: 0, tale: null, mode: "solo", words: [], by: [], done: false, past: [] };
+    }
   }
+}
+
+/** Shuffle n's three tales to pick from (a new shuffle each time round the whole list). */
+export function taleChoices(seed: number, n: number) {
+  const per = 3;
+  const laps = Math.floor((n * per) / TALES.length);
+  const order = shuffled(TALES.length, seed + laps * 7919);
+  return Array.from({ length: per }, (_, j) => order[(n * per + j) % TALES.length]!);
+}
+
+/** Who can put in the next word: in solo the teller; taking turns, anyone but whoever put in the last one (the teller goes second). */
+export function madCanFill(game: MadlibsGame, me: string, people: string[]) {
+  if (game.done || game.tale === null) return false;
+  if (game.mode === "solo") return me === game.teller;
+  const last = game.by.at(-1) ?? game.teller;
+  return me !== last || people.filter((p) => p !== me).length === 0;
 }
 
 /** Round n's three things to draw, from the shuffled list (a new shuffle each time round). */
@@ -428,7 +475,42 @@ export function applyMove(state: GameState, move: GameMove, me: string, people: 
       return drawMove(state, move, me, people, now);
     case "ships":
       return shipsMove(state, move, me);
+    case "madlibs":
+      return madMove(state, move, me, people);
   }
+}
+
+function madMove(game: MadlibsGame, move: GameMove, me: string, people: string[]): MadlibsGame {
+  if (move.t === "again") {
+    if (!game.done) throw new GameError("Finish this story first.");
+    const round = game.round + 1;
+    const story: MadStory = { tale: game.tale!, words: game.words, by: game.by };
+    return { ...game, teller: me, round, choices: taleChoices(game.seed, round), tale: null, words: [], by: [], done: false, past: [story, ...game.past].slice(0, MAD_PAST) };
+  }
+  if (move.t === "shuffle") {
+    if (game.tale !== null) throw new GameError("There's a story going already.");
+    const round = game.round + 1;
+    return { ...game, round, choices: taleChoices(game.seed, round) };
+  }
+  if (move.t === "tale") {
+    if (game.tale !== null) throw new GameError("There's a story going already.");
+    const i = Math.round(Number(move.i));
+    if (!TALES[i]) throw new GameError("Pick one of the stories.");
+    const mode = move.mode === "turns" ? "turns" : "solo";
+    if (mode === "turns" && people.filter((p) => p !== me).length === 0) throw new GameError("Send it to a chat to take turns.");
+    return { ...game, teller: me, tale: i, mode, words: [], by: [], done: false };
+  }
+  if (move.t === "fill") {
+    if (game.tale === null) throw new GameError("Pick a story first.");
+    if (game.done) throw new GameError("This story's done. Start another one!");
+    if (!madCanFill(game, me, people)) throw new GameError(game.mode === "solo" ? "This one's theirs to fill in." : "Let someone else put in this one.");
+    const text = clip(String(move.text ?? ""), 40);
+    if (!text) throw new GameError("Type a word.");
+    const words = [...game.words, text];
+    const by = [...game.by, me];
+    return { ...game, words, by, done: words.length >= taleBlanks(TALES[game.tale]!.s).length };
+  }
+  throw new GameError("That's not a Mad Libs move.");
 }
 
 /** The minute's up (a little grace for a guess sent on the last second). */
@@ -743,6 +825,9 @@ export function viewFor(state: GameState, me: string): GameState {
       if (state.end || state.drawer === me) return state;
       return { ...state, choices: [], word: state.word ? state.word.replace(/[^ -]/g, "_") : null };
     }
+    case "madlibs":
+      // Others' words stay hidden till the story's read out.
+      return state.done ? state : { ...state, words: state.words.map((w, i) => (state.by[i] === me ? w : "")) };
     case "ships": {
       if (state.end) return state;
       const seat = state.seats.indexOf(me);
@@ -777,6 +862,11 @@ export function waitingOn(state: GameState): string[] {
       return !state.secret || state.qs.some((q) => q.a === null) ? [state.picker] : [];
     case "roadtrivia":
       return [];
+    case "madlibs":
+      if (state.done || state.tale === null) return [];
+      if (state.mode === "solo") return [state.teller];
+      // Two of you: the one who didn't put in the last word.
+      return state.by.length ? [...new Set([state.teller, ...state.by])].filter((w) => w !== state.by.at(-1)).slice(0, 1) : [];
     case "draw":
       return state.end || state.strokes ? [] : [state.drawer];
     case "ships":
@@ -811,6 +901,10 @@ export function myTurnIn(state: GameState, me: string): string | null {
       return !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to pick" : null;
     case "roadtrivia":
       return !state.end && state.qs.length > 0 && !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to answer" : null;
+    case "madlibs":
+      if (state.done || state.tale === null) return null;
+      if (state.mode === "solo") return state.teller === me ? "Finish your story" : null;
+      return (state.by.at(-1) ?? state.teller) !== me ? "Your word" : null;
   }
 }
 
@@ -846,6 +940,12 @@ export function gameLine(state: GameState, name: (id: string) => string): string
     case "draw":
       if (state.end) return state.end.by ? `${name(state.end.by)} got it` : "Nobody got it";
       return state.strokes ? "Guess the drawing" : name(state.drawer) === "You" ? "Your turn to draw" : `${name(state.drawer)} is drawing`;
+    case "madlibs": {
+      if (state.tale === null) return state.past.length ? `${state.past.length} ${state.past.length === 1 ? "story" : "stories"} so far` : "Picking a story";
+      const title = TALES[state.tale]?.t ?? "A story";
+      if (state.done) return `“${title}” is done`;
+      return `${title}: ${state.words.length} of ${taleBlanks(TALES[state.tale]!.s).length} words`;
+    }
     case "ships": {
       if (state.end) return `${name(state.seats[state.end.seat] ?? "")} won`;
       if (!state.fleets[0] || !state.fleets[1]) return "Placing ships";
@@ -866,6 +966,7 @@ const GAME_NAMES: Record<GameKind, string> = {
   roadtrivia: "road trip trivia",
   draw: "draw it",
   ships: "battleship",
+  madlibs: "Mad Libs",
 };
 
 /**
@@ -971,6 +1072,18 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
         const shot = after.shots[seat]?.at(-1);
         const n = after.shots.reduce((t, l) => t + l.length, 0);
         if (shot) tell(after.seats[after.turn], shot.sunk ? `${moverName} sank one of your ships. Your shot!` : shot.hit ? `${moverName} hit a ship. Your shot!` : `${moverName} missed. Your shot!`, `shot:${round}:${n}`);
+      }
+      break;
+    }
+    case "madlibs": {
+      const b = before as MadlibsGame;
+      const r = after.round;
+      const title = after.tale !== null ? TALES[after.tale]?.t ?? "a story" : "a story";
+      if (after.tale !== null && b.tale === null && after.mode === "turns") everyone(`${moverName} started a Mad Libs. Give them a word!`, `start:${r}`);
+      else if (after.done && !b.done) everyone(after.mode === "solo" ? `${moverName} finished a Mad Libs: “${title}.” Read it!` : `Your Mad Libs is done: “${title}.” Read it!`, `done:${r}`);
+      else if (after.mode === "turns" && after.words.length > b.words.length && !after.done) {
+        const next = taleBlanks(TALES[after.tale!]!.s)[after.words.length] ?? "word";
+        everyone(`Your turn in Mad Libs: ${next}.`, `fill:${r}:${after.words.length}`);
       }
       break;
     }

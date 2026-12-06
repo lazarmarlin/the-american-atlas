@@ -159,6 +159,7 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "roadtrivia", name: "Road trip trivia", line: "Ten questions, some about places you've really been. Who knows your trips best?", cats: ["games"] },
   { id: "draw", name: "Draw it", line: "Sketch something; they've got a minute to guess what it is.", cats: ["games"] },
   { id: "ships", name: "Battleship", line: "Hide four ships, then take turns firing. Sink theirs first.", cats: ["games"] },
+  { id: "madlibs", name: "Mad Libs", line: "Fill in the blanks, then read the story out. Solo, or trade words with a friend.", cats: ["games"] },
   { id: "wyrroad", name: "Would you rather: road", line: "Road trip would-you-rathers. See who picks the same.", cats: ["games"] },
   { id: "wyr", name: "Would you rather", line: "Would-you-rathers about anything at all.", cats: ["games"] },
   { id: "journal", name: "Trip journal", line: "A line a day, with where you went.", cats: ["memories"] },

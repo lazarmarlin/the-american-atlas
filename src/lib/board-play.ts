@@ -174,3 +174,31 @@ export const playGame = createServerFn({ method: "POST" })
     }
     throw new Error("Busy board. Try that again.");
   });
+
+/**
+ * Mad Libs: a finished story copied to a board of its own (yours), to send to other chats. The story
+ * shows done; whoever opens it can start another one there. which: -1 the one just finished, else past[which].
+ */
+export const shareStory = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const which = Math.round(Number((input as { which?: unknown } | null)?.which ?? -1));
+    return { id: idOf(input), which: Number.isFinite(which) ? which : -1 };
+  })
+  .handler(async ({ context, data }): Promise<{ id: string; title: string }> => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const game = await load(sql, context.userId, data.id);
+    if (game.state.k !== "madlibs") throw new Error("That board isn't Mad Libs.");
+    const st = game.state;
+    const story = data.which < 0 ? (st.done && st.tale !== null ? { tale: st.tale, words: st.words, by: st.by } : null) : st.past[data.which] ?? null;
+    if (!story) throw new Error("Finish the story first.");
+    const { TALES } = await import("@/lib/madlibs");
+    const title = (TALES[story.tale]?.t ?? "Mad Libs").slice(0, 60);
+    const fresh = newGame("madlibs", context.userId) as Extract<GameState, { k: "madlibs" }>;
+    const state: GameState = { ...fresh, teller: context.userId, tale: story.tale, mode: st.mode, words: story.words, by: story.by, done: true };
+    const id = `bd-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    await sql`insert into boards (id, owner_id, kind, title, doc) values (${id}, ${context.userId}, 'madlibs', ${title}, ${JSON.stringify({ start: null, end: null, items: [] })}::jsonb)`;
+    await sql`insert into board_play (board_id, state, version) values (${id}, ${JSON.stringify(state)}::jsonb, 1)`;
+    return { id, title };
+  });
