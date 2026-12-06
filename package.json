@@ -7,7 +7,7 @@
     "nf3": "0.3.17"
   },
   "scripts": {
-    "postinstall": "patch-package",
+    "postinstall": "node scripts/apply-patches.mjs",
     "dev": "node scripts/with-app-env.mjs vite dev --host 0.0.0.0 --port 8080",
     "build": "node scripts/build-catalog-index.mjs && node scripts/with-app-env.mjs vite build && npm run db:migrate && node scripts/sync-cryptid-art.mjs && node scripts/sync-content.mjs",
     "db:migrate": "node scripts/migrate.mjs",
