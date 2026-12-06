@@ -570,6 +570,8 @@ const SHARED_TABS: Record<string, SharedOnly> = {
   places: { kinds: ["place", "here"], links: false },
   trails: { kinds: ["trail", "day"], links: false },
   trips: { kinds: ["trip"], links: false },
+  // Search this chat: every message, plain texts too.
+  messages: { kinds: ["text", "photo", "video", "file", "link", "place", "here", "trail", "day", "trip", "board", "poll", "voice"], links: false },
 };
 async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null): Promise<Row[]> {
   if (only) return listShared(sql, userId, thread, before, only);

@@ -16,8 +16,9 @@ import { VideoViewer } from "@/components/chat-media";
 import { useBackClose } from "@/lib/sheet-back";
 import { TripSketch } from "@/components/trip-recap";
 
-const TABS = ["All", "Photos", "Files", "Links", "Places", "Trails", "Trips", "Pins"] as const;
-type Tab = (typeof TABS)[number];
+const TABS = ["All", "Messages", "Photos", "Files", "Links", "Places", "Trails", "Trips", "Pins"] as const;
+export type SharedTab = (typeof TABS)[number];
+type Tab = SharedTab;
 
 function isLink(row: ChatMessage) {
   return row.kind === "link" || (row.kind === "text" && /https?:\/\//.test(row.body));
@@ -25,6 +26,7 @@ function isLink(row: ChatMessage) {
 
 function matches(row: ChatMessage, tab: Tab) {
   if (tab === "All") return row.kind !== "text" || isLink(row) || row.pinned || (row.reactions?.pin ?? 0) > 0;
+  if (tab === "Messages") return row.kind !== "where";
   if (tab === "Photos") return row.kind === "photo" || row.kind === "video";
   if (tab === "Files") return row.kind === "file";
   if (tab === "Links") return isLink(row);
@@ -43,7 +45,7 @@ function wordsOf(row: ChatMessage) {
 }
 
 /** Each tab's kind of thing, looked for on the server through the whole chat (Pins: the latest messages). */
-const ONLY: Partial<Record<Tab, string>> = { All: "all", Photos: "photos", Files: "files", Links: "links", Places: "places", Trails: "trails", Trips: "trips" };
+const ONLY: Partial<Record<Tab, string>> = { All: "all", Messages: "messages", Photos: "photos", Files: "files", Links: "links", Places: "places", Trails: "trails", Trips: "trips" };
 type Found = { rows: ChatMessage[]; done: boolean; busy: boolean; error?: string };
 
 export function SharedInChat({
@@ -55,9 +57,12 @@ export function SharedInChat({
   onOpenHere,
   onOpenBoard,
   onShowInChat,
+  startTab = "All",
 }: {
   meId: string;
   thread: Thread;
+  /** Search this chat opens on Messages, with the keyboard up. */
+  startTab?: Tab;
   onClose: () => void;
   /** Go to this message in the chat (and close this). */
   onShowInChat?: (id: string) => void;
@@ -69,7 +74,7 @@ export function SharedInChat({
   const [found, setFound] = useState<Record<string, Found>>({});
   const [saved, setSaved] = useState<ChatMessage[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("All");
+  const [tab, setTab] = useState<Tab>(startTab);
   // Searching: what's typed, and (a moment later) what's asked for.
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
@@ -135,8 +140,10 @@ export function SharedInChat({
       dead = true;
     };
   }, [meId, thread]);
+  // Messages: nothing to show until there's something to look for.
+  const waiting = tab === "Messages" && !q;
   useEffect(() => {
-    if (!found[keyOf(tab)]) more(tab);
+    if (!found[keyOf(tab)] && !waiting) more(tab);
     // Pins: the latest messages are enough (pins are few).
     if (tab === "Pins" && !found[keyOf("Pins")]) {
       const key = keyOf("Pins");
@@ -151,17 +158,22 @@ export function SharedInChat({
   const here = found[keyOf(tab)];
   const hit = (row: ChatMessage) => !q || wordsOf(row).includes(q);
   // No connection: what this phone has saved, newest first.
-  const shown = (here && !here.error ? here.rows.filter((row) => matches(row, tab)) : (saved ?? []).filter((row) => matches(row, tab)).reverse()).filter(hit);
+  const shown = waiting ? [] : (here && !here.error ? here.rows.filter((row) => matches(row, tab)) : (saved ?? []).filter((row) => matches(row, tab)).reverse()).filter(hit);
   // Searching an encrypted chat on the phone: keep opening older pages until there's a screenful (or the start).
   useEffect(() => {
     if (q && locked && here && !here.busy && !here.done && shown.length < 24) more(tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, locked, here?.busy, here?.done, shown.length]);
-  const loading = !here || (here.busy && !here.rows.length);
+  const loading = !waiting && (!here || (here.busy && !here.rows.length));
   const grid = tab === "Photos";
   return createPortal(
-    <div role="dialog" aria-label="Shared in this chat" className="screen-top fixed inset-0 z-[70] flex flex-col bg-bg">
-      <ScreenHeader title="Shared" subtitle="Photos, videos, files, links, places, and trails" onBack={onClose} backLabel="Back to the chat" />
+    <div role="dialog" aria-label={tab === "Messages" ? "Search this chat" : "Shared in this chat"} className="screen-top fixed inset-0 z-[70] flex flex-col bg-bg">
+      <ScreenHeader
+        title={tab === "Messages" ? "Search this chat" : "Shared"}
+        subtitle={tab === "Messages" ? "Every message, back to the first one" : "Photos, videos, files, links, places, and trails"}
+        onBack={onClose}
+        backLabel="Back to the chat"
+      />
       <div className="flex shrink-0 gap-1 overflow-x-auto px-3 py-2">
         {TABS.map((item) => (
           <button
@@ -181,9 +193,10 @@ export function SharedInChat({
             type="search"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            placeholder={`Search ${tab === "All" ? "everything shared" : tab.toLowerCase()}`}
-            aria-label="Search what's shared"
-            className="min-w-0 flex-1 bg-transparent text-base outline-none"
+            placeholder={`Search ${tab === "All" ? "everything shared" : tab === "Messages" ? "every message" : tab.toLowerCase()}`}
+            aria-label={tab === "Messages" ? "Search this chat" : "Search what's shared"}
+            autoFocus={startTab === "Messages"}
+            className="min-w-0 flex-1 bg-transparent text-base outline-none [&::-webkit-search-cancel-button]:appearance-none"
           />
           {typed ? (
             <button type="button" aria-label="Clear the search" onClick={() => setTyped("")} className="text-faint">
@@ -201,7 +214,7 @@ export function SharedInChat({
       >
         {note || here?.error ? <p className="mb-2 text-sm text-muted">{here?.error ?? note}</p> : null}
         {loading && !shown.length ? <p className="text-sm text-muted">Loading…</p> : null}
-        {!loading && !shown.length ? <p className="text-sm text-muted">{q ? (here?.busy ? "Looking…" : `Nothing matching "${typed.trim()}".`) : "Nothing here yet."}</p> : null}
+        {!loading && !shown.length ? <p className="text-sm text-muted">{waiting ? "Search every message in this chat, back to the first one." : q ? (here?.busy ? "Looking…" : `Nothing matching "${typed.trim()}".`) : "Nothing here yet."}</p> : null}
         {grid ? (
           <ul className="grid grid-cols-3 gap-1">
             {shown.map((row) => (
@@ -221,7 +234,7 @@ export function SharedInChat({
         ) : (
           <ul className="grid gap-2">
             {shown.map((row) => (
-              <SharedRow key={row.id} row={row} thread={thread} meId={meId} onPlay={setPlaying} onView={setViewing} onShowInChat={onShowInChat} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
+              <SharedRow key={row.id} row={row} q={q} thread={thread} meId={meId} onPlay={setPlaying} onView={setViewing} onShowInChat={onShowInChat} onNote={setNote} onOpenPlace={onOpenPlace} onOpenTrail={onOpenTrail} onOpenHere={onOpenHere} onOpenBoard={onOpenBoard} onClose={onClose} />
             ))}
           </ul>
         )}
@@ -372,8 +385,22 @@ export function PhotoViewer({
   );
 }
 
+/** A long message: the part around what was searched for (from its start when that's near it). */
+export function snippet(body: string, q: string, room = 140) {
+  const text = body.replace(/\s+/g, " ").trim();
+  const at = q ? text.toLowerCase().indexOf(q) : -1;
+  if (at < 0 || text.length <= room || at + q.length <= room - 20) return text.slice(0, room);
+  // About 40 characters before the words (less near the end, so the end shows), from a word's start.
+  const from = Math.max(0, Math.min(at - 40, text.length - room));
+  const space = text.indexOf(" ", from);
+  const start = from > 0 && space >= 0 && space < at ? space + 1 : from;
+  const end = Math.min(text.length, start + room);
+  return `…${text.slice(start, end)}${end < text.length ? "…" : ""}`;
+}
+
 function SharedRow({
   row,
+  q,
   thread,
   meId,
   onPlay,
@@ -387,6 +414,8 @@ function SharedRow({
   onClose,
 }: {
   row: ChatMessage;
+  /** What's being searched for: a text shows the part around it. */
+  q: string;
   thread: Thread;
   meId: string;
   onPlay: (row: ChatMessage) => void;
@@ -425,7 +454,7 @@ function SharedRow({
                       ? row.poll ? `Poll: ${row.poll.q}` : "A poll"
                       : row.kind === "where"
                         ? "Where am I?"
-                        : row.body.slice(0, 140);
+                        : snippet(row.body, q);
   const open = () => {
     if (row.kind === "place" && row.place && onOpenPlace) {
       onClose();
@@ -463,6 +492,9 @@ function SharedRow({
     } else if (row.kind === "text" && isLink(row)) {
       const url = row.body.match(/https?:\/\/[^\s]+/)?.[0];
       if (url) window.open(url, "_blank", "noopener");
+    } else if (row.kind === "text") {
+      // A message found by searching: go to it.
+      onShowInChat?.(row.id);
     } else if (row.kind === "file" && !opening) {
       setOpening(true);
       onNote(null);
@@ -489,10 +521,11 @@ function SharedRow({
           </span>
         ) : null}
         <span className="min-w-0 flex-1">
-          <span className="block text-[11px] tracking-widest text-faint uppercase">{row.kind === "text" ? "Link" : row.kind}</span>
-          <span className="block truncate text-sm">{title}</span>
+          <span className="block text-[11px] tracking-widest text-faint uppercase">{row.kind === "text" ? (isLink(row) ? "Link" : "Message") : row.kind}</span>
+          <span className={"text-sm " + (row.kind === "text" && !isLink(row) ? "line-clamp-3" : "block truncate")}>{title}</span>
           <span className="block truncate text-xs text-faint">
             {row.fromName}
+            {q && row.at ? ` · ${new Date(row.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(row.at).getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}` : ""}
             {row.kind === "file" && row.media ? ` · ${sizeText(row.media.size)}` : ""}
           </span>
         </span>

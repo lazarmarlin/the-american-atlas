@@ -47,6 +47,7 @@ const CORE = [
   "turn-chip-test",
   "board-bump-test",
   "push-pull-test",
+  "chat-search-test",
   "critter-share-test",
   "now-playing-test",
   "link-preview-test",

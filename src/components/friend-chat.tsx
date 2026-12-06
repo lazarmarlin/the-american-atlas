@@ -26,7 +26,7 @@ import { trailCard } from "@/lib/trail-card";
 import { Clock, Copy, Download, Lock, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
 import { TripSketch } from "@/components/trip-recap";
 import { tripDates } from "@/lib/trips";
-import { Images, ImageIcon, Settings } from "lucide-react";
+import { Images, ImageIcon, Search, Settings } from "lucide-react";
 import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
@@ -48,7 +48,7 @@ import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
 import { loadTheme } from "@/lib/chat-theme";
-import { SharedInChat } from "@/components/chat-shared";
+import { SharedInChat, type SharedTab } from "@/components/chat-shared";
 import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
 import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
@@ -2870,7 +2870,8 @@ export function ChatScreen({
   const area = useVisibleArea();
   const [more, setMore] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
-  const [sharedOpen, setSharedOpen] = useState(false);
+  /** Shared in this chat (All), or Search this chat (Messages). */
+  const [sharedOpen, setSharedOpen] = useState<SharedTab | null>(null);
   /** A message to go to (Shared in this chat › Show in chat). */
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2982,11 +2983,19 @@ export function ChatScreen({
         <Sheet label={title} onClose={() => setMore(false)}>
           <div className="overflow-hidden rounded-xl border border-line">
             <MenuRow
+              icon={<Search className="size-[18px]" />}
+              label="Search this chat"
+              onClick={() => {
+                setMore(false);
+                setSharedOpen("Messages");
+              }}
+            />
+            <MenuRow
               icon={<Images className="size-[18px]" />}
               label="Shared in this chat"
               onClick={() => {
                 setMore(false);
-                setSharedOpen(true);
+                setSharedOpen("All");
               }}
             />
             <MenuRow
@@ -3070,9 +3079,10 @@ export function ChatScreen({
         <SharedInChat
           meId={chat.meId}
           thread={chat.thread}
-          onClose={() => setSharedOpen(false)}
+          startTab={sharedOpen}
+          onClose={() => setSharedOpen(null)}
           onShowInChat={(id) => {
-            setSharedOpen(false);
+            setSharedOpen(null);
             // The same one twice: let go first, so it goes there again.
             setJumpTo(null);
             window.setTimeout(() => setJumpTo(id), 0);
