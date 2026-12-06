@@ -99,9 +99,10 @@ export const PASSING_LEVEL = 3;
 export const SIGHT_FEET = 100;
 /**
  * With binoculars, from this far (feet): for a spot you can't walk to (the end of a fenced-off dock,
- * across water, private land). One pair of binoculars, on top of the gear it takes.
+ * across water, private land). One pair of binoculars, on top of the gear it takes. As far as the
+ * close-up tracks show (cryptid-hunt.tsx trackMark): see fresh tracks, and the binoculars reach.
  */
-export const FAR_FEET = 500;
+export const FAR_FEET = 800;
 /** Tracks show up this far out. */
 export const TRACKS_MILES = 0.5;
 /** A legendary shows up at the hunt spot nearest its point, if one is this close. */

@@ -17,11 +17,11 @@ await page.goto(BASE + "/"); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e.message ?? e) }; } }, [mod, fn, data]);
 
-// Spots on a ring 300 ft out (the end of the dock), and a ring 700 ft out; nothing close.
+// Spots on a ring 300 ft out (the end of the dock), and a ring 1,000 ft out (past the binoculars' 800); nothing close.
 const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
 const spots = [];
 for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; spots.push([`osm:n${310000 + i}`, i % 2 ? "water" : "park", `Dock ${i}`, +(HOME.lat + ftN(300 * Math.cos(a))).toFixed(6), +(HOME.lon + ftE(300 * Math.sin(a))).toFixed(6)]); }
-for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; spots.push([`osm:n${320000 + i}`, i % 2 ? "water" : "park", `Far ${i}`, +(HOME.lat + ftN(700 * Math.cos(a))).toFixed(6), +(HOME.lon + ftE(700 * Math.sin(a))).toFixed(6)]); }
+for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; spots.push([`osm:n${320000 + i}`, i % 2 ? "water" : "park", `Far ${i}`, +(HOME.lat + ftN(1000 * Math.cos(a))).toFixed(6), +(HOME.lon + ftE(1000 * Math.sin(a))).toFixed(6)]); }
 check("seed spots", !(await call("/src/lib/hunt.ts", "devHuntSpots", { tile, spots })).err);
 const sp = await page.evaluate(async ([spots]) => {
   const c = await import("/src/lib/cryptids.ts"); const s = await import("/src/lib/hunt-states.ts"); const g = await import("/src/lib/hunt-supplies.ts");
@@ -40,7 +40,7 @@ const noBino = await call("/src/lib/hunt.ts", "catchCryptid", { ...at, spot: tar
 check("from afar without binoculars: refused", /binoculars/i.test(noBino.err ?? ""), noBino);
 if (far) {
   const tooFar = await call("/src/lib/hunt.ts", "catchCryptid", { ...at, spot: far.spot, tile, far: true });
-  check("past 500 ft: too far even for binoculars", /Too far even for binoculars/.test(tooFar.err ?? ""), tooFar);
+  check("past 800 ft: too far even for binoculars", /Too far even for binoculars/.test(tooFar.err ?? ""), tooFar);
 }
 
 // The UI: the "Can't get there?" row (before buying, it says binoculars are needed).

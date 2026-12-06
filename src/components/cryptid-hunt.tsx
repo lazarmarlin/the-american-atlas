@@ -1969,7 +1969,8 @@ function distanceText(feet: number) {
 /** The tracks drawn on the map for a spot: a wide area a little off it, and a tighter one once you're close. */
 function trackMark(s: Parameters<typeof tracksArea>[0] & { feet: number }): HuntMark {
   const area = tracksArea(s);
-  if (s.feet < 800) {
+  // Close enough for binoculars (FAR_FEET): fresh tracks, a tighter area.
+  if (s.feet < FAR_FEET) {
     const lat = s.spot[3] + (area.lat - s.spot[3]) * 0.3;
     const lon = s.spot[4] + (area.lon - s.spot[4]) * 0.3;
     return { id: s.spot[0], kind: "fresh", lat, lon, feet: 260 };

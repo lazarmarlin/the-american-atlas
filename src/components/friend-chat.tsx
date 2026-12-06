@@ -1502,7 +1502,8 @@ export function ChatThread({
         <button
           type="button"
           onClick={() => reveal(rows.find((row) => row.pinned)?.id)}
-          className="mx-3 mt-2 flex h-11 items-center gap-2 rounded-lg border border-line px-3 text-left text-sm"
+          // Solid, so it reads over any wallpaper.
+          className="mx-3 mt-2 flex h-11 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-left text-sm text-ink shadow-sm"
         >
           <Pin className="size-4 shrink-0 text-faint" />
           <span className="min-w-0 flex-1 truncate">{blurb(rows.find((row) => row.pinned) as ChatMessage)}</span>
