@@ -550,7 +550,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          At any hunt spot, tap <b>Gather</b>. When a friend gathers there too within a little while, a legendary might turn up for the group (not at every spot, and not every two hours: if nothing comes, try another spot or come back later). Each of you photographs your own. Three of you give it a better chance, and draw out one of the rarest. One group legendary a day each. Group catches earn the Expedition badge.
+          At any hunt spot, tap <b>Gather</b>. When a friend gathers there too within a little while, a legendary might turn up for the group (not at every spot, and not every two hours: if nothing comes, try another spot or come back later). It's a <b>team photo</b>: the first shot starts a minute, and everyone gathered has to get theirs in before it's up. Make it and the best shot of the lot is everyone's; miss it and it slips away until the next window (that doesn't use up the day's). Three of you give it a better chance, and draw out one of the rarest. One group legendary a day each. Group catches earn the Expedition badge.
         </p>
         <p>
           Every cryptid's guide page has a <b>case file</b>: a sighting, its tracks (follow them in the camera), trail cam footage, a clear photo and a specimen jar. With all five, close the case for its full file and a plaque in your display case.

@@ -52,12 +52,41 @@ check("Bob joins: a legendary turns up", g.here.length === 2 && g.creature, g);
 console.log("    group creature:", g.creature);
 const ga = (await A.call(H, "gatheringNow", { spot: spot[0] })).ok;
 check("Ann sees it too", ga.creature === g.creature && ga.here.length === 2, ga);
+// A team photo: nobody can take it until everyone gathered has shot.
+e = await A.call(H, "catchGroup", where);
+check("before any shots: can't take it", /shot in first/.test(e.err ?? ""), e);
+const jpeg = (page, color) => page.evaluate((color) => { const k = document.createElement("canvas"); k.width = 64; k.height = 48; const c = k.getContext("2d"); c.fillStyle = color; c.fillRect(0, 0, 64, 48); return k.toDataURL("image/jpeg", 0.7); }, color);
+const PHOTO_A = await jpeg(A.page, "#336"), PHOTO_B = await jpeg(B.page, "#c63");
+let t = (await A.call(H, "groupShot", { ...where, photo: PHOTO_A, clear: false, odds: 4, clarity: 0.9, framing: 0.6 })).ok;
+check("Ann shoots first (blurry): the minute starts, Bob still to shoot", t?.team && !t.team.done && t.team.members.length === 2 && t.team.members.find((m) => m.me)?.shot && !t.team.members.find((m) => !m.me)?.shot && t.team.endsAt - t.team.startedAt === 60000, t?.team);
+e = await A.call(H, "catchGroup", where);
+check("still can't take it while Bob hasn't shot", /shot in first/.test(e.err ?? ""), e);
+// What each phone shows mid-minute (the group panel, drawn on its own).
+const panel = async (P) => P.page.evaluate(async ([spot, tile, home]) => {
+  const Rm = await import("/node_modules/.vite/deps/react.js"); const React = Rm.default ?? Rm;
+  const Dm = await import("/node_modules/.vite/deps/react-dom_client.js"); const createRoot = Dm.createRoot ?? Dm.default.createRoot;
+  const { GroupHunt } = await import("/src/components/hunt-group.tsx");
+  document.getElementById("gh")?.remove();
+  const el = document.createElement("div"); el.id = "gh"; el.style.cssText = "position:fixed;inset:auto 0 0 0;z-index:9999;background:#fff;padding:8px";
+  document.body.append(el);
+  createRoot(el).render(React.createElement(GroupHunt, { spot, tile, fix: { lat: home.lat, lon: home.lon, accuracy: 5 }, preview: false, county: async () => "Oneida County", onCaught: () => {} }));
+  await new Promise((r) => setTimeout(r, 2500));
+  return el.innerText;
+}, [spot, tile, HOME]);
+const seenA = await panel(A), seenB = await panel(B);
+await B.page.screenshot({ path: "tests/browser/.run/group-team-bob.png" });
+check("Ann's panel: her shot's in, waiting on Bob, with seconds left", /Your shot's in\. Waiting on bob: \d+s left/.test(seenA) && /✓\s*You/.test(seenA), seenA);
+check("Bob's panel: take your shot, seconds left, and a Camera button", /Take your shot: \d+s left/.test(seenB) && /Camera/.test(seenB) && /✓\s*ann/.test(seenB), seenB);
+await A.page.evaluate(() => document.getElementById("gh")?.remove()); await B.page.evaluate(() => document.getElementById("gh")?.remove());
+t = (await B.call(H, "groupShot", { ...where, photo: PHOTO_B, clear: true, odds: 4, clarity: 1.2, framing: 0.8 })).ok;
+check("Bob shoots (clear): everyone's in, his is the best", t?.team?.done && t.team.bestBy === "bob" && t.team.bestClear, t?.team);
 const sa = (await A.call(H, "catchGroup", where)).ok;
 check("Ann catches her own (form group)", sa?.form === "group" && sa.kind === g.creature && sa.members.length === 2, sa);
+check("…with the group's best shot: Bob's clear one", sa?.photo?.url === PHOTO_B && sa.photo.by === "bob" && sa.photo.clear === true, sa?.photo && { ...sa.photo, url: sa.photo.url.slice(0, 40) });
 e = await A.call(H, "catchGroup", where);
 check("once per window", /already caught/.test(e.err ?? ""), e);
 const sb = (await B.call(H, "catchGroup", where)).ok;
-check("Bob catches his own", sb?.kind === g.creature, sb);
+check("Bob catches his own, the same best shot", sb?.kind === g.creature && sb.photo?.url === PHOTO_B, sb && { kind: sb.kind, by: sb.photo?.by });
 // A spot where nothing turned up this window: says so.
 const whereQ = { ...where, spot: quiet[0], lat: quiet[3], lon: quiet[4] };
 await A.call(H, "gatherHere", whereQ);
@@ -81,7 +110,35 @@ const gn = (await A.call(H, "gatherHere", whereN)).ok;
 check("one a day: Ann's had hers today", gn?.here.length === 2 && !gn.creature && gn.quiet === "rested", gn);
 e = await A.call(H, "catchGroup", whereN);
 check("…and can't catch another", /legendary with friends today/.test(e.err ?? ""), e);
+// The minute runs out before everyone shoots: it slips away until the next window.
+const D = await person("dee");
+const codeC = (await C.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+await D.call("/src/lib/friends.ts", "acceptFriend", { code: codeC });
+const [missId] = await A.page.evaluate(async () => {
+  const c = await import("/src/lib/cryptids.ts");
+  const win = c.windowOf(Date.now());
+  for (let i = 0; i < 400; i++) {
+    const id = `osm:n${(Date.now() % 1e8) * 10 + 900 + i}`;
+    if (c.groupCreature(id, win, 2)) return [id];
+  }
+  return [null];
+});
+const miss = [missId, "park", "Miss Park", HOME.lat + 0.0002, HOME.lon];
+await A.call(H, "devHuntSpots", { tile, spots: [spot, quiet, next, miss], supplies: [] });
+const whereM = { ...where, spot: miss[0], lat: miss[3], lon: miss[4] };
+await C.call(H, "gatherHere", whereM);
+const gm = (await D.call(H, "gatherHere", whereM)).ok;
+check("Cal and Dee draw one", gm?.creature && gm.here.length === 2, gm);
+await C.call(H, "groupShot", { ...whereM, photo: await jpeg(C.page, "#393"), clear: true, odds: 3 });
+console.log("    waiting out the minute…");
+await C.page.waitForTimeout(61_500);
+const gl = (await D.call(H, "gatheringNow", { spot: miss[0] })).ok;
+check("the minute's up: it slipped away", gl && !gl.creature && gl.quiet === "missed", gl);
+e = await D.call(H, "groupShot", { ...whereM, photo: await jpeg(D.page, "#933"), clear: true, odds: 3 });
+check("a late shot is refused", /minute ran out|Too late/.test(e.err ?? ""), e);
+e = await C.call(H, "catchGroup", whereM);
+check("and nobody can take it", /minute ran out/.test(e.err ?? ""), e);
 const badges = (await A.call("/src/lib/badges.ts", "loadBadges")).ok ?? (await A.call("/src/lib/badges.ts", "myBadges")).ok;
 console.log("    badges fn:", badges ? "ok" : "n/a");
-check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
+check("no page errors", !A.errs.length && !B.errs.length && !C.errs.length && !D.errs.length, [...A.errs, ...B.errs, ...C.errs, ...D.errs]);
 console.log(fails ? `${fails} FAILED` : "ALL PASS"); await browser.close();

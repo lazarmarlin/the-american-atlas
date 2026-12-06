@@ -459,6 +459,8 @@ export function cryptidBadges(specimens: { kind: string; state: string; notable:
 // of you, maybe one of the rarest. One group legendary a day each (GROUP_PER_DAY, hunt.ts).
 
 export const GROUP_MINUTES = 20;
+/** A group legendary is a team photo: everyone gathered has this long after the first shot to get theirs. */
+export const TEAM_SHOT_MS = 60_000;
 /** The chance a spot draws one out this window: two of you, and three or more. */
 export const GROUP_DRAW = { two: 0.25, three: 0.35 };
 /** Group legendaries each person can catch in a day (a rolling 24 hours). */
