@@ -166,11 +166,71 @@ export function aimOf(state: SquaresState, view: NonNullable<ReturnType<typeof r
   return gap == null ? null : { kind: "gap" as const, square: gap, n: 0 };
 }
 
-/** "1.4 mi northeast" to it, from the last location tracking had. */
-function aimText(view: NonNullable<ReturnType<typeof readSquares>>, square: number) {
+/**
+ * The one thing to do next, for the top of the board and the game panel on the map: the card you're
+ * holding (with how far to the nearest place that does it), a chain race's next move, your leg's X
+ * or the nearest gap, or today's squares. Null when there's nothing in particular.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function nextStep(state: SquaresState, view: NonNullable<ReturnType<typeof readSquares>>): { mark: string; title: string; text: string } | null {
+  if (!view.game || state.paused) return null;
   const fix = lastSquaresFix();
-  return fix && Date.now() - fix.t < 10 * 60_000 ? headingTo(view.grid, fix, square).text : null;
+  const at = fix && Date.now() - fix.t < 10 * 60_000 ? fix : null;
+  const way = (lat: number, lon: number) => {
+    if (!at) return null;
+    const dy = (lat - at.lat) * 69;
+    const dx = (lon - at.lon) * 69 * Math.cos((at.lat * Math.PI) / 180);
+    const miles = Math.hypot(dx, dy);
+    const dir = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) / 45) % 8];
+    return { miles, text: `${miles < 0.1 ? `${Math.max(50, Math.round((miles * 5280) / 50) * 50)} ft` : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`} ${dir}` };
+  };
+  const held = state.holding[state.me];
+  const card = held ? cardById(held.card) : null;
+  if (held && card && !card.wild) {
+    if (card.wait) {
+      const left = Math.max(0, Math.ceil((held.since + card.wait * 60_000 - Date.now()) / 60_000));
+      return { mark: "⏳", title: card.name, text: left ? `${left} min left. Squares don't fill till then.` : "Done any moment now." };
+    }
+    if (held.targets?.length) {
+      const near = at ? [...held.targets].map((t) => ({ t, w: way(t[2], t[3])! })).sort((a, b) => a.w.miles - b.w.miles)[0] : null;
+      return { mark: "🃏", title: card.name, text: near ? `${near.t[1]}, ${near.w.text}. Stop there and tap I'm here.` : `${card.task} The places are on the map.` };
+    }
+    if (held.grid?.squares.length) {
+      const near = at ? [...held.grid.squares].map((n) => ({ n, w: way(...squareCenter(view.grid, n))! })).sort((a, b) => a.w.miles - b.w.miles)[0] : null;
+      return { mark: "🃏", title: card.name, text: near && held.grid.squares.length <= 40 ? `${card.task} Nearest: ${near.w.text}.` : card.task };
+    }
+    return { mark: "🃏", title: card.name, text: card.task };
+  }
+  if (view.chain) {
+    const c = state.chain!;
+    if (c.winner) return null;
+    if (c.capture) return { mark: "⏱", title: "Capturing", text: "Stay parked in the square till the timer's done." };
+    const steps = c.steps[state.me];
+    if (steps == null) return { mark: "🚩", title: "Start your chain", text: "Drive in from your edge (the shaded squares)." };
+    const goal = way(...squareCenter(view.grid, c.goal));
+    const cut = unpackSquares(c.cut[state.me] ?? "").length;
+    return { mark: "🏁", title: `${steps} to go`, text: cut ? `${cut} of your squares are cut off: join them up again.` : goal ? `The goal is ${goal.text}.` : "Keep your chain growing toward the goal." };
+  }
+  const aim = aimOf(state, view, at);
+  if (aim) {
+    const w = way(...squareCenter(view.grid, aim.square));
+    return aim.kind === "leg"
+      ? { mark: "✕", title: `Leg ${aim.n}`, text: `Head for the X${w ? `, ${w.text}` : " on the map"}.` }
+      : { mark: "◌", title: "Where next?", text: `The nearest gap is ${w ? w.text : "ringed on the map"}.` };
+  }
+  const todayLeft = view.today.filter((n) => !view.filled.has(n));
+  if (todayLeft.length) {
+    const near = at ? todayLeft.map((n) => way(...squareCenter(view.grid, n))!).sort((a, b) => a.miles - b.miles)[0] : null;
+    return { mark: "✨", title: `${todayLeft.length} of today's squares`, text: `They count double till midnight${near ? `. Nearest: ${near.text}` : ""}.` };
+  }
+  return null;
 }
+
+/** The game's over (a chain race won, or every square filled). */
+function complete0(state: SquaresState, view: NonNullable<ReturnType<typeof readSquares>>) {
+  return state.chain ? Boolean(state.chain.winner) : view.done >= view.game.total;
+}
+
 
 /**
  * The game's squares for the main map: each a little square with how it's
@@ -761,7 +821,7 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
 
   const { game } = view;
   const aim = aimOf(state, view, lastSquaresFix());
-  const aimWay = aim ? aimText(view, aim.square) : null;
+  const next = complete0(state, view) ? null : nextStep(state, view);
   const race = game.mode === "race";
   const chainRace = game.mode === "chain" ? state.chain : undefined;
   const skipsLeft = state.skipsAllowed - view.skips.size;
@@ -837,6 +897,16 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
           </p>
         </div>
       ) : null}
+      {next ? (
+        <div className="mx-4 mt-4 flex items-center gap-3 rounded-2xl border border-ink/30 bg-elevated px-3 py-2.5" role="status" aria-label="What's next">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full text-base font-semibold text-bg" style={{ background: MINE }} aria-hidden>
+            {next.mark}
+          </span>
+          <p className="min-w-0 flex-1 text-sm leading-snug">
+            <span className="font-semibold">{next.title}:</span> {next.text}
+          </p>
+        </div>
+      ) : null}
       <Card>
         <div className="flex items-baseline justify-between gap-2">
           {chainRace ? (
@@ -871,24 +941,6 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
               ? `${view.today.filter((n) => !view.filled.has(n)).length} of today's squares left: they glow on the map and count double until midnight.`
               : "You got all of today's squares."}
           </p>
-        ) : null}
-        {aim && !complete ? (
-          <div className="mt-3 flex items-center gap-3 rounded-xl border border-line px-3 py-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full font-semibold text-bg" style={{ background: MINE }} aria-hidden>
-              {aim.kind === "leg" ? "✕" : "◌"}
-            </span>
-            <p className="min-w-0 flex-1 text-sm">
-              {aim.kind === "leg" ? (
-                <>
-                  <span className="font-medium">Leg {aim.n}:</span> head for the X{aimWay ? `, ${aimWay}` : " on the map"}. Get there and the squares around it are yours.
-                </>
-              ) : (
-                <>
-                  <span className="font-medium">Where next?</span> The nearest gap is {aimWay ?? "ringed on the map"}.
-                </>
-              )}
-            </p>
-          </div>
         ) : null}
         <SquaresCanvas state={state} view={view} picked={picked} onPick={setPicked} aim={aim} />
         {chainRace && !chainRace.winner ? <CaptureBox board={id} state={state} view={view} nameOf={nameOf} onChange={() => void load.current().then(() => squaresChanged())} /> : null}
@@ -1332,7 +1384,7 @@ export function GamePaused({ state, onCarryOn, onAtlas }: { state: SquaresState;
 export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: number; onOpen: () => void }) {
   const view = useMemo(() => readSquares(state), [state]);
   if (!view) return null;
-  const aim = aimOf(state, view, lastSquaresFix());
+  const next = complete0(state, view) ? null : nextStep(state, view);
   const left = view.today.filter((n) => !view.filled.has(n)).length;
   const held = state.holding[state.me];
   const card = held ? cardById(held.card) : null;
@@ -1343,16 +1395,17 @@ export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: 
           {view.game.city} squares{view.game.hard ? " · hard" : ""}
         </span>
         <span className="mt-0.5 block font-serif text-2xl leading-none tabular-nums">{view.percent < 10 && view.percent > 0 ? view.percent.toFixed(1) : Math.floor(view.percent)}%</span>
-        <span className="mt-1 block truncate text-xs text-muted">
-          {aim
-            ? `${aim.kind === "leg" ? `✕ Leg ${aim.n}` : "◌ Nearest gap"}${aimText(view, aim.square) ? `: ${aimText(view, aim.square)}` : ""}`
-            : left
-              ? `✨ ${left} of today's left`
-              : view.today.length
-                ? "✨ Today's done"
-                : `${view.done.toLocaleString()} of ${view.game.total.toLocaleString()}`}
-          {spots && !aim ? ` · ${spots} places` : ""}
-        </span>
+        {next ? (
+          // What to do next: the card and how far to where it's done, your X, the goal…
+          <span className="mt-1 line-clamp-2 block text-xs leading-snug text-ink">
+            <span className="font-semibold">{next.title}:</span> <span className="text-muted">{next.text.replace(/ Stop there and tap I'm here\.$/, "")}</span>
+          </span>
+        ) : (
+          <span className="mt-1 block truncate text-xs text-muted">
+            {left ? `✨ ${left} of today's left` : view.today.length ? "✨ Today's done" : `${view.done.toLocaleString()} of ${view.game.total.toLocaleString()}`}
+            {spots ? ` · ${spots} places` : ""}
+          </span>
+        )}
       </span>
       {card ? (
         <span className="flex shrink-0 flex-col items-center">

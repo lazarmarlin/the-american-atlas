@@ -86,7 +86,7 @@ const draw = (P, id) => P.page.evaluate(async (id) => {
   return el.innerText;
 }, id);
 let seen = await draw(A, board.id);
-check("Ann's board: leg 3, head for the X, how far and which way", /Leg 3: head for the X, [\d.]+ mi (north|south|east|west|northeast|northwest|southeast|southwest)/.test(seen) && /1 legs/.test(seen), seen.slice(0, 400));
+check("Ann's board, at the top: leg 3, head for the X, how far and which way", /^✕\s*Leg 3: Head for the X, [\d.]+ mi (north|south|east|west|northeast|northwest|southeast|southwest)\./.test(seen.trim()) && /1 legs/.test(seen), seen.slice(0, 400));
 await A.page.screenshot({ path: "tests/browser/.run/legs-board.png" });
 await A.page.evaluate(() => document.getElementById("sq")?.remove());
 
@@ -103,12 +103,33 @@ await feed(DOWNTOWN);
 s = (await A.call(SQ, "squaresState", { id: b2.id })).ok;
 check("no legs in a classic game", !s.legs && s.played[0]?.card === "wild", { legs: s.legs, played: s.played });
 seen = await draw(A, b2.id);
-check("a card just done: where next? the nearest gap", /Where next\? The nearest gap is ([\d]+ ft|[\d.]+ mi) \w+/.test(seen), seen.slice(0, 300));
+check("a card just done: where next? the nearest gap", /Where next\?: The nearest gap is ([\d]+ ft|[\d.]+ mi) \w+/.test(seen), seen.slice(0, 300));
 await A.page.screenshot({ path: "tests/browser/.run/legs-hint.png" });
 await A.page.waitForTimeout(1200);
 await send2([(await HA.grid("near", here))[0]]);
 seen = await draw(A, b2.id);
 check("filling squares again: the hint's gone", !/Where next/.test(seen), seen.slice(0, 300));
+// Holding a card: that's what's next, with which way to its square, on the board and on the map's panel.
+await A.call(SQ, "devDealCard", { id: b2.id, card: "middle" });
+await feed(DOWNTOWN);
+seen = await draw(A, b2.id);
+check("holding a card: it's what's next, with how far to its square", /^🃏\s*[^:]+: .+ Nearest: ([\d]+ ft|[\d.]+ mi) \w+\./.test(seen.trim()), seen.slice(0, 300));
+const hud = await A.page.evaluate(async (id) => {
+  const Rm = await import("/node_modules/.vite/deps/react.js"); const React = Rm.default ?? Rm;
+  const Dm = await import("/node_modules/.vite/deps/react-dom_client.js"); const createRoot = Dm.createRoot ?? Dm.default.createRoot;
+  const { GameHud } = await import("/src/components/city-squares.tsx");
+  const { squaresState } = await import("/src/lib/city-squares.ts");
+  const state = await squaresState({ data: { id } });
+  document.getElementById("sq")?.remove();
+  const el = document.createElement("div"); el.id = "sq"; el.style.cssText = "position:fixed;top:0;left:0;z-index:9999";
+  document.body.append(el);
+  createRoot(el).render(React.createElement(GameHud, { state, spots: 0, onOpen: () => {} }));
+  await new Promise((res) => setTimeout(res, 800));
+  return el.innerText;
+}, b2.id);
+check("the map's game panel says it too", /: .+ Nearest: ([\d]+ ft|[\d.]+ mi) \w+/.test(hud), hud);
+await A.page.screenshot({ path: "tests/browser/.run/next-hud.png" });
+await A.page.evaluate(() => document.getElementById("sq")?.remove());
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 if (fails) process.exitCode = 1; else console.log("ALL PASS");
