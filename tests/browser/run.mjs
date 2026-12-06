@@ -52,6 +52,7 @@ const CORE = [
   "squares-chain-test",
   "squares-legs-test",
   "quick-round-test",
+  "pin-touch-test",
   "critter-share-test",
   "now-playing-test",
   "link-preview-test",

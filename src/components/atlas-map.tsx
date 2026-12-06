@@ -2844,23 +2844,21 @@ export function AtlasMap({
     });
   }, [ready, myPins]);
 
-  // Holding a finger still on the map (or a right-click): onHold, to drop a pin there.
+  // Holding a finger still on the map (or a right-click): onHold, to drop a pin there. The hold
+  // buzzes once it's long enough, and the pin's sheet opens when the finger lifts: opened under a
+  // finger that's still down, Android would take the press as selecting text in it.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
     const box = map.getCanvasContainer();
     let timer = 0;
     let start: { x: number; y: number } | null = null;
-    let lastHold = 0;
-    const fire = (lat: number, lon: number) => {
-      // A long press is followed by the browser's own right-click on Android: once only.
-      if (Date.now() - lastHold < 1200) return;
-      lastHold = Date.now();
-      propsRef.current.onHold?.(lat, lon);
-    };
+    let held: { lat: number; lon: number } | null = null;
+    let touching = false;
     const cancel = () => {
       window.clearTimeout(timer);
       start = null;
+      held = null;
     };
     const at = (touch: Touch) => {
       const r = box.getBoundingClientRect();
@@ -2868,37 +2866,55 @@ export function AtlasMap({
     };
     const down = (event: TouchEvent) => {
       cancel();
+      touching = true;
       if (event.touches.length !== 1 || !propsRef.current.onHold) return;
       start = at(event.touches[0]!);
       timer = window.setTimeout(() => {
         if (!start) return;
         const spot = map.unproject([start.x, start.y]);
-        start = null;
-        fire(spot.lat, spot.lng);
-      }, 600);
+        held = { lat: spot.lat, lon: spot.lng };
+        void import("@/lib/haptic").then((h) => h.haptic("press")).catch(() => undefined);
+      }, 550);
     };
     const move = (event: TouchEvent) => {
       if (!start || event.touches.length !== 1) return cancel();
       const p = at(event.touches[0]!);
       if (Math.hypot(p.x - start.x, p.y - start.y) > 10) cancel();
     };
-    const menu = (event: MapMouseEvent) => {
-      if (!propsRef.current.onHold) return;
-      event.preventDefault();
-      fire(event.lngLat.lat, event.lngLat.lng);
+    const up = (event: TouchEvent) => {
+      touching = event.touches.length > 0;
+      const spot = held;
+      cancel();
+      if (!spot) return;
+      // The lift after a hold isn't a tap on the map (or on whatever opens under it).
+      if (event.cancelable) event.preventDefault();
+      propsRef.current.onHold?.(spot.lat, spot.lon);
     };
+    const lift = () => {
+      touching = false;
+      cancel();
+    };
+    const menu = (event: MapMouseEvent) => {
+      event.preventDefault();
+      // Android's own long-press menu while a finger's down: the touch handles it.
+      if (touching || !propsRef.current.onHold) return;
+      propsRef.current.onHold(event.lngLat.lat, event.lngLat.lng);
+    };
+    const noMenu = (event: Event) => event.preventDefault();
     box.addEventListener("touchstart", down, { passive: true });
     box.addEventListener("touchmove", move, { passive: true });
-    box.addEventListener("touchend", cancel);
-    box.addEventListener("touchcancel", cancel);
+    box.addEventListener("touchend", up, { passive: false });
+    box.addEventListener("touchcancel", lift);
+    box.addEventListener("contextmenu", noMenu);
     map.on("movestart", cancel);
     map.on("contextmenu", menu);
     return () => {
       cancel();
       box.removeEventListener("touchstart", down);
       box.removeEventListener("touchmove", move);
-      box.removeEventListener("touchend", cancel);
-      box.removeEventListener("touchcancel", cancel);
+      box.removeEventListener("touchend", up);
+      box.removeEventListener("touchcancel", lift);
+      box.removeEventListener("contextmenu", noMenu);
       map.off("movestart", cancel);
       map.off("contextmenu", menu);
     };

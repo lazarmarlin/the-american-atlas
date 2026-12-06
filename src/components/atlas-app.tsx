@@ -3185,7 +3185,9 @@ function AtlasShell() {
               onHold={
                 user?.id && !gameOn && !hunting && !driving
                   ? (lat, lon) => {
-                      void import("@/lib/haptic").then((h) => h.haptic("press")).catch(() => undefined);
+                      // The menu goes down, so the map (and where the pin goes) shows.
+                      setSheet(8);
+                      setGhostOpen(false);
                       setPinSheet({ pin: null, at: { lat, lon } });
                     }
                   : undefined
