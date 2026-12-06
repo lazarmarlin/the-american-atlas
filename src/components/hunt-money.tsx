@@ -32,7 +32,8 @@ import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
-import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import { badgeOf, brandById, gearValue, gearValueWords, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import { CLEAR_CHANCE } from "@/lib/cryptid-photo";
 import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { HedgeFunds } from "@/components/hunt-funds";
@@ -418,6 +419,7 @@ function Outfitters() {
                 <Glyph name={k} emoji={emoji} size={28} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{b.name} {low(name)}</span>
+                  {!isKit ? <span className="block text-xs text-muted">{gearValueWords(gearValue(price, b.quality, CLEAR_CHANCE.common), money)}</span> : null}
                   {have ? <span className="block text-xs text-faint">{have}</span> : null}
                 </span>
                 <button type="button" disabled={(isKit && mine > 0 && !tradeUp) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
@@ -441,7 +443,7 @@ function Outfitters() {
         ))}
       </div>
       <p className="px-3 pt-2 text-xs text-muted italic">{here.tagline}</p>
-      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more. It wears with every catch, and a new model comes out each season: an old or worn piece works worse, so trade up and sell the old one on Squatchslist.</p>
+      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Single-use gear shows about what you pay per clear photo (of a common creature): better brands take clearer shots, and cheap ones sometimes fail and lose the catch. Kit breaks now and then, more in bad weather; tougher brands survive more. It wears with every catch, and a new model comes out each season: an old or worn piece works worse, so trade up and sell the old one on Squatchslist.</p>
       {shop === "ridgeway" ? (
       <ul className="mt-1 divide-y divide-line">
         {KIT_KINDS.map((k) => {
@@ -459,7 +461,9 @@ function Outfitters() {
         })}
         {GEAR_KINDS.map((g) => {
           const have = wallet.gear[g] ?? 0;
-          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Plain bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
+          const price = wallet.prices[`gear:${g}`];
+          const worth = price ? ` ${gearValueWords(gearValue(price, 1, CLEAR_CHANCE.common), money)}.` : "";
+          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], `Plain bag gear (also free at places around town).${worth}`, `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
         })}
       </ul>
       ) : null}

@@ -138,6 +138,27 @@ export const lastsChance = (quality: number) => Math.max(0, Math.min(0.3, (quali
  */
 export const failsChance = (quality: number) => Math.max(0, Math.min(0.25, (1 - quality) * 0.6));
 export const gearClearX = (quality: number) => Math.max(0.4, Math.min(2.5, quality ** 2.5));
+
+/**
+ * What a piece of single-use gear is really worth, for the shop: about what you pay per clear
+ * photo (of a creature whose clear chance is `clearChance` with plain gear), counting that good
+ * gear sometimes isn't used up and cheap gear sometimes fails and loses the catch.
+ */
+export function gearValue(price: number, quality: number, clearChance: number) {
+  const fails = failsChance(quality);
+  const lasts = lastsChance(quality);
+  const clearPerUse = Math.min(0.9, clearChance * gearClearX(quality)) * (1 - fails);
+  return {
+    perClear: (price * (1 - lasts)) / clearPerUse,
+    failsOneIn: fails > 0 ? Math.round(1 / fails) : null,
+    lastsOneIn: lasts > 0 ? Math.round(1 / lasts) : null,
+  };
+}
+
+/** The shop's line for it: "≈ $41 per clear photo · fails 1 in 7". */
+export function gearValueWords(v: ReturnType<typeof gearValue>, money: (n: number) => string) {
+  return [`≈ ${money(Math.round(v.perClear))} per clear photo`, v.failsOneIn ? `fails 1 in ${v.failsOneIn}` : null, v.lastsOneIn ? `1 in ${v.lastsOneIn} lasts twice` : null].filter(Boolean).join(" · ");
+}
 /** The gear a catch uses of a kind: the best you carry, branded or plain (plain is quality 1). */
 export function gearToUse(total: number, labels: { brand: BrandId; n: number }[]): Brand | null {
   const plain = total - labels.reduce((n, l) => n + l.n, 0);
