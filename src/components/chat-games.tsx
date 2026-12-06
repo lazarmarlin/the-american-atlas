@@ -149,9 +149,11 @@ export function GameBoard({ id, compact = false }: { id: string; compact?: boole
   }
 
   const ctx: Ctx | null = play ? { play, me: play.me, name, busy, send, compact, clock: () => Date.now() + skew.current } : null;
+  // A Mad Libs story sent on from another chat is its own card: no game frame around it.
+  const card = play?.state.k === "madlibs" && play.state.shared && play.state.done;
   return (
-    <div ref={box} className={"text-ink " + (compact ? "w-[min(19rem,72vw)] rounded-2xl border border-line bg-surface p-3" : "mx-4 mt-4")}>
-      {compact && play ? (
+    <div ref={box} className={"text-ink " + (compact ? (card ? "w-[min(19rem,72vw)]" : "w-[min(19rem,72vw)] rounded-2xl border border-line bg-surface p-3") : "mx-4 mt-4")}>
+      {compact && play && !card ? (
         <div className="mb-2 flex items-center gap-2">
           <BoardKindIcon kind={play.kind} size="sm" />
           <p className="min-w-0 flex-1 truncate text-[11px] tracking-[0.14em] text-faint uppercase">{KIND_LOOK[play.kind].label}</p>

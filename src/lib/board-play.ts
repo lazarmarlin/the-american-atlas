@@ -196,7 +196,7 @@ export const shareStory = createServerFn({ method: "POST" })
     const { TALES } = await import("@/lib/madlibs");
     const title = (TALES[story.tale]?.t ?? "Mad Libs").slice(0, 60);
     const fresh = newGame("madlibs", context.userId) as Extract<GameState, { k: "madlibs" }>;
-    const state: GameState = { ...fresh, teller: context.userId, tale: story.tale, mode: st.mode, words: story.words, by: story.by, done: true };
+    const state: GameState = { ...fresh, teller: context.userId, tale: story.tale, mode: st.mode, words: story.words, by: story.by, done: true, shared: true, names: Object.fromEntries(game.people.filter((p) => story.by.includes(p.id)).map((p) => [p.id, p.name])) };
     const id = `bd-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     await sql`insert into boards (id, owner_id, kind, title, doc) values (${id}, ${context.userId}, 'madlibs', ${title}, ${JSON.stringify({ start: null, end: null, items: [] })}::jsonb)`;
     await sql`insert into board_play (board_id, state, version) values (${id}, ${JSON.stringify(state)}::jsonb, 1)`;

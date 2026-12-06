@@ -173,6 +173,10 @@ export type MadlibsGame = {
   done: boolean;
   /** Earlier stories, newest first (to read again and share). */
   past: MadStory[];
+  /** A story sent on from another chat (shareStory): shown as a story card till someone starts their own. */
+  shared?: boolean;
+  /** On a shared story: the names of who put the words in (they mightn't be in the chat it went to). */
+  names?: Record<string, string>;
 };
 /** How many earlier stories a game keeps. */
 export const MAD_PAST = 30;
@@ -485,7 +489,7 @@ function madMove(game: MadlibsGame, move: GameMove, me: string, people: string[]
     if (!game.done) throw new GameError("Finish this story first.");
     const round = game.round + 1;
     const story: MadStory = { tale: game.tale!, words: game.words, by: game.by };
-    return { ...game, teller: me, round, choices: taleChoices(game.seed, round), tale: null, words: [], by: [], done: false, past: [story, ...game.past].slice(0, MAD_PAST) };
+    return { ...game, teller: me, round, choices: taleChoices(game.seed, round), tale: null, words: [], by: [], done: false, past: [story, ...game.past].slice(0, MAD_PAST), shared: false };
   }
   if (move.t === "shuffle") {
     if (game.tale !== null) throw new GameError("There's a story going already.");
@@ -943,7 +947,7 @@ export function gameLine(state: GameState, name: (id: string) => string): string
     case "madlibs": {
       if (state.tale === null) return state.past.length ? `${state.past.length} ${state.past.length === 1 ? "story" : "stories"} so far` : "Picking a story";
       const title = TALES[state.tale]?.t ?? "A story";
-      if (state.done) return `“${title}” is done`;
+      if (state.done) return state.shared ? `A Mad Libs story: “${title}”` : `“${title}” is done`;
       return `${title}: ${state.words.length} of ${taleBlanks(TALES[state.tale]!.s).length} words`;
     }
     case "ships": {
