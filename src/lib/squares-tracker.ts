@@ -45,6 +45,8 @@ type Game = {
   card: { id: string; targets: Target[]; grid?: HeldGrid } | null;
   playing: boolean;
   hard: boolean;
+  /** A chain race: new squares only fill touching your chain (the server says which). */
+  chain: boolean;
   /** Hard: the square you're in and since when (it counts after DWELL_MS). */
   here: { n: number; since: number } | null;
   /** A straight-run, round-trip or beat-the-clock card: the new squares you've gone through since, in order, and when. */
@@ -89,7 +91,7 @@ export function refreshSquareGames(force = false): Promise<void> {
         const pauses = row.pauses ?? [];
         const blocks = row.blocks ?? [];
         const pending = new Map([...(old?.pending ?? [])].filter(([n, t]) => !mine.has(n) && !paused(pauses, t) && !paused(blocks, t)));
-        return { id: row.id, grid, maxMph: maxMphFor(row.travel), startedAt: row.startedAt, mine, pending, pauses, blocks, card: row.card ?? null, playing: false, hard: Boolean(row.hard), here: old?.here ?? null, run: old?.run ?? [], runAt: old?.runAt ?? [] };
+        return { id: row.id, grid, maxMph: maxMphFor(row.travel), startedAt: row.startedAt, mine, pending, pauses, blocks, card: row.card ?? null, playing: false, hard: Boolean(row.hard), chain: row.mode === "chain", here: old?.here ?? null, run: old?.run ?? [], runAt: old?.runAt ?? [] };
       });
       notePlaying();
     })
@@ -116,7 +118,7 @@ export function localSquares(id: string): number[] {
   const game = games.find((g) => g.id === id);
   if (!game) return [];
   const fresh = [...game.pending.keys()];
-  return [...game.mine, ...(game.hard ? touching(game.grid, game.mine, fresh) : fresh)];
+  return [...game.mine, ...(game.hard || game.chain ? touching(game.grid, game.mine, fresh) : fresh)];
 }
 
 /** In a Hard game, waiting out a square: after `ms`, the last location again (you haven't moved, or there'd be a newer one). */
@@ -322,3 +324,8 @@ export async function flushSquares() {
   }
 }
 
+
+/** For tests (squares-hard, -pause, -e2e, -travel): what tracking holds for each game. */
+export function squaresTrackerState() {
+  return games.map((g) => ({ id: g.id, mine: g.mine.size, pending: g.pending.size }));
+}
