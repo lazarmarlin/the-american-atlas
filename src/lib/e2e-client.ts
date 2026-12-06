@@ -269,7 +269,9 @@ type SendData = { id: string; thread: Thread; kind: string; [field: string]: unk
  * (lockUpload).
  */
 export async function sealForSend(userId: string, data: SendData): Promise<SendData> {
-  if (data.thread.kind !== "friend" || !SEALABLE.includes(data.kind) || data.enc) return data;
+  // A custom sticker (its picture in the thumb) is locked too; a built-in one is just its name.
+  const customSticker = data.kind === "sticker" && typeof data.thumb === "string" && data.thumb.startsWith("data:");
+  if (data.thread.kind !== "friend" || (!SEALABLE.includes(data.kind) && !customSticker) || data.enc) return data;
   const k = await sendingKey(userId, data.thread.id);
   if (!k) return data;
   if ((data.kind === "video" || data.kind === "file") && data.sealedUpload !== true) throw new Error("This chat just got encrypted: send that again.");
