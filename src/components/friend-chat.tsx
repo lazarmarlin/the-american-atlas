@@ -6,6 +6,7 @@ import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
 import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
+import { songLink } from "@/lib/song-link";
 import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
@@ -3542,11 +3543,18 @@ const MemoRow = memo(
  */
 function NowPlayingLine({ listening }: { listening: Listening }) {
   const text = `Listening to ${listening.title}${listening.artist ? ` by ${listening.artist}` : ""}${listening.app ? ` on ${listening.app}` : ""}`;
+  // Tap: the song in the app it's playing in (or a web search for one with no link).
   return (
-    <span className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted" aria-label={text}>
+    <a
+      href={songLink(listening)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted active:opacity-60"
+      aria-label={`${text}. Open it${listening.app ? ` in ${listening.app}` : ""}`}
+    >
       <Music className="size-3 shrink-0" aria-hidden />
       <Slide text={text} />
-    </span>
+    </a>
   );
 }
 
