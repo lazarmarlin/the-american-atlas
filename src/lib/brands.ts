@@ -131,6 +131,21 @@ export function trimLabels(counts: Record<string, number>, labels: { kind: Equip
 export const kitScale = (quality: number) => quality;
 /** Bag gear: the chance a use doesn't use it up (only better brands: up to 30%). */
 export const lastsChance = (quality: number) => Math.max(0, Math.min(0.3, (quality - 1) * 0.5));
+/**
+ * Single-use gear (binoculars, plaster, film…) and a catch:
+ * - cheap gear sometimes lets you down: it's used up and the creature gets away (under plain only);
+ * - better gear makes a clear photo likelier (cheap gear, less), so the dear brands earn their price.
+ */
+export const failsChance = (quality: number) => Math.max(0, Math.min(0.25, (1 - quality) * 0.6));
+export const gearClearX = (quality: number) => Math.max(0.4, Math.min(2.5, quality ** 2.5));
+/** The gear a catch uses of a kind: the best you carry, branded or plain (plain is quality 1). */
+export function gearToUse(total: number, labels: { brand: BrandId; n: number }[]): Brand | null {
+  const plain = total - labels.reduce((n, l) => n + l.n, 0);
+  const branded = labels.map((l) => brandById.get(l.brand)).filter((b): b is Brand => Boolean(b)).sort((a, b) => b.quality - a.quality)[0] ?? null;
+  if (!branded) return null;
+  // Plain beats a brand worse than plain, if you have any plain left.
+  return plain > 0 && branded.quality < 1 ? null : branded;
+}
 /** Bad luck: the chance it survives anyway (wear under 1). */
 export const survivesChance = (wear: number) => Math.max(0, Math.min(0.6, 1 - wear));
 /** Rain covers and housings: how often they do their job (plain: always). */

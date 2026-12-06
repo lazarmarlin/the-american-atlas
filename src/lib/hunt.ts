@@ -4,6 +4,7 @@
  * slow enough, under the daily cap, with the gear it takes), gear and bait
  * pickups, bait set out, and your specimens.
  */
+import type { BrandId } from "@/lib/brands";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
@@ -24,6 +25,7 @@ import {
   windowOf,
   WINDOW_MS,
   GROUP_MINUTES,
+  GROUP_PER_DAY,
   groupCreature,
   sunHour,
   type HuntKind,
@@ -399,12 +401,15 @@ async function spendGear(sql: Sql, userId: string, creature: Creature, extra: Ge
   // What it takes, plus anything extra (binoculars, from afar); one of each, however it's needed.
   const need = [...new Set([...gearFor(creature), ...extra])];
   const used: GearKind[] = [];
-  const { brandById, lastsChance } = await import("@/lib/brands");
+  const { gearToUse, lastsChance, failsChance } = await import("@/lib/brands");
+  const usedQ: number[] = [];
   for (const kind of need) {
-    // The best brand you carry of it goes first, and a good one might not get used up at all.
+    // The best you carry of it goes first (plain over a brand worse than plain), and a good brand
+    // might not get used up at all.
     const labels = await sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and item like ${`brand:${kind}:%`} and n > 0`;
-    const best = labels.map((l) => brandById.get(l.item.split(":")[2] as never)).filter(Boolean).sort((a, b) => b!.quality - a!.quality)[0];
     const have = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = ${gearItem(kind)} and n > 0`;
+    const best = gearToUse(Number(have[0]?.n ?? 0), labels.map((l) => ({ brand: l.item.split(":")[2] as BrandId, n: Number(l.n) })));
+    usedQ.push(best?.quality ?? 1);
     if (have[0] && best && Math.random() < lastsChance(best.quality)) continue;
     const rows = await sql`update cryptid_bag set n = n - 1 where user_id = ${userId} and item = ${gearItem(kind)} and n > 0 returning n`;
     if (!rows[0]) {
@@ -414,7 +419,16 @@ async function spendGear(sql: Sql, userId: string, creature: Creature, extra: Ge
     if (best) await (await import("@/lib/bounty")).dropLabel(sql, userId, kind, best.id);
     used.push(kind);
   }
+  // Cheap gear letting you down: it's used up all the same, and the creature gets away.
+  if (usedQ.some((q) => Math.random() < failsChance(q))) throw new GearFailed();
   return used;
+}
+
+/** Cheap gear failed on a catch (brands.ts failsChance): the gear's gone, the creature too. */
+export class GearFailed extends Error {
+  constructor() {
+    super("Your gear let you down (cheap stuff does) and it got away. Better gear fails less.");
+  }
 }
 
 async function giveBackGear(sql: Sql, userId: string, kinds: GearKind[]) {
@@ -484,6 +498,8 @@ export type HuntBag = {
   day: number;
   /** Secret recipes you've learned (Squatchslist, hunt-recipes.ts SECRET_RECIPES ids). */
   recipes: string[];
+  /** The brand of each gear a catch would use (none listed: plain). */
+  using?: Partial<Record<GearKind, BrandId>>;
 };
 
 async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
@@ -521,6 +537,19 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
     else if (kind === "recipe") bag.recipes.push(name);
   }
   if (stove[0]) bag.cooking = { food: stove[0].food, readyAt: Number(stove[0].at) + Number(stove[0].ms ?? COOK_MS) };
+  // Which brand of each gear a catch would use (the camera's clear-photo odds go by it).
+  const { gearToUse } = await import("@/lib/brands");
+  const labels = new Map<string, { brand: BrandId; n: number }[]>();
+  for (const { item, n } of items) {
+    const m = /^brand:([a-z-]+):([a-z]+)$/.exec(item);
+    if (!m) continue;
+    labels.set(m[1]!, [...(labels.get(m[1]!) ?? []), { brand: m[2] as BrandId, n: Number(n) }]);
+  }
+  bag.using = {};
+  for (const [kind, n] of Object.entries(bag.gear)) {
+    const b = gearToUse(Number(n), labels.get(kind) ?? []);
+    if (b) bag.using[kind as GearKind] = b.id;
+  }
   return bag;
 }
 
@@ -817,7 +846,8 @@ async function baitCatch(userId: string, baitId: string, data: { lat: number; lo
   try {
     used = await spendGear(sql, userId, creature);
   } catch (err) {
-    await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`;
+    // Missing gear: the bait's still out. Gear that let you down: it got away, bait and all.
+    if (!(err instanceof GearFailed)) await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`;
     throw err;
   }
   const { huntStateOf } = await import("@/lib/hunt-states");
@@ -1227,6 +1257,8 @@ export type Gathering = {
   creature: string | null;
   /** You've caught it already this window. */
   caught: boolean;
+  /** Why nothing's here for the group: nothing turned up at this spot this window, or you've had your group legendary today. */
+  quiet?: "nothing" | "rested";
 };
 
 const gatherInput = (input: unknown) => {
@@ -1252,11 +1284,21 @@ async function gatheringAt(sql: Sql, userId: string, spotId: string, win: number
   `;
   const here = rows.map((r) => ({ id: r.user_id, name: r.name, me: r.user_id === userId }));
   const mine = here.some((h) => h.me);
-  const creature = mine ? groupCreature(spotId, win, here.length, preview) : null;
-  const caught = creature
+  const drawn = mine ? groupCreature(spotId, win, here.length, preview) : null;
+  const caught = drawn
     ? Boolean((await sql<{ ok: boolean }>`select true as ok from cryptid_specimens where user_id = ${userId} and spot_id = ${`${spotId}#group`} and win = ${win} and form = 'group'`)[0])
     : false;
-  return { here, creature: creature?.id ?? null, caught };
+  if (!mine || here.length < 2) return { here, creature: null, caught: false };
+  if (!drawn) return { here, creature: null, caught: false, quiet: "nothing" };
+  // One group legendary a day each: had yours (somewhere else), this one's not for you today.
+  if (!caught) {
+    const today = await sql<{ n: number }>`
+      select count(*)::int as n from cryptid_specimens
+      where user_id = ${userId} and form = 'group' and caught_at > now() - interval '24 hours'
+    `;
+    if (Number(today[0]?.n ?? 0) >= GROUP_PER_DAY) return { here, creature: null, caught: false, quiet: "rested" };
+  }
+  return { here, creature: drawn.id, caught };
 }
 
 async function atSpot(sql: Sql, data: ReturnType<typeof gatherInput>) {
@@ -1303,7 +1345,10 @@ export const catchGroup = createServerFn({ method: "POST" })
     const spot = await atSpot(sql, data);
     const win = windowOf(Date.now());
     const g = await gatheringAt(sql, context.userId, data.spot, win, data.preview);
-    if (!g.creature) throw new Error("It takes at least two of you here to draw it out.");
+    if (!g.creature)
+      throw new Error(
+        g.quiet === "rested" ? "You've had your legendary with friends today. Another tomorrow." : g.quiet === "nothing" ? "Nothing big turned up here this time." : "It takes at least two of you here to draw it out.",
+      );
     if (g.caught) throw new Error("You already caught the group's one here.");
     const creature = creatureById.get(g.creature)!;
     const { huntStateOf } = await import("@/lib/hunt-states");
