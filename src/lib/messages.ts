@@ -570,6 +570,8 @@ const SHARED_TABS: Record<string, SharedOnly> = {
   places: { kinds: ["place", "here"], links: false },
   trails: { kinds: ["trail", "day"], links: false },
   trips: { kinds: ["trip"], links: false },
+  // Search this chat: every message, plain texts too.
+  messages: { kinds: ["text", "photo", "video", "file", "link", "place", "here", "trail", "day", "trip", "board", "poll", "voice"], links: false },
 };
 async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null): Promise<Row[]> {
   if (only) return listShared(sql, userId, thread, before, only);
@@ -794,6 +796,15 @@ export const listThread = createServerFn({ method: "POST" })
       }
       return { ...card, votes, voters, mine };
     };
+    // Boards in the chat: when each last changed (a move, a tick, an edit), so the chat can bring a
+    // board that's changed since it was sent down to the bottom.
+    const boardIds = [...new Set(rows.filter((row) => row.kind === "board").map((row) => readBoard(row.body)?.id).filter((id): id is string => Boolean(id)))];
+    const boardTimes = new Map(
+      (boardIds.length
+        ? await sql<{ id: string; at: number }>`select id, (extract(epoch from updated_at) * 1000)::float8 as at from boards where id = any(${boardIds}::text[])`.catch(() => [])
+        : []
+      ).map((b) => [b.id, Number(b.at)]),
+    );
     const textIds = rows.filter((row) => row.kind === "text").map((row) => row.id);
     const editedRows = textIds.length
       ? thread.kind === "group"
@@ -852,7 +863,10 @@ export const listThread = createServerFn({ method: "POST" })
         trail: kind === "trail" ? readTrail(row.body) : null,
         here: kind === "here" ? readHere(row.body) : null,
         day: kind === "day" ? readDay(row.body) : null,
-        board: kind === "board" ? readBoard(row.body) : null,
+        board: kind === "board" ? (() => {
+          const b = readBoard(row.body);
+          return b ? { ...b, ...(boardTimes.has(b.id) ? { updatedAt: boardTimes.get(b.id) } : {}) } : null;
+        })() : null,
         poll: kind === "poll" ? pollOf(row) : null,
         where: kind === "where" ? whereOf(row) : null,
         sticker: kind === "sticker" ? readSticker(row.body) : null,
@@ -1113,7 +1127,8 @@ export const sendToThread = createServerFn({ method: "POST" })
         data.thread.kind === "group"
           ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((r) => r.user_id)
           : [data.thread.id];
-      await pokeUsers(to, "message");
+      // Which chat, as the people getting it see it: an open app pulls it straight away.
+      await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${context.userId}` });
     }
     return { id: data.id };
   });

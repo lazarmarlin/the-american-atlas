@@ -131,6 +131,42 @@ export function trimLabels(counts: Record<string, number>, labels: { kind: Equip
 export const kitScale = (quality: number) => quality;
 /** Bag gear: the chance a use doesn't use it up (only better brands: up to 30%). */
 export const lastsChance = (quality: number) => Math.max(0, Math.min(0.3, (quality - 1) * 0.5));
+/**
+ * Single-use gear (binoculars, plaster, film…) and a catch:
+ * - cheap gear sometimes lets you down: it's used up and the creature gets away (under plain only);
+ * - better gear makes a clear photo likelier (cheap gear, less), so the dear brands earn their price.
+ */
+export const failsChance = (quality: number) => Math.max(0, Math.min(0.25, (1 - quality) * 0.6));
+export const gearClearX = (quality: number) => Math.max(0.4, Math.min(2.5, quality ** 2.5));
+
+/**
+ * What a piece of single-use gear is really worth, for the shop: about what you pay per clear
+ * photo (of a creature whose clear chance is `clearChance` with plain gear), counting that good
+ * gear sometimes isn't used up and cheap gear sometimes fails and loses the catch.
+ */
+export function gearValue(price: number, quality: number, clearChance: number) {
+  const fails = failsChance(quality);
+  const lasts = lastsChance(quality);
+  const clearPerUse = Math.min(0.9, clearChance * gearClearX(quality)) * (1 - fails);
+  return {
+    perClear: (price * (1 - lasts)) / clearPerUse,
+    failsOneIn: fails > 0 ? Math.round(1 / fails) : null,
+    lastsOneIn: lasts > 0 ? Math.round(1 / lasts) : null,
+  };
+}
+
+/** The shop's line for it: "≈ $41 per clear photo · fails 1 in 7". */
+export function gearValueWords(v: ReturnType<typeof gearValue>, money: (n: number) => string) {
+  return [`≈ ${money(Math.round(v.perClear))} per clear photo`, v.failsOneIn ? `fails 1 in ${v.failsOneIn}` : null, v.lastsOneIn ? `1 in ${v.lastsOneIn} lasts twice` : null].filter(Boolean).join(" · ");
+}
+/** The gear a catch uses of a kind: the best you carry, branded or plain (plain is quality 1). */
+export function gearToUse(total: number, labels: { brand: BrandId; n: number }[]): Brand | null {
+  const plain = total - labels.reduce((n, l) => n + l.n, 0);
+  const branded = labels.map((l) => brandById.get(l.brand)).filter((b): b is Brand => Boolean(b)).sort((a, b) => b.quality - a.quality)[0] ?? null;
+  if (!branded) return null;
+  // Plain beats a brand worse than plain, if you have any plain left.
+  return plain > 0 && branded.quality < 1 ? null : branded;
+}
 /** Bad luck: the chance it survives anyway (wear under 1). */
 export const survivesChance = (wear: number) => Math.max(0, Math.min(0.6, 1 - wear));
 /** Rain covers and housings: how often they do their job (plain: always). */

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { ArrowDownUp, Search } from "lucide-react";
 import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
@@ -83,7 +84,7 @@ function PlacePick({
       >
         {label ?? (place ? placeLabel(place) : empty)}
       </button>
-      {open ? (
+      {open ? createPortal(
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-6"
           onClick={() => setOpen(false)}
@@ -126,7 +127,8 @@ function PlacePick({
               Close
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
@@ -336,7 +338,7 @@ function PhotoReview({
       return next;
     });
 
-  return (
+  return createPortal(
     <div role="dialog" aria-label="Review photos" className="fixed inset-0 z-50 flex flex-col bg-bg screen-top">
       <ScreenHeader title={selecting ? `${picked.size} selected` : "Review photos"} subtitle={`${added} of ${rows.length} added`} onBack={onClose} backLabel="Back to photos" />
       {note ? <p className="shrink-0 px-4 pt-2 text-xs text-muted">{note}</p> : null}
@@ -444,7 +446,8 @@ function PhotoReview({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -487,7 +490,7 @@ function ShareSheet({
     </button>
   );
   const ready = audience !== "some" || picked.length > 0;
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end bg-black/50" role="dialog" aria-label="Share photo" onClick={onClose}>
       <div
         className="max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl border-t border-line bg-surface px-4 pt-4 safe-bottom"
@@ -541,7 +544,8 @@ function ShareSheet({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -1239,7 +1243,7 @@ export function PhotosPanel({
         </div>
       ) : null}
       {photos.length === 0 ? <p className="mt-4 px-2 text-sm text-muted">No photos yet.</p> : null}
-      {menu ? (
+      {menu ? createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-6" onClick={() => setMenu(null)}>
           <div className="max-h-full w-full max-w-sm overflow-y-auto rounded-card border border-line bg-surface p-3" onClick={(e) => e.stopPropagation()}>
             <p className="text-sm font-medium">{names.get(menu.poiId) || "Photo"}</p>
@@ -1249,7 +1253,8 @@ export function PhotosPanel({
             <button type="button" onClick={() => void removeLocal(menu, true)} className="mt-2 h-11 w-full rounded-lg border border-accent text-sm text-accent">Delete from atlas</button>
             <button type="button" onClick={() => setMenu(null)} className="mt-2 h-11 w-full rounded-lg border border-line text-sm">Cancel</button>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
       {[...groups.entries()].map(([label, items]) => (
         <section key={label} className="mt-4">
@@ -1329,7 +1334,7 @@ export function PhotoViewer({
   if (!photo) return null;
   const step = (delta: number) => setIndex((i) => (i + delta + photos.length) % photos.length);
 
-  return (
+  return createPortal(
     <div role="dialog" aria-label={`Photos of ${title}`} className="fixed inset-0 z-50 flex flex-col bg-bg screen-top">
       <ScreenHeader title={title} onBack={onClose} />
       <div className="flex min-h-0 flex-1 items-center justify-center p-3">
@@ -1359,6 +1364,7 @@ export function PhotoViewer({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

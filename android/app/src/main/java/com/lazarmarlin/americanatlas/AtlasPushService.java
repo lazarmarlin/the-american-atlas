@@ -20,6 +20,8 @@ public class AtlasPushService extends FirebaseMessagingService {
             return;
         }
         MessageWatch.notePoke(app);
+        // App open: the chat pulls it straight away (the check below still handles notifications).
+        MessageWatchPlugin.relayPoke(message.getData().get("what"), message.getData().get("thread"));
         // The Test push button: say it arrived, whatever else is new.
         if ("test".equals(message.getData().get("what"))) MessageWatch.showPushTest(app);
         // Already on a background thread, with time for one short request.

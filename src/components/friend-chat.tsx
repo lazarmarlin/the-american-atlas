@@ -5,6 +5,8 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
+import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
+import { songLink } from "@/lib/song-link";
 import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
@@ -24,7 +26,7 @@ import { trailCard } from "@/lib/trail-card";
 import { Clock, Copy, Download, Lock, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
 import { TripSketch } from "@/components/trip-recap";
 import { tripDates } from "@/lib/trips";
-import { Images, ImageIcon, Settings } from "lucide-react";
+import { Images, ImageIcon, Search, Settings } from "lucide-react";
 import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
@@ -46,7 +48,7 @@ import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
 import { loadTheme } from "@/lib/chat-theme";
-import { SharedInChat } from "@/components/chat-shared";
+import { SharedInChat, type SharedTab } from "@/components/chat-shared";
 import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
 import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
@@ -679,19 +681,29 @@ export function ChatThread({
       if (document.visibilityState === "visible") pull();
     };
     // Every few seconds; quicker while someone else has the chat open (a reply's likely soon).
+    // Once pushes are reaching this phone they say the moment a message lands, so the checks
+    // only need to catch who's here and typing: a slower pace saves battery and data.
     let loopTimer = 0;
     const loop = () => {
       tick();
+      const pushed = pushWorking();
       // Their dots showing: it's coming any second, so look often until it does.
-      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? 1500 : 4000);
+      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? (pushed ? 3000 : 1500) : pushed ? 12000 : 4000);
     };
     loopTimer = window.setTimeout(loop, 4000);
+    // A push for this chat: pull it now.
+    const threadKey = `${thread.kind}:${thread.id}`;
+    const onPush = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === threadKey) pull();
+    };
+    window.addEventListener(PUSH_EVENT, onPush);
     // Back in the app (a notification tapped, the screen turned on): check right away.
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("focus", tick);
     return () => {
       dead = true;
       window.clearTimeout(loopTimer);
+      window.removeEventListener(PUSH_EVENT, onPush);
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("focus", tick);
       useChat.getState().setOpen(null);
@@ -702,8 +714,11 @@ export function ChatThread({
 
   // A new message at the bottom (yours, or theirs while you're at the bottom): scroll to it.
   // Theirs while you're reading further up: a "New message" button instead.
-  const lastId = rows?.at(-1)?.id ?? null;
-  const lastFrom = rows?.at(-1)?.fromId ?? null;
+  // The newest thing in the chat: a message, or a board just brought down (a move in a game).
+  const bottomRow = useMemo(() => withBoardsBumped(rows ? rows.slice(-30) : null, rows ?? [])?.at(-1) ?? null, [rows]);
+  const lastId = bottomRow ? `${bottomRow.id}|${bottomRow.at}` : null;
+  // A board brought down by a change isn't "yours just sent": it only scrolls you if you're near the bottom.
+  const lastFrom = bottomRow && !(bottomRow.kind === "board" && bottomRow.board?.updatedAt === bottomRow.at) ? bottomRow.fromId : null;
   const shownLast = useRef<string | null>(null);
   const nearBottom = useRef(true);
   // A $TICKER tapped in this chat: the stock's sheet, over the chat.
@@ -933,7 +948,8 @@ export function ChatThread({
   // Messages still waiting to go out: shown in the chat (also after the app was closed).
   const waiting = useOutbox((state) => state.entries);
   const loaded = rows !== null;
-  const shownRows = history ?? (rows ? rows.slice(-shownCount) : null);
+  // Boards that changed since they were sent come down to where that change was (usually the bottom).
+  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows)), [history, rows, shownCount]);
   const viewRows = history ?? rows;
   const lastMineId = useMemo(() => (rows ? [...rows].reverse().find((item) => item.fromId === meId)?.id : undefined), [rows, meId]);
   const waitingHere = useMemo(() => new Map(waiting.filter((e) => e.thread.kind === thread.kind && e.thread.id === thread.id).map((e) => [e.id, e])), [waiting, thread.kind, thread.id]);
@@ -1679,7 +1695,7 @@ export function ChatThread({
                   // Stickers and games stand on their own, without a bubble.
                   row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
                     ? "max-w-[78%] select-none " + textClass
-                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" && !(album && album.length > 1) ? " w-64" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
+                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
                 }
                 style={{
                   ...(row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind)) ? {} : bubblePaint(mine, look)),
@@ -2854,7 +2870,8 @@ export function ChatScreen({
   const area = useVisibleArea();
   const [more, setMore] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
-  const [sharedOpen, setSharedOpen] = useState(false);
+  /** Shared in this chat (All), or Search this chat (Messages). */
+  const [sharedOpen, setSharedOpen] = useState<SharedTab | null>(null);
   /** A message to go to (Shared in this chat › Show in chat). */
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2966,11 +2983,19 @@ export function ChatScreen({
         <Sheet label={title} onClose={() => setMore(false)}>
           <div className="overflow-hidden rounded-xl border border-line">
             <MenuRow
+              icon={<Search className="size-[18px]" />}
+              label="Search this chat"
+              onClick={() => {
+                setMore(false);
+                setSharedOpen("Messages");
+              }}
+            />
+            <MenuRow
               icon={<Images className="size-[18px]" />}
               label="Shared in this chat"
               onClick={() => {
                 setMore(false);
-                setSharedOpen(true);
+                setSharedOpen("All");
               }}
             />
             <MenuRow
@@ -3054,9 +3079,10 @@ export function ChatScreen({
         <SharedInChat
           meId={chat.meId}
           thread={chat.thread}
-          onClose={() => setSharedOpen(false)}
+          startTab={sharedOpen}
+          onClose={() => setSharedOpen(null)}
           onShowInChat={(id) => {
-            setSharedOpen(false);
+            setSharedOpen(null);
             // The same one twice: let go first, so it goes there again.
             setJumpTo(null);
             window.setTimeout(() => setJumpTo(id), 0);
@@ -3527,11 +3553,18 @@ const MemoRow = memo(
  */
 function NowPlayingLine({ listening }: { listening: Listening }) {
   const text = `Listening to ${listening.title}${listening.artist ? ` by ${listening.artist}` : ""}${listening.app ? ` on ${listening.app}` : ""}`;
+  // Tap: the song in the app it's playing in (or a web search for one with no link).
   return (
-    <span className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted" aria-label={text}>
+    <a
+      href={songLink(listening)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted active:opacity-60"
+      aria-label={`${text}. Open it${listening.app ? ` in ${listening.app}` : ""}`}
+    >
       <Music className="size-3 shrink-0" aria-hidden />
       <Slide text={text} />
-    </span>
+    </a>
   );
 }
 
@@ -3620,19 +3653,76 @@ function ChatImage({ thread, meId, id, thumb, tile = false }: { thread: Thread; 
     } else setBroken(true);
   };
   const src = sharp ?? (broken ? "" : thumb);
-  // The full width of the bubble, at the picture's own shape (at most 320 px tall): the preview and the
-  // whole picture are the same shape, so swapping one for the other doesn't move anything.
-  // No preview (it didn't come through): a placeholder the size of a photo until the picture's here.
+  // At the picture's own shape: as wide as the bubble allows (232 px) unless that would make it taller
+  // than 320 px, then narrower, and the bubble narrows with it (no bars either side of a tall photo).
+  // The shape is known from the preview (the whole picture's the same) and remembered, so nothing
+  // moves when it's drawn again. No preview: a placeholder the size of a photo.
+  const [shape, setShape] = useState<number | null>(() => photoShape.get(id) ?? null);
+  const width = shape ? `min(14.5rem, ${(20 * shape).toFixed(3)}rem)` : "14.5rem";
   return (
-    <span ref={box} className={tile ? "block size-full" : "block w-full"}>
+    <span ref={box} className={tile ? "block size-full" : "mx-auto block max-w-full"} style={tile ? undefined : { width }}>
       {src ? (
-        <img src={src} alt="" onError={bad} className={tile ? "size-full object-cover" : "mx-auto block h-auto max-h-80 w-full rounded-md object-contain"} />
+        <img
+          src={src}
+          alt=""
+          onError={bad}
+          onLoad={(e) => {
+            const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+            if (!w || !h) return;
+            photoShape.set(id, w / h);
+            setShape(w / h);
+          }}
+          className={tile ? "size-full object-cover" : "block h-auto max-h-80 w-full rounded-md object-contain"}
+        />
       ) : (
         <span className={(tile ? "size-full" : "aspect-[4/3] w-full rounded-md") + " block animate-pulse bg-elevated"} />
       )}
     </span>
   );
 }
+
+/** How long after it was sent a board has to change to come down to the bottom (moves right after sending: it is there already). */
+const BUMP_AFTER_MS = 5_000;
+const bumpedCopies = new Map<string, ChatMessage>();
+const viewAll = (history: ChatMessage[] | null, rows: ChatMessage[] | null) => history ?? rows ?? [];
+
+/**
+ * The chat as shown, with each board that's changed since it was last sent (a move, a tick, an edit)
+ * moved to when it changed, as if sent again then: its newest message only, the older ones stay.
+ * The moved one is a copy dated by the change (the same copy each time, so it isn't redrawn).
+ */
+function withBoardsBumped(shown: ChatMessage[] | null, all: ChatMessage[]): ChatMessage[] | null {
+  if (!shown?.length) return shown;
+  const latest = new Map<string, ChatMessage>();
+  for (const r of all) if (r.kind === "board" && r.board) latest.set(r.board.id, r);
+  const from = shown[0]!.at;
+  const moved: ChatMessage[] = [];
+  for (const r of latest.values()) {
+    const changed = r.board?.updatedAt ?? 0;
+    if (changed > r.at + BUMP_AFTER_MS && changed >= from) {
+      const key = `${r.id}|${changed}`;
+      let copy = bumpedCopies.get(key);
+      if (!copy || copy.board !== r.board) {
+        copy = { ...r, at: changed };
+        bumpedCopies.set(key, copy);
+        if (bumpedCopies.size > 200) bumpedCopies.delete(bumpedCopies.keys().next().value!);
+      }
+      moved.push(copy);
+    }
+  }
+  if (!moved.length) return shown;
+  const ids = new Set(moved.map((r) => r.id));
+  const out = shown.filter((r) => !ids.has(r.id));
+  for (const m of moved.sort((a, b) => a.at - b.at)) {
+    let i = out.length;
+    while (i > 0 && out[i - 1]!.at > m.at) i--;
+    out.splice(i, 0, m);
+  }
+  return out;
+}
+
+/** Each photo's shape (width ÷ height), once seen: drawn at it straight away the next time. */
+const photoShape = new Map<string, number>();
 
 function initials(name: string) {
   const parts = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);

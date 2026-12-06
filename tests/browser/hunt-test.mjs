@@ -83,8 +83,31 @@ check("the hunt opens and finds something here", /Something's here/.test(status)
 const marks = await page.evaluate(() => { const m = window.__atlasMap; return m?.getLayer("hunt-areas") ? m.getSource("hunt-marks").serialize().data.features?.length ?? 0 : -1; });
 check("tracks are drawn on the map", marks > 0, marks);
 await page.screenshot({ path: "tests/browser/.run/hunt-here.png" });
+// A pet from the Delivery System can turn up (1 in 40 a day): close it first.
+const delivery = page.getByRole("dialog", { name: /Delivery System$/ });
+if (await delivery.count()) { await delivery.getByRole("button").last().click(); await page.waitForTimeout(500); }
 await page.getByRole("button", { name: "Catch it" }).click(); await page.waitForTimeout(2500);
 const reveal = page.getByRole("dialog", { name: /^You caught/ });
+// Catching goes through the camera: follow the tracks until it's in frame, then shoot.
+if (await page.getByRole("button", { name: "Take the shot" }).count()) {
+  const cam = page.locator('[aria-label="Cryptid camera"]');
+  // In frame once there's no arrow and no "head off" hint, two looks in a row (the arrow fades between moves).
+  let steady = 0;
+  for (let i = 0; i < 80 && steady < 2; i++) {
+    const left = await cam.locator("svg.lucide-chevron-left").count();
+    const right = await cam.locator("svg.lucide-chevron-right").count();
+    const hint = /head off to the (left|right)/.exec(await cam.innerText().catch(() => ""))?.[1];
+    if (!left && !right && !hint) { steady++; await page.waitForTimeout(400); continue; }
+    steady = 0;
+    const goLeft = left || hint === "left";
+    await page.mouse.move(195, 400); await page.mouse.down(); await page.mouse.move(195 + (goLeft ? 120 : -120), 400, { steps: 8 }); await page.mouse.up();
+    await page.waitForTimeout(500);
+  }
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 3 && !(await reveal.count()) && (await page.getByRole("button", { name: "Take the shot" }).count()); i++) {
+    await page.getByRole("button", { name: "Take the shot" }).click(); await page.waitForTimeout(2500);
+  }
+}
 check("catching shows the specimen card", (await reveal.count()) === 1, await page.evaluate(() => document.body.innerText.slice(0, 400)));
 await page.screenshot({ path: "tests/browser/.run/hunt-card.png" });
 const card = await reveal.innerText();
@@ -118,7 +141,7 @@ const askArea = (tile) => page.evaluate(async (tile) => {
     const h = await import("/src/lib/hunt.ts");
     const res = await h.huntSpots({ data: { tiles: [tile] } });
     const url = res.links[tile];
-    return { res, spots: url ? await (await fetch(url)).json() : null };
+    return { res, spots: url ? ((f) => (Array.isArray(f) ? f : f.spots))(await (await fetch(url)).json()) : null };
   } catch (e) { return { err: String(e?.message ?? e) }; }
 }, tile);
 const otherTile = await page.evaluate(async () => (await import("/src/lib/cryptids.ts")).huntTile(44.5 + Math.random() * 0.5, -88.0 - Math.random()));
@@ -127,7 +150,7 @@ const mapped = await askArea(otherTile);
 check("a new area: the server asks Overpass once and returns a link to the file on R2", overpassAsks === asks0 + 1 && /hunt%2Ftiles|hunt\/tiles/.test(mapped.res?.links?.[otherTile] ?? "") && mapped.spots?.length === 2, mapped);
 check("spots near a school are left out", mapped.spots && !mapped.spots.some((p) => p[2] === "School Trail") && mapped.spots.some((p) => p[1] === "high") && mapped.spots.some((p) => p[1] === "park"), mapped.spots);
 const r2 = await (await fetch("http://127.0.0.1:8098/__ctl")).json();
-check("the area's file is on R2", r2.keys.some((k) => k.key === `hunt/tiles/10/${otherTile}.json`), r2.keys.map((k) => k.key));
+check("the area's file is on R2", r2.keys.some((k) => new RegExp(`^hunt/tiles\\d*/10/${otherTile}\\.json$`).test(k.key)), r2.keys.map((k) => k.key));
 const nextTime = await askArea(otherTile);
 check("next time: the same link, no new lookup", overpassAsks === asks0 + 1 && nextTime.spots?.length === 2, nextTime.res);
 // Overpass failing: the reason comes back, and the next ask tries again right away.
@@ -142,7 +165,7 @@ check("and the next ask looks it up right away", retry.spots?.length === 2, retr
 await fetch(`http://127.0.0.1:8098/__ctl?drop=hunt/tiles/10/${otherTile}.json`).catch(() => {});
 const goneAsks = overpassAsks;
 const gone = await page.evaluate(async (tile) => (await import("/src/lib/hunt.ts")).huntSpots({ data: { tiles: [tile], missing: [tile] } }), otherTile);
-const back = gone.links[otherTile] ? await page.evaluate(async (u) => (await (await fetch(u)).json()).length, gone.links[otherTile]) : null;
+const back = gone.links[otherTile] ? await page.evaluate(async (u) => ((f) => (Array.isArray(f) ? f : f.spots).length)(await (await fetch(u)).json()), gone.links[otherTile]) : null;
 check("a missing file is looked up again and saved", overpassAsks === goneAsks + 1 && back === 2, { gone, back });
 // A slow lookup: the answer comes back in about 8 seconds, and the spots are there on a later ask.
 const slowTile = await page.evaluate(async () => (await import("/src/lib/cryptids.ts")).huntTile(38.6 + Math.random(), -107.9 - Math.random()));
@@ -166,7 +189,7 @@ await page.waitForTimeout(9000);
 const freshTile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [fresh.latitude, fresh.longitude]);
 const r2c = await (await fetch("http://127.0.0.1:8098/__ctl")).json();
 const huntText = await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText();
-check("the hunt maps a new area from the phone and keeps it on R2", r2c.keys.some((k) => k.key === `hunt/tiles/10/${freshTile}.json`) && !/Couldn't|Mapping/.test(huntText), { huntText, keys: r2c.keys.filter((k) => k.key.startsWith("hunt/")).map((k) => k.key) });
+check("the hunt maps a new area from the phone and keeps it on R2", r2c.keys.some((k) => new RegExp(`^hunt/tiles\\d*/10/${freshTile}\\.json$`).test(k.key)) && !/Couldn't|Mapping/.test(huntText), { huntText, keys: r2c.keys.filter((k) => k.key.startsWith("hunt/")).map((k) => k.key) });
 check("no page errors", !errs.length, errs);
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 await browser.close(); osm.close();

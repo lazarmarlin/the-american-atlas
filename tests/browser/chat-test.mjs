@@ -32,7 +32,7 @@ await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend",
 let un = (await A.call("/src/lib/messages.ts", "unreadSummary")).ok;
 check("unread: 1 from bob, preview for the notification", un.friends[ids.bob] === 1 && un.latest[0]?.from === "bob" && un.latest[0].preview.includes("Hey Ann"), un);
 const p = A.page;
-await p.reload(); await p.waitForTimeout(4500);
+await p.reload(); await p.waitForFunction(() => !document.body.innerText.includes("Opening the atlas"), null, { timeout: 60000 }); await p.waitForTimeout(2500);
 check("Friends tab shows the unread count", await p.getByLabel("1 new", { exact: true }).count() > 0);
 await A.tab("Friends"); await p.waitForTimeout(800);
 await p.screenshot({ path: "tests/browser/.run/sc/40-friends-unread.png" });
@@ -59,7 +59,9 @@ await B.page.getByRole("navigation", { name: "Main" }).getByRole("button", { nam
 await B.page.getByText("ann", { exact: true }).first().click(); await B.page.waitForTimeout(2000);
 await B.page.getByRole("button", { name: "Send a photo or a place" }).click();
 const [chooser] = await Promise.all([B.page.waitForEvent("filechooser"), B.page.getByRole("button", { name: "Gallery", exact: true }).click()]);
-await chooser.setFiles("tests/browser/fixtures/gps.jpg"); await B.page.waitForTimeout(3000);
+await chooser.setFiles("tests/browser/fixtures/gps.jpg"); await B.page.waitForTimeout(800);
+// A caption first (or none).
+await B.page.getByRole("button", { name: /^Send without a caption$|^Send$/ }).click(); await B.page.waitForTimeout(3000);
 const ph = (await A.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: ids.bob } })).ok.find((m) => m.kind === "photo");
 check("photo keeps where it was taken", ph && ph.lat != null && Math.abs(ph.lat - 43.97) < 0.5, ph && { lat: ph.lat, lon: ph.lon, takenAt: ph.takenAt });
 await p.waitForTimeout(8500);
@@ -92,7 +94,12 @@ check("can't delete in someone else's chat", !!(await C.call("/src/lib/messages.
 // 5. Reactions
 const bp = (await A.call("/src/lib/friends.ts", "loadFriend", { id: ids.bob })).ok;
 check("friend page lists recent check-ins", bp.recent?.[0]?.target === "visit:county:20065|v:aaaa-1111", bp.recent);
-await p.getByRole("button", { name: "Badges" }).nth(1).click(); await p.waitForTimeout(800);
+// Bob's page: out of the chat, Friends › bob › his badges.
+for (let i = 0; i < 4 && (await p.getByRole("dialog").count()); i++) { await p.evaluate(async () => (await import("/src/lib/sheet-back.ts")).hideCoveringSheet()); await p.waitForTimeout(400); }
+await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith("Friends") && b.getAttribute("aria-pressed") !== null)?.click()); await p.waitForTimeout(900);
+await p.getByRole("button", { name: "Move the menu up" }).click().catch(() => {}); await p.waitForTimeout(500);
+await p.locator(".app-sheet").getByText("bob", { exact: true }).first().click(); await p.waitForTimeout(1500);
+await p.locator(".app-sheet").getByRole("button", { name: "Badges" }).last().click(); await p.waitForTimeout(800);
 await p.getByRole("button", { name: "Thumbs-up" }).first().click(); await p.waitForTimeout(1200);
 await p.screenshot({ path: "tests/browser/.run/sc/43-thumbs.png" });
 const bun = (await B.call("/src/lib/messages.ts", "unreadSummary")).ok;
@@ -120,10 +127,13 @@ await A.tab("Friends"); await p.waitForTimeout(800);
 await p.getByRole("button", { name: /Route 66 trip/ }).click(); await p.waitForTimeout(2500);
 await p.screenshot({ path: "tests/browser/.run/sc/44-group.png" });
 check("group page shows the conversation", await p.getByText("Meet at the Blue Swallow").count() > 0);
+await p.getByRole("button", { name: "More" }).click(); await p.waitForTimeout(400);
 await p.getByRole("button", { name: "Everyone on the map" }).click(); await p.waitForTimeout(2500);
 const z = await p.evaluate(() => window.__atlasMap.getCenter());
 check("everyone on the map: fits to bob's live dot", Math.abs(z.lat - 35.0) < 1.5 && Math.abs(z.lng + 106.6) < 1.5, z);
 await A.tab("Friends"); await p.waitForTimeout(600);
+if (!(await p.getByRole("button", { name: "More" }).count())) { await p.getByRole("button", { name: /Route 66 trip/ }).click(); await p.waitForTimeout(1500); }
+await p.getByRole("button", { name: "More" }).click(); await p.waitForTimeout(400);
 await p.getByRole("button", { name: "Share my location" }).click(); await p.waitForTimeout(1500);
 const lv = (await A.call("/src/lib/live-share.ts", "liveViewers")).ok.ids;
 check("share my location with the group", lv.includes(ids.bob) && lv.includes(ids.cal), lv);
@@ -133,6 +143,7 @@ check("after leaving, can't read it", !!(await C.call("/src/lib/messages.ts", "l
 
 // 7. Send a place from a place card
 await A.tab("Yours"); await p.getByText("Nicodemus National Historic Site").first().click(); await p.waitForTimeout(1200);
+const unfold = p.getByRole("button", { name: "Swipe up for details" }); if (await unfold.count()) { await unfold.click(); await p.waitForTimeout(800); }
 await p.getByRole("button", { name: "Send to a friend" }).click(); await p.waitForTimeout(1200);
 await p.screenshot({ path: "tests/browser/.run/sc/45-send-place.png" });
 await p.getByRole("dialog", { name: /Send Nicodemus/ }).getByRole("button", { name: /^cal/ }).first().click(); await p.getByRole("dialog", { name: /Send Nicodemus/ }).getByRole("button", { name: /^Send( to \d+)?$/ }).click(); await p.waitForTimeout(1500);

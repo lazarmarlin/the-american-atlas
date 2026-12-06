@@ -15,8 +15,25 @@ import org.json.JSONObject;
 /** The web code's handle on MessageWatch: set it up, and notify through it so nothing shows twice. */
 @CapacitorPlugin(name = "MessageWatch")
 public class MessageWatchPlugin extends Plugin {
+    /** The plugin while the app's web code is loaded, for handing it pushes. */
+    private static volatile MessageWatchPlugin live;
+
+    /**
+     * A message push while the app is open: tell the web code which chat, so an open chat pulls
+     * it at once instead of waiting for its next check. Not kept for later: nothing to catch up on.
+     */
+    static void relayPoke(String what, String thread) {
+        MessageWatchPlugin plugin = live;
+        if (plugin == null || !MessageWatch.foreground) return;
+        JSObject data = new JSObject();
+        data.put("what", what == null ? "" : what);
+        data.put("thread", thread == null ? "" : thread);
+        plugin.notifyListeners("poke", data);
+    }
+
     @Override
     public void load() {
+        live = this;
         MessageWatch.foreground = true;
         MessageWatch.start(getContext());
         // Opened by tapping a message notification: say which chat.

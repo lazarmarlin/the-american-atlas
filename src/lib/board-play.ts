@@ -89,7 +89,12 @@ async function nudge(sql: Sql, boardId: string, game: Awaited<ReturnType<typeof 
   // Old ones go (a day's worth is plenty: the phone shows each once).
   await sql`delete from game_nudges where created_at < now() - interval '1 day'`;
   const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
-  if (await pushConfigured()) await pokeUsers([...new Set(notes.map((n) => n.to))], "message");
+  if (await pushConfigured()) {
+    // One poke per chat as each player sees it, so an open game pulls the move straight away.
+    const byThread = new Map<string, Set<string>>();
+    for (const n of notes) byThread.set(threadFor(n.to), (byThread.get(threadFor(n.to)) ?? new Set()).add(n.to));
+    await Promise.all([...byThread].map(([thread, to]) => pokeUsers([...to], "message", { thread })));
+  }
 }
 
 /** Your turns and results in chat games, for /api/notify (newest first). */

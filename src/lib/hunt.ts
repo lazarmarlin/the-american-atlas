@@ -4,6 +4,7 @@
  * slow enough, under the daily cap, with the gear it takes), gear and bait
  * pickups, bait set out, and your specimens.
  */
+import type { BrandId } from "@/lib/brands";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
@@ -24,6 +25,8 @@ import {
   windowOf,
   WINDOW_MS,
   GROUP_MINUTES,
+  TEAM_SHOT_MS,
+  GROUP_PER_DAY,
   groupCreature,
   sunHour,
   type HuntKind,
@@ -399,12 +402,15 @@ async function spendGear(sql: Sql, userId: string, creature: Creature, extra: Ge
   // What it takes, plus anything extra (binoculars, from afar); one of each, however it's needed.
   const need = [...new Set([...gearFor(creature), ...extra])];
   const used: GearKind[] = [];
-  const { brandById, lastsChance } = await import("@/lib/brands");
+  const { gearToUse, lastsChance, failsChance } = await import("@/lib/brands");
+  const usedQ: number[] = [];
   for (const kind of need) {
-    // The best brand you carry of it goes first, and a good one might not get used up at all.
+    // The best you carry of it goes first (plain over a brand worse than plain), and a good brand
+    // might not get used up at all.
     const labels = await sql<{ item: string; n: number }>`select item, n from cryptid_bag where user_id = ${userId} and item like ${`brand:${kind}:%`} and n > 0`;
-    const best = labels.map((l) => brandById.get(l.item.split(":")[2] as never)).filter(Boolean).sort((a, b) => b!.quality - a!.quality)[0];
     const have = await sql<{ n: number }>`select n from cryptid_bag where user_id = ${userId} and item = ${gearItem(kind)} and n > 0`;
+    const best = gearToUse(Number(have[0]?.n ?? 0), labels.map((l) => ({ brand: l.item.split(":")[2] as BrandId, n: Number(l.n) })));
+    usedQ.push(best?.quality ?? 1);
     if (have[0] && best && Math.random() < lastsChance(best.quality)) continue;
     const rows = await sql`update cryptid_bag set n = n - 1 where user_id = ${userId} and item = ${gearItem(kind)} and n > 0 returning n`;
     if (!rows[0]) {
@@ -414,7 +420,16 @@ async function spendGear(sql: Sql, userId: string, creature: Creature, extra: Ge
     if (best) await (await import("@/lib/bounty")).dropLabel(sql, userId, kind, best.id);
     used.push(kind);
   }
+  // Cheap gear letting you down: it's used up all the same, and the creature gets away.
+  if (usedQ.some((q) => Math.random() < failsChance(q))) throw new GearFailed();
   return used;
+}
+
+/** Cheap gear failed on a catch (brands.ts failsChance): the gear's gone, the creature too. */
+export class GearFailed extends Error {
+  constructor() {
+    super("Your gear let you down (cheap stuff does) and it got away. Better gear fails less.");
+  }
 }
 
 async function giveBackGear(sql: Sql, userId: string, kinds: GearKind[]) {
@@ -484,6 +499,8 @@ export type HuntBag = {
   day: number;
   /** Secret recipes you've learned (Squatchslist, hunt-recipes.ts SECRET_RECIPES ids). */
   recipes: string[];
+  /** The brand of each gear a catch would use (none listed: plain). */
+  using?: Partial<Record<GearKind, BrandId>>;
 };
 
 async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
@@ -521,6 +538,19 @@ async function bagFor(sql: Sql, userId: string): Promise<HuntBag> {
     else if (kind === "recipe") bag.recipes.push(name);
   }
   if (stove[0]) bag.cooking = { food: stove[0].food, readyAt: Number(stove[0].at) + Number(stove[0].ms ?? COOK_MS) };
+  // Which brand of each gear a catch would use (the camera's clear-photo odds go by it).
+  const { gearToUse } = await import("@/lib/brands");
+  const labels = new Map<string, { brand: BrandId; n: number }[]>();
+  for (const { item, n } of items) {
+    const m = /^brand:([a-z-]+):([a-z]+)$/.exec(item);
+    if (!m) continue;
+    labels.set(m[1]!, [...(labels.get(m[1]!) ?? []), { brand: m[2] as BrandId, n: Number(n) }]);
+  }
+  bag.using = {};
+  for (const [kind, n] of Object.entries(bag.gear)) {
+    const b = gearToUse(Number(n), labels.get(kind) ?? []);
+    if (b) bag.using[kind as GearKind] = b.id;
+  }
   return bag;
 }
 
@@ -817,7 +847,8 @@ async function baitCatch(userId: string, baitId: string, data: { lat: number; lo
   try {
     used = await spendGear(sql, userId, creature);
   } catch (err) {
-    await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`;
+    // Missing gear: the bait's still out. Gear that let you down: it got away, bait and all.
+    if (!(err instanceof GearFailed)) await sql`update cryptid_baits set caught_at = null where id = ${bait.id}`;
     throw err;
   }
   const { huntStateOf } = await import("@/lib/hunt-states");
@@ -1227,6 +1258,26 @@ export type Gathering = {
   creature: string | null;
   /** You've caught it already this window. */
   caught: boolean;
+  /**
+   * Why nothing's here for the group: nothing turned up at this spot this window, you've had your
+   * group legendary today, or the team shot's minute ran out before everyone got theirs.
+   */
+  quiet?: "nothing" | "rested" | "missed";
+  /** The team shot, once someone's taken the first one: who has to shoot, who has, and the minute. */
+  team?: TeamShot;
+  /** When it's worth trying again (with `quiet`): the next window, or when today's legendary wears off. */
+  nextAt?: number;
+};
+
+export type TeamShot = {
+  startedAt: number;
+  endsAt: number;
+  members: { id: string; name: string; me: boolean; shot: boolean }[];
+  /** Everyone's shot: each can take the catch, with the best photo. */
+  done: boolean;
+  /** Whose shot is the best so far. */
+  bestBy: string | null;
+  bestClear: boolean;
 };
 
 const gatherInput = (input: unknown) => {
@@ -1252,11 +1303,68 @@ async function gatheringAt(sql: Sql, userId: string, spotId: string, win: number
   `;
   const here = rows.map((r) => ({ id: r.user_id, name: r.name, me: r.user_id === userId }));
   const mine = here.some((h) => h.me);
-  const creature = mine ? groupCreature(spotId, win, here.length, preview) : null;
-  const caught = creature
+  const drawn = mine ? groupCreature(spotId, win, here.length, preview) : null;
+  const caught = drawn
     ? Boolean((await sql<{ ok: boolean }>`select true as ok from cryptid_specimens where user_id = ${userId} and spot_id = ${`${spotId}#group`} and win = ${win} and form = 'group'`)[0])
     : false;
-  return { here, creature: creature?.id ?? null, caught };
+  if (!mine || here.length < 2) return { here, creature: null, caught: false };
+  const nextWindow = (win + 1) * WINDOW_MS;
+  if (!drawn) return { here, creature: null, caught: false, quiet: "nothing", nextAt: nextWindow };
+  // One group legendary a day each: had yours (somewhere else), this one's not for you today.
+  if (!caught) {
+    const today = await sql<{ n: number }>`
+      select count(*)::int as n from cryptid_specimens
+      where user_id = ${userId} and form = 'group' and caught_at > now() - interval '24 hours'
+    `;
+    const had = Number(today[0]?.n ?? 0);
+    if (had >= GROUP_PER_DAY) {
+      // The day's allowance comes back 24 hours after the catch that'll drop out first.
+      const oldest = await sql<{ until: number }>`
+        select (extract(epoch from caught_at + interval '24 hours') * 1000)::float8 as until from cryptid_specimens
+        where user_id = ${userId} and form = 'group' and caught_at > now() - interval '24 hours'
+        order by caught_at offset ${had - GROUP_PER_DAY} limit 1
+      `;
+      return { here, creature: null, caught: false, quiet: "rested", ...(oldest[0] ? { nextAt: oldest[0].until } : {}) };
+    }
+  }
+  const team = await teamShotAt(sql, userId, spotId, win, here);
+  if (team && !team.done && Date.now() > team.endsAt && !caught) return { here, creature: null, caught: false, quiet: "missed", team, nextAt: nextWindow };
+  return { here, creature: drawn.id, caught, ...(team ? { team } : {}) };
+}
+
+/** The team shot at this spot this window, if it's started. */
+async function teamShotAt(sql: Sql, userId: string, spotId: string, win: number, here: { id: string; name: string }[]): Promise<TeamShot | null> {
+  const round = (
+    await sql<{ started: number; members: string[] }>`
+      select (extract(epoch from started_at) * 1000)::float8 as started, members from group_rounds where spot_id = ${spotId} and win = ${win}
+    `.catch(() => [])
+  )[0];
+  if (!round) return null;
+  const shots = await sql<{ user_id: string; clear: boolean; score: number }>`
+    select user_id, clear, score from group_shots where spot_id = ${spotId} and win = ${win} order by score desc
+  `;
+  const names = new Map(here.map((h) => [h.id, h.name]));
+  const missing = round.members.filter((id) => !names.has(id));
+  if (missing.length) for (const [id, name] of await namesOf(sql, missing)) names.set(id, name);
+  const shotBy = new Set(shots.map((r) => r.user_id));
+  const members = round.members.map((id) => ({ id, name: names.get(id) ?? "A friend", me: id === userId, shot: shotBy.has(id) }));
+  const best = shots[0];
+  return {
+    startedAt: round.started,
+    endsAt: round.started + TEAM_SHOT_MS,
+    members,
+    done: members.length > 0 && members.every((m) => m.shot),
+    bestBy: best ? (names.get(best.user_id) ?? "A friend") : null,
+    bestClear: Boolean(best?.clear),
+  };
+}
+
+async function namesOf(sql: Sql, ids: string[]) {
+  const rows = await sql<{ id: string; name: string }>`
+    select u.id, coalesce(nullif(p.name, ''), nullif(u.name, ''), 'A friend') as name
+    from "user" u left join profiles p on p.user_id = u.id where u.id = any(${ids}::text[])
+  `;
+  return new Map(rows.map((r) => [r.id, r.name]));
 }
 
 async function atSpot(sql: Sql, data: ReturnType<typeof gatherInput>) {
@@ -1295,16 +1403,80 @@ export const gatheringNow = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => gatheringAt(await openSql(), context.userId, data.spot, windowOf(Date.now()), data.preview));
 
 /** Catch what turned up for the group (each of you catches your own). */
+/**
+ * Your shot of the group's legendary. The first one starts the minute; everyone gathered then
+ * has to get theirs in before it's up. The best shot (and its picture) is kept for everyone.
+ */
+export const groupShot = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const photo = typeof row.photo === "string" && row.photo.startsWith("data:image/jpeg;base64,") && row.photo.length < 900_000 ? row.photo : null;
+    const odds = Math.max(1, Math.min(1_000_000, Math.round(Number(row.odds) || 1)));
+    // How good it was (the same facts a catch files with bounty.ts filePhoto).
+    const num = (v: unknown, lo: number, hi: number) => (v == null || !Number.isFinite(Number(v)) ? null : Math.min(hi, Math.max(lo, Number(v))));
+    const shot = { clear: row.clear === true, clarity: num(row.clarity, 0.55, 1.7), framing: num(row.framing, 0, 1), lens: row.lens === true, tripod: row.tripod === true };
+    return { ...gatherInput(input), photo, odds, shot };
+  })
+  .handler(async ({ context, data }): Promise<Gathering> => {
+    const sql = await openSql();
+    await atSpot(sql, data);
+    const win = windowOf(Date.now());
+    const g = await gatheringAt(sql, context.userId, data.spot, win, data.preview);
+    if (g.quiet === "missed") throw new Error("The minute ran out before everyone got a shot, and it slipped away. Try again next window.");
+    if (!g.creature) throw new Error(g.quiet === "rested" ? "You've had your legendary with friends today. Another tomorrow." : "Nothing's here for the group right now.");
+    if (g.caught) throw new Error("You already caught the group's one here.");
+    // Old rounds go (a day's plenty).
+    await sql`delete from group_shots where at < now() - interval '1 day'`;
+    await sql`delete from group_rounds where started_at < now() - interval '1 day'`;
+    // The first shot starts the minute, for everyone gathered right now.
+    await sql`
+      insert into group_rounds (spot_id, win, members) values (${data.spot}, ${win}, ${g.here.map((h) => h.id)}::text[])
+      on conflict (spot_id, win) do update set members = case when ${context.userId} = any(group_rounds.members) then group_rounds.members else array_append(group_rounds.members, ${context.userId}) end
+    `;
+    const round = (await sql<{ late: boolean }>`select now() > started_at + make_interval(secs => ${TEAM_SHOT_MS / 1000}) as late from group_rounds where spot_id = ${data.spot} and win = ${win}`)[0];
+    if (round?.late) throw new Error("Too late: the minute's up.");
+    const { shot } = data;
+    // Clear beats blurry; then the sharper, better-framed one.
+    const score = (shot.clear ? 1000 : 0) + (shot.clarity ?? 1) * 100 * (shot.framing ?? 0.5) + (shot.lens ? 5 : 0) + (shot.tripod ? 5 : 0);
+    await sql`
+      insert into group_shots (spot_id, win, user_id, clear, score, shot, odds, photo)
+      values (${data.spot}, ${win}, ${context.userId}, ${shot.clear}, ${score}, ${JSON.stringify(shot)}::jsonb, ${data.odds}, ${data.photo})
+      on conflict (spot_id, win, user_id) do update set clear = excluded.clear, score = excluded.score, shot = excluded.shot, odds = excluded.odds, photo = excluded.photo, at = now()
+      where excluded.score > group_shots.score
+    `;
+    // Only the best picture is kept.
+    await sql`
+      update group_shots set photo = null
+      where spot_id = ${data.spot} and win = ${win} and photo is not null
+        and user_id <> (select user_id from group_shots where spot_id = ${data.spot} and win = ${win} order by score desc, at limit 1)
+    `;
+    return gatheringAt(sql, context.userId, data.spot, win, data.preview);
+  });
+
+export type TeamPhoto = { url: string; clear: boolean; odds: number; at: number; by: string; shot: { clarity: number | null; framing: number | null; lens: boolean; tripod: boolean } };
+
 export const catchGroup = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(gatherInput)
-  .handler(async ({ context, data }): Promise<Specimen & { members: string[] }> => {
+  .handler(async ({ context, data }): Promise<Specimen & { members: string[]; photo: TeamPhoto | null }> => {
     const sql = await openSql();
     const spot = await atSpot(sql, data);
     const win = windowOf(Date.now());
     const g = await gatheringAt(sql, context.userId, data.spot, win, data.preview);
-    if (!g.creature) throw new Error("It takes at least two of you here to draw it out.");
+    if (!g.creature)
+      throw new Error(
+        g.quiet === "rested"
+          ? "You've had your legendary with friends today. Another tomorrow."
+          : g.quiet === "nothing"
+            ? "Nothing big turned up here this time."
+            : g.quiet === "missed"
+              ? "The minute ran out before everyone got a shot, and it slipped away. Try again next window."
+              : "It takes at least two of you here to draw it out.",
+      );
     if (g.caught) throw new Error("You already caught the group's one here.");
+    // A team photo: everyone gathered when it started has to have their shot in.
+    if (!g.team?.done) throw new Error("Everyone gathered has to get their shot in first.");
     const creature = creatureById.get(g.creature)!;
     const { huntStateOf } = await import("@/lib/hunt-states");
     const { traits, notable } = traitsFor(creature, `${spot[0]}|${win}|group|${context.userId}`);
@@ -1318,10 +1490,21 @@ export const catchGroup = createServerFn({ method: "POST" })
       returning *, (extract(epoch from caught_at) * 1000)::float8 as at
     `;
     if (!rows[0]) throw new Error("You already caught the group's one here.");
-    const members = g.here.map((h) => h.name);
+    const members = g.team.members.map((m) => m.name);
     await sql`insert into group_catches (specimen_id, spot_id, win, members) values (${id}, ${spot[0]}, ${win}, ${members.join(", ")}) on conflict do nothing`;
     const specimen = await afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
-    return { ...specimen, members };
+    // The group's best shot is everyone's.
+    const best = (
+      await sql<{ user_id: string; clear: boolean; odds: number; shot: TeamPhoto["shot"]; photo: string | null; at: number }>`
+        select user_id, clear, odds, shot, photo, (extract(epoch from at) * 1000)::float8 as at
+        from group_shots where spot_id = ${spot[0]} and win = ${win} order by score desc, at limit 1
+      `
+    )[0];
+    const by = best ? (g.team.members.find((m) => m.id === best.user_id)?.name ?? "A friend") : "";
+    const photo: TeamPhoto | null = best?.photo
+      ? { url: best.photo, clear: best.clear, odds: best.odds, at: best.at, by, shot: { clarity: best.shot?.clarity ?? null, framing: best.shot?.framing ?? null, lens: Boolean(best.shot?.lens), tripod: Boolean(best.shot?.tripod) } }
+      : null;
+    return { ...specimen, members, photo };
   });
 
 // --- Night recordings

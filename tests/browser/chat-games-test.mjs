@@ -123,7 +123,8 @@ await see(A, "Twenty questions"); await see(B, "Twenty questions");
 await card(A, "Twenty questions").getByRole("button", { name: "An animal" }).click();
 await card(A, "Twenty questions").getByPlaceholder("What is it?").fill("moose");
 await card(A, "Twenty questions").getByRole("button", { name: "That's my thing" }).click(); await A.page.waitForTimeout(1000);
-await B.page.waitForTimeout(3000);
+// A move brings the board down to the bottom of the chat: Ben looks there.
+await B.page.waitForTimeout(3000); await see(B, "Twenty questions");
 check("twenty: Ben's told it's an animal", await card(B, "Twenty questions").getByText("It's an animal").count() > 0, await card(B, "Twenty questions").innerText());
 check("twenty: the answer stays off Ben's phone", !(await card(B, "Twenty questions").innerText()).includes("moose"));
 await card(B, "Twenty questions").getByPlaceholder(/breadbox/).fill("Does it live in the woods?");
@@ -146,7 +147,7 @@ for (const label of ["Would you rather: road", "Would you rather"]) {
   await see(A, label); await see(B, label);
   const sides = c(A).locator("button.min-h-24");
   await sides.nth(0).click(); await A.page.waitForTimeout(800);
-  await B.page.waitForTimeout(4500);
+  await B.page.waitForTimeout(4500); await see(B, label);
   check(`${label}: Ben's told Ana picked, not which`, await c(B).getByText("ana picked. Your turn!").count() > 0, await c(B).innerText());
   await c(B).locator("button.min-h-24").nth(0).click(); await B.page.waitForTimeout(1000);
   check(`${label}: same pick!`, await c(B).getByText("Same pick!").count() > 0);

@@ -85,7 +85,13 @@ export type BoardCar = {
   at: string | null;
   drivers: { user: string; from: string; to: string | null }[];
 };
-export type BoardCard = { id: string; title: string; kind: BoardKind };
+export type BoardCard = {
+  id: string;
+  title: string;
+  kind: BoardKind;
+  /** In a chat: when the board last changed (it's brought down to the bottom when that's after it was sent). */
+  updatedAt?: number;
+};
 export type BoardPerson = { id: string; name: string };
 export type BoardInfo = BoardCard & {
   /** A line for the list (a budget's money left, a game's score). */
@@ -939,7 +945,7 @@ export const sendBoardTo = createServerFn({ method: "POST" })
         data.thread.kind === "group"
           ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((row) => row.user_id)
           : [data.thread.id];
-      await pokeUsers(to, "message");
+      await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${context.userId}` });
     }
     return { id: messageId, board: card };
   });

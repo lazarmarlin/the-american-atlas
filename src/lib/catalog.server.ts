@@ -24,10 +24,23 @@ type IndexFile = {
 let byId: Map<string, CatalogEntry> | null = null;
 let loading: Promise<Map<string, CatalogEntry>> | null = null;
 
+/**
+ * In development, read the file from disk: Vite's dev server turns a JSON
+ * import into a JS module, and for this 10 MB file that costs ~3 GB of
+ * memory. Builds bundle it as usual.
+ */
+async function readIndex(): Promise<IndexFile> {
+  if (import.meta.env.DEV) {
+    const { readFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    return JSON.parse(await readFile(join(process.cwd(), "src/lib/catalog-index.json"), "utf8"));
+  }
+  return (await import("@/lib/catalog-index.json")).default as IndexFile;
+}
+
 async function load() {
   if (byId) return byId;
-  loading ??= import("@/lib/catalog-index.json").then((mod) => {
-    const file: IndexFile = mod.default;
+  loading ??= readIndex().then((file) => {
     const map = new Map<string, CatalogEntry>();
     for (const [key, group] of Object.entries(file.groups)) {
       const [category = "", state = "", sys = ""] = key.split("|");

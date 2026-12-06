@@ -82,9 +82,9 @@ type PokeReport = {
 };
 
 /** Sends the pokes and says how it went (for the test button; pokeUsers ignores it). */
-export async function sendPokes(userIds: string[], what: "message" | "like" | "test"): Promise<PokeReport> {
+export async function sendPokes(userIds: string[], what: "message" | "like" | "test", extra: Record<string, string> = {}): Promise<PokeReport> {
   // Wakes the phone even when it's asleep; collapses repeats into one.
-  return sendData(userIds, { kind: "poke", what }, { priority: "HIGH", ...(what === "test" ? {} : { collapse_key: "atlas-poke" }), ttl: "3600s" });
+  return sendData(userIds, { kind: "poke", what, ...extra }, { priority: "HIGH", ...(what === "test" ? {} : { collapse_key: "atlas-poke" }), ttl: "3600s" });
 }
 
 /**
@@ -166,13 +166,14 @@ async function sendData(userIds: string[], data: Record<string, string>, android
 }
 
 /**
- * Poke every phone of these people (not the sender). Never throws, and gives
+ * Poke every phone of these people (not the sender). `extra.thread` ("friend:<sender>" or
+ * "group:<id>") lets an open app pull that chat at once instead of waiting for its next check. Never throws, and gives
  * up after a few seconds: a message is saved whether or not the poke goes out,
  * and the phones' own slower check still finds it.
  */
-export async function pokeUsers(userIds: string[], kind: "message" | "like" = "message") {
+export async function pokeUsers(userIds: string[], kind: "message" | "like" = "message", extra: Record<string, string> = {}) {
   if (!serviceAccount() || !userIds.length) return;
-  const work = sendPokes(userIds, kind).then((report) => {
+  const work = sendPokes(userIds, kind, extra).then((report) => {
     if (report.problems.length) console.warn("push:", report.problems.join(" | "));
   });
   await Promise.race([work.catch((err) => console.warn("push failed:", err)), new Promise((resolve) => setTimeout(resolve, 8000))]);
