@@ -58,8 +58,12 @@ await page.screenshot({ path: "tests/browser/.run/sc/bd-3-pack.png" });
 await dlg.getByRole("button", { name: "Back" }).click(); await page.waitForTimeout(1000);
 // Trip
 await dlg.getByRole("button", { name: /^Trip plan/ }).first().click(); await page.waitForTimeout(1200);
-await dlg.getByLabel("Leave").fill("2026-12-12"); await page.waitForTimeout(500);
-await dlg.getByLabel("Return", { exact: true }).fill("2026-12-14"); await page.waitForTimeout(800);
+const pickDay = async (label, day) => {
+  await dlg.getByRole("button", { name: new RegExp(`^${label}:`) }).click(); await page.waitForTimeout(400);
+  await page.getByRole("dialog", { name: label }).getByRole("button", { name: day }).click(); await page.waitForTimeout(600);
+};
+await pickDay("Leave", "Sat, Dec 12, 2026");
+await pickDay("Return", "Mon, Dec 14, 2026");
 for (const t of ["Tulsa", "Route 66 Museum, Clinton", "Cadillac Ranch", "Santa Fe"]) await add(t);
 await dlg.getByRole("button", { name: "Mark been" }).first().click(); await page.waitForTimeout(1500);
 check("trip: 3 days", await dlg.getByText("3 days").count() >= 1);

@@ -1,5 +1,5 @@
 // The hunt card (test app): newspaper + trail cam buttons, Build at a hardware store, Place a trail cam.
-// Needs the dev server as the test app: bash tests/browser/.run/restart-dev-testapp.sh (then restart-dev.sh after).
+// Needs the dev server as the test app: VITE_UPDATE_CHANNEL=test bash tests/browser/start.sh (then plain start.sh after).
 import { chromium } from "playwright";
 const BASE = "http://127.0.0.1:8080";
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };

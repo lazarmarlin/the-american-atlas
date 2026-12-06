@@ -81,9 +81,11 @@ check("and only once", d.paidNow === 0);
 // Drop (today's not a weekend in most runs: either way the rules hold)
 const drop = await page.evaluate(async () => { const e = await import("/src/lib/brand-events.ts"); const p = await import("/src/lib/photo-market.ts"); const day = p.marketDay(); return { open: e.dropOpen(day), now: e.dropNow(day)?.id ?? null, rot: [0, 1, 2, 3, 4].map((w) => e.dropOf(e.weekOf(day) + w).id) }; });
 check("drops rotate through the four collabs", new Set(drop.rot.slice(0, 4)).size === 4 && drop.rot[4] === drop.rot[0], drop);
-r = await call(B, "buyBranded", { item: "kit:costume", brand: drop.open ? drop.now : "frontpage", shop: "drop" });
+const dropKind = drop.open ? (await call(L, "brandDesk")).ok.drop.kind : "costume";
+r = await call(B, "buyBranded", { item: `kit:${dropKind}`, brand: drop.open ? drop.now : "frontpage", shop: "drop" });
 if (drop.open) {
-  const again = await call(B, "buyBranded", { item: `kit:${(await call(L, "brandDesk")).ok.drop.kind}`, brand: drop.now, shop: "drop" });
+  check("weekend: the drop is on sale", !r.err, r);
+  const again = await call(B, "buyBranded", { item: `kit:${dropKind}`, brand: drop.now, shop: "drop" });
   check("weekend: buy the drop, once", !!again.err, again);
 } else check("weekday: the drop isn't on sale", /Friday/.test(r.err ?? ""), r);
 // Knockoff
