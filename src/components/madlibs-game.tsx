@@ -4,7 +4,7 @@
  * words till the end), then read it out, keep it, and send it on to other chats.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronDown, Send, Shuffle, User, Users } from "lucide-react";
+import { BookOpen, ChevronDown, Pencil, ScrollText, Send, Shuffle, User, Users } from "lucide-react";
 import { madCanFill, type MadStory, type MadlibsGame } from "@/lib/game-rules";
 import { TALES, TALE_CATS, askFor, askHint, taleBlanks, taleSegments, talesIn, type TaleCat } from "@/lib/madlibs";
 import { shareStory } from "@/lib/board-play";
@@ -17,6 +17,7 @@ const WORD_INK = ["#c2410c", "#2563eb", "#15803d", "#9333ea", "#be123c"];
 const catName = (id: string) => TALE_CATS.find((c) => c.id === id)?.name ?? "";
 
 export function MadLibs({ ctx, game }: { ctx: GameCtx; game: MadlibsGame }) {
+  if (game.shared && game.done && game.tale !== null) return <StoryCard ctx={ctx} story={{ tale: game.tale, words: game.words, by: game.by }} names={game.names} />;
   if (game.tale === null) return <PickTale ctx={ctx} game={game} />;
   if (!game.done) return <FillIn ctx={ctx} game={game} />;
   return (
@@ -201,9 +202,46 @@ function FillIn({ ctx, game }: { ctx: GameCtx; game: MadlibsGame }) {
   );
 }
 
+// ---- A story sent on from another chat: a card, like a postcard
+
+/** Each kind of story's colour, for the card's band. */
+const CAT_TINT: Record<string, string> = {
+  road: "#d9822b", stops: "#c2410c", food: "#b45309", stay: "#4d7c0f", outdoors: "#15803d", weird: "#7c3aed", towns: "#2563eb",
+  spooky: "#334155", car: "#b91c1c", family: "#db2777", write: "#0e7490", news: "#1d4ed8", tales: "#a16207", space: "#4338ca", everyday: "#0f766e",
+};
+
+function StoryCard({ ctx, story, names }: { ctx: GameCtx; story: MadStory; names?: Record<string, string> }) {
+  const tale = TALES[story.tale];
+  const tint = (tale && CAT_TINT[tale.c]) ?? "#c98a3e";
+  return (
+    <div>
+      <div className="overflow-hidden rounded-2xl border border-[#e8dcc4] bg-[#fffaf0] text-[#2b2620] shadow-md">
+        <div className="flex items-center gap-2 px-3 py-2 text-white" style={{ background: tint }}>
+          <ScrollText className="size-4 shrink-0" aria-hidden="true" />
+          <p className="min-w-0 flex-1 truncate text-[11px] font-medium tracking-[0.06em] uppercase">Mad Libs{tale ? ` · ${catName(tale.c)}` : ""}</p>
+          <span className="grid size-7 shrink-0 rotate-6 place-items-center rounded-sm border border-dashed border-white/70 text-[9px] leading-none font-bold" aria-hidden="true">
+            ★
+          </span>
+        </div>
+        <div className="px-3 pt-3 pb-3">
+          <Story ctx={ctx} story={story} bare names={names} />
+        </div>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <button type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "again" })} className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-ink text-sm text-bg disabled:opacity-50">
+          <Pencil className="size-3.5" />
+          Make your own
+        </button>
+        <ShareButton ctx={ctx} which={-1} small />
+      </div>
+    </div>
+  );
+}
+
 // ---- The story, read out
 
-function Story({ ctx, story }: { ctx: GameCtx; story: MadStory }) {
+function Story({ ctx, story, bare, names }: { ctx: GameCtx; story: MadStory; bare?: boolean; names?: Record<string, string> }) {
+  const nameOf = (who: string) => (who === ctx.me ? "You" : names?.[who] ?? ctx.name(who));
   const tale = TALES[story.tale];
   if (!tale) return <p className="py-4 text-center text-sm text-muted">That story's gone.</p>;
   const segs = taleSegments(tale.s, story.words);
@@ -226,9 +264,11 @@ function Story({ ctx, story }: { ctx: GameCtx; story: MadStory }) {
   }
   return (
     <article aria-label={`The story: ${tale.t}`}>
-      <p className="text-center text-[11px] tracking-[0.14em] text-faint uppercase">{catName(tale.c)}</p>
-      <h3 className="mb-2 text-center font-serif text-xl leading-tight">{tale.t}</h3>
-      <p className={"rounded-xl bg-[#fffaf0] px-3 py-3 font-serif leading-relaxed text-[#2b2620] dark:bg-elevated dark:text-ink " + (ctx.compact ? "text-[15px]" : "text-base")}>
+      {bare ? null : <p className="text-center text-[11px] tracking-[0.14em] text-faint uppercase">{catName(tale.c)}</p>}
+      <h3 className={"mb-2 font-serif leading-tight " + (bare ? "text-2xl" : "text-center text-xl")}>{tale.t}</h3>
+      <p
+        style={bare ? { backgroundImage: "repeating-linear-gradient(transparent 0 27px, #efe3cc 27px 28px)" } : undefined}
+        className={(bare ? "font-serif leading-[28px] " : "rounded-xl bg-[#fffaf0] px-3 py-3 font-serif leading-relaxed text-[#2b2620] dark:bg-elevated dark:text-ink ") + (ctx.compact ? "text-[15px]" : "text-base")}>
         {segs.map((seg, i) =>
           i % 2 ? (
             <mark key={i} className="rounded bg-transparent font-semibold underline decoration-2 underline-offset-2" style={{ color: inks[(i - 1) / 2], textDecorationColor: `${inks[(i - 1) / 2]}66` }}>
@@ -240,12 +280,12 @@ function Story({ ctx, story }: { ctx: GameCtx; story: MadStory }) {
         )}
       </p>
       {several ? (
-        <p className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-muted">
+        <p className={"mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs " + (bare ? "text-[#7a6f5f]" : "justify-center text-muted")}>
           Words by
           {people.map((who, n) => (
             <span key={who} className="inline-flex items-center gap-1">
               <span className="size-2 rounded-full" style={{ background: WORD_INK[n % WORD_INK.length] }} />
-              {ctx.name(who)}
+              {nameOf(who)}
             </span>
           ))}
         </p>
@@ -255,6 +295,20 @@ function Story({ ctx, story }: { ctx: GameCtx; story: MadStory }) {
 }
 
 function StoryButtons({ ctx, which, again }: { ctx: GameCtx; which: number; again?: boolean }) {
+  return (
+    <div className="mt-3 flex gap-2">
+      <ShareButton ctx={ctx} which={which} />
+      {again ? (
+        <button type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "again" })} className="flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-ink text-sm text-bg disabled:opacity-50">
+          Another one
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Sends the story on, as a story card, to whichever chats you pick. */
+function ShareButton({ ctx, which, small }: { ctx: GameCtx; which: number; small?: boolean }) {
   const [sharing, setSharing] = useState(false);
   // One copy of the story however many chats it's sent to.
   const made = useRef<Promise<{ id: string; title: string }> | null>(null);
@@ -263,21 +317,14 @@ function StoryButtons({ ctx, which, again }: { ctx: GameCtx; which: number; agai
   }, [which, ctx.play.version]);
   return (
     <>
-      <div className="mt-3 flex gap-2">
-        <button type="button" onClick={() => setSharing(true)} className="flex h-10 flex-1 items-center justify-center gap-2 rounded-full border border-line text-sm">
-          <Send className="size-4" />
-          Share
-        </button>
-        {again ? (
-          <button type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "again" })} className="flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-ink text-sm text-bg disabled:opacity-50">
-            Another one
-          </button>
-        ) : null}
-      </div>
+      <button type="button" onClick={() => setSharing(true)} className={"flex flex-1 items-center justify-center gap-2 rounded-full border border-line text-sm " + (small ? "h-9" : "h-10")}>
+        <Send className={small ? "size-3.5" : "size-4"} />
+        Share
+      </button>
       {sharing ? (
         <SendToSheet
           label="Send the story"
-          hint="They'll get the story in their chat, and can start their own from it."
+          hint="They'll get it as a story card, and can make their own from it."
           onClose={() => setSharing(false)}
           onSend={async (thread) => {
             made.current ??= shareStory({ data: { id: ctx.play.id, which } });

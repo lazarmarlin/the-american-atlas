@@ -83,8 +83,14 @@ check("Cy gets a Mad Libs board in their chat", sent?.board?.kind === "madlibs",
 const copy = sent ? (await C.call(G, "openGame", { id: sent.board.id })).ok : null;
 check("…with the whole story, done", copy?.state.done === true && copy.state.words[0] === "midnight" && copy.state.tale === st.tale, copy?.state);
 check("…a copy: the game in Ana and Ben's chat is untouched", (await A.call(G, "openGame", { id: mad.id })).ok.state.done === true);
+await C.openChat("ana"); await C.page.waitForTimeout(4000);
+const cyCard = C.page.getByRole("article", { name: /The story: Bigfoot Sighting/ });
+await cyCard.scrollIntoViewIfNeeded().catch(() => {});
+check("Cy sees it as a story card: the story, who wrote it, and Make your own", (await cyCard.count()) === 1 && /midnight/.test(await cyCard.innerText()) && /ben/.test(await cyCard.innerText()) && !/Someone/.test(await cyCard.innerText()) && (await C.page.getByRole("button", { name: "Make your own" }).count()) === 1);
+check("…no game frame or picker on the card", (await C.page.getByText("Pick a story").count()) === 0 && (await C.page.getByRole("button", { name: "Another one" }).count()) === 0);
+await C.page.screenshot({ path: "tests/browser/.run/sc/madlibs-card.png" });
 const cyAgain = sent ? await C.call(G, "playGame", { id: sent.board.id, move: { t: "again" } }) : null;
-check("Cy can start their own from it", cyAgain?.ok?.state?.tale === null && cyAgain.ok.state.past.length === 1, cyAgain);
+check("Cy can start their own from it (and it's a game again)", cyAgain?.ok?.state?.tale === null && cyAgain.ok.state.past.length === 1 && cyAgain.ok.state.shared === false, cyAgain);
 
 // ---- Another one, solo
 await mA.getByRole("button", { name: "Another one" }).click(); await A.page.waitForTimeout(2000);
