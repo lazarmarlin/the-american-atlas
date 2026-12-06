@@ -43,6 +43,7 @@ export type ChatReaction = {
 function readSticker(body: string): ChatSticker | null {
   try {
     const row = JSON.parse(body) as Partial<ChatSticker>;
+    if (row?.id === "custom") return { id: "custom", icon: "", color: "" };
     if (!row || !isStickerId(row.id)) return null;
     return {
       id: row.id,
@@ -152,7 +153,10 @@ export type ChatMessage = {
 export type Thread = { kind: "friend" | "group"; id: string };
 
 /** A sticker; the "you" ones carry the sender's map avatar as it was when sent. */
+/** A built-in sticker (stickers.ts), or "custom": a picture of your own, carried in the message's thumb. */
 export type ChatSticker = { id: string; icon: string; color: string };
+/** A custom sticker's picture: PNG (cut-outs stay cut out), WebP or JPEG, up to about 150 KB. */
+const STICKER_IMAGE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
 
 /**
  * A video or a file sent in a chat. The phone shrinks a video (720p MP4) and
@@ -403,7 +407,7 @@ type Mark = (typeof MARKS)[number];
 const isSealedBody = (body: string) => body.startsWith('{"e":1,"s":');
 
 function quoteOf(kind: ChatMessage["kind"], body: string) {
-  if (isSealedBody(body)) return kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
+  if (isSealedBody(body)) return kind === "sticker" ? "Sticker" : kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
   if (kind === "photo") return body.trim().slice(0, 80) || "Photo";
   if (kind === "voice") return "Voice note";
   if (kind === "video") return "Video";
@@ -908,7 +912,8 @@ function parseSend(input: unknown) {
   // End-to-end encrypted (e2e.ts): what's locked can't be checked here, only its shape and size.
   if (row.enc === true) {
     if (thread.kind !== "friend") throw new Error("Only chats between two people can be encrypted.");
-    if (!SEALABLE.includes(kind)) throw new Error("That can't be sent encrypted.");
+    // A custom sticker's picture is locked like a photo's preview.
+    if (!SEALABLE.includes(kind) && kind !== "sticker") throw new Error("That can't be sent encrypted.");
     const body = String(row.body ?? "");
     if (!SEALED_BODY.test(body) || body.length > 20000) throw new Error("That encrypted message isn't right.");
     const blob = (v: unknown, max: number) => {
@@ -924,7 +929,7 @@ function parseSend(input: unknown) {
       ...base,
       enc: true,
       body,
-      thumb: kind === "photo" || kind === "video" ? blob(row.thumb, 170000) : "",
+      thumb: kind === "photo" || kind === "video" || kind === "sticker" ? blob(row.thumb, kind === "sticker" ? 240000 : 170000) : "",
       image: kind === "photo" ? blob(row.image, 960000) : kind === "voice" ? blob(row.image, 560000) : "",
       ref: kind === "video" || kind === "file" ? ref : "",
       album: kind === "photo" && /^al-[a-z0-9]{6,32}$/.test(album) ? album : "",
@@ -988,6 +993,12 @@ function parseSend(input: unknown) {
     // The app sends the sticker as its own field, and a readable body ("🌮 Hangry")
     // that a server from before stickers keeps as a plain text message.
     const card = (row.sticker ?? {}) as Record<string, unknown>;
+    if (card.id === "custom") {
+      // One of your own: its picture rides in the thumb (kept like a photo's preview).
+      const image = String(row.thumb ?? "");
+      if (!STICKER_IMAGE.test(image) || image.length > 220000) throw new Error("That sticker's picture isn't right (PNG or WebP, up to about 150 KB).");
+      return { ...base, thumb: image, body: JSON.stringify({ id: "custom", icon: "", color: "" }) };
+    }
     if (!isStickerId(card.id)) throw new Error("Unknown sticker");
     const sticker: ChatSticker = {
       id: card.id,
@@ -1433,7 +1444,9 @@ const preview = (kind: string, body: string) =>
             : kind === "where"
               ? "Where am I? Guess the state"
             : kind === "sticker"
-              ? `Sent a sticker: ${stickerText(readSticker(body)?.id ?? "")}`
+              ? readSticker(body)?.id === "custom" || !readSticker(body)
+                ? "Sent a sticker"
+                : `Sent a sticker: ${stickerText(readSticker(body)?.id ?? "")}`
             : kind === "place"
               ? `Shared ${readPlace(body)?.name ?? "a place"}`
               : kind === "link"

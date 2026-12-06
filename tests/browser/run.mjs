@@ -39,6 +39,7 @@ const CORE = [
   "hunt-event-test",
   "share-sealed-test",
   "show-in-chat-test",
+  "custom-sticker-test",
   "photo-viewer-test",
   "draw-ships-test",
   "keyboard-tabs-test",

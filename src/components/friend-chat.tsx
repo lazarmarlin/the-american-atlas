@@ -57,6 +57,10 @@ import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
 import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
 import { History, Sticker, UserPlus } from "lucide-react";
 import { AddPeopleSheet } from "@/components/chat-add-people";
+import { MyStickersSheet } from "@/components/my-stickers";
+
+/** My stickers in the chat's menu, sending into the open chat (heard by its thread). */
+const SEND_STICKER_EVENT = "atlas:send-sticker";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { nativeApp } from "@/lib/native";
 import { arrangeChats, useChatPins } from "@/lib/chat-pins";
@@ -1125,6 +1129,40 @@ export function ChatThread({
     await deliver(message, { thread, id, kind: "sticker", body: stickerText(sticker.id), sticker: card, replyTo: quoting?.id }, setNote);
   }
 
+  /** One of your own stickers (its picture), sent as a sticker: locked like a photo in an encrypted chat. */
+  async function sendCustomSticker(image: string) {
+    setStickersOpen(false);
+    const id = newId();
+    const quoting = replyTo;
+    setReplyTo(null);
+    const card = { id: "custom", icon: "", color: "" };
+    const message = optimistic({
+      id,
+      kind: "sticker",
+      body: "",
+      thumb: image,
+      lat: null,
+      lon: null,
+      takenAt: null,
+      place: null,
+      sticker: card,
+      reply: quoting ? { id: quoting.id, name: quoting.fromId === meId ? "You" : quoting.fromName, text: blurb(quoting) } : null,
+    });
+    await deliver(message, { thread, id, kind: "sticker", body: "Sticker", thumb: image, sticker: card, replyTo: quoting?.id }, setNote);
+  }
+  // My stickers from the chat's menu (ChatScreen): sent from here, where the composer is.
+  const sendMine = useRef(sendCustomSticker);
+  sendMine.current = sendCustomSticker;
+  useEffect(() => {
+    const key = `${thread.kind}:${thread.id}`;
+    const on = (event: Event) => {
+      const d = (event as CustomEvent<{ thread: string; image: string }>).detail;
+      if (d?.thread === key) void sendMine.current(d.image);
+    };
+    window.addEventListener(SEND_STICKER_EVENT, on);
+    return () => window.removeEventListener(SEND_STICKER_EVENT, on);
+  }, [thread.kind, thread.id]);
+
   async function beginVoice(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault();
     if (busy || recording) return;
@@ -1893,7 +1931,16 @@ export function ChatThread({
                   )
                 ) : null}
                 {row.kind === "text" && firstLink(row.body) ? <LinkCard url={firstLink(row.body)!} keep={!row.sealed} /> : null}
-                {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
+                {row.kind === "sticker" && (row.sticker?.id === "custom" || (!row.sticker && row.thumb)) ? (
+                  row.thumb ? (
+                    // One of someone's own stickers: the picture, no frame.
+                    <img src={row.thumb} alt="Sticker" className="sticker-play sticker-pop block max-h-36 max-w-36 object-contain drop-shadow-md select-none" draggable={false} />
+                  ) : (
+                    <span className="block text-sm text-muted">{row.locked ? "Sticker (locked)" : "Sticker"}</span>
+                  )
+                ) : row.kind === "sticker" && row.sticker ? (
+                  <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} />
+                ) : null}
               </div>
               {reactionList(row.reactions).length ? (
                 <div className={"mt-0.5 flex max-w-[85%] flex-wrap gap-1 px-1 " + (mine ? "justify-end" : "")}>
@@ -2166,7 +2213,7 @@ export function ChatThread({
       </form>
       {stickersOpen ? (
         <Sheet label="Stickers" onClose={() => setStickersOpen(false)} bare>
-          <StickerTray icon={markerIcon} color={markerColor} onPick={(sticker) => void sendSticker(sticker)} />
+          <StickerTray icon={markerIcon} color={markerColor} onPick={(sticker) => void sendSticker(sticker)} onPickMine={(image) => void sendCustomSticker(image)} />
         </Sheet>
       ) : null}
       {cameraOpen ? (
@@ -2502,6 +2549,25 @@ export function ChatThread({
             ) : null}
             {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
+            ) : null}
+            {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
+              <MenuRow
+                icon={<Sticker className="size-[18px]" />}
+                label="Save to My stickers"
+                onClick={() => {
+                  const image = menu.thumb!;
+                  setMenu(null);
+                  void (async () => {
+                    const store = await import("@/lib/sticker-store");
+                    await store.loadMyStickers();
+                    if (store.haveSticker(image)) return setNote("That one's in your stickers already.");
+                    // A picture from the server can come as a link: made a sticker again from its bytes.
+                    const data = image.startsWith("data:") ? image : await store.makeSticker(await (await fetch(image)).blob());
+                    await store.addMySticker(data);
+                    setNote("Saved to My stickers.");
+                  })().catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
+                }}
+              />
             ) : null}
             {menu.kind === "text" || menu.kind === "link" ? (
               <MenuRow
@@ -2912,6 +2978,7 @@ export function ChatScreen({
   const [exportOpen, setExportOpen] = useState(false);
   const [signalOpen, setSignalOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [myStickersOpen, setMyStickersOpen] = useState(false);
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -3029,6 +3096,14 @@ export function ChatScreen({
                 }}
               />
             ) : null}
+            <MenuRow
+              icon={<Sticker className="size-[18px]" />}
+              label="My stickers"
+              onClick={() => {
+                setMore(false);
+                setMyStickersOpen(true);
+              }}
+            />
             {chat.thread.kind === "group" ? (
               <MenuRow
                 icon={<UserPlus className="size-[18px]" />}
@@ -3076,6 +3151,15 @@ export function ChatScreen({
       ) : null}
       {sealOpen && chat.thread.kind === "friend" ? (
         <EncryptionSheet meId={chat.meId} friendId={chat.thread.id} name={title} seal={sealed.seal} status={sealed.status} onChanged={() => void sealed.refresh()} onClose={() => setSealOpen(false)} />
+      ) : null}
+      {myStickersOpen ? (
+        <MyStickersSheet
+          onClose={() => setMyStickersOpen(false)}
+          onSend={(image) => {
+            setMyStickersOpen(false);
+            window.dispatchEvent(new CustomEvent(SEND_STICKER_EVENT, { detail: { thread: `${chat.thread.kind}:${chat.thread.id}`, image } }));
+          }}
+        />
       ) : null}
       {addOpen && chat.thread.kind === "group" ? <AddPeopleSheet groupId={chat.thread.id} title={title} onAdded={onPeopleChanged} onClose={() => setAddOpen(false)} /> : null}
       {signalOpen ? <IntoChatSheet meId={chat.meId} target={{ thread: chat.thread, title }} onClose={() => setSignalOpen(false)} /> : null}
