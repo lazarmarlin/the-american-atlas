@@ -55,6 +55,8 @@ jobs:
         run: npx --yes tsx --tsconfig tsconfig.json tests/square-chain-test.mts
       - name: City squares legs
         run: npx --yes tsx --tsconfig tsconfig.json tests/square-legs-test.mts
+      - name: Camera roll scan (the whole roll, in pages)
+        run: npx --yes tsx --tsconfig tsconfig.json tests/photo-roll-test.mts
       - name: Start the stand-ins and the dev server
         run: bash tests/browser/start.sh
       - name: Run the tests
