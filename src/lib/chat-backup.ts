@@ -223,7 +223,53 @@ export type HistoryItem = {
 
 export async function listImports(): Promise<HistoryImport[]> {
   // Throws when the phone can't be read (an empty list would be saved over the real one).
-  return (await store.read<HistoryImport[]>("index")) ?? [];
+  const all = (await store.read<HistoryImport[]>("index")) ?? [];
+  const tidy = await dropOlderCopies(all);
+  if (tidy !== all) await store.put("index", tidy);
+  return tidy;
+}
+
+/**
+ * The same chat from more than one backup (a newer backup of it imported later): only the copy
+ * with the newest messages is kept, and the others go with their photos, so the phone doesn't
+ * fill up with whole copies of a long history. "The same chat": the same Signal chat name (and
+ * group or not), since a newer backup numbers its chats afresh. An import left with no chats goes.
+ */
+async function dropOlderCopies(all: HistoryImport[]): Promise<HistoryImport[]> {
+  const sameAs = (imp: HistoryImport, c: HistoryImport["chats"][number]) => `${imp.source === "atlas" ? "atlas" : "signal"}|${c.group ? "g" : "1"}|${c.title.trim().toLowerCase()}`;
+  // Which copy of each chat to keep: the newest messages (then the latest import).
+  const best = new Map<string, { importId: string; last: number; at: number }>();
+  for (const imp of all)
+    for (const c of imp.chats) {
+      const k = sameAs(imp, c);
+      const cur = best.get(k);
+      if (!cur || c.last > cur.last || (c.last === cur.last && imp.at > cur.at)) best.set(k, { importId: imp.id, last: c.last, at: imp.at });
+    }
+  let changed = false;
+  const out: HistoryImport[] = [];
+  for (const imp of all) {
+    const keep = imp.chats.filter((c) => best.get(sameAs(imp, c))?.importId === imp.id);
+    if (keep.length === imp.chats.length) {
+      out.push(imp);
+      continue;
+    }
+    changed = true;
+    const gone = imp.chats.filter((c) => !keep.includes(c));
+    if (!keep.length) {
+      // Nothing left in it: the whole import goes (all its photos with it).
+      const keys = gone.map((c) => `chat:${imp.id}:${c.id}`);
+      for (let n = 1; n <= imp.photos; n++) keys.push(`ph:${imp.id}:${n}`);
+      await store.drop(keys);
+      continue;
+    }
+    // Only some of its chats were replaced: those chats and their photos go.
+    for (const c of gone) {
+      const items = (await store.get<HistoryItem[]>(`chat:${imp.id}:${c.id}`)) ?? [];
+      await store.drop([`chat:${imp.id}:${c.id}`, ...items.flatMap((it) => it.photos)]);
+    }
+    out.push({ ...imp, chats: keep });
+  }
+  return changed ? out : all;
 }
 
 export async function importedChat(importId: string, chatId: string): Promise<HistoryItem[]> {
@@ -488,8 +534,12 @@ async function keepHistory(
     photos: photoCount,
     chats: clean.map((c) => ({ id: c.id, title: c.title, group: c.group, count: c.items.length, last: c.items.at(-1)?.at ?? 0 })).sort((a, b) => b.last - a.last),
   };
-  await store.put("index", [record, ...(await listImports())]);
-  return record;
+  // A newer backup of chats already here replaces the older copies (dropOlderCopies).
+  const all = await dropOlderCopies([record, ...(await listImports())]);
+  await store.put("index", all);
+  // An older backup than the one already here: what's kept is the newer copy.
+  const title = record.chats[0]?.title;
+  return all.find((x) => x.id === record.id) ?? all.find((x) => x.chats.some((c) => c.title === title && c.group === record.chats[0]?.group)) ?? record;
 }
 
 /** Reads and keeps a backup in one go, photos and all (prepareImport, then keep). */

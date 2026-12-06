@@ -48,6 +48,7 @@ const CORE = [
   "board-bump-test",
   "push-pull-test",
   "chat-search-test",
+  "backup-copies-test",
   "critter-share-test",
   "now-playing-test",
   "link-preview-test",
