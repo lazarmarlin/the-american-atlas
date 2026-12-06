@@ -60,6 +60,16 @@ await A.page.waitForTimeout(4000);
 const got = (await A.call(M, "listThread", { thread: { kind: "friend", id: bId } })).ok.filter((r) => /^quick /.test(r.body)).map((r) => r.body);
 check("quick texts in a row: all sent, in order", got.join(",") === "quick one,quick two,quick three", got);
 check("…and the box is empty after", (await boxA.inputValue()) === "");
+// Slide right to reply: a short, quick slide does it (about 45 px, a tenth of a second's hold).
+const swipeOn = A.page.locator(`#chat-m-${stamp}x59 div.rounded-2xl`).first();
+await swipeOn.scrollIntoViewIfNeeded();
+const sb = await swipeOn.boundingBox();
+const y0 = sb.y + sb.height / 2;
+await A.page.mouse.move(sb.x + 20, y0); await A.page.mouse.down();
+for (let k = 1; k <= 8; k++) await A.page.mouse.move(sb.x + 20 + k * 6.5, y0);
+await A.page.waitForTimeout(220); await A.page.mouse.up(); await A.page.waitForTimeout(500);
+check("a short, quick slide starts a reply", (await A.page.getByTestId("reply-box").count()) === 1);
+await A.page.getByRole("button", { name: "Cancel reply" }).click().catch(() => {});
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");

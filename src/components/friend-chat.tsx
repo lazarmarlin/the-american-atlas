@@ -1416,7 +1416,9 @@ export function ChatThread({
   }, [picking, places]);
 
   /** Past this far right (and held there a moment), letting go replies. */
-  const SWIPE_REPLY_PX = 56;
+  // How far to slide (and then a moment's hold) to reply: kept short so a quick flick does it.
+  const SWIPE_REPLY_PX = 44;
+  const SWIPE_HOLD_MS = 110;
   function holdStart(message: ChatMessage, event: React.PointerEvent) {
     menuHeld.current = false;
     if (event.button !== 0) return;
@@ -1455,7 +1457,7 @@ export function ChatThread({
           cur.armed = true;
           haptic("tick");
           setSwipe((s) => (s ? { ...s, armed: true } : s));
-        }, 250);
+        }, SWIPE_HOLD_MS);
     } else {
       window.clearTimeout(sw.timer);
       sw.timer = 0;
@@ -1612,7 +1614,7 @@ export function ChatThread({
                 <span
                   aria-hidden="true"
                   className={"pointer-events-none absolute left-1 grid size-8 place-items-center rounded-full transition-colors " + (swipe.armed ? "bg-accent text-accent-ink" : "bg-elevated text-muted")}
-                  style={{ opacity: Math.min(1, swipe.dx / 56), top: "50%", marginTop: -16 }}
+                  style={{ opacity: Math.min(1, swipe.dx / 44), top: "50%", marginTop: -16 }}
                 >
                   <Reply className="size-4" />
                 </span>
