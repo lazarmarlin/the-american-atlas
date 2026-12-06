@@ -256,6 +256,12 @@ export function lastSquaresFix() {
   return last;
 }
 
+/** Where you are, if tracking's heard in the last 10 minutes ({} if not): for squaresState. */
+export function recentFix(): { lat?: number; lon?: number } {
+  const fix = last;
+  return fix && Date.now() - fix.t < 10 * 60_000 ? { lat: fix.lat, lon: fix.lon } : {};
+}
+
 /** Send the squares found since the last send. */
 export async function flushSquares() {
   if (sending) return;

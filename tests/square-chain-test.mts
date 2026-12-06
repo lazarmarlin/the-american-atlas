@@ -1,5 +1,5 @@
 // Chain race rules (square-chain.ts): start edges, the goal, claiming along a chain, cuts and coming back.
-import { around, claim, connected, depthFrom, goalSquare, safeSquares, sideFor, startSquares, stepsToGoal } from "../src/lib/square-chain.ts";
+import { around, claim, connected, depthFrom, goalSquare, nearestStart, safeSquares, sideFor, startSquares, stepsToGoal } from "../src/lib/square-chain.ts";
 import type { Grid } from "../src/lib/city-grid.ts";
 let fails = 0;
 const check = (label: string, ok: boolean, got?: unknown) => { if (!ok) fails++; console.log((ok ? "PASS " : "FAIL ") + label, ok ? "" : JSON.stringify(got)); };
@@ -9,6 +9,13 @@ const at = (x: number, y: number) => x + y * 10;
 
 check("far: everyone starts west (the long way across)", [0, 1, 2].every((t) => sideFor(grid, "far", t) === "west"));
 check("middle: west, east, then north, south, then round again", ["west", "east", "north", "south", "west"].every((s, t) => sideFor(grid, "middle", t) === s));
+// The first edge is the one nearest the first player: east of the middle starts east, goal west.
+check("nearest edge: east of the middle → east", nearestStart(grid, 7.5, 1) === "east" && nearestStart(grid, 2, 4) === "west");
+check("far, started east: everyone east, goal on the west edge", [0, 1].every((t) => sideFor(grid, "far", t, "east") === "east") && goalSquare(grid, "far", "east") === at(0, 2), goalSquare(grid, "far", "east"));
+check("middle, started east: east, west, north, south", ["east", "west", "north", "south"].every((s, t) => sideFor(grid, "middle", t, "east") === s));
+check("a start off the way across is ignored", sideFor(grid, "far", 0, "north") === "west");
+const tall: Grid = { ...grid, w: 5, h: 10 };
+check("tall area: nearest of north/south", nearestStart(tall, 1, 8) === "south" && sideFor(tall, "far", 0, "south") === "south");
 const west = startSquares(grid, "west");
 check("start edge: the west column", west.size === 5 && [...west].every((n) => n % 10 === 0), [...west]);
 check("safe: the first two columns in", safeSquares(grid, "east").has(at(8, 2)) && !safeSquares(grid, "east").has(at(7, 2)));
