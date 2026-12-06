@@ -49,8 +49,12 @@ import {
   type Grid,
 } from "@/lib/city-grid";
 import { isDark } from "@/lib/sun";
+import type { Side } from "@/lib/city-grid";
+import { CAPTURE_MS, CHAIN_SKIPS, RETAKE_MS, SAFE_MS, around, claim, connected, goalSquare, safeSquares, sideFor, startSquares, stepsToGoal, type ChainLayout } from "@/lib/square-chain";
 
-export type SquaresMode = "together" | "race";
+/** together: one card for everyone; race: most squares; chain: a chain from your edge to the goal (square-chain.ts). */
+export type SquaresMode = "together" | "race" | "chain";
+const modeOf = (v: unknown): SquaresMode => (v === "race" ? "race" : v === "chain" ? "chain" : "together");
 /** What's cut into squares: a city or town, a state park, or a national park. */
 export type SquaresPlace = "city" | "county" | "state" | "national";
 
@@ -68,6 +72,10 @@ export type SquaresGame = {
   geoid: string;
   zoom: number;
   mode: SquaresMode;
+  /** Chain race: everyone from one edge to a goal on the far side, or from opposite edges to the middle. */
+  layout?: ChainLayout;
+  /** Chain race: who got their chain to the goal first. */
+  winner?: { id: string; at: number } | null;
   x0: number;
   y0: number;
   w: number;
@@ -100,6 +108,26 @@ export type SquaresState = {
   /** Today's squares (count double), and how many of them each player got today. */
   today: number[];
   bonus: Record<string, number>;
+  /** Chain race only. */
+  chain?: ChainView;
+};
+
+/** A Chain race as it stands (square-chain.ts); squares packed. */
+export type ChainView = {
+  layout: ChainLayout;
+  goal: number;
+  sides: Record<string, Side>;
+  /** Each player's squares that join up with their start edge, and the ones cut off from it. */
+  connected: Record<string, string>;
+  cut: Record<string, string>;
+  /** Squares that can't be captured now (start edges, the goal, ones just captured). */
+  safe: string;
+  /** How many squares each chain is from the goal (null: not started). */
+  steps: Record<string, number | null>;
+  /** Your capture under way, and anyone else's (so you know someone's parked in yours). */
+  capture: { square: number; since: number; needs: number } | null;
+  capturing: Record<string, { square: number; since: number }>;
+  winner: { id: string; at: number } | null;
 };
 
 /** A grid card being held: what it asks for, and its squares (the corner, the far side, the holes…). */
@@ -308,7 +336,9 @@ async function deal(sql: Sql, board: string, me: string, not: string | null, swa
     gift = openNeighbors(grid, ours, visited, from)
       .sort(() => Math.random() - 0.5)
       .slice(0, card.gift);
-    if (gift.length)
+    // A chain race: only the ones that join your chain (and nobody else's).
+    if (game.mode === "chain") gift = await claimChain(sql, board, me, game, gift, Date.now());
+    else if (gift.length)
       await sql`
         insert into square_visits (board_id, user_id, square, at, how)
         select ${board}, ${me}, s, now(), 'visit' from unnest(${gift}::int[]) as s
@@ -369,8 +399,9 @@ async function open(sql: Sql, me: string, id: string) {
 }
 
 async function gameOf(sql: Sql, id: string): Promise<SquaresGame | null> {
-  const rows = await sql<{ city: string; place_kind: string; travel: string; cards: boolean; hard: boolean; state: string; geoid: string; zoom: number; mode: string; x0: number; y0: number; w: number; h: number; mask: string; total: number; started: number }>`
-    select city, place_kind, travel, cards, hard, state, geoid, zoom, mode, x0, y0, w, h, mask, total, (extract(epoch from started_at) * 1000)::float8 as started
+  const rows = await sql<{ city: string; place_kind: string; travel: string; cards: boolean; hard: boolean; state: string; geoid: string; zoom: number; mode: string; layout: string | null; winner: string | null; won: number | null; x0: number; y0: number; w: number; h: number; mask: string; total: number; started: number }>`
+    select city, place_kind, travel, cards, hard, state, geoid, zoom, mode, layout, winner, (extract(epoch from won_at) * 1000)::float8 as won,
+      x0, y0, w, h, mask, total, (extract(epoch from started_at) * 1000)::float8 as started
     from square_games where board_id = ${id}
   `;
   const row = rows[0];
@@ -384,7 +415,10 @@ async function gameOf(sql: Sql, id: string): Promise<SquaresGame | null> {
     state: row.state,
     geoid: row.geoid,
     zoom: Number(row.zoom),
-    mode: row.mode === "race" ? "race" : "together",
+    mode: modeOf(row.mode),
+    ...(modeOf(row.mode) === "chain"
+      ? { layout: row.layout === "middle" ? ("middle" as const) : ("far" as const), winner: row.winner ? { id: row.winner, at: Math.round(Number(row.won ?? Date.now())) } : null }
+      : {}),
     x0: Number(row.x0),
     y0: Number(row.y0),
     w: Number(row.w),
@@ -469,6 +503,117 @@ function todayFor(board: string, game: SquaresGame, visits: { square: number; us
   return { today, bonus };
 }
 
+/* ------------------------------------------------------------ chain race */
+
+type ChainData = {
+  owners: Map<number, { user: string; safeUntil: number; lostBy: string | null }>;
+  sides: Map<string, Side>;
+  skips: Set<number>;
+};
+
+/** A chain race's squares, who starts where (giving anyone new their edge), and the skips. */
+async function chainData(sql: Sql, board: string, game: SquaresGame, players: string[]): Promise<ChainData> {
+  const grid = gridOf(game);
+  const layout = game.layout ?? "far";
+  const known = await sql<{ user_id: string; side: string }>`select user_id, side from square_sides where board_id = ${board} order by turn`;
+  const sides = new Map(known.map((r) => [r.user_id, r.side as Side]));
+  for (const id of players) {
+    if (sides.has(id)) continue;
+    const turn = sides.size;
+    const side = sideFor(grid, layout, turn);
+    await sql`insert into square_sides (board_id, user_id, side, turn) values (${board}, ${id}, ${side}, ${turn}) on conflict do nothing`;
+    sides.set(id, side);
+  }
+  const rows = await sql<{ square: number; user_id: string; safe: number | null; lost_by: string | null }>`
+    select square, user_id, (extract(epoch from safe_until) * 1000)::float8 as safe, lost_by from square_owners where board_id = ${board}
+  `;
+  const owners = new Map(rows.map((r) => [Number(r.square), { user: r.user_id, safeUntil: Number(r.safe ?? 0), lostBy: r.lost_by }]));
+  const skipped = await sql<{ square: number }>`select distinct square from square_visits where board_id = ${board} and how = 'skip'`;
+  return { owners, sides, skips: new Set(skipped.map((r) => Number(r.square))) };
+}
+
+const mineIn = (data: ChainData, id: string) => new Set([...data.owners].filter(([, o]) => o.user === id).map(([n]) => n));
+
+/** Whether a square can't be captured now: the goal, anyone's first two squares in, or just captured. */
+function isSafe(grid: Grid, game: SquaresGame, data: ChainData, square: number, now = Date.now()) {
+  if (square === goalSquare(grid, game.layout ?? "far")) return true;
+  if ((data.owners.get(square)?.safeUntil ?? 0) > now) return true;
+  const owner = data.owners.get(square)?.user;
+  const side = owner ? data.sides.get(owner) : undefined;
+  return side ? safeSquares(grid, side).has(square) : false;
+}
+
+/**
+ * Squares you've been through, in a chain race: the empty ones on your start edge or touching your
+ * chain become yours (and the history). If your chain now reaches the goal, you've won.
+ */
+async function claimChain(sql: Sql, board: string, me: string, game: SquaresGame, squares: number[], at: number): Promise<number[]> {
+  if (game.winner) return [];
+  const grid = gridOf(game);
+  const data = await chainData(sql, board, game, [me]);
+  const side = data.sides.get(me)!;
+  const starts = startSquares(grid, side);
+  const got = claim(grid, squares, mineIn(data, me), new Set(data.owners.keys()), starts, data.skips);
+  if (!got.length) return [];
+  // Whoever's first: a square someone else took a moment ago stays theirs.
+  const made = await sql<{ square: number }>`
+    insert into square_owners (board_id, square, user_id, since)
+    select ${board}, s, ${me}, to_timestamp(${at / 1000}) from unnest(${got}::int[]) as s
+    on conflict (board_id, square) do nothing
+    returning square
+  `;
+  const kept = made.map((r) => Number(r.square));
+  if (!kept.length) return [];
+  await sql`
+    insert into square_visits (board_id, user_id, square, at, how)
+    select ${board}, ${me}, s, to_timestamp(${at / 1000}), 'visit' from unnest(${kept}::int[]) as s
+    on conflict (board_id, user_id, square) do update set how = 'visit' where square_visits.how = 'skip'
+  `;
+  await sql`delete from square_visits where board_id = ${board} and how = 'skip' and square = any(${kept}::int[])`;
+  await checkWinner(sql, board, me, game);
+  return kept;
+}
+
+/** Your chain reaches the goal: the game's yours (the first one to, if two finish together). */
+async function checkWinner(sql: Sql, board: string, me: string, game: SquaresGame) {
+  const grid = gridOf(game);
+  const data = await chainData(sql, board, game, [me]);
+  const chain = connected(grid, mineIn(data, me), startSquares(grid, data.sides.get(me)!), data.skips);
+  if (chain.has(goalSquare(grid, game.layout ?? "far"))) await sql`update square_games set winner = ${me}, won_at = now() where board_id = ${board} and winner is null`;
+}
+
+/** The chain race for squaresState. */
+async function chainView(sql: Sql, board: string, me: string, game: SquaresGame, players: string[]): Promise<{ view: ChainView; firsts: Record<string, string>; counts: Record<string, number> }> {
+  const grid = gridOf(game);
+  const layout = game.layout ?? "far";
+  const data = await chainData(sql, board, game, players);
+  const goal = goalSquare(grid, layout);
+  const view: ChainView = { layout, goal, sides: Object.fromEntries(data.sides), connected: {}, cut: {}, safe: "", steps: {}, capture: null, capturing: {}, winner: game.winner ?? null };
+  const firsts: Record<string, string> = {};
+  const counts: Record<string, number> = {};
+  for (const id of new Set([...players, ...data.sides.keys()])) {
+    const mine = mineIn(data, id);
+    const side = data.sides.get(id);
+    const chain = side ? connected(grid, mine, startSquares(grid, side), data.skips) : new Set<number>();
+    firsts[id] = packSquares(mine);
+    counts[id] = mine.size;
+    view.connected[id] = packSquares(chain);
+    view.cut[id] = packSquares([...mine].filter((n) => !chain.has(n)));
+    view.steps[id] = stepsToGoal(grid, chain, goal);
+  }
+  const now = Date.now();
+  view.safe = packSquares([...data.owners.keys()].filter((n) => isSafe(grid, game, data, n, now)).concat([goal]));
+  const caps = await sql<{ user_id: string; square: number; since: number }>`
+    select user_id, square, (extract(epoch from started_at) * 1000)::float8 as since from square_captures where board_id = ${board}
+  `;
+  for (const c of caps) {
+    const since = Math.round(Number(c.since));
+    if (c.user_id === me) view.capture = { square: Number(c.square), since, needs: data.owners.get(Number(c.square))?.lostBy === me ? RETAKE_MS : CAPTURE_MS };
+    else view.capturing[c.user_id] = { square: Number(c.square), since };
+  }
+  return { view, firsts, counts };
+}
+
 /** Start the game: the city and its grid (worked out on the phone from the city's outline), size and mode. Once, by the board's owner. */
 export const setupSquares = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -494,7 +639,8 @@ export const setupSquares = createServerFn({ method: "POST" })
       city: String(row.city ?? "").trim().slice(0, 80),
       state: String(row.state ?? "").toUpperCase().slice(0, 2),
       zoom,
-      mode: row.mode === "race" ? ("race" as const) : ("together" as const),
+      mode: modeOf(row.mode),
+      layout: row.layout === "middle" ? ("middle" as const) : ("far" as const),
       travel: row.travel === "foot" || row.travel === "bike" ? (row.travel as TravelMode) : ("car" as const),
       cards: row.cards === true,
       hard: row.hard === true,
@@ -517,9 +663,10 @@ export const setupSquares = createServerFn({ method: "POST" })
     for (let i = 0; i < data.w * data.h; i++) if (inGrid(grid, i)) total++;
     if (total < 1) throw new Error("That city has no squares at this size. Try a smaller size.");
     if (total > MAX_SQUARES) throw new Error(`That's ${total.toLocaleString()} squares. Try a bigger size.`);
+    if (data.mode === "chain" && (data.w < 4 || data.h < 3 || total < 12)) throw new Error("That's too small for a chain race. Try smaller squares.");
     const made = await sql<{ ok: boolean }>`
-      insert into square_games (board_id, geoid, city, place_kind, travel, cards, hard, deck, state, zoom, mode, x0, y0, w, h, mask, total)
-      values (${data.id}, ${data.geoid}, ${data.city}, ${data.place}, ${data.travel}, ${data.cards}, ${data.hard}, ${data.deck ? JSON.stringify(data.deck) : null}::jsonb, ${data.state}, ${data.zoom}, ${data.mode}, ${data.x0}, ${data.y0}, ${data.w}, ${data.h}, ${data.mask}, ${total})
+      insert into square_games (board_id, geoid, city, place_kind, travel, cards, hard, deck, state, zoom, mode, layout, x0, y0, w, h, mask, total)
+      values (${data.id}, ${data.geoid}, ${data.city}, ${data.place}, ${data.travel}, ${data.cards}, ${data.hard}, ${data.deck ? JSON.stringify(data.deck) : null}::jsonb, ${data.state}, ${data.zoom}, ${data.mode}, ${data.mode === "chain" ? data.layout : null}, ${data.x0}, ${data.y0}, ${data.w}, ${data.h}, ${data.mask}, ${total})
       on conflict (board_id) do nothing
       returning true as ok
     `;
@@ -544,7 +691,16 @@ export const squaresState = createServerFn({ method: "POST" })
     let skips = "";
     let today: number[] = [];
     let bonus: Record<string, number> = {};
-    if (game) {
+    let chain: ChainView | undefined;
+    if (game?.mode === "chain") {
+      // Squares change hands here: who holds each one now (not who got there first).
+      const c = await chainView(sql, data.id, context.userId, game, players.map((p) => p.id));
+      chain = c.view;
+      Object.assign(firsts, c.firsts);
+      Object.assign(visits, c.counts);
+      const skipped = await sql<{ square: number }>`select distinct square from square_visits where board_id = ${data.id} and how = 'skip'`;
+      skips = packSquares(skipped.map((row) => Number(row.square)));
+    } else if (game) {
       ({ today, bonus } = todayFor(data.id, game, await visitsOf(sql, data.id)));
       // Who got to each square first (ties: whoever's id sorts first, so it's always the same).
       const first = await sql<{ square: number; user_id: string }>`
@@ -570,10 +726,11 @@ export const squaresState = createServerFn({ method: "POST" })
       firsts,
       visits,
       skips,
-      skipsAllowed: game && game.mode === "together" ? skipsFor(game.total) : 0,
+      skipsAllowed: game?.mode === "chain" ? CHAIN_SKIPS : game && game.mode !== "race" ? skipsFor(game.total) : 0,
       paused: game ? (await pausesOf(sql, data.id)).open : null,
       today,
       bonus,
+      ...(chain ? { chain } : {}),
       ...(await cardState(sql, data.id, context.userId, game, players.map((p) => p.id))),
     };
   });
@@ -615,6 +772,14 @@ export const addSquares = createServerFn({ method: "POST" })
     const at = Math.min(Date.now(), Math.max(game.startedAt, data.at));
     let fresh = data.squares.filter((n) => inGrid(grid, n));
     if (!fresh.length) return { added: 0 };
+    if (game.mode === "chain") {
+      // A chain race: only empty squares on your start edge or touching your chain (square-chain.ts).
+      if (game.winner) return { added: 0, kept: "", over: true as const };
+      const kept = await claimChain(sql, data.id, context.userId, game, fresh, at);
+      if (kept.length) await sql`update boards set updated_at = now() where id = ${data.id}`;
+      const dealt = game.cards && kept.length ? await maybeDeal(sql, data.id, context.userId, game, kept) : null;
+      return { added: kept.length, dealt, kept: packSquares(kept) };
+    }
     // Hard: a new square only counts if it touches one you have (in Together, one anybody has).
     if (game.hard) {
       const all = await visitsOf(sql, data.id);
@@ -632,26 +797,30 @@ export const addSquares = createServerFn({ method: "POST" })
     // A visited square no longer needs anyone's skip.
     await sql`delete from square_visits where board_id = ${data.id} and how = 'skip' and square = any(${fresh}::int[])`;
     if (added.length) await sql`update boards set updated_at = now() where id = ${data.id}`;
-    // Now and then a new square deals a card: more often with bigger squares (about one per mile or so of new
-    // ground), and for sure once it's been a good while without one.
-    let dealt: Dealt | null = null;
-    const every = cardEvery(game.zoom);
-    let due = game.cards && added.length > 0 && added.some(() => Math.random() < 1 / every);
-    if (game.cards && added.length && !due) {
-      const since = await sql<{ n: number }>`
-        select count(*)::int as n from square_visits
-        where board_id = ${data.id} and user_id = ${context.userId} and how = 'visit'
-          and at > coalesce((select max(dealt_at) from square_cards where board_id = ${data.id} and user_id = ${context.userId}), to_timestamp(0))
-      `;
-      due = Number(since[0]?.n ?? 0) >= Math.round(every * CARD_SURE_AFTER);
-    }
-    if (due) {
-      const last = (await cardsOf(sql, data.id, context.userId)).at(-1)?.card ?? null;
-      dealt = await deal(sql, data.id, context.userId, last, false, Number(added.at(-1)?.square ?? fresh.at(-1)));
-    }
+    const dealt = game.cards && added.length ? await maybeDeal(sql, data.id, context.userId, game, added.map((r) => Number(r.square))) : null;
     // kept: which of the squares sent counted (a Hard game turns away ones that don't touch yours).
     return { added: added.length, dealt, kept: packSquares(fresh) };
   });
+
+/**
+ * Now and then a new square deals a card: more often with bigger squares (about one per mile or so
+ * of new ground), and for sure once it's been a good while without one.
+ */
+async function maybeDeal(sql: Sql, board: string, me: string, game: SquaresGame, added: number[]): Promise<Dealt | null> {
+  const every = cardEvery(game.zoom);
+  let due = added.some(() => Math.random() < 1 / every);
+  if (!due) {
+    const since = await sql<{ n: number }>`
+      select count(*)::int as n from square_visits
+      where board_id = ${board} and user_id = ${me} and how = 'visit'
+        and at > coalesce((select max(dealt_at) from square_cards where board_id = ${board} and user_id = ${me}), to_timestamp(0))
+    `;
+    due = Number(since[0]?.n ?? 0) >= Math.round(every * CARD_SURE_AFTER);
+  }
+  if (!due) return null;
+  const last = (await cardsOf(sql, board, me)).at(-1)?.card ?? null;
+  return deal(sql, board, me, last, false, added.at(-1) ?? null);
+}
 
 /** Skip a square nobody can get into (Together only), or take the skip back. */
 export const skipSquare = createServerFn({ method: "POST" })
@@ -668,7 +837,17 @@ export const skipSquare = createServerFn({ method: "POST" })
     await open(sql, context.userId, data.id);
     const game = await gameOf(sql, data.id);
     if (!game) throw new Error("Pick a city first.");
-    if (game.mode !== "together") throw new Error("There are no skips in a race.");
+    if (game.mode === "race") throw new Error("There are no skips in a race.");
+    if (game.mode === "chain" && data.on) {
+      // A chain race: a few skips, each right next to your own chain (to get past one nobody can get into).
+      const grid = gridOf(game);
+      const chain = await chainData(sql, data.id, game, [context.userId]);
+      if (chain.owners.has(data.square)) throw new Error("Somebody's already got that one.");
+      if (data.square === goalSquare(grid, game.layout ?? "far")) throw new Error("Not the goal.");
+      const mine = connected(grid, mineIn(chain, context.userId), startSquares(grid, chain.sides.get(context.userId)!), chain.skips);
+      if (!around(grid, data.square).some((n) => mine.has(n))) throw new Error("Only a square right next to your chain.");
+      if (chain.skips.size >= CHAIN_SKIPS) throw new Error("No skips left in this race.");
+    }
     if (!inGrid(gridOf(game), data.square)) throw new Error("That square isn't in the city.");
     if (!data.on) {
       await sql`delete from square_visits where board_id = ${data.id} and square = ${data.square} and how = 'skip'`;
@@ -703,11 +882,15 @@ export const myActiveSquares = createServerFn({ method: "GET" })
       `;
       const out: ActiveSquares[] = [];
       for (const row of rows) {
-        const mine = await sql<{ square: number }>`select square from square_visits where board_id = ${row.board_id} and user_id = ${context.userId} and how = 'visit'`;
+        // A chain race: the squares you hold now (one captured from you is yours to take back by parking there).
+        const mine =
+          modeOf(row.mode) === "chain"
+            ? await sql<{ square: number }>`select square from square_owners where board_id = ${row.board_id} and user_id = ${context.userId}`
+            : await sql<{ square: number }>`select square from square_visits where board_id = ${row.board_id} and user_id = ${context.userId} and how = 'visit'`;
         out.push({
           id: row.board_id,
           hard: Boolean(row.hard),
-          mode: row.mode === "race" ? "race" : "together",
+          mode: modeOf(row.mode),
           travel: row.travel === "foot" || row.travel === "bike" ? row.travel : "car",
           zoom: Number(row.zoom),
           x0: Number(row.x0),
@@ -848,8 +1031,9 @@ export const playCard = createServerFn({ method: "POST" })
       if (!ok) return { done: false, why: "That square doesn't do this card." };
       await sql`update square_cards set done_at = now() where board_id = ${data.id} and user_id = ${context.userId} and done_at is null`;
       // The square(s) the card took you to count, too.
-      const counted = earned.filter((n) => inGrid(grid, n) && !mine.has(n));
-      if (counted.length)
+      let counted = earned.filter((n) => inGrid(grid, n) && !mine.has(n));
+      if (game.mode === "chain") counted = await claimChain(sql, data.id, context.userId, game, counted, Date.now());
+      else if (counted.length)
         await sql`
           insert into square_visits (board_id, user_id, square, at, how)
           select ${data.id}, ${context.userId}, s, now(), 'visit' from unnest(${counted}::int[]) as s
@@ -866,6 +1050,123 @@ export const playCard = createServerFn({ method: "POST" })
     await sql`update square_cards set done_at = now(), place = ${data.place} where board_id = ${data.id} and user_id = ${context.userId} and done_at is null`;
     await sql`update boards set updated_at = now() where id = ${data.id}`;
     return { done: true, card: held.card, place: place[1], at: Date.now() };
+  });
+
+/* --------------------------------------------------------------- captures */
+
+const captureInput = (input: unknown) => {
+  const row = (input ?? {}) as Record<string, unknown>;
+  const square = Number(row.square);
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("Where are you?");
+  return { id: idOf(input), square: Number.isInteger(square) && square >= 0 ? square : -1, lat, lon };
+};
+
+/** A chain race that's on (not over, not paused), and you not holding a card. */
+async function captureGame(sql: Sql, me: string, board: string) {
+  await open(sql, me, board);
+  const game = await gameOf(sql, board);
+  if (!game || game.mode !== "chain") throw new Error("Captures are for a chain race.");
+  if (game.winner) throw new Error("The race is over.");
+  if ((await pausesOf(sql, board)).open) throw new Error("The game's paused.");
+  if (game.cards && (await holdingCard(sql, board, me))) throw new Error("Finish your card first.");
+  return game;
+}
+
+/**
+ * Parked in someone's square: the capture starts (it takes CAPTURE_MS parked there, or RETAKE_MS
+ * to take back one that was yours). Not the goal, not their first two squares in, not one just captured.
+ */
+export const startCapture = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(captureInput)
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const game = await captureGame(sql, context.userId, data.id);
+    const grid = gridOf(game);
+    if (squareAt(grid, data.lat, data.lon) !== data.square) throw new Error("You're not in that square.");
+    const chain = await chainData(sql, data.id, game, [context.userId]);
+    const owner = chain.owners.get(data.square);
+    if (!owner) throw new Error("Nobody has that square: just drive through it.");
+    if (owner.user === context.userId) throw new Error("That one's yours already.");
+    if (isSafe(grid, game, chain, data.square)) throw new Error("That square's safe right now.");
+    await sql`
+      insert into square_captures (board_id, user_id, square, started_at) values (${data.id}, ${context.userId}, ${data.square}, now())
+      on conflict (board_id, user_id) do update set square = excluded.square, started_at = now()
+    `;
+    await sql`update boards set updated_at = now() where id = ${data.id}`;
+    return { since: Date.now(), needs: owner.lostBy === context.userId ? RETAKE_MS : CAPTURE_MS };
+  });
+
+/** Still parked there once the time's up: the square's yours (one you took back is safe for SAFE_MS). Their chain is cut there. */
+export const finishCapture = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(captureInput)
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const game = await captureGame(sql, context.userId, data.id);
+    const grid = gridOf(game);
+    const cap = (await sql<{ square: number; since: number }>`
+      select square, (extract(epoch from started_at) * 1000)::float8 as since from square_captures where board_id = ${data.id} and user_id = ${context.userId}
+    `)[0];
+    if (!cap) throw new Error("No capture under way.");
+    const square = Number(cap.square);
+    if (squareAt(grid, data.lat, data.lon) !== square) {
+      await sql`delete from square_captures where board_id = ${data.id} and user_id = ${context.userId}`;
+      throw new Error("You left the square, so the capture's off.");
+    }
+    const chain = await chainData(sql, data.id, game, [context.userId]);
+    const owner = chain.owners.get(square);
+    if (!owner || owner.user === context.userId) {
+      await sql`delete from square_captures where board_id = ${data.id} and user_id = ${context.userId}`;
+      throw new Error("That square's changed hands meanwhile.");
+    }
+    const needs = owner.lostBy === context.userId ? RETAKE_MS : CAPTURE_MS;
+    const left = Math.round(Number(cap.since)) + needs - Date.now();
+    // A couple of seconds' slack for the phone's clock and the trip here.
+    if (left > 3_000) return { done: false as const, left };
+    const moved = await sql<{ square: number }>`
+      update square_owners set user_id = ${context.userId}, since = now(),
+        safe_until = case when ${owner.lostBy === context.userId} then now() + make_interval(secs => ${SAFE_MS / 1000}) else null end, lost_by = ${owner.user}
+      where board_id = ${data.id} and square = ${square} and user_id = ${owner.user}
+      returning square
+    `;
+    await sql`delete from square_captures where board_id = ${data.id} and user_id = ${context.userId}`;
+    if (!moved.length) throw new Error("That square's changed hands meanwhile.");
+    await sql`
+      insert into square_visits (board_id, user_id, square, at, how) values (${data.id}, ${context.userId}, ${square}, now(), 'visit')
+      on conflict (board_id, user_id, square) do nothing
+    `;
+    await checkWinner(sql, data.id, context.userId, game);
+    await sql`update boards set updated_at = now() where id = ${data.id}`;
+    return { done: true as const, square, from: owner.user };
+  });
+
+/** Calling off your capture (you had to move on). */
+export const cancelCapture = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ id: idOf(input) }))
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await open(sql, context.userId, data.id);
+    await sql`delete from square_captures where board_id = ${data.id} and user_id = ${context.userId}`;
+    return { ok: true as const };
+  });
+
+/** Development only (browser tests): a capture under way as if it started `ago` ms back. */
+export const devBackdateCapture = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ id: idOf(input), ago: Math.max(0, Math.min(3_600_000, Number((input as { ago?: unknown } | null)?.ago) || 0)) }))
+  .handler(async ({ context, data }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await sql`update square_captures set started_at = now() - make_interval(secs => ${data.ago / 1000}) where board_id = ${data.id} and user_id = ${context.userId}`;
+    return { ok: true as const };
   });
 
 /**

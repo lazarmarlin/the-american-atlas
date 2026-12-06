@@ -49,6 +49,7 @@ const CORE = [
   "push-pull-test",
   "chat-search-test",
   "backup-copies-test",
+  "squares-chain-test",
   "critter-share-test",
   "now-playing-test",
   "link-preview-test",

@@ -51,6 +51,8 @@ jobs:
         run: npx --yes tsx --tsconfig tsconfig.json tests/balance-test.mts
       - name: Song links (tap what a friend is listening to)
         run: npx --yes tsx --tsconfig tsconfig.json tests/song-link-test.mts
+      - name: City squares chain race rules
+        run: npx --yes tsx --tsconfig tsconfig.json tests/square-chain-test.mts
       - name: Start the stand-ins and the dev server
         run: bash tests/browser/start.sh
       - name: Run the tests
