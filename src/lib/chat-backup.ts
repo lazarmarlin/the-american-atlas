@@ -617,32 +617,61 @@ export async function importIntoChat(
       size += bytes;
     };
 
-    for (let n = from0; n < items.length; n++) {
-      const it = items[n]!;
-      if (n % 50 === 0) step({ label: `Adding messages (${n.toLocaleString()} of ${items.length.toLocaleString()})`, done: n, total: items.length });
-      const from = it.mine ? meId : (who[it.from] ?? null);
-      if (!from) {
-        leftOut++;
-        upTo = n + 1;
-        continue;
+    // 1. Each message's id here (the same message always gets the same one), worked out up front…
+    type Planned = { n: number; it: (typeof items)[number]; from: string; textId: string | null; photoIds: string[] };
+    const planned: Planned[] = [];
+    for (let n = from0; n < items.length; n += 500) {
+      step({ label: "Checking what's already in the chat", done: n - from0, total: items.length - from0 });
+      const chunk = await Promise.all(
+        items.slice(n, n + 500).map(async (it, i): Promise<Planned | null> => {
+          const from = it.mine ? meId : (who[it.from] ?? null);
+          if (!from) return null;
+          const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
+          const photos = withPhotos ? it.photos : [];
+          const caption = it.text.length <= 500 ? it.text : "";
+          const textId = it.text && (!photos.length || !caption) ? await idFor(`${base}|t`) : null;
+          const photoIds = await Promise.all(photos.map((_, k) => idFor(`${base}|p${k}`)));
+          return { n: n + i, it, from, textId, photoIds };
+        }),
+      );
+      for (const p of chunk) {
+        if (p) planned.push(p);
+        else leftOut++;
       }
-      const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
-      const photos = withPhotos ? it.photos : [];
+    }
+    // 2. …so the chat can say which it already has (an earlier import of the same history):
+    // those are skipped before any photo's opened, anything's locked, or anything's sent.
+    const { importedAlready } = await import("@/lib/chat-import");
+    const ids = planned.flatMap((p) => [...(p.textId ? [p.textId] : []), ...p.photoIds]);
+    const have = new Set<string>();
+    for (let i = 0; i < ids.length; i += 5000) {
+      step({ label: "Checking what's already in the chat", done: items.length - from0, total: items.length - from0 });
+      for (const id of (await importedAlready({ data: { thread, ids: ids.slice(i, i + 5000) } })).have) have.add(id);
+    }
+    skipped += have.size;
+    const todo = planned.filter((p) => (p.textId && !have.has(p.textId)) || p.photoIds.some((id) => !have.has(id)));
+    // 3. Only what's new gets ready and sent.
+    for (const [done, p] of todo.entries()) {
+      const { it, from } = p;
+      if (done % 50 === 0) step({ label: `Adding new messages (${done.toLocaleString()} of ${todo.length.toLocaleString()})`, done, total: todo.length });
       const caption = it.text.length <= 500 ? it.text : "";
-      if (it.text && (!photos.length || !caption)) await push({ id: await idFor(`${base}|t`), from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
-      for (const [k, key] of photos.entries()) {
+      if (p.textId && !have.has(p.textId)) await push({ id: p.textId, from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
+      for (const [k, key] of (withPhotos ? it.photos : []).entries()) {
+        const id = p.photoIds[k]!;
+        if (have.has(id)) continue;
         const blob = await importedPhoto(key);
         if (!blob) continue;
         try {
           const { image, thumb } = await chatPhotoData(blob);
-          await push({ id: await idFor(`${base}|p${k}`), from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
+          await push({ id, from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
         } catch {
           // A photo that won't shrink small enough: the rest still go.
         }
       }
       // Done once whatever's in the batch now has gone (the next flush).
-      upTo = n + 1;
+      upTo = p.n + 1;
     }
+    upTo = items.length;
     await flush();
     await store.drop([pKey]);
     step({ label: "Done", done: items.length, total: items.length });

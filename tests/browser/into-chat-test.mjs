@@ -27,7 +27,11 @@ async function person(tag) {
     if (await page.getByRole("dialog", { name: `Chat with ${name}` }).count()) return;
     await tab("Friends"); await page.getByRole("button", { name: "Move the menu up" }).click().catch(() => {}); await page.waitForTimeout(500);
     if (await page.getByRole("dialog", { name: `Chat with ${name}` }).count()) return;
-    await page.locator(".app-sheet").getByText(name, { exact: true }).first().click(); await page.waitForTimeout(1500);
+    // Friends lives under Chats now: go that way when the old route doesn't show them.
+    if (!(await page.locator(".app-sheet").getByText(name, { exact: true }).count())) {
+      await page.getByRole("button", { name: "Chats", exact: true }).last().click(); await page.waitForTimeout(1200);
+      await page.getByText(name, { exact: true }).first().click(); await page.waitForTimeout(1500);
+    } else { await page.locator(".app-sheet").getByText(name, { exact: true }).first().click(); await page.waitForTimeout(1500); }
     if (await page.getByRole("dialog", { name: `Chat with ${name}` }).count()) return;
     await page.getByRole("button", { name: new RegExp(`^Message ${name}`) }).click(); await page.waitForTimeout(2000);
   };
@@ -181,6 +185,36 @@ await A.page.getByRole("button", { name: "Carry on from there" }).click();
 await A.page.getByTestId("into-done").waitFor({ timeout: 60000 });
 const carried = await A.page.getByTestId("into-done").innerText();
 check("carrying on adds nothing twice", /Added 0 messages/.test(carried) && /1,000 were already there/.test(carried), carried);
+
+// A newer backup of the same chat (the old 2,000 and 30 new): only the new ones are got ready and sent.
+await A.page.evaluate(async ([importId, chatId]) => {
+  const { kvStore } = await import("/src/lib/idb-kv.ts");
+  const store = kvStore("atlas-history");
+  const items = await store.get(`chat:${importId}:${chatId}`);
+  const last = items.at(-1).at;
+  for (let i = 1; i <= 30; i++) items.push({ at: last + i * 60_000, mine: i % 2 === 0, from: i % 2 === 0 ? "You" : "Fox Mulder", text: `Newer ${i}`, photos: [] });
+  await store.put(`chat:${importId}:${chatId}`, items);
+}, [big.id, big.chats[0].id]);
+let uploads = 0;
+const countUploads = (req) => { if (req.method() === "POST" && (req.postData() ?? "").includes('"rows"')) uploads++; };
+A.page.on("request", countUploads);
+const t1 = Date.now();
+const newer = await A.page.evaluate(async ([meId, importId, chatId, bId]) => {
+  const { importIntoChat } = await import("/src/lib/chat-backup.ts");
+  return importIntoChat(meId, importId, chatId, { kind: "friend", id: bId }, { "Fox Mulder": bId }, () => {});
+}, [aId, big.id, big.chats[0].id, bId]);
+const took2 = Date.now() - t1;
+A.page.off("request", countUploads);
+check(`newer backup: only the 30 new ones added, in one upload (${(took2 / 1000).toFixed(1)} s, vs ${Math.round(took / 1000)} s for all 2,000)`, newer.added === 30 && newer.skipped === 2000 && uploads === 1 && took2 < took / 2, { newer, uploads, took2 });
+// They're at their Signal dates, back in the chat's past: page back for them.
+let pageN = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId } })).ok;
+const newerSeen = new Set();
+for (let n = 0; pageN.length && n < 40 && newerSeen.size < 30; n++) {
+  const open = await B.page.evaluate(async ([me, friend, rows]) => (await import("/src/lib/e2e-client.ts")).openRows(me, friend, rows), [bId, aId, pageN]);
+  for (const m of open) if (/^Newer \d+$/.test(m.body)) newerSeen.add(m.body);
+  pageN = (await B.call(M, "listThread", { thread: { kind: "friend", id: aId }, before: pageN[0].id })).ok;
+}
+check("…and Ben has all 30, locked like the rest", newerSeen.size === 30, newerSeen.size);
 
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
