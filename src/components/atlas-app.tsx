@@ -99,6 +99,10 @@ import { latOf, lonOf } from "@/lib/city-grid";
 import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Play, Send } from "lucide-react";
 import { MapKey } from "@/components/map-key";
 import { MapLayersPicker } from "@/components/map-layers-picker";
+import { NearbyParkAlerts, ParkAlertsSection } from "@/components/park-alerts";
+
+/** Kinds of place the Park Service looks after (its alerts show on their cards). */
+const NPS_KINDS = new Set(["park", "seashore", "lakeshore", "monument", "nps", "battlefield", "historic_park"]);
 import { radarLabel, useMapBase, useRadarLoop } from "@/lib/map-layers";
 import { MyPinSheet } from "@/components/my-pin-sheet";
 import { listMyPins, type MyPin } from "@/lib/my-pins";
@@ -4016,6 +4020,7 @@ function AtlasShell() {
               {mapBase === "satellite" ? "Satellite" : mapBase === "terrain" ? "Terrain" : "Layers"}
             </button>
             {radarOn ? <RadarChip /> : null}
+            <NearbyParkAlerts you={you} />
             <button
               type="button"
               onClick={() => {
@@ -6015,6 +6020,8 @@ function Detail({
         </div>
       ) : null}
       <div className={small ? "hidden" : ""}>
+      {/* A national park (or monument, seashore…): the Park Service's alerts, if it has any. */}
+      {NPS_KINDS.has(mark.category) || /\bNational\b/.test(mark.name) ? <ParkAlertsSection name={mark.name} lat={mark.lat} lon={mark.lon} /> : null}
       {/* Wikipedia, Google Maps and Send: one row of buttons. */}
       <div className={"mt-3 grid gap-2 " + ([blurb?.url, true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url, true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
         {blurb?.url && onWiki ? (

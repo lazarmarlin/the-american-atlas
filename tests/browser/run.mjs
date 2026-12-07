@@ -45,6 +45,7 @@ const CORE = [
   "send-reach-test",
   "map-layers-test",
   "map-overlays-test",
+  "park-alerts-test",
   "photo-viewer-test",
   "draw-ships-test",
   "madlibs-test",
