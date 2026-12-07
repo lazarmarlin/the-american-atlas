@@ -49,6 +49,16 @@ async function load(sql: Sql, me: string, id: string) {
     if (!saved.length) return load(sql, me, id);
     return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
   }
+  // General trivia: a topic picked and no questions yet: a round of ten, kept like trivia's.
+  if (kind === "quiz" && state && state.k === "quiz" && state.topic && !state.qs.length) {
+    const { makeQuiz } = await import("@/lib/quiz.server");
+    const made = await makeQuiz(state.topic, state.level ?? "any", state.seen ?? []);
+    const filled: GameState = { ...state, qs: made.qs, seen: made.seen };
+    const version = Number(rows[0]?.version ?? -1);
+    const saved = await sql<{ version: number }>`update board_play set state = ${JSON.stringify(filled)}::jsonb, version = version + 1, updated_at = now() where board_id = ${id} and version = ${version} returning version`;
+    if (!saved.length) return load(sql, me, id);
+    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
+  }
   // Not played yet: the same fresh game every time it's opened (its shuffle from the board's id), so
   // the three things to draw don't change between looking and picking.
   const fresh = () => newGame(kind, board.owner_id, [...id].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7));
@@ -169,7 +179,7 @@ export const playGame = createServerFn({ method: "POST" })
       await sql`update boards set updated_at = now() where id = ${data.id}`;
       await nudge(sql, data.id, game, next, context.userId).catch(() => undefined);
       // A new round of trivia: its questions, made now.
-      if (next.k === "roadtrivia" && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));
+      if ((next.k === "roadtrivia" || (next.k === "quiz" && next.topic)) && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));
       return out(data.id, context.userId, { ...game, state: next, version: Number(saved[0].version) });
     }
     throw new Error("Busy board. Try that again.");

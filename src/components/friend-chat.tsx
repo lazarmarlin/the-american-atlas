@@ -1130,6 +1130,30 @@ export function ChatThread({
   }
 
   /** One of your own stickers (its picture), sent as a sticker: locked like a photo in an encrypted chat. */
+  /**
+   * A picture pasted into the message box: a cut-out (a sticker copied from Google Photos) goes as a
+   * sticker and is kept in My stickers; anything else goes the way a picked photo does (with a caption).
+   */
+  async function pastePicture(file: File) {
+    const { looksLikeSticker, makeSticker, haveSticker, addMySticker } = await import("@/lib/sticker-store");
+    if (!(await looksLikeSticker(file))) {
+      setCaption("");
+      setCaptionFor([file]);
+      return;
+    }
+    try {
+      const image = await makeSticker(file);
+      void sendCustomSticker(image);
+      if (!haveSticker(image)) {
+        await addMySticker(image)
+          .then(() => setNote("Sent, and saved to My stickers."))
+          .catch(() => setNote("Sent. (Couldn't save it to My stickers.)"));
+      }
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That picture couldn't be pasted.");
+    }
+  }
+
   async function sendCustomSticker(image: string) {
     setStickersOpen(false);
     const id = newId();
@@ -2156,6 +2180,13 @@ export function ChatThread({
           defaultValue=""
           maxLength={500}
           onChange={(event) => setDraft(event.target.value)}
+          onPaste={(event) => {
+            // A picture on the clipboard (not text): a sticker or a photo.
+            const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
+            if (!file) return;
+            event.preventDefault();
+            void pastePicture(file);
+          }}
           onFocus={() => window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }), 300)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey) return;

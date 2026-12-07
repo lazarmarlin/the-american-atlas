@@ -3,7 +3,7 @@
  * with a tap; make one from a picture; take ones off. They're kept with your account.
  */
 import { useEffect, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { ClipboardPaste, Plus, X } from "lucide-react";
 import { BottomSheet } from "@/components/sheet";
 import { addMySticker, deleteMySticker, loadMyStickers, makeSticker, useMyStickers } from "@/lib/sticker-store";
 
@@ -28,6 +28,22 @@ export function MyStickerGrid({ onSend, size = 76 }: { onSend?: (image: string) 
       setNote(err instanceof Error ? err.message : "Couldn't make that a sticker.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  // A sticker copied from Google Photos (or any picture on the clipboard), straight in.
+  const canPaste = typeof navigator !== "undefined" && typeof navigator.clipboard?.read === "function";
+  async function paste() {
+    setNote(null);
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) return void (await add(new File([await item.getType(type)], "pasted", { type })));
+      }
+      setNote("There's no picture on the clipboard. Copy a sticker first (in Google Photos: tap it, then Copy).");
+    } catch {
+      setNote("Couldn't read the clipboard. Long-press the message box and paste the sticker there instead.");
     }
   }
 
@@ -57,6 +73,19 @@ export function MyStickerGrid({ onSend, size = 76 }: { onSend?: (image: string) 
             {busy ? "Making…" : "Add a picture"}
           </button>
         </li>
+        {canPaste ? (
+          <li>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void paste()}
+              className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-line text-xs text-muted disabled:opacity-50"
+            >
+              <ClipboardPaste className="size-5" aria-hidden />
+              Paste
+            </button>
+          </li>
+        ) : null}
         {(list ?? []).map((s) => (
           <li key={s.id} className="relative">
             <button

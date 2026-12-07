@@ -55,6 +55,8 @@ jobs:
         run: npx --yes tsx --tsconfig tsconfig.json tests/square-chain-test.mts
       - name: Mad Libs templates and rules
         run: npx --yes tsx --tsconfig tsconfig.json tests/madlibs-test.mts
+      - name: General trivia questions and rules
+        run: npx --yes tsx --tsconfig tsconfig.json tests/quiz-test.mts
       - name: City squares legs
         run: npx --yes tsx --tsconfig tsconfig.json tests/square-legs-test.mts
       - name: Camera roll scan (the whole roll, in pages)

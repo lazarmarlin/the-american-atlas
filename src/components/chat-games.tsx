@@ -14,6 +14,8 @@ import {
   triviaReady,
   wyrReady,
   type TriviaGame,
+  type QuizLevel,
+  QUIZ_TOPICS,
   waitingOn,
   wyrQuestion,
   type DuelGame,
@@ -187,6 +189,7 @@ function Game({ ctx }: { ctx: Ctx }) {
     case "wyr":
       return <Wyr ctx={ctx} game={s} />;
     case "roadtrivia":
+    case "quiz":
       return <Trivia ctx={ctx} game={s} />;
     case "draw":
       return <DrawIt ctx={ctx} game={s} />;
@@ -849,7 +852,54 @@ function Wyr({ ctx, game }: { ctx: Ctx; game: WyrGame }) {
 
 // ---- Road trip trivia
 
+/** General trivia: what it's about, and how hard. */
+function QuizTopics({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
+  const [level, setLevel] = useState<QuizLevel>(game.level ?? "any");
+  const alone = ctx.play.people.length < 2;
+  return (
+    <div>
+      <Status>Pick a topic</Status>
+      <p className="-mt-1 mb-3 text-center text-xs text-muted">{alone ? "Ten questions, just you. Send it to a chat to play against friends." : "Ten questions. Everyone answers each one, then the next."}</p>
+      <div role="radiogroup" aria-label="How hard" className="mb-3 grid grid-cols-4 gap-1 rounded-full bg-elevated p-1">
+        {(["any", "easy", "medium", "hard"] as const).map((l) => (
+          <button key={l} type="button" role="radio" aria-checked={level === l} onClick={() => setLevel(l)} className={"h-8 rounded-full text-xs capitalize " + (level === l ? "bg-surface font-medium text-ink shadow-sm" : "text-muted")}>
+            {l === "any" ? "Any" : l}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {QUIZ_TOPICS.map((t) => (
+          <button key={t.id} type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "topic", topic: t.id, level })} className={"min-h-11 rounded-xl border border-line bg-bg px-2 py-2 text-sm leading-tight disabled:opacity-50 " + (t.id === "any" ? "col-span-2 font-medium" : "")}>
+            {t.name}
+          </button>
+        ))}
+      </div>
+      <QuizCredit />
+    </div>
+  );
+}
+
+/** Open Trivia DB's questions are CC BY-SA: say where they're from. */
+function QuizCredit() {
+  return (
+    <p className="mt-3 text-center text-[10px] text-faint">
+      Questions from{" "}
+      <a href="https://opentdb.com" target="_blank" rel="noreferrer" className="underline">
+        Open Trivia DB
+      </a>{" "}
+      (CC BY-SA 4.0)
+    </p>
+  );
+}
+
 function Trivia({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
+  const quiz = game.k === "quiz";
+  if (quiz && !game.topic && !game.qs.length) return <QuizTopics ctx={ctx} game={game} />;
+  return <TriviaRound ctx={ctx} game={game} />;
+}
+
+function TriviaRound({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
+  const quiz = game.k === "quiz";
   const people = ctx.play.people.map((p) => p.id);
   const q = game.qs[game.n];
   const mine = game.picks[ctx.me];
@@ -870,13 +920,35 @@ function Trivia({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
     const top = Object.entries(game.score).filter(([, p]) => p === best && best > 0).map(([id]) => id);
     return (
       <div>
-        <Status>{top.length ? (top.includes(ctx.me) ? (top.length > 1 ? "A tie at the top!" : "You know your trips best!") : `${top.map((id) => ctx.name(id)).join(" and ")} won`) : "Nobody scored!"}</Status>
+        <Status>
+          {quiz && people.length < 2
+            ? best >= 8
+              ? "Brilliant!"
+              : best >= 5
+                ? "Not bad at all"
+                : "Better luck next round"
+            : top.length
+              ? top.includes(ctx.me)
+                ? top.length > 1
+                  ? "A tie at the top!"
+                  : quiz
+                    ? "You win!"
+                    : "You know your trips best!"
+                : `${top.map((id) => ctx.name(id)).join(" and ")} won`
+              : "Nobody scored!"}
+        </Status>
         <p className="text-center text-sm text-muted">
-          {best} of {game.qs.length} right
+          {best} of {game.qs.length} right{quiz && game.topic ? ` · ${QUIZ_TOPICS.find((t) => t.id === game.topic)?.name ?? ""}` : ""}
         </p>
         {tally}
-        <Again ctx={ctx} label="Another round" />
-        <Tally ctx={ctx} ids={people} wins={game.wins} />
+        <Again ctx={ctx} label={quiz ? "Another round, same topic" : "Another round"} />
+        {quiz ? (
+          <button type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "topic", topic: null })} className="mt-2 h-10 w-full rounded-full border border-line text-sm disabled:opacity-50">
+            New topic
+          </button>
+        ) : null}
+        {people.length > 1 ? <Tally ctx={ctx} ids={people} wins={game.wins} /> : null}
+        {quiz ? <QuizCredit /> : null}
       </div>
     );
   }
@@ -888,6 +960,7 @@ function Trivia({ ctx, game }: { ctx: Ctx; game: TriviaGame }) {
       <p className="mb-1 text-center text-[11px] tracking-[0.14em] text-faint uppercase">
         Question {game.n + 1} of {game.qs.length}
         {q.about === "you" ? " · about your trips" : ""}
+        {quiz && game.topic && game.topic !== "any" ? ` · ${QUIZ_TOPICS.find((t) => t.id === game.topic)?.name ?? ""}` : ""}
       </p>
       <p className={"mb-3 text-center font-serif leading-snug " + (ctx.compact ? "text-lg" : "text-xl")}>{q.q}</p>
       <div className="grid gap-1.5">
