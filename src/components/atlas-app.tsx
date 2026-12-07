@@ -96,8 +96,10 @@ import { squaresState, type SquaresState } from "@/lib/city-squares";
 import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
 import { squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
-import { BookOpen, Grid3x3, Info, MapPin, Pause, Send } from "lucide-react";
+import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Send } from "lucide-react";
 import { MapKey } from "@/components/map-key";
+import { MapLayersPicker } from "@/components/map-layers-picker";
+import { useMapBase } from "@/lib/map-layers";
 import { MyPinSheet } from "@/components/my-pin-sheet";
 import { listMyPins, type MyPin } from "@/lib/my-pins";
 import { spotLookOf } from "@/lib/spot-icons";
@@ -599,6 +601,8 @@ function AtlasShell() {
   // Closed when the atlas opens: the list covers the map.
   const [typesOpen, setTypesOpen] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const mapBase = useMapBase((s) => s.base);
   // Your own pins (my-pins.ts), and the pin sheet: a new one where you held the map, or one you tapped.
   const [myPins, setMyPins] = useState<MyPin[]>([]);
   const [pinSheet, setPinSheet] = useState<{ pin: MyPin | null; at: { lat: number; lon: number } | null } | null>(null);
@@ -4000,6 +4004,18 @@ function AtlasShell() {
             </button>
             <button
               type="button"
+              aria-expanded={layersOpen}
+              onClick={() => {
+                setLayersOpen((open) => !open);
+                setKeyOpen(false);
+              }}
+              className={"flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] " + (mapBase !== "map" ? "border-accent/60 bg-surface text-ink" : "border-line bg-surface text-ink")}
+            >
+              <Layers className="size-3.5" aria-hidden />
+              {mapBase === "satellite" ? "Satellite" : mapBase === "terrain" ? "Terrain" : "Layers"}
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 // What's around you: the Near list, half up, with the map still showing.
                 setTab("near");
@@ -4012,6 +4028,7 @@ function AtlasShell() {
               Near me
             </button>
             {keyOpen ? <MapKey countyColor={countyColor} ghostColor={ghostColor} onClose={() => setKeyOpen(false)} /> : null}
+            {layersOpen ? <MapLayersPicker onClose={() => setLayersOpen(false)} /> : null}
             {legend.length ? (
               <div className="flex basis-full items-center gap-1">
                 <button
