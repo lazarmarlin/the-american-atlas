@@ -4,6 +4,7 @@ import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
 import { loadAtlasResource, offlineReadyStyle, styleFor } from "@/lib/offline-maps";
 import { currentTheme, PALETTES, useTheme } from "@/lib/theme";
+import { applyMapBase, BASE_CREDITS, useMapBase } from "@/lib/map-layers";
 import { tintStyle } from "@/lib/map-tint";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, MapMouseEvent } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -466,6 +467,7 @@ export function AtlasMap({
   /** Set when the map picks a state itself (following the view), so the camera stays put. */
   const keepView = useRef(false);
   const [ready, setReady] = useState(false);
+  const baseCredit = BASE_CREDITS[useMapBase((s) => s.base)];
   const overlaysLoaded = useRef(new Set<string>());
   // Places, roads, a state's catalog, town outlines and squares go to the map whole: MapLibre
   // already skips drawing what's off screen.
@@ -3011,12 +3013,29 @@ export function AtlasMap({
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
+      {ready && mapRef.current ? <MapBaseLayers map={mapRef.current} /> : null}
       {huntMode && ready && mapRef.current ? <HuntCompass map={mapRef.current} /> : null}
       <p className="pointer-events-none absolute right-1.5 bottom-0.5 z-[1] text-[8px] leading-none text-faint/70 select-none">
-        © OpenStreetMap · OpenFreeMap
+        © OpenStreetMap · OpenFreeMap{baseCredit ? ` · ${baseCredit}` : ""}
       </p>
     </div>
   );
+}
+
+/** Satellite or terrain under the map (map-layers.ts), kept in step with the Layers picker. */
+function MapBaseLayers({ map }: { map: MlMap }) {
+  const base = useMapBase((s) => s.base);
+  const three = useMapBase((s) => s.three);
+  useEffect(() => {
+    const apply = () => applyMapBase(map, base, three, currentTheme() === "light");
+    apply();
+    // A style that's still settling (fonts, a theme swap): once it has.
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [map, base, three]);
+  return null;
 }
 
 /** A naturalist glyph (public/hunt-glyphs) as a picture to draw, or null if there isn't one. */

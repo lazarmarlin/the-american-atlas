@@ -90,6 +90,23 @@ mid = await swipe(80, 400);
 check("swipe right and hold: reply arrow lights up", mid.armed, mid);
 await p.screenshot({ path: "tests/browser/.run/sc/touch-2-reply.png" });
 check("and letting go starts a reply to that message", (await p.getByText(/^Reply to /).count()) === 1);
+// The keyboard comes up for the reply: the message box has focus (even after the touch's late
+// mouse events, which on a phone land on the message and take focus away).
+check("…with the keyboard up: the message box has focus", await p.evaluate(() => document.activeElement?.getAttribute("placeholder") === "Message"));
+await p.evaluate(() => document.activeElement?.blur());
+await bubble.evaluate((el, [sx, sy]) => new Promise(async (done) => {
+  const ev = (type, x) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 9, pointerType: "touch", isPrimary: true, clientX: x, clientY: sy, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+  ev("pointerdown", sx);
+  for (let i = 1; i <= 8; i++) { await new Promise((r) => setTimeout(r, 16)); ev("pointermove", sx + (80 * i) / 8); }
+  await new Promise((r) => setTimeout(r, 400));
+  ev("pointerup", sx + 80);
+  // What the phone's late mouse events do: take the focus off the box.
+  await new Promise((r) => setTimeout(r, 30));
+  document.activeElement?.blur();
+  done();
+}), [box.x + 20, box.y + box.height / 2]);
+await p.waitForTimeout(600);
+check("…and stays up when the touch's mouse events take the focus right after", await p.evaluate(() => document.activeElement?.getAttribute("placeholder") === "Message"));
 const back = await bubble.evaluate((el) => el.style.transform);
 check("message slides back", !back || back === "none", back);
 check("no menu opened from the swipe", (await p.getByRole("button", { name: "Copy" }).count()) === 0);
