@@ -12,6 +12,15 @@ import { useHome } from "@/lib/home-store";
 import { nativeApp } from "@/lib/native";
 import { deleteLocalPhoto, listLocalPhotos, photoImage, markUploaded, saveLocalPhoto, setLocalShared, type LocalPhoto } from "@/lib/photo-local";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
+import { GooglePhotosButton } from "@/components/google-photos-button";
+import { spotAt, type TrailPoint } from "@/lib/photo-trail";
+import { useGhost } from "@/lib/ghost-trail";
+
+/** Your trails on this phone (the live one and saved ones), for placing photos by when they were taken. */
+function ghostTrails(): TrailPoint[][] {
+  const { live, saved } = useGhost.getState();
+  return [live, ...saved.map((trail) => trail.points)];
+}
 
 /** A phone photo as a JPEG data URL under `limit` characters, trying lower quality if needed. */
 async function phonePhoto(uri: string, edge: number, limit: number) {
@@ -680,7 +689,12 @@ export function PhotoFinder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks.length]);
 
-  async function scan(files: File[]) {
+  /**
+   * Read chosen photos and match the ones with a location to places. `google`: picked in Google
+   * Photos, which removes the location but keeps the time taken (the file's date), so photos taken
+   * while you were recording are placed from your trail or trip route.
+   */
+  async function scan(files: File[], google?: { spots: ({ lat: number; lon: number } | null)[] }) {
     if (!files.length) return;
     setBusy(true);
     setNote(null);
@@ -688,19 +702,36 @@ export function PhotoFinder({
     const next: Candidate[] = [];
     let unreadable = 0;
     let noLocation = 0;
-    for (const file of files.slice(0, 40)) {
+    let byTrail = 0;
+    const trails = google ? ghostTrails() : [];
+    for (const [i, file] of files.slice(0, 40).entries()) {
       try {
         const read = await readPhotoFile(file);
-        if (!read.gps) noLocation += 1;
-        const byPoint = read.gps ? matchPlace(read.gps.lat, read.gps.lon, marks) : null;
-        const park = read.gps && shapes ? matchPark(read.gps.lat, read.gps.lon, marks, shapes) : null;
-        const place = read.gps ? choosePhotoPlace(read.gps.lat, read.gps.lon, byPoint, park) : null;
+        let gps: { lat: number; lon: number } | null = read.gps;
+        if (!gps && google && file.lastModified) {
+          const hit = spotAt(trails, file.lastModified) ?? google.spots[i] ?? null;
+          if (hit) {
+            gps = { lat: hit.lat, lon: hit.lon };
+            byTrail += 1;
+          }
+        }
+        if (!gps) noLocation += 1;
+        const byPoint = gps ? matchPlace(gps.lat, gps.lon, marks) : null;
+        const park = gps && shapes ? matchPark(gps.lat, gps.lon, marks, shapes) : null;
+        let place = gps ? choosePhotoPlace(gps.lat, gps.lon, byPoint, park) : null;
+        // Not at one of your places: an atlas place there, if there is one (marked New).
+        let isNew = false;
+        if (gps && !place && suggest) {
+          place = await suggest(gps.lat, gps.lon).catch(() => null);
+          isNew = Boolean(place);
+        }
         next.push({
           key: `${file.name}-${file.size}-${next.length}`,
+          isNew,
           thumb: read.thumb,
           image: read.image,
-          lat: read.gps?.lat ?? null,
-          lon: read.gps?.lon ?? null,
+          lat: gps?.lat ?? null,
+          lon: gps?.lon ?? null,
           takenAt: read.gps?.takenAt ?? (file.lastModified || null),
           place,
           matched: Boolean(place),
@@ -713,9 +744,11 @@ export function PhotoFinder({
     setRows(next);
     const matched = next.filter((row) => row.matched).length;
     const parts = [
+      byTrail ? `${byTrail} ${byTrail === 1 ? "was" : "were"} placed from your route at the time.` : "",
       matched ? `${matched} ${matched === 1 ? "matches" : "match"} a place you've added.` : "",
       next.length - matched ? `Pick a place for the other ${next.length - matched}.` : "",
-      noLocation && noLocation === next.length ? "Android may remove the location from photos it shares with apps." : "",
+      google && noLocation ? "Google Photos doesn't share where photos were taken." : "",
+      !google && noLocation && noLocation === next.length ? "Android may remove the location from photos it shares with apps." : "",
       unreadable ? `${unreadable} couldn't be read.` : "",
     ].filter(Boolean);
     setNote(next.length ? `${parts.join(" ")} Nothing is saved until you add them.` : "Those couldn't be read.");
@@ -802,6 +835,14 @@ export function PhotoFinder({
     setBusy(false);
   }
 
+  const googleButton = (
+    <GooglePhotosButton
+      busy={busy}
+      onNote={setNote}
+      onPicked={({ files, photos }) => void scan(files, { spots: photos.map((photo) => photo.spot) })}
+    />
+  );
+
   return (
     <div>
       <input
@@ -873,6 +914,7 @@ export function PhotoFinder({
           >
             Choose photos instead
           </button>
+          {googleButton}
         </>
       ) : (
         <>
@@ -887,6 +929,7 @@ export function PhotoFinder({
           <p className="mt-2 text-xs text-muted">
             Photos with a location match a place automatically.
           </p>
+          {googleButton}
         </>
       )}
       {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
