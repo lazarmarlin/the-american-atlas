@@ -8,8 +8,8 @@
 import { DRAW_WORDS, WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
 import { TALES, taleBlanks } from "@/lib/madlibs";
 
-export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs";
-export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs"];
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs" | "quiz";
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs", "quiz"];
 export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
 
 /** A tally of wins by person, kept across rematches. */
@@ -94,8 +94,15 @@ export type WyrGame = {
  * (drawn as names on each phone). `a`: the right choice (hidden till you've answered).
  */
 export type TriviaQ = { q: string; choices: string[]; a: number; about?: "you" | "road" };
+/** General trivia's topics (QUIZ_TOPICS) and how hard. */
+export type QuizLevel = "any" | "easy" | "medium" | "hard";
 export type TriviaGame = {
-  k: "roadtrivia";
+  /** roadtrivia: about the road and your own trips. quiz: general trivia, from a big bank of questions (quiz.server.ts). */
+  k: "roadtrivia" | "quiz";
+  /** General trivia: the topic picked (null: still picking), how hard, and the questions it's had (so they don't come round again). */
+  topic?: string | null;
+  level?: QuizLevel;
+  seen?: number[];
   /** This round's questions (made by the server from where everyone's been: road-trivia.server.ts). */
   qs: TriviaQ[];
   n: number;
@@ -204,7 +211,27 @@ export type GameMove =
   | { t: "tale"; i: number; mode: "solo" | "turns" }
   | { t: "fill"; text: string }
   | { t: "shuffle" }
+  | { t: "topic"; topic: string | null; level?: QuizLevel }
   | { t: "again" };
+
+/** General trivia's topics: Open Trivia DB's categories (ids), gathered up a little. */
+export const QUIZ_TOPICS: { id: string; name: string; cats: number[] }[] = [
+  { id: "any", name: "Anything", cats: [] },
+  { id: "general", name: "General knowledge", cats: [9] },
+  { id: "geography", name: "Geography", cats: [22] },
+  { id: "history", name: "History & politics", cats: [23, 24] },
+  { id: "science", name: "Science & nature", cats: [17, 18, 19, 30] },
+  { id: "animals", name: "Animals", cats: [27] },
+  { id: "sports", name: "Sports", cats: [21] },
+  { id: "film", name: "Movies", cats: [11] },
+  { id: "tv", name: "TV", cats: [14] },
+  { id: "music", name: "Music & musicals", cats: [12, 13] },
+  { id: "books", name: "Books & myths", cats: [10, 20] },
+  { id: "games", name: "Video & board games", cats: [15, 16] },
+  { id: "toons", name: "Cartoons, comics & anime", cats: [29, 31, 32] },
+  { id: "art", name: "Art & celebrities", cats: [25, 26] },
+  { id: "vehicles", name: "Vehicles", cats: [28] },
+];
 
 /** A move that can't be played, in words for the person who tried. */
 export class GameError extends Error {}
@@ -234,6 +261,8 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
       return { k: kind, n: 0, seed: now % 100000, picks: {}, past: [] };
     case "roadtrivia":
       return { k: "roadtrivia", qs: [], n: 0, picks: {}, score: {}, end: false, wins: {}, round: 1 };
+    case "quiz":
+      return { k: "quiz", topic: null, level: "any", seen: [], qs: [], n: 0, picks: {}, score: {}, end: false, wins: {}, round: 1 };
     case "draw": {
       const seed = now % 100000;
       return { k: "draw", drawer: owner, choices: drawChoices(seed, 0), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: [owner], seed, round: 0, wins: {} };
@@ -474,6 +503,7 @@ export function applyMove(state: GameState, move: GameMove, me: string, people: 
     case "wyr":
       return wyrMove(state, move, me, people);
     case "roadtrivia":
+    case "quiz":
       return triviaMove(state, move, me, people);
     case "draw":
       return drawMove(state, move, me, people, now);
@@ -609,6 +639,16 @@ export const triviaReady = (game: TriviaGame, me: string, people: string[]) => {
 };
 
 function triviaMove(game: TriviaGame, move: GameMove, me: string, people: string[]): TriviaGame {
+  // General trivia: pick a topic (before a round, or after one to change it); null goes back to picking.
+  if (move.t === "topic") {
+    if (game.k !== "quiz") throw new GameError("That's not a move in this game.");
+    if (game.qs.length && !game.end) throw new GameError("Finish this round first.");
+    const topic = move.topic === null ? null : QUIZ_TOPICS.some((t) => t.id === move.topic) ? move.topic : null;
+    if (move.topic !== null && !topic) throw new GameError("Pick a topic.");
+    const level: QuizLevel = (["any", "easy", "medium", "hard"] as const).includes(move.level as QuizLevel) ? (move.level as QuizLevel) : game.level ?? "any";
+    // New questions come from the server once there's a topic (board-play.ts fills qs).
+    return { ...game, topic, level, qs: [], n: 0, picks: {}, score: {}, end: false, round: game.end ? game.round + 1 : game.round };
+  }
   if (move.t === "again") {
     if (!game.end) throw new GameError("Finish this round first.");
     // New questions come from the server (board-play.ts fills qs when it's empty).
@@ -819,7 +859,8 @@ export function viewFor(state: GameState, me: string): GameState {
     case "wyrroad":
     case "wyr":
       return me in state.picks ? state : { ...state, picks: Object.fromEntries(Object.keys(state.picks).map((who) => [who, -1 as unknown as 0])) };
-    case "roadtrivia": {
+    case "roadtrivia":
+    case "quiz": {
       // Questions still to come: not yet. This one: its answer and the others' picks once you've answered.
       const qs = state.qs.map((q, i) => (i < state.n || state.end ? q : i === state.n ? (me in state.picks ? q : { ...q, a: -1 }) : { q: "", choices: [], a: -1 }));
       const picks = me in state.picks ? state.picks : Object.fromEntries(Object.keys(state.picks).map((who) => [who, -1]));
@@ -865,6 +906,7 @@ export function waitingOn(state: GameState): string[] {
       if (state.end) return [];
       return !state.secret || state.qs.some((q) => q.a === null) ? [state.picker] : [];
     case "roadtrivia":
+    case "quiz":
       return [];
     case "madlibs":
       if (state.done || state.tale === null) return [];
@@ -904,6 +946,7 @@ export function myTurnIn(state: GameState, me: string): string | null {
     case "wyr":
       return !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to pick" : null;
     case "roadtrivia":
+    case "quiz":
       return !state.end && state.qs.length > 0 && !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to answer" : null;
     case "madlibs":
       if (state.done || state.tale === null) return null;
@@ -935,7 +978,9 @@ export function gameLine(state: GameState, name: (id: string) => string): string
     case "wyrroad":
     case "wyr":
       return `${state.n + 1} ${state.n ? "questions" : "question"} in`;
-    case "roadtrivia": {
+    case "roadtrivia":
+    case "quiz": {
+      if (state.k === "quiz" && !state.topic && !state.qs.length) return "Picking a topic";
       if (!state.end) return state.qs.length ? `Question ${state.n + 1} of ${state.qs.length}` : "Making up questions";
       const best = Math.max(0, ...Object.values(state.score));
       const top = Object.entries(state.score).filter(([, p]) => p === best && best > 0).map(([who]) => name(who));
@@ -971,6 +1016,7 @@ const GAME_NAMES: Record<GameKind, string> = {
   draw: "draw it",
   ships: "battleship",
   madlibs: "Mad Libs",
+  quiz: "trivia",
 };
 
 /**
@@ -1037,13 +1083,16 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
       }
       break;
     }
-    case "roadtrivia": {
+    case "roadtrivia":
+    case "quiz": {
       const b = before as TriviaGame;
+      const what = after.k === "quiz" ? "trivia" : "road trip trivia";
       if (after.end && !b.end) {
         const best = Math.max(0, ...Object.values(after.score));
         const top = Object.entries(after.score).filter(([, p]) => p === best && best > 0).map(([who]) => who);
-        everyone(top.length ? `${top.map((w) => (w === mover ? moverName : name(w))).join(" and ")} won road trip trivia, ${best} of ${after.qs.length}.` : "Road trip trivia's over. Nobody scored!", `end:${after.round}`);
-      } else if (!after.end && b.end) everyone(`${moverName} started another round of road trip trivia.`, `again:${after.round}`);
+        everyone(top.length ? `${top.map((w) => (w === mover ? moverName : name(w))).join(" and ")} won ${what}, ${best} of ${after.qs.length}.` : `${what.charAt(0).toUpperCase()}${what.slice(1)}'s over. Nobody scored!`, `end:${after.round}`);
+      } else if (!after.end && b.end) everyone(`${moverName} started another round of ${what}.`, `again:${after.round}`);
+      else if (after.k === "quiz" && after.topic && !b.topic) everyone(`${moverName} started a round of trivia: ${QUIZ_TOPICS.find((t) => t.id === after.topic)?.name ?? "anything"}. Answer away!`, `topic:${after.round}`);
       else if (Object.keys(b.picks).length === 0 && Object.keys(after.picks).length === 1 && after.n === b.n) {
         others.filter((o) => !(o in after.picks)).forEach((o) => tell(o, `${moverName} answered trivia question ${after.n + 1}. Your turn!`, `q:${after.round}:${after.n}`));
       }

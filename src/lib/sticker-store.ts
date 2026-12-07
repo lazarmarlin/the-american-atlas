@@ -62,6 +62,40 @@ const MAX_CHARS = 200_000;
  * A picture made into a sticker: no bigger than 512 px, empty (see-through) edges trimmed, as WebP
  * (see-through kept) where the phone can make it, else PNG; smaller until it's under ~150 KB.
  */
+/**
+ * Whether a picture is a cut-out (a sticker copied from Google Photos, say): see-through around
+ * most of its edge. A plain photo isn't, and goes as a photo.
+ */
+export async function looksLikeSticker(file: Blob): Promise<boolean> {
+  if (file.type && !/png|webp|gif/.test(file.type)) return false;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  const img = bitmap ?? (await loadImage(file).catch(() => null));
+  if (!img) return false;
+  const w0 = img.width;
+  const h0 = img.height;
+  if (!w0 || !h0) return false;
+  const k = Math.min(1, 160 / Math.max(w0, h0));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w0 * k));
+  c.height = Math.max(1, Math.round(h0 * k));
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(img as CanvasImageSource, 0, 0, c.width, c.height);
+  const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+  let edge = 0;
+  let clear = 0;
+  for (let x = 0; x < width; x++)
+    for (const y of [0, height - 1]) {
+      edge++;
+      if (data[(y * width + x) * 4 + 3]! < 24) clear++;
+    }
+  for (let y = 1; y < height - 1; y++)
+    for (const x of [0, width - 1]) {
+      edge++;
+      if (data[(y * width + x) * 4 + 3]! < 24) clear++;
+    }
+  return edge > 0 && clear / edge >= 0.5;
+}
+
 export async function makeSticker(file: Blob): Promise<string> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   const img = bitmap ?? (await loadImage(file));
