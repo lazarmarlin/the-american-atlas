@@ -1600,13 +1600,22 @@ export function ChatThread({
     press.current = null;
   }
   /** The finger lifted: reply if the swipe was held past the line, and let the message slide back. */
+  /**
+   * Into the message box with the keyboard up, for a reply. A moment later, not straight away: the
+   * same touch's late mouse events land on the message after the swipe ends and would take the focus
+   * (and the keyboard) right back off.
+   */
+  function raiseKeyboard() {
+    for (const wait of [80, 320]) window.setTimeout(() => draftBox.current?.focus({ preventScroll: true }), wait);
+  }
+
   function swipeEnd(reply: boolean) {
     const sw = swipeRef.current;
     swipeRef.current = null;
     if (sw) window.clearTimeout(sw.timer);
     if (reply && sw?.on && sw.armed) {
       setReplyTo(sw.row);
-      draftBox.current?.focus();
+      raiseKeyboard();
     }
     setSwipe(null);
   }
@@ -2528,6 +2537,7 @@ export function ChatThread({
               onClick={() => {
                 setReplyTo(menu);
                 setMenu(null);
+                raiseKeyboard();
               }}
             />
             <MenuRow
