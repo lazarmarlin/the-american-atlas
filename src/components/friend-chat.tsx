@@ -2228,8 +2228,15 @@ export function ChatThread({
             type="submit"
             aria-label={editing ? "Save the edit" : "Send"}
             onPointerDown={(event) => event.preventDefault()}
-            className="ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
+            className="relative z-10 ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
           >
+            {/* A bigger place to tap than the button: up into the chat a little, out to the edge and down to
+                the bottom of the bar (not over the sticker button, nor a reply or edit bar's X above). */}
+            <span
+              aria-hidden
+              data-testid="send-reach"
+              className={"absolute -right-1.5 -left-1.5 rounded-tl-2xl " + (replyTo || editing ? "-top-1.5" : "-top-11") + (fill ? " -bottom-3" : " -bottom-1.5")}
+            />
             {editing ? <Check className="size-[18px]" strokeWidth={2.5} /> : <ArrowUp className="size-[18px]" strokeWidth={2.25} />}
           </button>
         ) : (
