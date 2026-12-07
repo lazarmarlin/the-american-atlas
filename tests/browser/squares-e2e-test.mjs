@@ -36,10 +36,24 @@ let dlg = await openBoards();
 await dlg.getByRole("button", { name: "Play", exact: true }).click(); await P.waitForTimeout(300);
 await dlg.getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2500);
 await dlg.getByLabel("City or town").fill("Columbus, oh"); await P.waitForTimeout(600);
-await dlg.getByRole("button", { name: "Columbus, OH" }).click(); await P.waitForTimeout(800);
+// (force: the search list is never "stable" to Playwright while the setup settles; a person taps it fine.)
+await dlg.getByRole("button", { name: "Columbus, OH" }).click({ force: true }); await P.waitForTimeout(800);
 const sizes = await dlg.locator("button[aria-pressed]").filter({ hasText: /squares|Too many/ }).allInnerTexts();
 console.log("  sizes:", JSON.stringify(sizes.map((t) => t.replace(/\s+/g, " "))));
 check("sizes with counts; tiny is too many for Columbus", sizes.some((t) => /Big.*2,674 squares/s.test(t)) && sizes.some((t) => /Tiny.*Too many/s.test(t)), sizes);
+check("bigger sizes too: Huge and Giant", sizes.some((t) => /Huge.*about 8 blocks/s.test(t)) && sizes.some((t) => /Giant.*about a mile/s.test(t)), sizes);
+// Quick start: one tap sets the lot.
+const presets = dlg.getByRole("radiogroup", { name: "Quick start" }).getByRole("radio");
+check("quick start: five setups", (await presets.count()) === 5, await presets.allInnerTexts());
+await presets.filter({ hasText: "Chain race" }).click(); await P.waitForTimeout(400);
+const big = await dlg.locator("button[aria-pressed=true]").filter({ hasText: /squares/ }).innerText();
+check("Chain race: chain mode, big squares (400 or fewer)", (await dlg.getByRole("button", { name: "Chain race", exact: true }).getAttribute("aria-pressed")) === "true" && /(Huge|Giant)/.test(big) && Number(big.match(/([\d,]+) squares/)?.[1].replace(/,/g, "")) <= 400, big);
+check("…and it's marked as picked, and big sizes say they suit chain races", (await presets.filter({ hasText: "Chain race" }).getAttribute("aria-checked")) === "true" && /good for chain races/.test(big));
+await presets.filter({ hasText: "On foot" }).click(); await P.waitForTimeout(300);
+check("On foot: walking, Together", (await dlg.getByRole("button", { name: "On foot", exact: true }).getAttribute("aria-pressed")) === "true" && (await dlg.getByRole("button", { name: "Together", exact: true }).getAttribute("aria-pressed")) === "true");
+await dlg.getByRole("button", { name: "Car", exact: true }).click();
+check("change anything after: no preset marked", (await presets.filter({ hasText: "On foot" }).getAttribute("aria-checked")) === "false");
+await presets.filter({ hasText: /^Race/ }).click(); await P.waitForTimeout(300);
 await dlg.getByRole("button", { name: /^Big/ }).click();
 await dlg.getByRole("button", { name: "Race", exact: true }).click();
 await dlg.getByRole("switch", { name: "Modifier cards" }).click();

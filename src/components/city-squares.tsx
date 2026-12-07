@@ -361,6 +361,20 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   }, [sizes]);
 
   const chosen = sizes.find((s) => s.zoom === zoom);
+  /** The smallest squares that keep the count under most (the biggest size if none does). */
+  const sizeUnder = (most: number) => (sizes.find((s) => s.grid.count >= 1 && s.grid.count <= most) ?? [...sizes].reverse().find((s) => s.grid.count >= 1))?.zoom ?? null;
+  const presetOn = (p: Preset) =>
+    mode === p.mode && travel === p.travel && cards === p.cards && (!p.cards || cardRate === p.rate) && hard === p.hard && (p.mode === "chain" || legs === p.legs) && (p.mode !== "chain" || layout === "far") && zoom === sizeUnder(p.most);
+  function applyPreset(p: Preset) {
+    setMode(p.mode);
+    setTravel(p.travel);
+    setCards(p.cards);
+    setCardRate(p.rate);
+    setHard(p.hard);
+    setLegs(p.legs);
+    if (p.mode === "chain") setLayout("far");
+    setZoom(sizeUnder(p.most));
+  }
   // Where the cards can send you: the state's places of each card's kinds inside the area.
   const [deck, setDeck] = useState<Deck | null>(null);
   const [gallery, setGallery] = useState(false);
@@ -453,6 +467,30 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
       {town ? (
         <>
           <Card>
+            <Label>Quick start</Label>
+            <p className="mt-1 text-xs text-faint">One tap sets everything below. Change anything after.</p>
+            <div className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1" role="radiogroup" aria-label="Quick start">
+              {PRESETS.map((p) => {
+                const on = presetOn(p);
+                const size = sizes.find((s) => s.zoom === sizeUnder(p.most));
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => applyPreset(p)}
+                    className={"w-36 shrink-0 rounded-xl border p-2.5 text-left " + (on ? "border-ink bg-elevated" : "border-line")}
+                  >
+                    <span className="block text-sm font-medium">{p.name}</span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-faint">{p.line}</span>
+                    {size ? <span className="mt-1 block text-[11px] text-muted">{size.name} squares · {size.grid.count.toLocaleString()}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+          <Card>
             <Label>Square size</Label>
             <div className="mt-2 grid gap-1.5">
               {sizes.map((size) => {
@@ -471,7 +509,10 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                       <span className="block text-[15px]">
                         {size.name} <span className="text-muted">· {size.line}</span>
                       </span>
-                      <span className="block text-xs text-faint">{squareMiles(size.zoom, lat).toFixed(2)} mi across</span>
+                      <span className="block text-xs text-faint">
+                        {squareMiles(size.zoom, lat).toFixed(2)} mi across
+                        {mode === "chain" && size.zoom <= 15 ? " · good for chain races" : ""}
+                      </span>
                     </span>
                     <span className="shrink-0 text-right text-sm tabular-nums">{tooMany ? "Too many" : none ? "None" : `${size.grid.count.toLocaleString()} squares`}</span>
                   </button>
@@ -638,6 +679,19 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
     </>
   );
 }
+
+/**
+ * One-tap setups: everything on the setup page at once. most: the square count to stay under, so
+ * the squares come out the right size for the kind of game (a chain race wants big ones).
+ */
+type Preset = { id: string; name: string; line: string; mode: SquaresMode; travel: TravelMode; cards: boolean; rate: number; hard: boolean; legs: boolean; most: number };
+const PRESETS: Preset[] = [
+  { id: "explore", name: "Explore", line: "Fill in the city together, with an X to head for", mode: "together", travel: "car", cards: true, rate: 1, hard: false, legs: true, most: 3000 },
+  { id: "walk", name: "On foot", line: "Walk or run it, fewer cards, small squares", mode: "together", travel: "foot", cards: true, rate: 0.7, hard: false, legs: false, most: 1500 },
+  { id: "race", name: "Race", line: "Each square to whoever gets there first", mode: "race", travel: "car", cards: true, rate: 1, hard: false, legs: false, most: 1200 },
+  { id: "chain", name: "Chain race", line: "Edge to goal, big squares, an afternoon's race", mode: "chain", travel: "car", cards: true, rate: 0.7, hard: false, legs: false, most: 400 },
+  { id: "hard", name: "Hard mode", line: "Squares count slowly, lots of cards", mode: "together", travel: "car", cards: true, rate: 1.5, hard: true, legs: false, most: 2000 },
+];
 
 /* ------------------------------------------------------------------- card */
 
