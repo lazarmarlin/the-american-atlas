@@ -9,6 +9,18 @@ http.createServer((req, res) => {
     fs.writeFileSync("tests/browser/.run/claude-last.json", body);
     const u = j.messages?.[0]?.content ?? "";
     let text;
+    // Ask AI in chats (chat-ai.ts): a web search, then an answer citing it.
+    if ((j.tools ?? []).some((t) => t.type?.startsWith("web_search"))) {
+      fs.writeFileSync("tests/browser/.run/claude-ask.json", body);
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ content: [
+        { type: "text", text: "Let me look that up." },
+        { type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: u } },
+        { type: "web_search_tool_result", tool_use_id: "srv_1", content: [{ type: "web_search_result", url: "https://www.example.com/lakeview", title: "Lakeview Motel" }] },
+        { type: "text", text: "Two good cheap ones nearby:\n\n" },
+        { type: "text", text: "- Lakeview Motel, about $89 a night\n- Presque Isle Inn, about $110", citations: [{ type: "web_search_result_location", url: "https://www.example.com/lakeview", title: "Lakeview Motel", cited_text: "Rooms from $89" }] },
+      ], stop_reason: "end_turn" }));
+    }
     if (/Write one post from each of these accounts/.test(u)) {
       fs.writeFileSync("tests/browser/.run/claude-funds.json", body);
       const hs = [...u.matchAll(/@(\w+)(?=[,)])/g)].map((m) => m[1]);

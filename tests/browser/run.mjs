@@ -41,6 +41,7 @@ const CORE = [
   "show-in-chat-test",
   "custom-sticker-test",
   "paste-sticker-test",
+  "ask-ai-test",
   "photo-viewer-test",
   "draw-ships-test",
   "madlibs-test",

@@ -55,9 +55,11 @@ import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
 import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
 import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
-import { History, Sticker, UserPlus } from "lucide-react";
+import { History, Sparkles, Sticker, UserPlus } from "lucide-react";
 import { AddPeopleSheet } from "@/components/chat-add-people";
 import { MyStickersSheet } from "@/components/my-stickers";
+import { AiCard, AskAiSheet } from "@/components/chat-ai";
+import type { AiAnswer } from "@/lib/chat-ai";
 
 /** My stickers in the chat's menu, sending into the open chat (heard by its thread). */
 const SEND_STICKER_EVENT = "atlas:send-sticker";
@@ -97,6 +99,7 @@ function blurb(row: ChatMessage) {
   if (row.kind === "board") return row.board?.title || "A board";
   if (row.kind === "poll") return row.poll ? `Poll: ${row.poll.q}` : "A poll";
   if (row.kind === "where") return "Where am I?";
+  if (row.kind === "ai") return row.ai ? `AI: ${row.ai.q}` : "An AI answer";
   if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
   // A shared Critter post: its words, not the card's details on the last line.
   const tag = row.body.lastIndexOf("\ncritter:{");
@@ -1296,6 +1299,7 @@ export function ChatThread({
 
   /** The name of the spot you're in, worked out when the + menu opens. */
   const [hereName, setHereName] = useState<ChatHere | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => {
     if (!attach || !you) {
       if (!attach) setHereName(null);
@@ -1389,6 +1393,14 @@ export function ChatThread({
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't send that guess.");
     }
+  }
+
+  /** An AI answer (chat-ai.ts) into the chat: the server fills the card from the kept answer. */
+  async function sendAi(answer: AiAnswer) {
+    setAiOpen(false);
+    const id = newId();
+    const message = optimistic({ id, kind: "ai", body: "", thumb: "", lat: null, lon: null, takenAt: null, place: null, ai: { q: answer.q, a: answer.a, s: answer.sources } });
+    await deliver(message, { thread, id, kind: "ai", ask: answer.id }, setNote);
   }
 
   async function sendPoll(q: string, options: string[]) {
@@ -1758,7 +1770,7 @@ export function ChatThread({
                 }}
                 className={
                   // Stickers and games stand on their own, without a bubble.
-                  row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
+                  row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
                     ? "max-w-[78%] select-none " + textClass
                     : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
                 }
@@ -1945,6 +1957,7 @@ export function ChatThread({
                     </span>
                   </button>
                 ) : null}
+                {row.kind === "ai" && row.ai ? <AiCard ai={row.ai} from={row.fromName} mine={mine} /> : null}
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? (
@@ -2308,6 +2321,14 @@ export function ChatThread({
             {(
               [
                 [
+                  "Ask AI",
+                  <Sparkles key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setAiOpen(true);
+                  },
+                ],
+                [
                   "Camera",
                   <Camera key="i" className="size-5" />,
                   () => {
@@ -2405,6 +2426,7 @@ export function ChatThread({
         </Sheet>
       ) : null}
 
+      {aiOpen ? <AskAiSheet near={hereName ? { label: hereName.label, state: hereName.state ?? "" } : null} onSend={(answer) => void sendAi(answer)} onClose={() => setAiOpen(false)} /> : null}
       {captionFor ? (
         <Sheet
           label="Add a caption"

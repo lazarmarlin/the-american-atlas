@@ -100,6 +100,8 @@ export type ChatPoll = {
  * "Where am I?": a spot friends guess by picking a state. The spot stays
  * hidden from each of them until they've guessed.
  */
+export type ChatAi = { q: string; a: string; s: { title: string; url: string }[] };
+
 export type ChatWhere = {
   /** Shown to the sender, and to anyone who has guessed. */
   spot: { label: string; state: string; lat: number; lon: number } | null;
@@ -112,7 +114,7 @@ export type ChatMessage = {
   id: string;
   fromId: string;
   fromName: string;
-  kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker" | "video" | "file";
+  kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker" | "video" | "file" | "ai";
   body: string;
   thumb: string;
   at: number;
@@ -127,6 +129,8 @@ export type ChatMessage = {
   board?: BoardCard | null;
   poll?: ChatPoll | null;
   where?: ChatWhere | null;
+  /** An AI answer sent to the chat (chat-ai.ts): the question, the answer, and its sources. */
+  ai?: ChatAi | null;
   sticker?: ChatSticker | null;
   /** A video or a file: its name, type and size (and a video's length and shape). */
   media?: ChatMedia | null;
@@ -301,7 +305,7 @@ export async function namesFor(sql: Sql, ids: string[]) {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-const KINDS = ["link", "photo", "place", "trip", "trail", "here", "day", "voice", "board", "poll", "where", "sticker", "video", "file"] as const;
+const KINDS = ["link", "photo", "place", "trip", "trail", "here", "day", "voice", "board", "poll", "where", "sticker", "video", "file", "ai"] as const;
 function kindOf(value: unknown): ChatMessage["kind"] {
   return (KINDS as readonly unknown[]).includes(value) ? (value as ChatMessage["kind"]) : "text";
 }
@@ -421,6 +425,7 @@ function quoteOf(kind: ChatMessage["kind"], body: string) {
   if (kind === "board") return readBoard(body)?.title || "A board";
   if (kind === "poll") return readPollCard(body)?.q || "A poll";
   if (kind === "where") return "Where am I?";
+  if (kind === "ai") return readAi(body) ? `AI: ${readAi(body)!.q}` : "An AI answer";
   if (kind === "sticker") return stickerText(readSticker(body)?.id ?? "");
   return (body || "").slice(0, 80);
 }
@@ -440,6 +445,16 @@ function readHere(body: string): ChatHere | null {
     const row = JSON.parse(body) as ChatHere;
     if (!row || typeof row.label !== "string" || !Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return null;
     return row;
+  } catch {
+    return null;
+  }
+}
+
+function readAi(body: string): ChatAi | null {
+  try {
+    const row = JSON.parse(body) as ChatAi;
+    if (!row || typeof row.q !== "string" || typeof row.a !== "string") return null;
+    return { q: row.q, a: row.a, s: Array.isArray(row.s) ? row.s.filter((x) => x && typeof x.url === "string" && /^https?:\/\//.test(x.url)).slice(0, 5) : [] };
   } catch {
     return null;
   }
@@ -854,7 +869,7 @@ export const listThread = createServerFn({ method: "POST" })
         fromId: row.from_id,
         fromName: names.get(row.from_id) ?? "Friend",
         kind,
-        body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" ? "" : row.body || "",
+        body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" || kind === "ai" ? "" : row.body || "",
         sealed: Boolean(row.enc),
         thumb: have.has(row.id) ? "" : thumbLinks.get(row.id) ?? row.thumb ?? "",
         at,
@@ -873,6 +888,7 @@ export const listThread = createServerFn({ method: "POST" })
         })() : null,
         poll: kind === "poll" ? pollOf(row) : null,
         where: kind === "where" ? whereOf(row) : null,
+        ai: kind === "ai" ? readAi(row.body) : null,
         sticker: kind === "sticker" ? readSticker(row.body) : null,
         media: (kind === "video" || kind === "file") && !row.enc ? readMedia(row.body) : null,
         reply,
@@ -1007,6 +1023,12 @@ function parseSend(input: unknown) {
     };
     return { ...base, body: JSON.stringify(sticker) };
   }
+  if (kind === "ai") {
+    // Just which answer: the handler puts the kept answer in (so it's really the AI's).
+    const ask = String(row.ask ?? "");
+    if (!/^ai-[a-z0-9]{8,24}$/.test(ask)) throw new Error("That answer's gone. Ask again.");
+    return { ...base, body: JSON.stringify({ ask }) };
+  }
   if (kind === "where") {
     // Not on the message's own lat/lon, so it stays hidden until guessed.
     return { ...base, body: JSON.stringify(cleanWhere(row.where)) };
@@ -1058,6 +1080,13 @@ export const sendToThread = createServerFn({ method: "POST" })
         const real = await canonicalPlace(card.placeId, card.state || undefined);
         if (real) data = { ...data, body: JSON.stringify({ ...card, label: real.name, state: real.state }) };
       }
+    }
+    if (data.kind === "ai") {
+      const { ask } = JSON.parse(data.body) as { ask: string };
+      const { keptAnswer } = await import("@/lib/chat-ai");
+      const card = await keptAnswer(sql, context.userId, ask);
+      if (!card) throw new Error("That answer's gone. Ask again.");
+      data = { ...data, body: JSON.stringify(card) };
     }
     if (data.kind === "board") {
       const card = JSON.parse(data.body) as { id: string; role: "check" | "edit" };
@@ -1443,6 +1472,8 @@ const preview = (kind: string, body: string) =>
               ? `Poll: ${readPollCard(body)?.q ?? ""}`.trim()
             : kind === "where"
               ? "Where am I? Guess the state"
+            : kind === "ai"
+              ? `Asked AI: ${readAi(body)?.q ?? ""}`.trim()
             : kind === "sticker"
               ? readSticker(body)?.id === "custom" || !readSticker(body)
                 ? "Sent a sticker"
