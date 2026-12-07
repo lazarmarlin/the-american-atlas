@@ -4,18 +4,19 @@
  */
 import { Box, Check, X } from "lucide-react";
 import { MAP_BASES, useMapBase, type MapBase } from "@/lib/map-layers";
+import { useTheme } from "@/lib/theme";
 
-/** A little picture of each, in CSS (no tiles to fetch just to pick). */
-const SWATCH: Record<MapBase, string> = {
-  map: "linear-gradient(135deg, #2a2d27 0 45%, #3d7ab5 45% 52%, #2a2d27 52% 100%)",
-  satellite: "radial-gradient(circle at 30% 30%, #6f8a4a 0 18%, transparent 19%), radial-gradient(circle at 70% 65%, #8a7a55 0 22%, transparent 23%), linear-gradient(135deg, #3c5233, #59633f 50%, #2f4a5c)",
-  terrain: "linear-gradient(120deg, #4a453c 0%, #d8d0bf 22%, #6b6354 38%, #e9e2d2 55%, #5e584c 72%, #cfc6b3 100%)",
-};
+/**
+ * A picture of each: the same spot (Emerald Bay, Lake Tahoe) as the app draws it, in the theme's
+ * light or dark (public/map-previews, a few KB each).
+ */
+const preview = (base: MapBase, theme: "light" | "dark") => `/map-previews/${base}-${theme}.webp`;
 
 export function MapLayersPicker({ onClose }: { onClose: () => void }) {
   const base = useMapBase((s) => s.base);
   const three = useMapBase((s) => s.three);
   const set = useMapBase((s) => s.set);
+  const theme = useTheme((s) => s.theme) === "light" ? "light" : "dark";
   return (
     <div role="dialog" aria-label="Map layers" className="pointer-events-auto mt-1 w-[min(19rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface/97 p-3 shadow-lg backdrop-blur-sm">
       <div className="flex items-center justify-between">
@@ -27,7 +28,8 @@ export function MapLayersPicker({ onClose }: { onClose: () => void }) {
       <div role="radiogroup" aria-label="Under the map" className="mt-2 grid grid-cols-3 gap-2">
         {MAP_BASES.map((b) => (
           <button key={b.id} type="button" role="radio" aria-checked={base === b.id} onClick={() => set({ base: b.id })} className="text-center">
-            <span className={"relative mx-auto block aspect-square w-full rounded-xl border-2 " + (base === b.id ? "border-accent" : "border-transparent")} style={{ background: SWATCH[b.id] }}>
+            <span className={"relative mx-auto block aspect-square w-full overflow-hidden rounded-xl border-2 bg-elevated " + (base === b.id ? "border-accent" : "border-line")}>
+              <img src={preview(b.id, theme)} alt="" draggable={false} className="size-full object-cover select-none" />
               {base === b.id ? (
                 <span className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-accent text-accent-ink">
                   <Check className="size-3" strokeWidth={3} />
