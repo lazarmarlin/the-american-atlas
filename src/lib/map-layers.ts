@@ -27,29 +27,138 @@ export const BASE_CREDITS: Record<MapBase, string> = {
 };
 
 const KEY = "atlas-map-base";
-type Saved = { base: MapBase; three: boolean };
+/** What's under the map, 3D, and what's on top of it (any mix): radar, fires, smoke. */
+type Saved = { base: MapBase; three: boolean; radar: boolean; fires: boolean; smoke: boolean };
+const NOTHING_ON: Saved = { base: "map", three: false, radar: false, fires: false, smoke: false };
 function readSaved(): Saved {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Saved> | null;
     const base = MAP_BASES.some((b) => b.id === raw?.base) ? (raw!.base as MapBase) : "map";
-    return { base, three: raw?.three === true };
+    return { base, three: raw?.three === true, radar: raw?.radar === true, fires: raw?.fires === true, smoke: raw?.smoke === true };
   } catch {
-    return { base: "map", three: false };
+    return NOTHING_ON;
   }
 }
 
 export const useMapBase = create<Saved & { set: (next: Partial<Saved>) => void }>((setState, get) => ({
-  ...(typeof window === "undefined" ? { base: "map" as MapBase, three: false } : readSaved()),
+  ...(typeof window === "undefined" ? NOTHING_ON : readSaved()),
   set: (next) => {
     setState(next);
-    const { base, three } = get();
+    const { base, three, radar, fires, smoke } = get();
     try {
-      localStorage.setItem(KEY, JSON.stringify({ base, three }));
+      localStorage.setItem(KEY, JSON.stringify({ base, three, radar, fires, smoke }));
     } catch {
       // Private mode: just for now, then.
     }
   },
 }));
+
+/* ---------------------------------------------------------------- on top */
+
+/**
+ * Weather radar: NOAA's NEXRAD, the whole country stitched into one picture every 5 minutes, as
+ * map tiles from the Iowa Environmental Mesonet. The last 50 minutes come as frames to play.
+ */
+export const RADAR_FRAMES = ["m50m", "m40m", "m30m", "m20m", "m10m", ""] as const;
+export const radarTiles = (frame: string, bucket: number) =>
+  `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${frame ? `-${frame}` : ""}/{z}/{x}/{y}.png?t=${bucket}`;
+/** Which 5 minutes the radar's from (new tiles once it moves on). */
+export const radarBucket = (now = Date.now()) => Math.floor(now / 300_000);
+/** The radar loop: playing or not, and which frame is showing (the last is now). */
+export const useRadarLoop = create<{ playing: boolean; frame: number; set: (next: { playing?: boolean; frame?: number }) => void }>((setState) => ({
+  playing: false,
+  frame: RADAR_FRAMES.length - 1,
+  set: (next) => setState(next),
+}));
+export const radarLabel = (frame: number) => (RADAR_FRAMES[frame] ? `${Number(RADAR_FRAMES[frame]!.slice(1, -1))} min ago` : "Now");
+
+export const OVERLAY_CREDITS = { radar: "Radar: NOAA via Iowa Mesonet", fires: "Fires: NIFC", smoke: "Smoke: NOAA HMS" } as const;
+
+/** The first of the base map's names: radar and smoke go under them, so place names stay readable. */
+function underNames(map: MlMap): string | undefined {
+  return map.getStyle()?.layers.find((l) => l.type === "symbol" && (l as { "source-layer"?: string })["source-layer"])?.id;
+}
+
+const vis = (map: MlMap, id: string, on: boolean) => {
+  if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+};
+
+/** Radar on (the frame showing, the others hidden) or off. */
+export function applyRadar(map: MlMap, on: boolean, frame: number, bucket: number) {
+  if (on) {
+    const before = underNames(map);
+    RADAR_FRAMES.forEach((f, i) => {
+      const id = `atlas-radar-${i}`;
+      const src = map.getSource(id) as { setTiles?: (t: string[]) => void; _atlasBucket?: number } | undefined;
+      if (!src) {
+        map.addSource(id, { type: "raster", tiles: [radarTiles(f, bucket)], tileSize: 256, maxzoom: 8, attribution: "NOAA NEXRAD via Iowa Environmental Mesonet" });
+        (map.getSource(id) as { _atlasBucket?: number })._atlasBucket = bucket;
+      } else if (src._atlasBucket !== bucket) {
+        src.setTiles?.([radarTiles(f, bucket)]);
+        src._atlasBucket = bucket;
+      }
+      if (!map.getLayer(id)) map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0 } } as LayerSpecification, before);
+      // Every frame stays drawn (so its tiles are loaded for the loop); only the one showing is seen.
+      map.setPaintProperty(id, "raster-opacity", i === frame ? 0.72 : 0);
+    });
+  }
+  RADAR_FRAMES.forEach((_, i) => vis(map, `atlas-radar-${i}`, on));
+}
+
+export type HazardData = import("@/lib/hazards").Hazards;
+
+/** Fires (dots sized by acres, and their mapped edges) and smoke (by how thick). */
+export function applyHazards(map: MlMap, fires: boolean, smoke: boolean, data: HazardData | null) {
+  const before = underNames(map);
+  if (data) {
+    const put = (id: string, fc: GeoJSON.FeatureCollection) => {
+      const src = map.getSource(id) as { setData?: (d: GeoJSON.FeatureCollection) => void } | undefined;
+      if (src?.setData) src.setData(fc);
+      else map.addSource(id, { type: "geojson", data: fc });
+    };
+    if (smoke) put("atlas-smoke", data.smoke);
+    if (fires) {
+      put("atlas-fire-areas", data.areas);
+      put("atlas-fires", data.fires);
+    }
+  }
+  if (smoke && map.getSource("atlas-smoke") && !map.getLayer("atlas-smoke"))
+    map.addLayer(
+      {
+        id: "atlas-smoke",
+        type: "fill",
+        source: "atlas-smoke",
+        paint: {
+          "fill-color": ["match", ["get", "density"], "heavy", "#5a4a3f", "medium", "#8a7a6c", "#b3a99d"],
+          "fill-opacity": ["match", ["get", "density"], "heavy", 0.5, "medium", 0.36, 0.22],
+        },
+      } as LayerSpecification,
+      before,
+    );
+  if (fires && map.getSource("atlas-fire-areas") && !map.getLayer("atlas-fire-area")) {
+    map.addLayer({ id: "atlas-fire-area", type: "fill", source: "atlas-fire-areas", paint: { "fill-color": "#e2451f", "fill-opacity": 0.22 } } as LayerSpecification, before);
+    map.addLayer({ id: "atlas-fire-edge", type: "line", source: "atlas-fire-areas", paint: { "line-color": "#e2451f", "line-width": 1.4, "line-opacity": 0.8 } } as LayerSpecification, before);
+  }
+  if (fires && map.getSource("atlas-fires") && !map.getLayer("atlas-fire-dot")) {
+    // On top of everything, so they're easy to tap.
+    map.addLayer({
+      id: "atlas-fire-dot",
+      type: "circle",
+      source: "atlas-fires",
+      paint: {
+        "circle-color": ["match", ["get", "kind"], "planned", "#f2a33a", "#e2451f"],
+        "circle-radius": ["interpolate", ["linear"], ["ln", ["max", 1, ["coalesce", ["get", "acres"], 1]]], 0, 4, 7, 8, 12, 14],
+        "circle-stroke-color": "#fff7e8",
+        "circle-stroke-width": 1.5,
+        "circle-opacity": 0.92,
+      },
+    } as LayerSpecification);
+  }
+  vis(map, "atlas-smoke", smoke);
+  vis(map, "atlas-fire-area", fires);
+  vis(map, "atlas-fire-edge", fires);
+  vis(map, "atlas-fire-dot", fires);
+}
 
 /** The base style's ground: what satellite photos and hill shading go over (all else stays on top). */
 const GROUND = new Set(["water", "landcover", "landuse", "park", "waterway", "aeroway", "mountain_peak_area"]);

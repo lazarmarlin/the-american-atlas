@@ -132,7 +132,7 @@ export const SQUARE_CARDS: SquareCard[] = [
  * About one new square in this many deals a card, by square size: bigger squares take longer to
  * cross, so they deal more often (about one card per mile or so of new ground, whatever the size).
  */
-const CARD_EVERY_BY_ZOOM: Record<number, number> = { 18: 8, 17: 5, 16: 3 };
+const CARD_EVERY_BY_ZOOM: Record<number, number> = { 18: 8, 17: 5, 16: 3, 15: 2, 14: 1.5 };
 /** rate: the game's card density (CARD_RATES): 2 deals twice as often, 0.5 half as often. */
 export function cardEvery(zoom: number, rate = 1) {
   return Math.max(1, (CARD_EVERY_BY_ZOOM[zoom] ?? 5) / (rate > 0 ? rate : 1));

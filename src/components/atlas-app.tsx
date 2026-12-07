@@ -96,10 +96,14 @@ import { squaresState, type SquaresState } from "@/lib/city-squares";
 import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
 import { squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
-import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Send } from "lucide-react";
+import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Play, Send } from "lucide-react";
 import { MapKey } from "@/components/map-key";
 import { MapLayersPicker } from "@/components/map-layers-picker";
-import { useMapBase } from "@/lib/map-layers";
+import { NearbyParkAlerts, ParkAlertsSection } from "@/components/park-alerts";
+
+/** Kinds of place the Park Service looks after (its alerts show on their cards). */
+const NPS_KINDS = new Set(["park", "seashore", "lakeshore", "monument", "nps", "battlefield", "historic_park"]);
+import { radarLabel, useMapBase, useRadarLoop } from "@/lib/map-layers";
 import { MyPinSheet } from "@/components/my-pin-sheet";
 import { listMyPins, type MyPin } from "@/lib/my-pins";
 import { spotLookOf } from "@/lib/spot-icons";
@@ -603,6 +607,7 @@ function AtlasShell() {
   const [keyOpen, setKeyOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const mapBase = useMapBase((s) => s.base);
+  const radarOn = useMapBase((s) => s.radar);
   // Your own pins (my-pins.ts), and the pin sheet: a new one where you held the map, or one you tapped.
   const [myPins, setMyPins] = useState<MyPin[]>([]);
   const [pinSheet, setPinSheet] = useState<{ pin: MyPin | null; at: { lat: number; lon: number } | null } | null>(null);
@@ -4014,6 +4019,8 @@ function AtlasShell() {
               <Layers className="size-3.5" aria-hidden />
               {mapBase === "satellite" ? "Satellite" : mapBase === "terrain" ? "Terrain" : "Layers"}
             </button>
+            {radarOn ? <RadarChip /> : null}
+            <NearbyParkAlerts you={you} />
             <button
               type="button"
               onClick={() => {
@@ -6013,6 +6020,8 @@ function Detail({
         </div>
       ) : null}
       <div className={small ? "hidden" : ""}>
+      {/* A national park (or monument, seashore…): the Park Service's alerts, if it has any. */}
+      {NPS_KINDS.has(mark.category) || /\bNational\b/.test(mark.name) ? <ParkAlertsSection name={mark.name} lat={mark.lat} lon={mark.lon} /> : null}
       {/* Wikipedia, Google Maps and Send: one row of buttons. */}
       <div className={"mt-3 grid gap-2 " + ([blurb?.url, true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url, true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
         {blurb?.url && onWiki ? (
@@ -6206,4 +6215,22 @@ function keepShownBadges(ids: Set<string>) {
   } catch {
     // Not kept.
   }
+}
+
+/** The radar's on: when it's from, and play (or stop) the last 50 minutes. */
+function RadarChip() {
+  const playing = useRadarLoop((s) => s.playing);
+  const frame = useRadarLoop((s) => s.frame);
+  const set = useRadarLoop((s) => s.set);
+  return (
+    <button
+      type="button"
+      aria-label={playing ? "Stop the radar loop" : "Play the last hour of radar"}
+      onClick={() => set(playing ? { playing: false, frame: 5 } : { playing: true, frame: 0 })}
+      className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink tabular-nums"
+    >
+      {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
+      Radar · {radarLabel(frame)}
+    </button>
+  );
 }

@@ -2,7 +2,7 @@
  * The Layers chip's picker: the usual map, satellite or terrain under everything, and 3D (the ground
  * raised and the map tilted; two fingers up or down tilt it more or less). See map-layers.ts.
  */
-import { Box, Check, X } from "lucide-react";
+import { Box, Check, CloudRain, Flame, Wind, X } from "lucide-react";
 import { MAP_BASES, useMapBase, type MapBase } from "@/lib/map-layers";
 import { useTheme } from "@/lib/theme";
 
@@ -15,6 +15,9 @@ const preview = (base: MapBase, theme: "light" | "dark") => `/map-previews/${bas
 export function MapLayersPicker({ onClose }: { onClose: () => void }) {
   const base = useMapBase((s) => s.base);
   const three = useMapBase((s) => s.three);
+  const radar = useMapBase((s) => s.radar);
+  const fires = useMapBase((s) => s.fires);
+  const smoke = useMapBase((s) => s.smoke);
   const set = useMapBase((s) => s.set);
   const theme = useTheme((s) => s.theme) === "light" ? "light" : "dark";
   return (
@@ -49,6 +52,43 @@ export function MapLayersPicker({ onClose }: { onClose: () => void }) {
         </span>
         <input type="checkbox" role="switch" checked={three && base !== "map"} disabled={base === "map"} onChange={(e) => set({ three: e.target.checked })} className="size-5 accent-[var(--color-accent)]" aria-label="3D" />
       </label>
+      <p className="mt-3 text-[11px] tracking-[0.14em] text-faint uppercase">On top</p>
+      <div className="mt-1.5 divide-y divide-line rounded-xl border border-line">
+        <OnTop
+          icon={<CloudRain className="size-4" />}
+          label="Weather radar"
+          line="Rain and snow now, and the last hour to play"
+          on={radar}
+          onChange={(v) => set({ radar: v })}
+          extra={
+            radar ? (
+              <span className="mt-1 flex items-center gap-1.5 text-[10px] text-faint" aria-label="Light to heavy">
+                Light
+                <span className="h-1.5 flex-1 rounded-full" style={{ background: "linear-gradient(90deg,#04e9e7,#019ff4,#02fd02,#01c501,#fdf802,#fd9500,#fd0000,#bc0000,#f800fd)" }} />
+                Heavy
+              </span>
+            ) : null
+          }
+        />
+        <OnTop icon={<Flame className="size-4" />} label="Fires" line="Wildfires burning now, and planned burns" on={fires} onChange={(v) => set({ fires: v })} />
+        <OnTop icon={<Wind className="size-4" />} label="Smoke" line="Today's smoke from satellites, light to heavy" on={smoke} onChange={(v) => set({ smoke: v })} />
+      </div>
     </div>
+  );
+}
+
+function OnTop({ icon, label, line, on, onChange, extra }: { icon: React.ReactNode; label: string; line: string; on: boolean; onChange: (on: boolean) => void; extra?: React.ReactNode }) {
+  return (
+    <label className="flex items-start gap-2.5 px-3 py-2">
+      <span className={"mt-0.5 shrink-0 " + (on ? "text-ink" : "text-muted")} aria-hidden>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] leading-tight">{label}</span>
+        <span className="block text-[11px] leading-snug text-faint">{line}</span>
+        {extra}
+      </span>
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" aria-label={label} />
+    </label>
   );
 }

@@ -4,7 +4,7 @@ import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
 import { loadAtlasResource, offlineReadyStyle, styleFor } from "@/lib/offline-maps";
 import { currentTheme, PALETTES, useTheme } from "@/lib/theme";
-import { applyMapBase, BASE_CREDITS, useMapBase } from "@/lib/map-layers";
+import { applyHazards, applyMapBase, applyRadar, BASE_CREDITS, OVERLAY_CREDITS, RADAR_FRAMES, radarBucket, useMapBase, useRadarLoop, type HazardData } from "@/lib/map-layers";
 import { tintStyle } from "@/lib/map-tint";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, MapMouseEvent } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -468,6 +468,10 @@ export function AtlasMap({
   const keepView = useRef(false);
   const [ready, setReady] = useState(false);
   const baseCredit = BASE_CREDITS[useMapBase((s) => s.base)];
+  const radarOn = useMapBase((s) => s.radar);
+  const firesOn = useMapBase((s) => s.fires);
+  const smokeOn = useMapBase((s) => s.smoke);
+  const overlayCredits = [radarOn && OVERLAY_CREDITS.radar, firesOn && OVERLAY_CREDITS.fires, smokeOn && OVERLAY_CREDITS.smoke].filter(Boolean) as string[];
   const overlaysLoaded = useRef(new Set<string>());
   // Places, roads, a state's catalog, town outlines and squares go to the map whole: MapLibre
   // already skips drawing what's off screen.
@@ -1271,6 +1275,9 @@ export function AtlasMap({
         }
         map.on("click", (event) => {
           if (!map) return;
+          // A fire tapped: its own card (MapOverlays), nothing else.
+          const fireLayers = ["atlas-fire-dot", "atlas-fire-area"].filter((l) => map?.getLayer(l));
+          if (fireLayers.length && map.queryRenderedFeatures(event.point, { layers: fireLayers }).length) return;
           const pad = bigRef.current ? 34 : 18;
           const area: [[number, number], [number, number]] = [
             [event.point.x - pad, event.point.y - pad],
@@ -3014,9 +3021,11 @@ export function AtlasMap({
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
       {ready && mapRef.current ? <MapBaseLayers map={mapRef.current} /> : null}
+      {ready && mapRef.current ? <MapOverlays map={mapRef.current} /> : null}
       {huntMode && ready && mapRef.current ? <HuntCompass map={mapRef.current} /> : null}
       <p className="pointer-events-none absolute right-1.5 bottom-0.5 z-[1] text-[8px] leading-none text-faint/70 select-none">
         © OpenStreetMap · OpenFreeMap{baseCredit ? ` · ${baseCredit}` : ""}
+        {overlayCredits.map((c) => ` · ${c}`).join("")}
       </p>
     </div>
   );
@@ -3035,6 +3044,104 @@ function MapBaseLayers({ map }: { map: MlMap }) {
       map.off("idle", apply);
     };
   }, [map, base, three]);
+  return null;
+}
+
+/**
+ * What's on top of the map (map-layers.ts): weather radar (fresh every 5 minutes, and a loop of the
+ * last 50 to play), fires and smoke (hazards.ts, every 15 minutes while they're on). A tapped fire
+ * opens a little card: its name, size, how contained, when it started.
+ */
+function MapOverlays({ map }: { map: MlMap }) {
+  const radar = useMapBase((s) => s.radar);
+  const fires = useMapBase((s) => s.fires);
+  const smoke = useMapBase((s) => s.smoke);
+  const playing = useRadarLoop((s) => s.playing);
+  const frame = useRadarLoop((s) => s.frame);
+  const [bucket, setBucket] = useState(() => radarBucket());
+  const [hazards, setHazards] = useState<HazardData | null>(null);
+  // The radar's 5 minutes moving on.
+  useEffect(() => {
+    if (!radar) return;
+    const t = window.setInterval(() => setBucket(radarBucket()), 60_000);
+    return () => window.clearInterval(t);
+  }, [radar]);
+  // Playing: a frame every 0.7 s, a pause on "now", three times round.
+  useEffect(() => {
+    if (!radar || !playing) return;
+    let laps = 0;
+    const t = window.setInterval(() => {
+      const { frame: at, set } = useRadarLoop.getState();
+      const last = RADAR_FRAMES.length - 1;
+      if (at === last) {
+        if (++laps >= 3) return set({ playing: false });
+        set({ frame: 0 });
+      } else set({ frame: at + 1 });
+    }, 700);
+    return () => window.clearInterval(t);
+  }, [radar, playing]);
+  useEffect(() => {
+    if (!radar) useRadarLoop.getState().set({ playing: false, frame: RADAR_FRAMES.length - 1 });
+  }, [radar]);
+  // Fires and smoke: fetched while either's on.
+  useEffect(() => {
+    if (!fires && !smoke) return;
+    let live = true;
+    const load = () =>
+      void import("@/lib/hazards")
+        .then(({ hazardMap }) => hazardMap())
+        .then((d) => live && setHazards(d))
+        .catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 15 * 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [fires, smoke]);
+  useEffect(() => {
+    const apply = () => {
+      applyRadar(map, radar, frame, bucket);
+      applyHazards(map, fires, smoke, hazards);
+    };
+    apply();
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [map, radar, frame, bucket, fires, smoke, hazards]);
+  // A fire tapped: a card where it is.
+  useEffect(() => {
+    if (!fires) return;
+    let popup: import("maplibre-gl").Popup | null = null;
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+    const onTap = async (event: MapMouseEvent) => {
+      const layers = ["atlas-fire-dot", "atlas-fire-area"].filter((l) => map.getLayer(l));
+      const hit = layers.length ? map.queryRenderedFeatures(event.point, { layers })[0] : undefined;
+      if (!hit) return;
+      const p = hit.properties as Record<string, unknown>;
+      const acres = typeof p.acres === "number" ? `${Math.round(p.acres).toLocaleString()} acres` : null;
+      const contained = typeof p.contained === "number" ? `${Math.round(p.contained)}% contained` : null;
+      const found = typeof p.found === "number" ? `Started ${new Date(p.found).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : null;
+      const kind = p.kind === "planned" ? "Planned burn" : hit.layer.id === "atlas-fire-area" ? "Fire area" : "Wildfire";
+      popup?.remove();
+      const { Popup } = await import("maplibre-gl");
+      popup = new Popup({ closeButton: true, maxWidth: "240px", className: "atlas-fire-popup" })
+        .setLngLat(event.lngLat)
+        .setHTML(
+          `<p style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6;margin:0">${esc(kind)}${p.state ? ` · ${esc(String(p.state))}` : ""}</p>` +
+            `<p style="font-size:15px;font-weight:600;margin:2px 0 4px">${esc(String(p.name ?? "Fire"))}</p>` +
+            `<p style="font-size:12px;margin:0;opacity:.8">${[acres, contained, found].filter(Boolean).map((t) => esc(t!)).join(" · ") || "No details yet"}</p>`,
+        )
+        .addTo(map);
+    };
+    const tap = (event: MapMouseEvent) => void onTap(event);
+    map.on("click", tap);
+    return () => {
+      map.off("click", tap);
+      popup?.remove();
+    };
+  }, [map, fires]);
   return null;
 }
 
