@@ -16,6 +16,7 @@ import { Route as ApiNowPlayingRouteImport } from './routes/api/now-playing'
 import { Route as ApiPushStatusRouteImport } from './routes/api/push-status'
 import { Route as ApiSquatchWeeklyRouteImport } from './routes/api/squatch-weekly'
 import { Route as ApiTrackRouteImport } from './routes/api/track'
+import { Route as AuthGooglePhotosRouteImport } from './routes/auth/google-photos'
 import { Route as AuthNativeRouteImport } from './routes/auth/native'
 import { Route as AuthNativeExchangeRouteImport } from './routes/auth/native-exchange'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -55,6 +56,11 @@ const ApiTrackRoute = ApiTrackRouteImport.update({
   path: '/api/track',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthGooglePhotosRoute = AuthGooglePhotosRouteImport.update({
+  id: '/auth/google-photos',
+  path: '/auth/google-photos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthNativeRoute = AuthNativeRouteImport.update({
   id: '/auth/native',
   path: '/auth/native',
@@ -79,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
+  '/auth/google-photos': typeof AuthGooglePhotosRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -91,6 +98,7 @@ export interface FileRoutesByTo {
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
+  '/auth/google-photos': typeof AuthGooglePhotosRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -104,6 +112,7 @@ export interface FileRoutesById {
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
+  '/auth/google-photos': typeof AuthGooglePhotosRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -118,6 +127,7 @@ export interface FileRouteTypes {
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
+    | '/auth/google-photos'
     | '/auth/native'
     | '/auth/native-exchange'
     | '/api/auth/$'
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
+    | '/auth/google-photos'
     | '/auth/native'
     | '/auth/native-exchange'
     | '/api/auth/$'
@@ -142,6 +153,7 @@ export interface FileRouteTypes {
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
+    | '/auth/google-photos'
     | '/auth/native'
     | '/auth/native-exchange'
     | '/api/auth/$'
@@ -155,6 +167,7 @@ export interface RootRouteChildren {
   ApiPushStatusRoute: typeof ApiPushStatusRoute
   ApiSquatchWeeklyRoute: typeof ApiSquatchWeeklyRoute
   ApiTrackRoute: typeof ApiTrackRoute
+  AuthGooglePhotosRoute: typeof AuthGooglePhotosRoute
   AuthNativeRoute: typeof AuthNativeRoute
   AuthNativeExchangeRoute: typeof AuthNativeExchangeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -211,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTrackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/google-photos': {
+      id: '/auth/google-photos'
+      path: '/auth/google-photos'
+      fullPath: '/auth/google-photos'
+      preLoaderRoute: typeof AuthGooglePhotosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/native': {
       id: '/auth/native'
       path: '/auth/native'
@@ -243,6 +263,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPushStatusRoute: ApiPushStatusRoute,
   ApiSquatchWeeklyRoute: ApiSquatchWeeklyRoute,
   ApiTrackRoute: ApiTrackRoute,
+  AuthGooglePhotosRoute: AuthGooglePhotosRoute,
   AuthNativeRoute: AuthNativeRoute,
   AuthNativeExchangeRoute: AuthNativeExchangeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
