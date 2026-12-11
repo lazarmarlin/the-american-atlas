@@ -49,6 +49,19 @@ export function AiNote({ w }: { w: WriteUp }) {
 export function WikiCard({ place, quiet = false, onClose }: { place: WikiPlace; quiet?: boolean; onClose: () => void }) {
   useBackClose(onClose);
   const [page, setPage] = useState<WriteUp | null | undefined>(undefined);
+  // Opened to read (not come up by itself): more of a Wikipedia article than its summary.
+  const [longer, setLonger] = useState<string | null>(null);
+  useEffect(() => {
+    if (quiet || page?.source !== "wikipedia") return;
+    let live = true;
+    void import("@/lib/wiki")
+      .then(({ wikiLonger }) => wikiLonger(page.title))
+      .then((t) => live && t && t.length > page.text.length && setLonger(t))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [page, quiet]);
   useEffect(() => {
     let live = true;
     writeUpFor(place)
@@ -85,8 +98,9 @@ export function WikiCard({ place, quiet = false, onClose }: { place: WikiPlace; 
             </p>
           ) : page ? (
             <>
-              <p className="mt-3 text-[15px] leading-relaxed">{page.text}</p>
+              <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-line" data-testid="write-up-text">{longer ?? page.text}</p>
               <AiNote w={page} />
+              {place.pts ? <p className="mt-3 text-xs text-muted">Worth {place.pts} points when you visit.</p> : null}
             </>
           ) : (
             <p className="mt-3 text-sm text-muted">Couldn't look this place up right now.</p>

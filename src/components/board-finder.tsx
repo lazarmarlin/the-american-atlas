@@ -13,7 +13,7 @@ import { Picker } from "@/components/picker";
 import { usePlaceOpen } from "@/lib/place-open";
 import { PLACE_TAGS, kindsForTag, tagById, tagFits, tagsFor, type PlaceTag } from "@/lib/place-tags";
 import { SOURCE_LABEL, type WriteUp } from "@/lib/write-up";
-import { AiNote } from "@/components/wiki-card";
+import { AiNote, WikiCard } from "@/components/wiki-card";
 
 type Sort = "near" | "name" | "pts";
 export type Hit = { id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; miles: number | null; tags: PlaceTag[] };
@@ -322,6 +322,7 @@ export function FinderRow({ hit, kindLabel, open, onOpen, from, kept, been, onKe
 /** What a place is (its write-up: write-up.ts) and what to do with it. */
 function FinderDetails({ hit, kept, onKeep, onMap }: { hit: Hit; kept: boolean; onKeep: (() => void) | null; onMap: (() => void) | null }) {
   const [wiki, setWiki] = useState<WriteUp | null | undefined>(undefined);
+  const [full, setFull] = useState(false);
   useEffect(() => {
     let live = true;
     void import("@/lib/write-up")
@@ -337,21 +338,21 @@ function FinderDetails({ hit, kept, onKeep, onMap }: { hit: Hit; kept: boolean; 
     <div className="border-t border-line px-3 py-3">
       {wiki === undefined ? <p className="text-sm text-faint">Looking it up…</p> : null}
       {wiki ? (
-        <div className="flex gap-3">
+        // The whole write-up, in a card of its own you can scroll: tap it.
+        <button type="button" onClick={() => setFull(true)} aria-label={`Read all about ${hit.name}`} className="flex w-full gap-3 text-left">
           {wiki.image ? <img src={wiki.image} alt="" className="size-20 shrink-0 rounded-lg object-cover" loading="lazy" /> : null}
-          <p className="line-clamp-6 text-sm leading-relaxed">
-            {wiki.text}{" "}
-            {wiki.url ? (
-              <a href={wiki.url} target="_blank" rel="noreferrer" className="text-muted underline">
-                {SOURCE_LABEL[wiki.source].replace(/^From (the )?/, "")}
-              </a>
-            ) : null}
-          </p>
-        </div>
+          <span className="min-w-0">
+            <span className="line-clamp-6 block text-sm leading-relaxed">{wiki.text}</span>
+            <span className="mt-1 block text-xs font-semibold text-muted underline">
+              Read more{wiki.source !== "facts" ? ` · ${SOURCE_LABEL[wiki.source].replace(/^From (the )?/, "")}` : ""}
+            </span>
+          </span>
+        </button>
       ) : wiki === null ? (
         <p className="text-sm text-muted">Couldn't look this place up right now. {hit.pts ? `Worth ${hit.pts} points when you visit.` : ""}</p>
       ) : null}
       {wiki ? <AiNote w={wiki} /> : null}
+      {full ? <WikiCard place={{ id: hit.id, name: hit.name, lat: hit.lat, lon: hit.lon, state: hit.state, category: hit.category, pts: hit.pts }} onClose={() => setFull(false)} /> : null}
       {wiki && wiki.source !== "facts" && hit.pts ? <p className="mt-2 text-xs text-muted">Worth {hit.pts} points when you visit.</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onKeep ? (

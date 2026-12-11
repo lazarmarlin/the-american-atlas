@@ -75,6 +75,14 @@ export async function wikiSummary(title: string): Promise<WikiPage | null> {
   return { title: String(sum.title ?? title), extract: sum.extract.trim(), image: thumb, url: link };
 }
 
+/** More of an article than its summary: the first few thousand characters as plain text, sections in paragraphs (null: couldn't). */
+export async function wikiLonger(title: string): Promise<string | null> {
+  const r = await getJson(`${API}?action=query&prop=extracts&explaintext=1&exsectionformat=plain&exchars=4000&redirects=1&titles=${encodeURIComponent(title)}&format=json&origin=*`);
+  const page = Object.values((r.query as { pages?: Record<string, { extract?: string }> } | undefined)?.pages ?? {})[0];
+  const text = page?.extract?.replace(/\n{3,}/g, "\n\n").trim();
+  return text && text.length > 40 ? text : null;
+}
+
 /** A place's Wikipedia summary (null: none found). */
 export async function wikiFor(place: { id: string; name: string; lat: number | null; lon: number | null; state?: string | null }): Promise<WikiPage | null> {
   const kept = await store.get<Kept>(place.id).catch(() => undefined);
