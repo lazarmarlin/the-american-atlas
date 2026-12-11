@@ -118,10 +118,23 @@ const tagged = await page.evaluate(async () => {
     r66: t("Route 66 Museum", "museum"),
     hof: t("Pro Football Hall of Fame", "museum"),
     diner: t("Lou Mitchell's", "diner"),
+    // More than one tag, and the near-misses that used to slip in.
+    many: t("Pioneer Farm Covered Bridge", "historic"),
+    firstChurch: t("First Baptist Church of Wylie", "historic"),
+    trail: t("Willow Creek Trail", "bridge"),
+    enemyAlien: t("Kenedy Enemy Alien Detention Site, WWII", "historic"),
+    ufo: t("International UFO Museum", "roadside"),
+    ghostBike: t("Ghost Bike Memorial", "historic"),
+    civil: t("118th PA Corn Exchange Regt", "historic"),
+    president: t("Thomas Jefferson Rusk", "historic"),
+    library: t("Truman Presidential Library", "museum"),
   };
 });
-check("tags: castles (not the burger chain), water, ghost towns, Park Service, Route 66, halls of fame, food", tagged.castle.includes("castles") && !tagged.chainCastle.length && tagged.falls.includes("water") && tagged.ghost.includes("haunted") && tagged.nps.includes("nps") && tagged.r66.includes("route66") && tagged.hof.includes("halls") && tagged.diner.includes("food"), tagged);
+check("tags: castles (not the burger chain), water, ghost towns (historic, not haunted), Park Service, Route 66, halls of fame, food", tagged.castle.includes("castles") && !tagged.chainCastle.includes("castles") && tagged.falls.includes("water") && tagged.ghost.includes("historic") && !tagged.ghost.includes("haunted") && tagged.nps.includes("nps") && tagged.r66.includes("route66") && tagged.hof.includes("halls") && tagged.diner.includes("food"), tagged);
 await boards.getByRole("group", { name: "Tags" }).getByRole("button", { name: /Dinosaurs/ }).click(); await page.waitForTimeout(800);
+check("a place can have several tags", tagged.many.length >= 3, tagged.many);
+check("near-misses stay out: First Baptist (not a first), a trail (not trains), enemy-alien camps (not UFOs), ghost bikes (not haunted), a man named Jefferson (not a president)", !tagged.firstChurch.includes("oldest") && !tagged.trail.includes("trains") && !tagged.enemyAlien.includes("ufos") && !tagged.ghostBike.includes("haunted") && !tagged.president.includes("presidents"), tagged);
+check("and the real ones get in: a UFO museum, a Civil War regiment, a presidential library", tagged.ufo.includes("ufos") && tagged.civil.includes("civilwar") && tagged.library.includes("presidents"), [tagged.ufo, tagged.civil, tagged.library]);
 // On the map.
 await boards.getByRole("list", { name: "Kept places" }).getByRole("button").first().click(); await page.waitForTimeout(2500);
 const detail = await page.locator("body").innerText();
