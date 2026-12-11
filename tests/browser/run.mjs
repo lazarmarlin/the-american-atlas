@@ -47,6 +47,8 @@ const CORE = [
   "map-overlays-test",
   "park-alerts-test",
   "google-photos-test",
+  "notify-reply-test",
+  "board-archive-test",
   "photo-viewer-test",
   "draw-ships-test",
   "madlibs-test",

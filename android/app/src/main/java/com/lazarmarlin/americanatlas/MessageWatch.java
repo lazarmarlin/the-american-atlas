@@ -10,10 +10,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.RemoteInput;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.SecureRandom;
 import androidx.core.content.ContextCompat;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
@@ -228,7 +235,10 @@ final class MessageWatch {
                         int tag = said.lastIndexOf("\ncritter:{");
                         if (tag >= 0) said = said.substring(0, tag);
                     }
-                    items.add(new String[] { m.optString("id"), m.optString("title"), said, m.optString("thread") });
+                    items.add(new String[] {
+                        m.optString("id"), m.optString("title"), said, m.optString("thread"),
+                        m.optBoolean("picture") ? "1" : "", sealed != null ? sealed.toString() : "",
+                    });
                     all.add(m.optString("id"));
                 }
             }
@@ -257,7 +267,9 @@ final class MessageWatch {
             if (quietIds(p).contains(thread)) continue;
             // In that chat already: no banner. Still marked seen below.
             if (foreground && !openThread.isEmpty() && openThread.equals(thread)) continue;
-            postChat(app, item[1], item[2], thread);
+            // A photo: its preview in the notification (fetched now, while there's time).
+            Bitmap picture = item.length > 4 && "1".equals(item[4]) ? loadPicture(app, thread, item[0], item.length > 5 ? item[5] : "") : null;
+            postChat(app, item[1], item[2], thread, picture);
         }
         for (String[] item : items) ids.add(item[0]);
         ids.addAll(seen);
@@ -298,11 +310,12 @@ final class MessageWatch {
      * A text from a chat: added to that chat's notification if it's still up (back-to-back texts
      * read as one conversation, "3 new messages"), else a new one.
      */
-    private static void postChat(Context ctx, String title, String body, String thread) {
+    private static void postChat(Context ctx, String title, String body, String thread, Bitmap picture) {
         if (thread == null || thread.isEmpty()) {
             post(ctx, "m:" + body.hashCode(), title, body, thread);
             return;
         }
+        prefs(ctx).edit().putString("title:" + thread, title).apply();
         SharedPreferences p = prefs(ctx);
         int id = chatId(thread);
         String key = "lines:" + thread;
@@ -322,13 +335,152 @@ final class MessageWatch {
         for (int i = Math.max(0, lines.length() - CHAT_LINES); i < lines.length(); i++) kept.put(lines.optString(i));
         p.edit().putString(key, kept.toString()).putInt("count:" + thread, count).apply();
         if (kept.length() <= 1) {
-            post(ctx, id, title, body, thread, null, 0);
+            // A photo on its own: shown big when the notification's opened up.
+            NotificationCompat.Style big = picture != null ? new NotificationCompat.BigPictureStyle().bigPicture(picture).setSummaryText(body) : null;
+            post(ctx, id, title, body, thread, big, 0, picture, true);
             return;
         }
+        post(ctx, id, title, body, thread, inbox(title, kept, count), count, picture, true);
+    }
+
+    private static NotificationCompat.InboxStyle inbox(String title, JSONArray kept, int count) {
         NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle().setBigContentTitle(title);
         for (int i = 0; i < kept.length(); i++) style.addLine(kept.optString(i));
         if (count > kept.length()) style.setSummaryText((count - kept.length()) + " more");
-        post(ctx, id, title, body, thread, style, count);
+        return style;
+    }
+
+    /** What a reply typed into a notification arrives under (RemoteInput). */
+    static final String REPLY_KEY = "atlasReply";
+
+    /**
+     * A reply typed into a chat's notification (ReplyReceiver): sent with this device's token
+     * (/api/notify-reply), locked here first when the chat is encrypted. The notification then
+     * shows "You: …" (or why it didn't go), which also stops its spinner.
+     */
+    static void reply(Context ctx, String thread, String text) {
+        Context app = ctx.getApplicationContext();
+        String error = null;
+        try {
+            JSONObject body = new JSONObject().put("thread", thread).put("id", newId()).put("text", text);
+            JSONObject[] answer = new JSONObject[1];
+            int status = postJson(app, "/api/notify-reply", body, answer);
+            if (status == 409 && answer[0] != null && answer[0].optJSONObject("seal") != null) {
+                JSONObject seal = answer[0].getJSONObject("seal");
+                JSONObject theirs = seal.optJSONObject("theirs");
+                String sealed = theirs == null ? null : ChatKeys.seal(app, seal.optString("mine", ""), theirs.optString("kid", ""), theirs.optString("pub", ""), text);
+                if (sealed == null) error = "This chat is encrypted: open it in the app to reply.";
+                else {
+                    body.put("sealed", sealed);
+                    answer[0] = null;
+                    status = postJson(app, "/api/notify-reply", body, answer);
+                }
+            }
+            if (error == null && status == 401) error = "Open the app to sign in again.";
+            else if (error == null && status != 200) error = answer[0] != null ? answer[0].optString("error", "Couldn't send.") : "Couldn't send.";
+        } catch (Exception e) {
+            error = "Couldn't send. Check your connection.";
+        }
+        replied(app, thread, text, error);
+        if (error == null) MessageWatchPlugin.relayPoke("message", thread);
+    }
+
+    /** After a reply: "You: …" (or why it didn't go) added to the chat's notification, without buzzing again. */
+    private static synchronized void replied(Context app, String thread, String text, String error) {
+        SharedPreferences p = prefs(app);
+        String key = "lines:" + thread;
+        JSONArray lines;
+        try {
+            lines = new JSONArray(p.getString(key, "[]"));
+        } catch (Exception ignored) {
+            lines = new JSONArray();
+        }
+        lines.put(error == null ? "You: " + text : "Not sent: " + error);
+        JSONArray kept = new JSONArray();
+        for (int i = Math.max(0, lines.length() - CHAT_LINES); i < lines.length(); i++) kept.put(lines.optString(i));
+        int count = p.getInt("count:" + thread, 0);
+        p.edit().putString(key, kept.toString()).apply();
+        String title = p.getString("title:" + thread, "Chat");
+        post(app, chatId(thread), title, kept.optString(kept.length() - 1), thread, inbox(title, kept, Math.max(count, kept.length())), 0, null, false);
+    }
+
+    private static String newId() {
+        String abc = "abcdefghijklmnopqrstuvwxyz0123456789";
+        SecureRandom r = new SecureRandom();
+        StringBuilder out = new StringBuilder("m-");
+        for (int i = 0; i < 16; i++) out.append(abc.charAt(r.nextInt(abc.length())));
+        return out.toString();
+    }
+
+    /** POST JSON with this device's token; the status, and the answer (when it's JSON) in out[0]. */
+    private static int postJson(Context app, String path, JSONObject body, JSONObject[] out) throws Exception {
+        String url = apiUrl(app, path);
+        String token = token(app);
+        if (url.isEmpty() || token.isEmpty()) return 401;
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            conn.setConnectTimeout(4_000);
+            conn.setReadTimeout(4_000);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            conn.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream o = conn.getOutputStream()) {
+                o.write(body.toString().getBytes("UTF-8"));
+            }
+            int status = conn.getResponseCode();
+            InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            if (in != null) {
+                try {
+                    out[0] = new JSONObject(new String(readAll(in), "UTF-8"));
+                } catch (Exception ignored) {
+                    out[0] = null;
+                }
+            }
+            return status;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static byte[] readAll(InputStream in) throws Exception {
+        try (InputStream s = in) {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = s.read(chunk)) > 0) {
+                buf.write(chunk, 0, n);
+                if (buf.size() > 600_000) throw new Exception("too big");
+            }
+            return buf.toByteArray();
+        }
+    }
+
+    /** A photo message's preview (/api/notify-photo), opened here when the chat's encrypted; null when it can't be had. */
+    private static Bitmap loadPicture(Context app, String thread, String id, String sealedJson) {
+        String url = apiUrl(app, "/api/notify-photo?thread=" + java.net.URLEncoder.encode(thread) + "&id=" + java.net.URLEncoder.encode(id));
+        String token = token(app);
+        if (url.isEmpty() || token.isEmpty()) return null;
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(6_000);
+            conn.setReadTimeout(6_000);
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            if (conn.getResponseCode() != 200) return null;
+            byte[] bytes = readAll(conn.getInputStream());
+            String type = conn.getContentType() == null ? "" : conn.getContentType();
+            if (type.startsWith("application/octet-stream")) {
+                if (sealedJson == null || sealedJson.isEmpty()) return null;
+                bytes = ChatKeys.openBytes(app, new JSONObject(sealedJson), bytes);
+                if (bytes == null) return null;
+            }
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     /** A chat's notification gone (the chat's been opened): its texts start over next time. */
@@ -344,10 +496,10 @@ final class MessageWatch {
     }
 
     private static void post(Context ctx, String key, String title, String body, String thread) {
-        post(ctx, key.hashCode(), title, body, thread, null, 0);
+        post(ctx, key.hashCode(), title, body, thread, null, 0, null, true);
     }
 
-    private static void post(Context ctx, int id, String title, String body, String thread, NotificationCompat.Style style, int count) {
+    private static void post(Context ctx, int id, String title, String body, String thread, NotificationCompat.Style style, int count, Bitmap picture, boolean alert) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager manager = ctx.getSystemService(NotificationManager.class);
@@ -371,6 +523,21 @@ final class MessageWatch {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true);
         if (tap != null) n.setContentIntent(tap);
+        if (picture != null) n.setLargeIcon(picture);
+        if (!alert) n.setSilent(true);
+        // A chat: reply right from the notification.
+        if (thread != null && (thread.startsWith("friend:") || thread.startsWith("group:"))) {
+            Intent send = new Intent(ctx, ReplyReceiver.class).putExtra(EXTRA_THREAD, thread);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent replyTo = PendingIntent.getBroadcast(ctx, id, send, flags);
+            RemoteInput input = new RemoteInput.Builder(REPLY_KEY).setLabel("Reply").build();
+            n.addAction(new NotificationCompat.Action.Builder(R.drawable.ic_stat_atlas, "Reply", replyTo)
+                .addRemoteInput(input)
+                .setAllowGeneratedReplies(true)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setShowsUserInterface(false)
+                .build());
+        }
         try {
             if (count > 1) n.setNumber(count);
             NotificationManagerCompat.from(ctx).notify(id, n.build());

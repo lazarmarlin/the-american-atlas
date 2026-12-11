@@ -3093,6 +3093,10 @@ export function ChatScreen({
     });
   }, [sealOpen]);
   return createPortal(
+    <>
+    {/* Behind the chat, past every edge: while the keyboard opens the chat follows it a frame late,
+        and this keeps what's under it (the menu) from showing in the gap. */}
+    <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-40 bg-bg" style={{ top: "-50vh", bottom: "-50vh" }} />
     <div
       role="dialog"
       aria-label={`Chat with ${title}`}
@@ -3276,15 +3280,27 @@ export function ChatScreen({
           }}
         />
       ) : null}
-    </div>,
+    </div>
+    </>,
     document.body,
   );
 }
 
 /** The mail button's page: every chat, newest first. Tap one to open it. */
 /** The chat you were last in, and when you left it: the Chats tab goes back into it within 5 minutes. */
-let lastChat: { thread: Thread; at: number } | null = null;
+let lastChat: { row: BoardItem; at: number } | null = null;
 const LAST_CHAT_MS = 5 * 60 * 1000;
+/** Every chat row seen this session, so opening one by name (a notification, back from a place) draws it at once. */
+const knownChats = new Map<string, BoardItem>();
+const knowChats = (rows: BoardItem[]) => {
+  for (const row of rows) knownChats.set(`${row.thread.kind}:${row.thread.id}`, row);
+};
+/** Fill that from the saved chat list as soon as you're signed in (a notification tapped on a cold start). */
+export function primeChats(meId: string) {
+  void cachedBoard(meId).then((saved) => {
+    if (saved?.length) knowChats(saved);
+  });
+}
 
 export function MessageBoard({
   meId,
@@ -3319,18 +3335,23 @@ export function MessageBoard({
   const [rows, setRows] = useState<BoardItem[] | null>(null);
   const keys = useKeyboardArea();
   const [note, setNote] = useState<string | null>(null);
-  const [open, setOpen] = useState<BoardItem | null>(null);
-  // Back to Chats soon after leaving a chat (another tab, the map): straight back into that chat.
-  const [start] = useState<Thread | null>(() => initial ?? (tabbed && lastChat && Date.now() - lastChat.at < LAST_CHAT_MS ? lastChat.thread : null));
+  // Back to Chats soon after leaving a chat (another tab, the map): straight back into that chat,
+  // drawn at once from what's remembered (not the list first, then the chat once it loads).
+  const [start] = useState<Thread | null>(() => initial ?? (tabbed && lastChat && Date.now() - lastChat.at < LAST_CHAT_MS ? lastChat.row.thread : null));
+  const [open, setOpen] = useState<BoardItem | null>(() => {
+    if (!start) return null;
+    if (lastChat && lastChat.row.thread.kind === start.kind && lastChat.row.thread.id === start.id) return lastChat.row;
+    return knownChats.get(`${start.kind}:${start.id}`) ?? null;
+  });
   const openRef = useRef(open);
   openRef.current = open;
   useEffect(() => {
-    if (open) lastChat = { thread: open.thread, at: Date.now() };
+    if (open) lastChat = { row: open, at: Date.now() };
   }, [open]);
   useEffect(
     () => () => {
       // Leaving with a chat open: remember when.
-      if (openRef.current) lastChat = { thread: openRef.current.thread, at: Date.now() };
+      if (openRef.current) lastChat = { row: openRef.current, at: Date.now() };
     },
     [],
   );
@@ -3347,7 +3368,9 @@ export function MessageBoard({
   const unreadOf = (row: BoardItem) => (row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id]) ?? 0;
   const arranged = rows ? arrangeChats(rows, rowKey, (row) => row.at, unreadOf, pins) : null;
   useLookVersion();
-  useBackClose(onClose);
+  // Only while no chat is open on top: a chat opened straight away mounts with this list, so its own
+  // back (to the list) has to be the one that answers.
+  useBackClose(onClose, !open);
   useEffect(() => {
     if (open) return;
     let dead = false;
@@ -3361,11 +3384,13 @@ export function MessageBoard({
     };
   }, [open]);
   // Reload on the way back from a chat, so its preview and new-message count are current.
-  const reopened = useRef(false);
+  // (Already in the remembered chat: nothing left to reopen.)
+  const reopened = useRef(open !== null);
   useEffect(() => {
     if (open) return;
     let dead = false;
     void cachedBoard(meId).then((saved) => {
+      if (saved?.length) knowChats(saved);
       if (!dead && saved?.length) setRows((cur) => cur ?? saved);
     });
     messageBoard()
@@ -3383,6 +3408,7 @@ export function MessageBoard({
         }
         if (dead) return;
         setRows(next);
+        knowChats(next);
         setNote(null);
         void cacheBoard(meId, next);
         if (start && !reopened.current) {
@@ -3416,7 +3442,7 @@ export function MessageBoard({
       <ChatScreen
         title={nickOf(meId, open.thread.kind, open.thread.id, open.title)}
         onClose={() => {
-          if (open) lastChat = { thread: open.thread, at: Date.now() };
+          if (open) lastChat = { row: open, at: Date.now() };
           setOpen(null);
         }}
         thread={open.thread}

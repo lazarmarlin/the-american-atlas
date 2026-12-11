@@ -390,6 +390,18 @@
 .tab-screen {
   bottom: var(--tabs-h, 0px);
 }
+/* Typing on a touch screen (atlas-app.tsx sets .typing while a text box has focus): the keyboard's
+   coming up over the tab bar, so it steps aside straight away and Chats and Boards reach the bottom.
+   Otherwise the bar showed above the keyboard for a moment while the page shrank. */
+@media (pointer: coarse) {
+  html.typing .app-tabs,
+  html.typing .cam-bump {
+    visibility: hidden;
+  }
+  html.typing .tab-screen {
+    bottom: 0;
+  }
+}
 /* The tab bar's camera button, and the copy Chats and Boards draw over their bottom edge: the same spot. */
 .cam-bump {
   left: 50%;

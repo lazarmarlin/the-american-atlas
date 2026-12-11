@@ -54,7 +54,7 @@ export async function chatIsSealed(sql: Sql, me: string, friend: string) {
   return Number(rows[0]?.n ?? 0) === 2;
 }
 
-async function sealOf(sql: Sql, me: string, friend: string): Promise<ChatSeal> {
+export async function sealOf(sql: Sql, me: string, friend: string): Promise<ChatSeal> {
   const [chat, keys] = await Promise.all([
     sql<{ state: string; on_by: string | null; on_at: unknown }>`select state, on_by, on_at from e2e_chats where pair = ${pairOf(me, friend)}`,
     sql<{ user_id: string; kid: string; public_key: string; current: boolean }>`select user_id, kid, public_key, current from e2e_keys where user_id in (${me}, ${friend}) order by created_at`,

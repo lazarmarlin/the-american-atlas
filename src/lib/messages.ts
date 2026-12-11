@@ -1052,126 +1052,140 @@ function parseSend(input: unknown) {
 export const sendToThread = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(parseSend)
-  .handler(async ({ context, data }) => {
-    const sql = await openThread(context.userId, data.thread);
-    // An encrypted chat takes only locked messages of the kinds it locks (an older app can't send plain ones in).
-    if (data.thread.kind === "friend" && !data.enc && SEALABLE.includes(data.kind)) {
-      const { chatIsSealed } = await import("@/lib/e2e");
-      if (await chatIsSealed(sql, context.userId, data.thread.id)) throw new Error("This chat is encrypted. Update the app to send messages in it.");
-    }
-    if (data.kind === "place") {
-      // The atlas's own name, kind and points, not what the phone says.
-      const card = JSON.parse(data.body) as ChatPlace;
+  .handler(({ context, data }) => deliverMessage(context.userId, data));
+
+type SendInput = ReturnType<typeof parseSend>;
+
+/**
+ * A reply typed into a message notification (the Android app, /api/notify/reply): checked and sent
+ * like any message. `input` is what the app would send (id, thread, kind "text", body, enc).
+ */
+export async function sendReply(userId: string, input: unknown) {
+  const data = parseSend(input);
+  if (data.kind !== "text") throw new Error("Only texts can be sent from a notification.");
+  return deliverMessage(userId, data);
+}
+
+async function deliverMessage(userId: string, data: SendInput) {
+  const sql = await openThread(userId, data.thread);
+  // An encrypted chat takes only locked messages of the kinds it locks (an older app can't send plain ones in).
+  if (data.thread.kind === "friend" && !data.enc && SEALABLE.includes(data.kind)) {
+    const { chatIsSealed } = await import("@/lib/e2e");
+    if (await chatIsSealed(sql, userId, data.thread.id)) throw new Error("This chat is encrypted. Update the app to send messages in it.");
+  }
+  if (data.kind === "place") {
+    // The atlas's own name, kind and points, not what the phone says.
+    const card = JSON.parse(data.body) as ChatPlace;
+    const { canonicalPlace } = await import("@/lib/catalog.server");
+    const real = await canonicalPlace(card.id, card.state);
+    if (!real) throw new Error("Unknown place");
+    // "I was here" only if it's on the sender's own map.
+    const onMap = await sql<{ ok: boolean }>`select true as ok from marks where user_id = ${userId} and poi_id = ${card.id} limit 1`;
+    const visited = Boolean(onMap[0]?.ok);
+    data = {
+      ...data,
+      body: JSON.stringify({ ...card, name: real.name, category: real.category, points: real.points, visited, visitedOn: visited ? card.visitedOn : null }),
+    };
+  }
+  if (data.kind === "here") {
+    const card = JSON.parse(data.body) as ChatHere;
+    if (card.placeId) {
       const { canonicalPlace } = await import("@/lib/catalog.server");
-      const real = await canonicalPlace(card.id, card.state);
-      if (!real) throw new Error("Unknown place");
-      // "I was here" only if it's on the sender's own map.
-      const onMap = await sql<{ ok: boolean }>`select true as ok from marks where user_id = ${context.userId} and poi_id = ${card.id} limit 1`;
-      const visited = Boolean(onMap[0]?.ok);
-      data = {
-        ...data,
-        body: JSON.stringify({ ...card, name: real.name, category: real.category, points: real.points, visited, visitedOn: visited ? card.visitedOn : null }),
-      };
+      const real = await canonicalPlace(card.placeId, card.state || undefined);
+      if (real) data = { ...data, body: JSON.stringify({ ...card, label: real.name, state: real.state }) };
     }
-    if (data.kind === "here") {
-      const card = JSON.parse(data.body) as ChatHere;
-      if (card.placeId) {
-        const { canonicalPlace } = await import("@/lib/catalog.server");
-        const real = await canonicalPlace(card.placeId, card.state || undefined);
-        if (real) data = { ...data, body: JSON.stringify({ ...card, label: real.name, state: real.state }) };
-      }
+  }
+  if (data.kind === "ai") {
+    const { ask } = JSON.parse(data.body) as { ask: string };
+    const { keptAnswer } = await import("@/lib/chat-ai");
+    const card = await keptAnswer(sql, userId, ask);
+    if (!card) throw new Error("That answer's gone. Ask again.");
+    data = { ...data, body: JSON.stringify(card) };
+  }
+  if (data.kind === "board") {
+    const card = JSON.parse(data.body) as { id: string; role: "check" | "edit" };
+    const { grantBoard } = await import("@/lib/boards");
+    const real = await grantBoard(sql, userId, card.id, data.thread, card.role === "edit" ? "edit" : "check");
+    data = { ...data, body: JSON.stringify(real) };
+  }
+  if (data.replyTo) {
+    const found =
+      data.thread.kind === "group"
+        ? await sql<{ id: string }>`select id from group_messages where id = ${data.replyTo} and group_id = ${data.thread.id}`
+        : await sql<{ id: string }>`
+            select id from messages
+            where id = ${data.replyTo}
+              and ((from_id = ${userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${userId}))
+          `;
+    if (!found.length) data = { ...data, replyTo: "" };
+  }
+  // The full photo or voice note goes to R2 when it's set up (the small preview stays here).
+  const files = data.image || data.ref ? await import("@/lib/files.server") : null;
+  let image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
+  if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
+  // The preview goes to R2 too (the row keeps just where it is); inline if R2's down.
+  if (data.thumb && data.thumb.startsWith("data:")) {
+    const f = files ?? (await import("@/lib/files.server"));
+    if (f.filesOn()) {
+      const kept = await f.keepFile("thumb", data.thumb);
+      if (f.isRef(kept)) data = { ...data, thumb: kept };
     }
-    if (data.kind === "ai") {
-      const { ask } = JSON.parse(data.body) as { ask: string };
-      const { keptAnswer } = await import("@/lib/chat-ai");
-      const card = await keptAnswer(sql, context.userId, ask);
-      if (!card) throw new Error("That answer's gone. Ask again.");
-      data = { ...data, body: JSON.stringify(card) };
+  }
+  // Made just now for this message (so a repeat send drops it); a video's or file's upload is the phone's.
+  const fresh = Boolean(image && files?.isRef(image));
+  if (files && data.ref && (data.kind === "video" || data.kind === "file")) {
+    const head = await files.headFile(data.ref);
+    if (!head || !head.size) throw new Error("The upload didn't finish. Try again.");
+    if (head.size > MEDIA_LIMIT[data.kind]) {
+      await files.dropFiles([files.REF + data.ref]);
+      throw new Error(data.kind === "video" ? "That video is too big." : "That file is too big.");
     }
-    if (data.kind === "board") {
-      const card = JSON.parse(data.body) as { id: string; role: "check" | "edit" };
-      const { grantBoard } = await import("@/lib/boards");
-      const real = await grantBoard(sql, context.userId, card.id, data.thread, card.role === "edit" ? "edit" : "check");
-      data = { ...data, body: JSON.stringify(real) };
-    }
-    if (data.replyTo) {
-      const found =
-        data.thread.kind === "group"
-          ? await sql<{ id: string }>`select id from group_messages where id = ${data.replyTo} and group_id = ${data.thread.id}`
-          : await sql<{ id: string }>`
-              select id from messages
-              where id = ${data.replyTo}
-                and ((from_id = ${context.userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${context.userId}))
-            `;
-      if (!found.length) data = { ...data, replyTo: "" };
-    }
-    // The full photo or voice note goes to R2 when it's set up (the small preview stays here).
-    const files = data.image || data.ref ? await import("@/lib/files.server") : null;
-    let image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
-    if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
-    // The preview goes to R2 too (the row keeps just where it is); inline if R2's down.
-    if (data.thumb && data.thumb.startsWith("data:")) {
-      const f = files ?? (await import("@/lib/files.server"));
-      if (f.filesOn()) {
-        const kept = await f.keepFile("thumb", data.thumb);
-        if (f.isRef(kept)) data = { ...data, thumb: kept };
-      }
-    }
-    // Made just now for this message (so a repeat send drops it); a video's or file's upload is the phone's.
-    const fresh = Boolean(image && files?.isRef(image));
-    if (files && data.ref && (data.kind === "video" || data.kind === "file")) {
-      const head = await files.headFile(data.ref);
-      if (!head || !head.size) throw new Error("The upload didn't finish. Try again.");
-      if (head.size > MEDIA_LIMIT[data.kind]) {
-        await files.dropFiles([files.REF + data.ref]);
-        throw new Error(data.kind === "video" ? "That video is too big." : "That file is too big.");
-      }
-      image = files.REF + data.ref;
-      // Each upload goes with one message (deleting it deletes the file).
-      const taken = await sql<{ id: string }>`select id from messages where image = ${image} union select id from group_messages where image = ${image}`;
-      if (taken.some((row) => row.id !== data.id)) throw new Error("That was sent already.");
-      // (Locked: what it is, its name and size are inside the lock, so nothing to note here.)
-      if (!data.enc) data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
-    }
-    if (data.thread.kind === "group") {
-      const made = await sql<{ id: string }>`
-        insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
-        values (${data.id}, ${data.thread.id}, ${context.userId}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
-        on conflict (id) do nothing
-        returning id
-      `;
-      // Sent twice (the phone retried): the first one's file is the one kept.
-      if (!made.length && files && image && fresh) await files.dropFiles([image]);
-      if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
-    } else {
-      const made = await sql<{ id: string }>`
-        insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album, enc)
-        values (${data.id}, ${context.userId}, ${data.thread.id}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null}, ${data.enc})
-        on conflict (id) do nothing
-        returning id
-      `;
-      if (!made.length && files && image && fresh) await files.dropFiles([image]);
-      if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
-    }
-    // Sending counts as reading what came before.
-    await sql`
-      insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(data.thread)}, now())
-      on conflict (user_id, thread) do update set read_at = now()
+    image = files.REF + data.ref;
+    // Each upload goes with one message (deleting it deletes the file).
+    const taken = await sql<{ id: string }>`select id from messages where image = ${image} union select id from group_messages where image = ${image}`;
+    if (taken.some((row) => row.id !== data.id)) throw new Error("That was sent already.");
+    // (Locked: what it is, its name and size are inside the lock, so nothing to note here.)
+    if (!data.enc) data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
+  }
+  if (data.thread.kind === "group") {
+    const made = await sql<{ id: string }>`
+      insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
+      values (${data.id}, ${data.thread.id}, ${userId}, ${data.kind}, ${data.body},
+        ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
+      on conflict (id) do nothing
+      returning id
     `;
-    // Wake the other phones (push); they fetch and show the notification themselves.
-    const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
-    if (pushConfigured()) {
-      const to =
-        data.thread.kind === "group"
-          ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((r) => r.user_id)
-          : [data.thread.id];
-      // Which chat, as the people getting it see it: an open app pulls it straight away.
-      await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${context.userId}` });
-    }
-    return { id: data.id };
-  });
+    // Sent twice (the phone retried): the first one's file is the one kept.
+    if (!made.length && files && image && fresh) await files.dropFiles([image]);
+    if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
+  } else {
+    const made = await sql<{ id: string }>`
+      insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album, enc)
+      values (${data.id}, ${userId}, ${data.thread.id}, ${data.kind}, ${data.body},
+        ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null}, ${data.enc})
+      on conflict (id) do nothing
+      returning id
+    `;
+    if (!made.length && files && image && fresh) await files.dropFiles([image]);
+    if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
+  }
+  // Sending counts as reading what came before.
+  await sql`
+    insert into message_reads (user_id, thread, read_at) values (${userId}, ${readKey(data.thread)}, now())
+    on conflict (user_id, thread) do update set read_at = now()
+  `;
+  // Wake the other phones (push); they fetch and show the notification themselves.
+  const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
+  if (pushConfigured()) {
+    const to =
+      data.thread.kind === "group"
+        ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${userId}`).map((r) => r.user_id)
+        : [data.thread.id];
+    // Which chat, as the people getting it see it: an open app pulls it straight away.
+    await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${userId}` });
+  }
+  return { id: data.id };
+}
 
 /**
  * A chat photo's full picture, or a voice note. As a data: URL (what every app
@@ -1436,7 +1450,7 @@ export type UnreadSummary = {
   groups: Record<string, number>;
   likes: number;
   /** The newest unread messages, for phone notifications. */
-  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string }[];
+  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string; picture?: boolean }[];
 };
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
@@ -1583,6 +1597,8 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
       from: names.get(row.from_id) ?? "A friend",
       preview: preview(row.kind, row.body),
       at: toMs(row.created_at),
+      // A photo or a video: its preview can go in the notification (/api/notify-photo).
+      ...(row.kind === "photo" || row.kind === "video" ? { picture: true } : {}),
       // Encrypted: the locked body, for the phone to open (the server can't).
       ...(row.thread.kind === "friend" && isSealedBody(row.body) ? { sealed: row.body, kind: row.kind } : {}),
     })),
