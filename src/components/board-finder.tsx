@@ -12,7 +12,8 @@ import { Card, Pill } from "@/components/board-kinds";
 import { Picker } from "@/components/picker";
 import { usePlaceOpen } from "@/lib/place-open";
 import { PLACE_TAGS, kindsForTag, tagById, tagFits, tagsFor, type PlaceTag } from "@/lib/place-tags";
-import type { WikiPage } from "@/lib/wiki";
+import { SOURCE_LABEL, type WriteUp } from "@/lib/write-up";
+import { AiNote } from "@/components/wiki-card";
 
 type Sort = "near" | "name" | "pts";
 type Hit = { id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; miles: number | null; tags: PlaceTag[] };
@@ -315,14 +316,14 @@ function FinderRow({ hit, kindLabel, open, onOpen, from, kept, been, onKeep, onM
   );
 }
 
-/** What a place is (a Wikipedia summary, where there is one) and what to do with it. */
+/** What a place is (its write-up: write-up.ts) and what to do with it. */
 function FinderDetails({ hit, kept, onKeep, onMap }: { hit: Hit; kept: boolean; onKeep: (() => void) | null; onMap: (() => void) | null }) {
-  const [wiki, setWiki] = useState<WikiPage | null | undefined>(undefined);
+  const [wiki, setWiki] = useState<WriteUp | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    void import("@/lib/wiki")
-      .then(async ({ wikiFor, wikiWorthy }) => (wikiWorthy(hit.category) ? wikiFor({ id: hit.id, name: hit.name, lat: hit.lat, lon: hit.lon, state: hit.state }) : null))
-      .then((page) => live && setWiki(page))
+    void import("@/lib/write-up")
+      .then(({ writeUpFor }) => writeUpFor({ id: hit.id, name: hit.name, lat: hit.lat, lon: hit.lon, state: hit.state, category: hit.category, pts: hit.pts }))
+      .then((w) => live && setWiki(w))
       .catch(() => live && setWiki(null));
     return () => {
       live = false;
@@ -336,16 +337,19 @@ function FinderDetails({ hit, kept, onKeep, onMap }: { hit: Hit; kept: boolean; 
         <div className="flex gap-3">
           {wiki.image ? <img src={wiki.image} alt="" className="size-20 shrink-0 rounded-lg object-cover" loading="lazy" /> : null}
           <p className="line-clamp-6 text-sm leading-relaxed">
-            {wiki.extract}{" "}
-            <a href={wiki.url} target="_blank" rel="noreferrer" className="text-muted underline">
-              Wikipedia
-            </a>
+            {wiki.text}{" "}
+            {wiki.url ? (
+              <a href={wiki.url} target="_blank" rel="noreferrer" className="text-muted underline">
+                {SOURCE_LABEL[wiki.source].replace(/^From (the )?/, "")}
+              </a>
+            ) : null}
           </p>
         </div>
       ) : wiki === null ? (
-        <p className="text-sm text-muted">No write-up for this one yet. {hit.pts ? `Worth ${hit.pts} points when you visit.` : ""}</p>
+        <p className="text-sm text-muted">Couldn't look this place up right now. {hit.pts ? `Worth ${hit.pts} points when you visit.` : ""}</p>
       ) : null}
-      {wiki && hit.pts ? <p className="mt-2 text-xs text-muted">Worth {hit.pts} points when you visit.</p> : null}
+      {wiki ? <AiNote w={wiki} /> : null}
+      {wiki && wiki.source !== "facts" && hit.pts ? <p className="mt-2 text-xs text-muted">Worth {hit.pts} points when you visit.</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onKeep ? (
           <button type="button" disabled={kept} onClick={onKeep} className="flex h-10 items-center gap-1.5 rounded-full bg-ink px-3 text-sm font-semibold text-bg disabled:bg-elevated disabled:text-muted">

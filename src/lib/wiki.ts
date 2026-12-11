@@ -66,6 +66,15 @@ async function findTitle(name: string, lat: number, lon: number, state: string |
   return pages[0]?.title ?? null;
 }
 
+/** An article's summary by its title (null: none, or a disambiguation page). */
+export async function wikiSummary(title: string): Promise<WikiPage | null> {
+  const sum = await getJson(`${SUMMARY}${encodeURIComponent(title.replace(/ /g, "_"))}`);
+  if (sum.type === "disambiguation" || typeof sum.extract !== "string" || !sum.extract.trim()) return null;
+  const thumb = (sum.thumbnail as { source?: string } | undefined)?.source ?? null;
+  const link = ((sum.content_urls as { mobile?: { page?: string } } | undefined)?.mobile?.page as string | undefined) ?? `https://en.m.wikipedia.org/wiki/${encodeURIComponent(title)}`;
+  return { title: String(sum.title ?? title), extract: sum.extract.trim(), image: thumb, url: link };
+}
+
 /** A place's Wikipedia summary (null: none found). */
 export async function wikiFor(place: { id: string; name: string; lat: number | null; lon: number | null; state?: string | null }): Promise<WikiPage | null> {
   const kept = await store.get<Kept>(place.id).catch(() => undefined);
@@ -73,14 +82,7 @@ export async function wikiFor(place: { id: string; name: string; lat: number | n
   if (place.lat == null || place.lon == null) return null;
   let page: WikiPage | null = null;
   const title = await findTitle(place.name, place.lat, place.lon, place.state ?? null);
-  if (title) {
-    const sum = await getJson(`${SUMMARY}${encodeURIComponent(title.replace(/ /g, "_"))}`);
-    if (sum.type !== "disambiguation" && typeof sum.extract === "string" && sum.extract.trim()) {
-      const thumb = (sum.thumbnail as { source?: string } | undefined)?.source ?? null;
-      const link = ((sum.content_urls as { mobile?: { page?: string } } | undefined)?.mobile?.page as string | undefined) ?? `https://en.m.wikipedia.org/wiki/${encodeURIComponent(title)}`;
-      page = { title: String(sum.title ?? title), extract: sum.extract.trim(), image: thumb, url: link };
-    }
-  }
+  if (title) page = await wikiSummary(title);
   void store.put(place.id, { at: Date.now(), page } satisfies Kept).catch(() => undefined);
   return page;
 }

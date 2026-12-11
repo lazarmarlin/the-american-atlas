@@ -11,7 +11,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 export type ParkAlert = { title: string; text: string; kind: "closure" | "danger" | "caution" | "info"; url: string | null; at: number | null };
 export type ParkAlerts = { code: string; park: string; url: string; miles: number | null; alerts: ParkAlert[] };
 
-type NpsPark = { code: string; name: string; lat: number; lon: number; url: string; words: string };
+type NpsPark = { code: string; name: string; lat: number; lon: number; url: string; words: string; about: string; image: string | null };
 const API = process.env.NPS_API_URL || "https://developer.nps.gov/api/v1";
 const DAY = 86_400_000;
 let parks: { at: number; list: Promise<NpsPark[]> } | null = null;
@@ -38,7 +38,7 @@ export function parkWords(name: string) {
 
 function loadParks(key: string): Promise<NpsPark[]> {
   if (!parks || Date.now() - parks.at > DAY) {
-    const list = nps("/parks?limit=600&fields=latitude,longitude", key).then((r) =>
+    const list = nps("/parks?limit=600&fields=latitude,longitude,images", key).then((r) =>
       (r.data ?? [])
         .map((p): NpsPark => ({
           code: String(p.parkCode ?? ""),
@@ -47,6 +47,8 @@ function loadParks(key: string): Promise<NpsPark[]> {
           lon: Number(p.longitude),
           url: String(p.url ?? ""),
           words: parkWords(String(p.fullName ?? "")),
+          about: String(p.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 900),
+          image: ((p.images as { url?: unknown }[] | undefined) ?? []).map((i) => i.url).find((u): u is string => typeof u === "string" && /^https:\/\//.test(u)) ?? null,
         }))
         .filter((p) => p.code && Number.isFinite(p.lat) && Number.isFinite(p.lon)),
     );
@@ -128,4 +130,30 @@ export const parkAlerts = createServerFn({ method: "POST" })
         .map(({ p, miles }) => ({ code: p.code, park: p.name, url: p.url, miles: miles === null ? null : Math.round(miles), alerts: byPark.get(p.code) ?? [] }))
         .filter((x) => data.name || x.alerts.length),
     };
+  });
+
+/** A park unit's own description from the Park Service (write-up.ts), matched by name and near where it is. */
+export const npsAbout = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const name = typeof row.name === "string" ? row.name.slice(0, 160) : "";
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Which park?");
+    return { name, at: { lat, lon } };
+  })
+  .handler(async ({ data }): Promise<{ title: string; text: string; url: string; image: string | null } | null> => {
+    const { env } = await import("@/lib/env.server");
+    const key = env("NPS_API_KEY");
+    if (!key) return null;
+    const want = parkWords(data.name);
+    if (!want) return null;
+    const list = await loadParks(key).catch(() => [] as NpsPark[]);
+    const best = list
+      .filter((p) => p.about && (p.words === want || (want.length > 3 && (p.words.startsWith(want) || want.startsWith(p.words)))))
+      .map((p) => ({ p, miles: milesBetween(data.at, p) }))
+      .filter((x) => x.miles < 60)
+      .sort((x, y) => x.miles - y.miles)[0];
+    return best ? { title: best.p.name, text: best.p.about, url: best.p.url, image: best.p.image } : null;
   });
