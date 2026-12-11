@@ -1,0 +1,65 @@
+/** What one place of each kind is called, for a sentence ("a covered bridge in Vermont"). */
+const ONE: Record<string, string> = {
+  register: "place on the National Register of Historic Places",
+  historic: "historic site",
+  museum: "museum",
+  park: "park",
+  forest: "forest",
+  roadside: "roadside attraction",
+  landmark: "natural landmark",
+  geo: "geological feature",
+  hotspring: "hot spring",
+  waterfall: "waterfall",
+  lake: "lake",
+  bridge: "bridge",
+  span: "bridge",
+  tunnel: "tunnel",
+  fort: "fort",
+  ghost: "ghost town",
+  cave: "cave",
+  garden: "garden",
+  zoo: "zoo or aquarium",
+  diner: "diner",
+  brewery: "brewery",
+  winery: "winery",
+  distillery: "distillery",
+  amusement: "amusement park",
+  beach: "beach",
+  seashore: "seashore",
+  capitol: "state capitol",
+  highpoint: "high point",
+  lighthouse: "lighthouse",
+  mall: "mall",
+  market: "market",
+  president: "presidential site",
+  refuge: "wildlife refuge",
+  stadium: "stadium",
+  battlefield: "battlefield",
+  dam: "dam",
+  railroad: "railroad attraction",
+  aviation: "aviation site",
+  airport: "airport",
+  observatory: "observatory",
+  unesco: "World Heritage Site",
+  ski: "ski area",
+  college: "college",
+  ferry: "ferry",
+  space: "space site",
+  ship: "historic ship",
+  drivein: "drive-in",
+  food: "place to eat",
+  chain: "regional chain",
+  town: "town",
+  cemetery: "cemetery",
+  crossing: "border crossing",
+  stateline: "state line",
+};
+
+/** The kind a place id says ("p:register:OH:…" → "register"). */
+export const kindOf = (id: string) => id.split(":")[1] ?? "";
+
+/** "a museum", "an amusement park", "a place on the National Register…". */
+export function oneOf(kind: string): string {
+  const name = ONE[kind] ?? "place";
+  return `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name}`;
+}

@@ -1,7 +1,7 @@
 // A stand-in for the National Park Service API (developer.nps.gov) on 8094: a few parks and their alerts.
 import http from "node:http";
 const parks = [
-  { parkCode: "zion", fullName: "Zion National Park", latitude: "37.29839254", longitude: "-113.0265138", url: "https://www.nps.gov/zion/index.htm" },
+  { parkCode: "zion", fullName: "Zion National Park", latitude: "37.29839254", longitude: "-113.0265138", url: "https://www.nps.gov/zion/index.htm", description: "Follow the paths where native people and pioneers walked. Gaze up at massive sandstone cliffs.", images: [{ url: "https://www.nps.gov/common/zion.jpg" }] },
   { parkCode: "brca", fullName: "Bryce Canyon National Park", latitude: "37.58399652", longitude: "-112.1830368", url: "https://www.nps.gov/brca/index.htm" },
   { parkCode: "grca", fullName: "Grand Canyon National Park", latitude: "36.17280161", longitude: "-112.6836024", url: "https://www.nps.gov/grca/index.htm" },
   { parkCode: "acad", fullName: "Acadia National Park", latitude: "44.409286", longitude: "-68.247501", url: "https://www.nps.gov/acad/index.htm" },

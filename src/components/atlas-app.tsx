@@ -33,6 +33,7 @@ import type { Thread } from "@/lib/messages";
 import { sendToThread } from "@/lib/messages";
 import { type Trip, type TripStop } from "@/lib/trips";
 import { fallbackBlurb, lookupPlace, mapsUrl, type PlaceBlurb } from "@/lib/place-info";
+import type { WriteUpSource } from "@/lib/write-up";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
 import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
@@ -98,7 +99,7 @@ import { squaresState, type SquaresState } from "@/lib/city-squares";
 import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
 import { squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
-import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Play, Send } from "lucide-react";
+import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Play, Send, Sparkles } from "lucide-react";
 import { MapKey } from "@/components/map-key";
 import { MapLayersPicker } from "@/components/map-layers-picker";
 import { NearbyParkAlerts, ParkAlertsSection } from "@/components/park-alerts";
@@ -1198,7 +1199,7 @@ function AtlasShell() {
       if (clean.category !== "county") void addCountyFor(clean, visitedOn);
       // Got somewhere new (not a road, county, town or store): its Wikipedia card, unless you're driving.
       if (wikiWorthy(clean.category) && clean.lat != null && !driving && document.visibilityState === "visible")
-        setWikiCard((cur) => cur ?? { place: { id: clean.id, name: clean.name, lat: clean.lat, lon: clean.lon, state: clean.state }, quiet: true });
+        setWikiCard((cur) => cur ?? { place: { id: clean.id, name: clean.name, lat: clean.lat, lon: clean.lon, state: clean.state, category: clean.category, pts: clean.points }, quiet: true });
       return true;
     } catch {
       setMarks((prev) => prev.filter((item) => item.id !== clean.id));
@@ -4204,7 +4205,7 @@ function AtlasShell() {
             onOpenPhoto={(id) => setViewing({ list: photos.filter((photo) => photo.poiId === focus.id), id })}
             onDeletePhoto={(id) => void removePlacePhoto(id)}
             onAddPhoto={(file) => addPlacePhoto(focus, file)}
-            onWiki={() => setWikiCard({ place: { id: focus.id, name: focus.name, lat: focus.lat, lon: focus.lon, state: focus.state }, quiet: false })}
+            onWiki={() => setWikiCard({ place: { id: focus.id, name: focus.name, lat: focus.lat, lon: focus.lon, state: focus.state, category: focus.category, pts: focus.points }, quiet: false })}
           />
         ) : null}
         {wikiCard ? <WikiCard place={wikiCard.place} quiet={wikiCard.quiet} onClose={() => setWikiCard(null)} /> : null}
@@ -5825,7 +5826,7 @@ function Detail({
   const swipe = useRef<{ y: number; at: number } | null>(null);
   const road = mark.category === "route" || mark.category === "drive";
   const line = road ? (mark.paths.length ? "Drawn as a thin line along the road." : "This road's line isn't in the atlas yet.") : null;
-  const [blurb, setBlurb] = useState<PlaceBlurb | null | undefined>(undefined);
+  const [blurb, setBlurb] = useState<(PlaceBlurb & { source?: WriteUpSource }) | null | undefined>(undefined);
   const [along, setAlong] = useState<Mark[]>([]);
   const [draft, setDraft] = useState<Visit[]>(mark.visits.length ? mark.visits : [freshVisit()]);
   const [which, setWhich] = useState(0);
@@ -5862,8 +5863,13 @@ function Detail({
   useEffect(() => {
     let dead = false;
     setBlurb(undefined);
-    lookupPlace(mark, stateName).then((next) => {
-      if (!dead) setBlurb(next);
+    lookupPlace(mark, stateName).then(async (next) => {
+      if (dead) return;
+      if (next || !wikiWorthy(mark.category) || mark.lat == null) return setBlurb(next);
+      // No Wikipedia article by its name: the other write-ups (Wikidata, the Park Service, an AI search).
+      const { writeUpFor } = await import("@/lib/write-up");
+      const w = await writeUpFor({ id: mark.id, name: mark.name, lat: mark.lat, lon: mark.lon, state: mark.state, category: mark.category, pts: mark.points }).catch(() => null);
+      if (!dead) setBlurb(w && w.source !== "facts" ? { extract: w.text, url: w.url ?? "", source: w.source } : null);
     });
     return () => {
       dead = true;
@@ -6099,11 +6105,11 @@ function Detail({
       {/* A national park (or monument, seashore…): the Park Service's alerts, if it has any. */}
       {NPS_KINDS.has(mark.category) || /\bNational\b/.test(mark.name) ? <ParkAlertsSection name={mark.name} lat={mark.lat} lon={mark.lon} /> : null}
       {/* Wikipedia, Google Maps and Send: one row of buttons. */}
-      <div className={"mt-3 grid gap-2 " + ([blurb?.url, true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url, true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
-        {blurb?.url && onWiki ? (
-          <button type="button" onClick={onWiki} aria-label="Wikipedia" className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm">
-            <BookOpen className="size-4 shrink-0" aria-hidden />
-            Wikipedia
+      <div className={"mt-3 grid gap-2 " + ([blurb?.url || (blurb?.source && onWiki), true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url || (blurb?.source && onWiki), true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+        {(blurb?.url || blurb?.source) && onWiki ? (
+          <button type="button" onClick={onWiki} aria-label={!blurb.source || blurb.source === "wikipedia" ? "Wikipedia" : "Read more"} className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm">
+            {blurb.source === "ai" ? <Sparkles className="size-4 shrink-0" aria-hidden /> : <BookOpen className="size-4 shrink-0" aria-hidden />}
+            {!blurb.source || blurb.source === "wikipedia" ? "Wikipedia" : "Read more"}
           </button>
         ) : blurb?.url ? (
           <a
@@ -6135,6 +6141,11 @@ function Detail({
         ) : null}
       </div>
       <p className="mt-2 line-clamp-3 text-sm leading-snug text-muted">{about}</p>
+      {blurb?.source === "ai" ? (
+        <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink" data-testid="ai-badge">
+          <Sparkles className="size-3.5" aria-hidden /> This is being generated by AI
+        </p>
+      ) : null}
       <p className="mt-1 text-xs text-faint">
         {score}
         {saved ? (nextPoints > 0 ? ` · next visit ${nextPoints} pts` : " · later visits are tracked, worth 0 pts") : ""}
