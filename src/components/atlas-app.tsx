@@ -3103,38 +3103,6 @@ function AtlasShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [livePins, friendFix, user?.id, lookVersion]);
 
-  if (settingsOpen) {
-    return (
-      <SettingsPage
-        profile={{
-          name: profile.name || user?.displayName || "",
-          photo: profile.photo || user?.profileImageUrl || "",
-          markerIcon: profile.markerIcon,
-          markerColor: profile.markerColor,
-        }}
-        email={user?.primaryEmail ?? null}
-        page={settingsRoute.page ?? "menu"}
-        onPage={settingsRoute.open}
-        onBack={settingsRoute.back}
-        onSaved={setProfile}
-        onSync={syncAccount}
-        onTour={() => {
-          setTourStep(0);
-          setTourOpen(true);
-          settingsRoute.close();
-        }}
-        marks={marks}
-        trip={recordingTrip}
-        onPhotosSaved={(rows) => setPhotos((prev) => [...rows, ...prev])}
-        onPhotoRemoved={(id) => setPhotos((prev) => prev.filter((photo) => photo.id !== id))}
-        meId={user?.id ?? ""}
-        onPickHome={pickHomeOnMap}
-      />
-    );
-  }
-
-  const popped = pops[0];
-
   // A board (the Place finder) showing a place on the map, and which places you've been to.
   const boardPlaces = useMemo(
     () => ({
@@ -3168,9 +3136,43 @@ function AtlasShell() {
         window.setTimeout(() => setSheetInstant(false), 80);
       },
     }),
+    // settingsOpen: made again after Settings closes, so it never keeps a version from that early return.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [marks, sheet],
+    [marks, sheet, settingsOpen],
   );
+
+  if (settingsOpen) {
+    return (
+      <SettingsPage
+        profile={{
+          name: profile.name || user?.displayName || "",
+          photo: profile.photo || user?.profileImageUrl || "",
+          markerIcon: profile.markerIcon,
+          markerColor: profile.markerColor,
+        }}
+        email={user?.primaryEmail ?? null}
+        page={settingsRoute.page ?? "menu"}
+        onPage={settingsRoute.open}
+        onBack={settingsRoute.back}
+        onSaved={setProfile}
+        onSync={syncAccount}
+        onTour={() => {
+          setTourStep(0);
+          setTourOpen(true);
+          settingsRoute.close();
+        }}
+        marks={marks}
+        trip={recordingTrip}
+        onPhotosSaved={(rows) => setPhotos((prev) => [...rows, ...prev])}
+        onPhotoRemoved={(id) => setPhotos((prev) => prev.filter((photo) => photo.id !== id))}
+        meId={user?.id ?? ""}
+        onPickHome={pickHomeOnMap}
+      />
+    );
+  }
+
+  const popped = pops[0];
+
   return (
     <main
       className={"app-shell bg-bg text-ink" + (sheetInstant ? " sheet-drag" : "") + (cardOnly ? " sheet-card" : "") + (driving ? " drive-mode" : "") + (tabsOn ? " has-tabs" : "") + (hunting ? " hunting" : "")}
