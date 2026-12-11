@@ -10,6 +10,10 @@
  */
 import { useKeyboardArea } from "@/lib/keyboard-area";
 import { FinderBoard } from "@/components/board-finder";
+import { CollectBoard } from "@/components/board-collect";
+import { AlongBoard } from "@/components/board-along";
+import { ReachBoard } from "@/components/board-reach";
+import { TodayBoard } from "@/components/board-today";
 import { DateField } from "@/components/date-field";
 import { GAME_KINDS, isGameKind } from "@/lib/game-rules";
 import { GameBoard } from "@/components/chat-games";
@@ -64,7 +68,7 @@ const IDEAS: Partial<Record<BoardKind, string[]>> = {
 };
 
 /** Boards with their own screen (no plain list, no progress bar). */
-const OWN_SCREEN = new Set<BoardKind>(["finder", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS]);
+const OWN_SCREEN = new Set<BoardKind>(["finder", "collect", "along", "reach", "today", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS]);
 
 /** Which state you're in now, for the state line guess. */
 async function stateHere() {
@@ -576,6 +580,14 @@ function BoardEditor({
       {!items.length && !ownScreen ? <p className="mx-4 mt-5 text-sm text-muted">{look.empty}</p> : null}
       {board.kind === "finder" ? (
         <FinderBoard api={api} />
+      ) : board.kind === "collect" ? (
+        <CollectBoard api={api} />
+      ) : board.kind === "along" ? (
+        <AlongBoard api={api} />
+      ) : board.kind === "reach" ? (
+        <ReachBoard api={api} />
+      ) : board.kind === "today" ? (
+        <TodayBoard api={api} />
       ) : board.kind === "budget" ? (
         <BudgetBoard api={api} />
       ) : board.kind === "fuel" ? (

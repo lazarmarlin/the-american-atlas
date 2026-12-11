@@ -32,8 +32,14 @@ export type BoardKind =
   | "trivia"
   | "squares"
   | "finder"
+  | "collect"
+  | "along"
+  | "reach"
+  | "today"
   | GameKind;
-export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "collect", "along", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+/** The place boards with a list of kept places that tick off as you get to them, like the wish list. */
+const PLACE_LIST_KINDS = new Set<string>(["collect", "along", "reach", "today"]);
 type BoardCategory = "plan" | "money" | "car" | "play" | "games" | "memories";
 /** Small extra facts on an item or a board (a game's score, a fill-up's gallons). */
 export type BoardMeta = Record<string, string | number | boolean | null>;
@@ -140,6 +146,10 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "todo", name: "To-do", line: "Things to get done. A friend can check them off.", cats: ["plan"] },
   { id: "wish", name: "Wish list", line: "Places to get to. Ticks itself off when you do.", cats: ["plan"] },
   { id: "finder", name: "Place finder", line: "Search a state or the whole country: what's there, how far away, and a list to keep.", cats: ["plan"] },
+  { id: "along", name: "Along my route", line: "From one town to another: what's near the road, in order, and how long each detour adds.", cats: ["plan"] },
+  { id: "reach", name: "Within reach", line: "How much driving you've got, and the places you haven't been that fit.", cats: ["plan"] },
+  { id: "today", name: "Today's picks", line: "Today's weather where you are, and the places it's good for.", cats: ["plan"] },
+  { id: "collect", name: "Collections", line: "Get to them all: every capitol, every World's Largest. Fills in as you travel.", cats: ["plan"] },
   { id: "meals", name: "Camp meals", line: "Meals and groceries, so nobody forgets the coffee.", cats: ["plan"] },
   { id: "split", name: "Split costs", line: "Who paid for what, and who owes whom.", cats: ["money"] },
   { id: "budget", name: "Trip budget", line: "Set an amount, see what's left for each day.", cats: ["money"] },
@@ -719,7 +729,7 @@ async function dressed(
   const kind = kindOf(board.kind);
   let next = doc;
   let at = updatedAt;
-  if (kind === "wish" || kind === "finder" || kind === "chains") {
+  if (kind === "wish" || kind === "finder" || kind === "chains" || PLACE_LIST_KINDS.has(kind)) {
     const ticked = kind === "chains" ? await tickChains(sql, id, board.owner_id, doc) : await tickWish(sql, id, board.owner_id, doc);
     if (ticked.ticked.length) at = Date.now();
     next = ticked.doc;
@@ -742,7 +752,7 @@ export const tickWishes = createServerFn({ method: "POST" })
     const sql = await getSql();
     const rows = await sql<{ id: string; owner_id: string; title: string; doc: unknown; kind: string }>`
       select b.id, b.owner_id, b.title, b.doc, b.kind from boards b
-      where b.kind in ('wish', 'finder', 'chains') and (b.owner_id = ${context.userId} or exists (select 1 from board_shares s where s.board_id = b.id and s.user_id = ${context.userId}))
+      where b.kind in ('wish', 'finder', 'chains', 'collect', 'along', 'reach', 'today') and (b.owner_id = ${context.userId} or exists (select 1 from board_shares s where s.board_id = b.id and s.user_id = ${context.userId}))
       limit 40
     `;
     const ticked: { board: string; place: string }[] = [];
@@ -803,7 +813,7 @@ export const listBoards = createServerFn({ method: "GET" })
       let doc = readDoc(row.doc);
       const kind = kindOf(row.kind);
       let extra: Partial<BoardInfo> = {};
-      if (kind === "wish" || kind === "finder") doc = (await tickWish(sql, row.id, row.owner_id, doc)).doc;
+      if (kind === "wish" || kind === "finder" || PLACE_LIST_KINDS.has(kind)) doc = (await tickWish(sql, row.id, row.owner_id, doc)).doc;
       if (kind === "chains") doc = (await tickChains(sql, row.id, row.owner_id, doc)).doc;
       if (kind === "car") extra = { due: carDue(doc, await carMiles(sql, row.owner_id, doc)), cars: doc.cars?.length ?? 0 };
       if (kind === "split") extra = { spent: spentOf(doc) };

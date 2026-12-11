@@ -89,7 +89,7 @@ async function readStored(url: string) {
   return (await cache.match(url)) ?? null;
 }
 
-async function cachedFetch(url: string) {
+export async function cachedFetch(url: string) {
   // The Android app has every atlas file built in and served locally, so it
   // reads them straight from the app, online or not, and never keeps a copy
   // that could go stale after an app update.
