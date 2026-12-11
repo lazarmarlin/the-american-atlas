@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { tagsFor } from "@/lib/place-tags";
+import { PlaceOpenContext, type OpenablePlace } from "@/lib/place-open";
 // First: the phone app goes quiet in the background (repeating timers pause).
 import { quietNow } from "@/lib/background-quiet";
 import { sendSealed } from "@/lib/chat-outbox";
@@ -3132,6 +3134,42 @@ function AtlasShell() {
 
   const popped = pops[0];
 
+  // A board (the Place finder) showing a place on the map, and which places you've been to.
+  const boardPlaces = useMemo(
+    () => ({
+      visited: new Set(marks.filter((m) => m.visitedOn || m.visits?.length).map((m) => m.id)),
+      open: (place: OpenablePlace) => {
+        setBoardsOpen(false);
+        setBoardsTabbed(false);
+        setBoardFocus(null);
+        const mark: Mark = marks.find((item) => item.id === place.id) ?? {
+          id: place.id,
+          name: place.name,
+          category: place.category,
+          state: place.state,
+          lat: place.lat,
+          lon: place.lon,
+          points: place.points,
+          sys: "",
+          paths: [],
+          visitedOn: null,
+          note: "",
+          photo: "",
+          visits: [],
+        };
+        const lat = place.lat ?? mark.lat;
+        const lon = place.lon ?? mark.lon;
+        setSpot(lat != null && lon != null ? { id: mark.id, lat, lon, from: null, sheet, viaMail: false } : null);
+        chooseState(place.state);
+        openFromMap(mark);
+        setSheetInstant(true);
+        setSheet(8);
+        window.setTimeout(() => setSheetInstant(false), 80);
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [marks, sheet],
+  );
   return (
     <main
       className={"app-shell bg-bg text-ink" + (sheetInstant ? " sheet-drag" : "") + (cardOnly ? " sheet-card" : "") + (driving ? " drive-mode" : "") + (tabsOn ? " has-tabs" : "") + (hunting ? " hunting" : "")}
@@ -3805,6 +3843,7 @@ function AtlasShell() {
           />
         ) : null}
         {boardsOpen && user?.id ? (
+          <PlaceOpenContext.Provider value={boardPlaces}>
           <BoardsPage
             focusId={boardFocus}
             tabbed={boardsTabbed && tabsOn}
@@ -3815,6 +3854,7 @@ function AtlasShell() {
               setBoardFocus(null);
             }}
           />
+          </PlaceOpenContext.Provider>
         ) : null}
         <div ref={topOverlay} className={"pointer-events-none absolute top-safe left-safe z-10 flex flex-col items-start gap-2 " + (driving ? "hidden" : "")}>
           {sendPlace ? <SendPlaceSheet mark={sendPlace} onClose={() => setSendPlace(null)} /> : null}
@@ -6022,6 +6062,15 @@ function Detail({
             {categoryName(mark.category, mark.name)} · {stateName}
           </p>
           <h2 className="truncate font-serif text-xl leading-tight">{mark.name}</h2>
+          {tagsFor(mark).length ? (
+            <p className="mt-1 flex flex-wrap gap-1" aria-label="Tags">
+              {tagsFor(mark).map((t) => (
+                <span key={t.id} className={"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] " + (t.id === "largest" ? "bg-[#e2a04a]/20 font-semibold text-[#b9782a]" : "border border-line text-muted")}>
+                  <span aria-hidden="true">{t.emoji}</span> {t.label}
+                </span>
+              ))}
+            </p>
+          ) : null}
           {onRegister && mark.category !== "register" ? (
             <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">
               <span aria-hidden="true">🏛</span> Also on the National Register of Historic Places

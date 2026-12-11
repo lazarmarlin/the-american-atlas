@@ -1,5 +1,5 @@
 /** Each board kind's look (icon, colour, words), and board dates and money in words. */
-import { Brush, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
+import { Brush, Compass, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
 import type { BoardKind } from "@/lib/boards";
 
 type Look = { icon: typeof ListTodo; tint: string; label: string; done: string; doneSection: string; empty: string; add: string };
@@ -10,6 +10,7 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   pack: { icon: Luggage, tint: "#e0a640", label: "Packing list", done: "packed", doneSection: "In the bag", empty: "Nothing to pack yet.", add: "Add something to pack" },
   trip: { icon: MapIcon, tint: "#e8705f", label: "Trip plan", done: "been", doneSection: "Been", empty: "No stops yet. Add the first one.", add: "Add a stop" },
   wish: { icon: Star, tint: "#c39be6", label: "Wish list", done: "been", doneSection: "Been there", empty: "No places yet. Find one below; it ticks itself off when you get there.", add: "Search for a place" },
+  finder: { icon: Compass, tint: "#e2a04a", label: "Place finder", done: "been", doneSection: "Been there", empty: "Search above; anything you keep goes on the list here.", add: "Search for places" },
   car: { icon: Wrench, tint: "#74aee0", label: "Car care", done: "done", doneSection: "Done", empty: "Nothing to keep track of yet. Pick a few below.", add: "Add a job" },
   split: { icon: Receipt, tint: "#6fc3ad", label: "Split costs", done: "settled", doneSection: "Settled", empty: "No costs yet. Add the first one below.", add: "What was it for?" },
   meals: { icon: UtensilsCrossed, tint: "#e39a6b", label: "Camp meals", done: "got", doneSection: "Got it", empty: "Nothing on the list yet.", add: "Add a meal or something to buy" },

@@ -245,6 +245,28 @@ export function placeMatches(place: CatalogPlace, query: string) {
  * Places in one state whose name matches (all kinds), best-known first: the
  * wish-list picker. Starts-with matches come before the rest.
  */
+/** Every place in a state, by kind (not roads or counties): the Place finder board's statewide lists. */
+export async function statePlacesByKind(state: string): Promise<Record<string, CatalogPlace[]>> {
+  const bundle = await stateBundle(state);
+  const out: Record<string, CatalogPlace[]> = {};
+  for (const [kind, rows] of Object.entries(bundle ?? {})) if (Array.isArray(rows) && kind !== "road" && kind !== "county") out[kind] = rows;
+  return out;
+}
+
+/** One kind of place across the whole country (public/atlas/us, scripts/build-us-places.mjs), with each one's state. */
+export async function usPlaces(kind: string): Promise<(CatalogPlace & { state: string })[]> {
+  if (!/^[a-z]{2,20}$/.test(kind)) return [];
+  try {
+    const res = await cachedFetch(`/atlas/us/${kind}.json`);
+    if (!res.ok) return [];
+    const rows = (await res.json()) as [string, string, string, number, number, number][];
+    if (!Array.isArray(rows)) return [];
+    return rows.map(([id, name, state, lat, lon, pts]) => ({ id: id.startsWith("!") ? id.slice(1) : `p:${kind}:${state}:${id}`, name, state, lat, lon, pts }));
+  } catch {
+    return [];
+  }
+}
+
 export async function searchStatePlaces(state: string, query: string, limit = 30): Promise<{ place: CatalogPlace; category: string }[]> {
   const q = norm(query);
   if (q.length < 2) return [];

@@ -50,6 +50,7 @@ const CORE = [
   "google-photos-test",
   "notify-reply-test",
   "board-archive-test",
+  "place-finder-test",
   "photo-viewer-test",
   "draw-ships-test",
   "madlibs-test",
