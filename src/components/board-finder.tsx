@@ -4,7 +4,7 @@
  * it is (a Wikipedia summary where there is one), and keep the ones you like on the board's list.
  * The search is kept with the board, so whoever it's shared with sees the same one.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, Check, ChevronDown, LocateFixed, MapPin, Plus, Search, Trash2, Trophy } from "lucide-react";
 import type { BoardItem, BoardPlace } from "@/lib/boards";
 import type { BoardApi } from "@/components/board-kinds";
@@ -16,14 +16,14 @@ import { SOURCE_LABEL, type WriteUp } from "@/lib/write-up";
 import { AiNote } from "@/components/wiki-card";
 
 type Sort = "near" | "name" | "pts";
-type Hit = { id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; miles: number | null; tags: PlaceTag[] };
+export type Hit = { id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; miles: number | null; tags: PlaceTag[] };
 
 const PAGE = 40;
 const US = "US";
 
 const norm = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-function milesBetween(lat1: number, lon1: number, lat2: number, lon2: number) {
+export function milesBetween(lat1: number, lon1: number, lat2: number, lon2: number) {
   const r = 3958.8;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
@@ -283,7 +283,8 @@ export function FinderBoard({ api }: { api: BoardApi }) {
   );
 }
 
-function FinderRow({ hit, kindLabel, open, onOpen, from, kept, been, onKeep, onMap }: { hit: Hit; kindLabel: string; open: boolean; onOpen: () => void; from: { lat: number; lon: number } | null; kept: boolean; been: boolean; onKeep: (() => void) | null; onMap: (() => void) | null }) {
+/** One place in a board's results; tap for its write-up and what to do with it. `right`: what to show on the right instead of the distance (a detour, a drive time). */
+export function FinderRow({ hit, kindLabel, open, onOpen, from, kept, been, onKeep, onMap, right }: { hit: Hit; kindLabel: string; open: boolean; onOpen: () => void; from: { lat: number; lon: number } | null; kept: boolean; been: boolean; onKeep: (() => void) | null; onMap: (() => void) | null; right?: ReactNode }) {
   return (
     <li className="rounded-2xl border border-line bg-surface">
       <button type="button" onClick={onOpen} aria-expanded={open} className="flex w-full items-start gap-3 px-3 py-2.5 text-left">
@@ -304,7 +305,9 @@ function FinderRow({ hit, kindLabel, open, onOpen, from, kept, been, onKeep, onM
             ))}
           </span>
         </span>
-        {hit.miles != null && from ? (
+        {right ? (
+          <span className="shrink-0 text-right text-sm tabular-nums">{right}</span>
+        ) : hit.miles != null && from ? (
           <span className="shrink-0 text-right text-sm tabular-nums">
             {milesWords(hit.miles)}
             <span className="block text-[11px] text-faint">{hit.miles >= 0.2 ? compass(from.lat, from.lon, hit.lat, hit.lon) : ""}</span>
@@ -372,7 +375,7 @@ function FinderDetails({ hit, kept, onKeep, onMap }: { hit: Hit; kept: boolean; 
   );
 }
 
-function KeptRow({ item, from, kindLabel, canEdit, onRemove, onMap }: { item: BoardItem; from: { lat: number; lon: number } | null; kindLabel: string; canEdit: boolean; onRemove: () => void; onMap: (() => void) | null }) {
+export function KeptRow({ item, from, kindLabel, canEdit, onRemove, onMap }: { item: BoardItem; from: { lat: number; lon: number } | null; kindLabel: string; canEdit: boolean; onRemove: () => void; onMap: (() => void) | null }) {
   const p = item.place!;
   const miles = from && p.lat != null && p.lon != null ? milesBetween(from.lat, from.lon, p.lat, p.lon) : null;
   return (
