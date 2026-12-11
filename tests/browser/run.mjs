@@ -11,6 +11,7 @@ const CORE = [
   "notify-tap-test",
   "town-test",
   "squatch-test",
+  "squatch-book-test",
   "squatch-shops-test",
   "squatch-bait-test",
   "squatch-week-test",

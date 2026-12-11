@@ -48,6 +48,10 @@ export type SqPost = {
   who: string;
   name: string;
   emoji: string;
+  /** Who posted it, as a picture: a townsperson's portrait, a shop's sign (a glyph name), if there is one. */
+  avatar?: string | null;
+  /** A picture for a post with nothing to sell (a glyph name, or a track "print-<name>"). */
+  pic?: string | null;
   title: string;
   body: string;
   item: string | null;
@@ -128,20 +132,21 @@ async function addPickup(sql: Sql, userId: string, item: string, qty: number, wh
 
 // --- Who wrote it
 
-async function nameOf(who: string | null, userId: string | null, me: string) {
-  if (who === SQ_ADMIN.handle) return { name: SQ_ADMIN.name, emoji: SQ_ADMIN.emoji };
+async function nameOf(who: string | null, userId: string | null, me: string): Promise<{ name: string; emoji: string; avatar?: string }> {
+  if (who === SQ_ADMIN.handle) return { name: SQ_ADMIN.name, emoji: SQ_ADMIN.emoji, avatar: "sq-mascot" };
   if (!userId) {
-    const { sellerByHandle } = await import("@/lib/squatch-shops");
+    const { sellerByHandle, sellerGlyph } = await import("@/lib/squatch-shops");
     const seller = sellerByHandle.get((who ?? "").toLowerCase());
-    if (seller) return { name: seller.handle, emoji: seller.emoji };
+    if (seller) return { name: seller.handle, emoji: seller.emoji, avatar: sellerGlyph(seller.handle) };
     const { castByHandle } = await import("@/lib/cast");
     const p = castByHandle.get((who ?? "").toLowerCase());
-    return { name: p ? p.handle : (who ?? "someone"), emoji: p?.emoji ?? "👤" };
+    // The townsfolk's own portraits (cast-<id>).
+    return { name: p ? p.handle : (who ?? "someone"), emoji: p?.emoji ?? "👤", avatar: p ? `cast-${p.id}` : undefined };
   }
   return { name: userId === me ? "you" : (who ?? "a hunter"), emoji: "👤" };
 }
 
-type Row = { id: string; user_id: string | null; who: string | null; section: string; reports: number; title: string; body: string; item: string | null; qty: number; price_cents: number; status: string; created_at: unknown; expires_at: unknown };
+type Row = { id: string; user_id: string | null; who: string | null; section: string; reports: number; title: string; body: string; item: string | null; qty: number; price_cents: number; status: string; created_at: unknown; expires_at: unknown; pic?: string | null };
 
 async function view(r: Row, me: string, filled: Set<string>): Promise<SqPost> {
   const n = await nameOf(r.who, r.user_id, me);
@@ -152,6 +157,8 @@ async function view(r: Row, me: string, filled: Set<string>): Promise<SqPost> {
     who: r.who ?? "",
     name: n.name,
     emoji: n.emoji,
+    avatar: n.avatar ?? null,
+    pic: r.pic ?? null,
     title: r.title,
     body: r.body,
     item: r.item,
@@ -605,69 +612,89 @@ export const sqPickUp = createServerFn({ method: "POST" })
 
 // --- The townsfolk's posts, a batch a day
 
-type NpcPost = { who: string; section: Section; title: string; body: string; item?: string | null; qty?: number; price?: number };
+type NpcPost = { who: string; section: Section; title: string; body: string; item?: string | null; qty?: number; price?: number; pic?: string };
 
-/** When there's no AI (or it says nothing useful): a few from the book, a different few each day. */
-function fallbackPosts(day: number): NpcPost[] {
-  const book: NpcPost[] = [
-    { who: "plasterpete", section: "wanted", title: "WTB plaster. Any plaster.", body: "Cast kits, loose plaster, a bag that fell off a truck. Paying fair. Paying unfair, if I have to.", item: "gear:plaster-kit", qty: 1, price: 7 },
-    { who: "TrailCamTerry", section: "wanted", title: "Trail camera, any condition", body: "Lost one to a bear. Or a not-bear. Will mount it myself.", item: "gear:trail-cam", qty: 1, price: 9 },
-    { who: "LuannsDiner", section: "wanted", title: "Sugar for the pie case", body: "Lake Monster Lemon doesn't make itself. Bring a bag, get paid, get pie.", item: "ing:sugar", qty: 2, price: 5 },
-    { who: "halshardware", section: "sale", title: "Binoculars, display model", body: "Fingerprints on the left lens are Dale's. Otherwise mint.", item: "gear:binoculars", qty: 1, price: 14 },
-    { who: "daleridge", section: "sale", title: "Night vision, slightly fogged", body: "Works great if you hit it. Selling because I don't want to talk about why.", item: "gear:night-vision", qty: 1, price: 11 },
-    { who: "OldManRiverOtis", section: "free", title: "Old newspapers, 1961–1974", body: "Good reading. Better for fires. Take a stack.", item: "gear:newspaper", qty: 1, price: 0 },
-    { who: "RangerBev_Ret", section: "community", title: "PSA: it's an elk", body: "Whatever you saw on the ridge road last night: elk. Probably. Most of the time it's an elk." },
-    { who: "owlsnotmonsters", section: "community", title: "Library hour: debunking 101", body: "Thursday, 4pm. Bring your blurry photos. I'll bring the raccoon diagrams." },
-    { who: "daleridge", section: "missed", title: "You: tall, hairy, footbridge, 2 AM", body: "Me: dropped my thermos and screamed. You: also screamed? Didn't get your name. Want my thermos back." },
-    { who: "PonziPines", section: "sale", title: "Ornament futures (limited!)", body: "Get in early, friend! Ornaments only go up. Ask anyone. Don't ask Vance." },
-    { who: "KettleCalls", section: "community", title: "Re: ornament futures", body: "Ornaments are not a security. Bernard is not a broker. I am a broker. Upstairs from Brandt's." },
-    { who: "CountyClerkPam", section: "community", title: "Reminder: no camping at the quarry", body: "This is the fourth reminder. The quarry is not a campground. Please take your tents. Yes, Pete, that includes you." },
-  ];
-  const out: NpcPost[] = [];
-  for (let i = 0; i < 5; i++) out.push(book[(day * 5 + i * 7) % book.length]!);
-  return out;
+/** Two titles that only differ in case, spacing or punctuation are the same post. */
+const titleKey = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** What a townsperson can sell or want: bag gear, ingredients, or a used piece of camera kit. */
+function townItem(item: string) {
+  if (TRADE_ITEMS.includes(item)) return true;
+  const m = /^spare:([a-z-]+):plain$/.exec(item);
+  return Boolean(m && TOWN_KIT.includes(m[1]!));
 }
+const TOWN_KIT = ["tripod", "telephoto", "rain-cover", "cam-housing", "mic", "spotlight", "ghillie-suit", "emf-meter", "bait-cooler"];
 
 /** Make today's townsfolk posts once (whoever asks first), and SQ_admin's when it's his day. */
+/** Made with the book (squatch-book.ts): "full". A day made before it ("done") is topped up once. */
+const DAY_FULL = "full";
+
 async function ensureDay(sql: Sql, day: number) {
-  const have = await sql`select 1 from sq_days where day = ${day} and state = 'done'`;
-  if (have[0]) return;
+  const have = (await sql<{ state: string }>`select state from sq_days where day = ${day}`)[0];
+  if (have?.state === DAY_FULL) return;
+  if (have?.state === "done") {
+    // Made the old way (a handful of posts): the book's and the shops' on top, once.
+    const topping = await sql`update sq_days set state = ${DAY_FULL}, at = now() where day = ${day} and state = 'done' returning day`;
+    if (topping[0]) await postDay(sql, day, false);
+    return;
+  }
   const mine = await sql<{ day: number }>`insert into sq_days (day) values (${day}) on conflict (day) do update set state = 'making', at = now() where sq_days.state = 'making' and sq_days.at < now() - interval '10 minutes' returning day`;
   if (!mine[0]) return;
-  const start = day * 86_400_000 + 5 * 3_600_000;
-  let posts = await aiPosts(day).catch(() => [] as NpcPost[]);
-  if (posts.length < 3) posts = fallbackPosts(day);
-  const { castByHandle } = await import("@/lib/cast");
-  let i = 0;
-  for (const p of posts) {
-    const person = castByHandle.get(String(p.who).replace(/^@/, "").toLowerCase());
-    if (!person || !sectionById.get(p.section)) continue;
-    const withItem = sectionById.get(p.section)!.item;
-    const item = withItem && p.item && TRADE_ITEMS.includes(p.item) ? p.item : null;
-    // Spread through the morning and afternoon.
-    const at = start + 2 * 3_600_000 + ((i++ * 97) % 12) * 3_600_000;
-    await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at)
-      values (${`sq-${crypto.randomUUID()}`}, ${null}, ${person.handle}, ${p.section}, ${clean(p.title, TITLE_MAX)}, ${clean(p.body, BODY_MAX)}, ${item}, ${Math.max(1, Math.min(3, Math.floor(p.qty ?? 1)))}, ${p.section === "free" || !item ? 0 : Math.max(100, Math.min(4000, Math.round((p.price ?? 5) * 100)))}, ${day}, ${new Date(at)}, ${new Date(at + 3 * 86_400_000)})
-      on conflict do nothing`;
-  }
-  // The shops: furniture, pets and recipes you can't get anywhere else, a few a day.
-  for (const [k, l] of shopListingsOn(day).entries()) {
-    const at = start + (1 + k * 2) * 3_600_000;
-    await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at)
-      values (${`sq-${crypto.randomUUID()}`}, ${null}, ${l.who}, ${saleSection(l.item)}, ${l.title}, ${l.body}, ${l.item}, 1, ${l.price * 100}, ${day}, ${new Date(at)}, ${new Date(at + 2 * 86_400_000)})
-      on conflict do nothing`;
-  }
+  await postDay(sql, day, true);
   const admin = adminPostOn(day);
   if (admin) {
+    const start = day * 86_400_000 + 5 * 3_600_000;
     const at = start + 23 * 3_600_000 - 7 * 60_000; // late. He posts late.
     await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at)
       values (${`sq-${crypto.randomUUID()}`}, ${null}, ${SQ_ADMIN.handle}, ${admin.title.startsWith("WANTED") ? "wanted" : admin.price ? "sale" : "free"}, ${admin.title}, ${admin.body}, ${null}, 1, ${admin.price * 100}, ${day}, ${new Date(at - 22 * 3_600_000)}, ${new Date(at + 3 * 86_400_000)})
       on conflict do nothing`;
   }
-  await sql`update sq_days set state = 'done', at = now() where day = ${day}`;
+  await sql`update sq_days set state = ${DAY_FULL}, at = now() where day = ${day}`;
 }
 
-async function aiPosts(day: number): Promise<NpcPost[]> {
+/**
+ * A day's posts: the townsfolk's (the book's, and the AI's on top when `ai`), then the shops'. None
+ * that's already up (the same title, or for the shops the same thing).
+ */
+async function postDay(sql: Sql, day: number, ai: boolean) {
+  const start = day * 86_400_000 + 5 * 3_600_000;
+  // What's up already (from the days before): nothing goes up twice at once.
+  const up = await sql<{ title: string; item: string | null }>`select title, item from sq_posts where status = 'open' and expires_at > ${new Date(start)} and user_id is null`;
+  const seen = new Set(up.map((r) => titleKey(r.title)));
+  const shopUp = new Set(up.map((r) => r.item).filter((i): i is string => Boolean(i && isSpecial(i))));
+  // The book's posts for today (squatch-book.ts), and the AI's on top where it's set up.
+  const { bookPostsOn } = await import("@/lib/squatch-book");
+  const fresh = ai ? await aiPosts(day, up.map((r) => r.title)).catch(() => [] as NpcPost[]) : [];
+  const posts: NpcPost[] = [...bookPostsOn(day), ...fresh];
+  const { castByHandle } = await import("@/lib/cast");
+  let i = 0;
+  for (const p of posts) {
+    const person = castByHandle.get(String(p.who).replace(/^@/, "").toLowerCase());
+    if (!person || !sectionById.get(p.section)) continue;
+    const title = clean(p.title, TITLE_MAX);
+    if (!title || seen.has(titleKey(title))) continue;
+    seen.add(titleKey(title));
+    const withItem = sectionById.get(p.section)!.item;
+    const item = withItem && p.item && townItem(p.item) ? p.item : null;
+    const pic = !item && typeof p.pic === "string" && /^[a-z0-9-]{2,40}$/.test(p.pic) ? p.pic : null;
+    // Spread through the day, a little after the hour.
+    const at = start + 1 * 3_600_000 + ((i * 97) % 15) * 3_600_000 + ((i * 37) % 50) * 60_000;
+    i++;
+    await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at, pic)
+      values (${`sq-${crypto.randomUUID()}`}, ${null}, ${person.handle}, ${p.section}, ${title}, ${clean(p.body, BODY_MAX)}, ${item}, ${Math.max(1, Math.min(3, Math.floor(p.qty ?? 1)))}, ${p.section === "free" || !item ? 0 : Math.max(100, Math.min(4000, Math.round((p.price ?? 5) * 100)))}, ${day}, ${new Date(at)}, ${new Date(at + 3 * 86_400_000)}, ${pic})
+      on conflict do nothing`;
+  }
+  // The shops: furniture, pets and recipes you can't get anywhere else, a few a day.
+  for (const [k, l] of shopListingsOn(day).entries()) {
+    if (shopUp.has(l.item)) continue;
+    // An hour apart from early on, so the whole day's shop things are up by mid-morning.
+    const at = start + (1 + k) * 3_600_000;
+    await sql`insert into sq_posts (id, user_id, who, section, title, body, item, qty, price_cents, day, created_at, expires_at)
+      values (${`sq-${crypto.randomUUID()}`}, ${null}, ${l.who}, ${saleSection(l.item)}, ${l.title}, ${l.body}, ${l.item}, 1, ${l.price * 100}, ${day}, ${new Date(at)}, ${new Date(at + 2 * 86_400_000)})
+      on conflict do nothing`;
+  }
+}
+
+async function aiPosts(day: number, avoid: string[] = []): Promise<NpcPost[]> {
   const { env } = await import("@/lib/env.server");
   const key = env("ANTHROPIC_API_KEY");
   if (!key) return [];
@@ -686,7 +713,7 @@ async function aiPosts(day: number): Promise<NpcPost[]> {
       messages: [
         {
           role: "user",
-          content: `The townsfolk:\n${people}\n\nItems that can change hands (use the id exactly): ${items}.\n\nWrite 7 posts for day ${day}, as a JSON array of objects: {"who": handle without @, "section": "sale"|"wanted"|"free"|"missed"|"community", "title": under 70 characters, "body": one to three sentences, "item": an item id or null, "qty": 1-3, "price": dollars 2-30}. Mix them: two or three for sale or free (with a real item), two wanted (with a real item; Pete wants plaster, Terry wants trail cams, Luann wants ingredients), one missed connection about a cryptid sighting, one community post. Each person in character; Vance and Bernard snipe at each other. Just the JSON.`,
+          content: `The townsfolk:\n${people}\n\nItems that can change hands (use the id exactly): ${items}.\n\nAlready up, so don't repeat these titles or their jokes: ${avoid.slice(0, 60).join(" | ") || "(nothing yet)"}.\n\nWrite 6 fresh posts for day ${day}, as a JSON array of objects: {"who": handle without @, "section": "sale"|"wanted"|"free"|"missed"|"community", "title": under 70 characters, "body": one to three sentences, "item": an item id or null, "qty": 1-3, "price": dollars 2-30}. Mix them: two for sale or free (with a real item), one wanted (with a real item; Pete wants plaster, Terry wants trail cams, Luann wants ingredients), two missed connections about a cryptid sighting, one community post. Each person in character; Vance and Bernard snipe at each other. Just the JSON.`,
         },
       ],
     }),

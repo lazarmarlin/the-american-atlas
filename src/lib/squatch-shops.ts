@@ -122,6 +122,79 @@ export const isSpecial = (item: string) => specialName(item) != null;
 
 type Listing = { who: string; title: string; body: string; item: string; price: number; week?: number };
 
+/** A small stable number for a string (which way a title's worded, which picture a recipe gets). */
+const pickOf = (key: string, n: number) => {
+  let h = 2166136261;
+  for (const ch of key) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return (h >>> 0) % n;
+};
+
+// The ways each shop words a title, so a board of them doesn't read like a stock list.
+const DECOR_TITLES = [
+  (n: string) => n,
+  (n: string) => `Estate sale: ${n}`,
+  (n: string) => `${n} (must go)`,
+  (n: string) => `${n}, one owner, sort of`,
+  (n: string) => `Garage find: ${n}`,
+  (n: string) => `${n} — make an offer (don't)`,
+];
+const PET_TITLES = [
+  (name: string, kind: string) => `${name}, ${kind}, needs a home`,
+  (name: string, kind: string) => `Rehoming ${name} (${kind})`,
+  (name: string, kind: string) => `${name} the ${kind}: free spirit, not free`,
+  (name: string, kind: string) => `Meet ${name}, ${kind}, slightly famous`,
+  (name: string, kind: string) => `Adopt ${name}! (${kind}, quirky)`,
+];
+const RECIPE_TITLES = [
+  (food: string) => `Secret recipe: ${food}`,
+  (food: string) => `${food} (family recipe, do not share)`,
+  (food: string) => `Grandma's ${food}, the real one`,
+  (food: string) => `Recipe for sale: ${food}`,
+  (food: string) => `${food}: it works (results may vary)`,
+];
+/** A listing's title, worded the `n`th way (a day's listings each get a different one). */
+function titleFor(item: string, n: number): string | null {
+  const [kind, id = ""] = item.split(":");
+  if (kind === "decor") {
+    const d = DECOR.find((x) => x.id === id);
+    return d ? DECOR_TITLES[n % DECOR_TITLES.length]!(d.name) : null;
+  }
+  if (kind === "pet") {
+    const p = sqPetById.get(id);
+    return p ? PET_TITLES[n % PET_TITLES.length]!(p.name, PETS[p.species].name.toLowerCase()) : null;
+  }
+  if (kind === "recipe") {
+    const r = secretById.get(id);
+    return r ? RECIPE_TITLES[n % RECIPE_TITLES.length]!(r.food) : null;
+  }
+  return null;
+}
+
+/**
+ * A secret recipe's picture: what goes in it (its main ingredient, a pot or a pie tin), not the same
+ * jar for every one.
+ */
+export function recipeGlyph(id: string): string {
+  const r = secretById.get(id);
+  const main = r ? (Object.entries(r.needs).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))[0]?.[0] ?? "") : "";
+  const by: Record<string, string[]> = {
+    flour: ["flour", "decor-pie-tin", "jar"],
+    meat: ["meat", "pot", "jar"],
+    fish: ["fish", "pot", "basket"],
+    produce: ["produce", "basket", "pot"],
+    sugar: ["sugar", "decor-pie-tin", "jar"],
+  };
+  const options = by[main] ?? ["jar", "pot", "basket"];
+  return options[pickOf(id, options.length)]!;
+}
+
+/** A shop pet's look in a listing: a coat and an accessory of its own, so two of a kind don't look alike. */
+export function petLook(p: SqPet): { coat: string; accessory: string } {
+  const coats = ["natural", "natural", "pale", "dark", "red", "gold"];
+  const accessories = ["none", "bandana", "collar", "goggles", "tophat", "none"];
+  return { coat: p.variant ? "natural" : coats[pickOf(`${p.id}|coat`, coats.length)]!, accessory: accessories[pickOf(`${p.id}|acc`, accessories.length)]! };
+}
+
 /** Every shop listing there could be. */
 function catalog(): Listing[] {
   const out: Listing[] = [];
@@ -140,10 +213,13 @@ function catalog(): Listing[] {
 /** Squatchslist's weeks (Mondays, Eastern): a new batch of things each week (squatch-gen.server.ts). */
 export const sqWeek = (day: number) => Math.floor((day + 3) / 7);
 
+/** How many of each go up a day (each stays up two days). */
+export const SHOP_A_DAY = { decor: 3, pet: 3, recipe: 3 };
+
 /**
- * The shop listings that go up on a day: a few of each kind (decor, pets, recipes), turning over so
- * something different is up every day or two. This week's new things go up first, every day of
- * their week. The same for everyone.
+ * The shop listings that go up on a day: a few of each kind (decor, pets, recipes), taken in turn
+ * from each kind's list, so today's are never yesterday's (still up) and everything comes round.
+ * This week's new things go up first, every day of their week. The same for everyone.
  */
 export function shopListingsOn(day: number): Listing[] {
   const all = catalog();
@@ -151,11 +227,17 @@ export function shopListingsOn(day: number): Listing[] {
   const pick = (prefix: string, n: number) => {
     const list = all.filter((l) => l.item.startsWith(prefix));
     const fresh = list.filter((l) => l.week === week);
-    const old = list.filter((l) => l.week !== week);
-    const rest = Array.from({ length: Math.min(n, old.length) }, (_, i) => old[(day * 3 + i * 5) % old.length]!);
-    return [...fresh, ...rest].filter((l, i, a) => a.findIndex((x) => x.item === l.item) === i).slice(0, Math.max(n, fresh.length));
+    const old = list.filter((l) => l.week !== week).sort((a, b) => pickOf(a.item, 997) - pickOf(b.item, 997));
+    // The next few in turn (wrapping), never more than half the list, so two days running don't share any.
+    const take = Math.min(n, Math.floor(old.length / 2) || old.length);
+    const rest = Array.from({ length: take }, (_, i) => old[(((day * take + i) % old.length) + old.length) % old.length]!);
+    return [...fresh, ...rest]
+      .filter((l, i, a) => a.findIndex((x) => x.item === l.item) === i)
+      .slice(0, Math.max(n, fresh.length))
+      // Each worded its own way today (and a different way the next time it's up).
+      .map((l, i) => ({ ...l, title: titleFor(l.item, day + i) ?? l.title }));
   };
-  return [...pick("decor:", 2), ...pick("pet:", 1), ...pick("recipe:", 2)];
+  return [...pick("decor:", SHOP_A_DAY.decor), ...pick("pet:", SHOP_A_DAY.pet), ...pick("recipe:", SHOP_A_DAY.recipe)];
 }
 
 // --- Live packs (content.ts: kind "squatch"; squatch/rules.mjs): new sellers and their things, made

@@ -62,7 +62,7 @@ async function openSql() {
 }
 
 /** A catch's photo (cs-) or a staged one (hx-, a hoax). */
-const SPEC_RE = /^(cs|hx)-[0-9a-f-]{36}$/;
+const SPEC_RE = /^(cs|hx|tc)-[0-9a-f-]{36}$/;
 const STATE_RE = /^[A-Z]{2}$/;
 const ledgerId = () => `hl-${crypto.randomUUID()}`;
 const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
@@ -116,6 +116,7 @@ const LIMITS: Record<string, [number, number]> = {
   trade: [80, 600],
   shot: [40, 60],
   hoax: [10, 3600],
+  cam: [30, 3600],
   file: [60, 600],
   offers: [150, 600],
   sell: [30, 600],
@@ -531,6 +532,7 @@ type SpecRow = { user_id: string; kind: string; state: string; lat: number; caug
  */
 async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   if (id.startsWith("hx-")) return fileHoax(sql, userId, id, shot);
+  if (id.startsWith("tc-")) return fileCam(sql, userId, id);
   const rows = await sql<SpecRow>`
     select user_id, kind, state, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
     from cryptid_specimens where id = ${id}
@@ -564,6 +566,77 @@ async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   if (filed[0] && fresh && facts.clear) await (await import("@/lib/pets")).petXp(sql, userId, (await import("@/lib/station")).PET_XP.clear).catch(() => null);
   return { row, creature };
 }
+
+/** Trail cam footage's price against a camera photo of the same creature (blurry, grainy, a date stamp). */
+export const TRAIL_CAM_X = 0.4;
+/** Trail cam photos you can keep a day (each one's on the phone already; this keeps it honest). */
+const CAM_SHOTS_A_DAY = 12;
+
+/** A trail cam photo you kept: filed once, always blurry (it's trail cam footage). */
+async function fileCam(sql: Sql, userId: string, id: string) {
+  const rows = await sql<{ user_id: string; kind: string; taken_at: unknown; lat: number; lon: number }>`select user_id, kind, taken_at, lat, lon from cam_shots where id = ${id}`;
+  const c = rows[0];
+  if (!c) throw new Error("Unknown photo");
+  const creature = creatureById.get(c.kind);
+  if (!creature) throw new Error("Unknown creature");
+  const row: SpecRow = { user_id: c.user_id, kind: c.kind, state: "", lat: Number(c.lat), lon: Number(c.lon), caught_at: c.taken_at, traits: { size: "Average" }, notable: null, test: false };
+  const kept = await sql<{ user_id: string }>`select user_id from cryptid_photos where specimen_id = ${id}`;
+  if (kept[0]) {
+    if (kept[0].user_id !== userId) throw new Error("That photo isn't yours.");
+    return { row, creature };
+  }
+  if (c.user_id !== userId) throw new Error("That photo isn't yours.");
+  const quality = photoQuality(creature, { clear: false, clarity: null, framing: null, lens: false }, ms(c.taken_at) ?? Date.now(), Number(c.lon), Math.random);
+  await sql`
+    insert into cryptid_photos (specimen_id, user_id, kind, quality, clear)
+    values (${id}, ${userId}, ${c.kind}, ${quality}, false)
+    on conflict (specimen_id) do nothing
+  `;
+  return { row, creature };
+}
+
+/**
+ * Keep a trail cam photo (from the trail cam's screen): filed like any photo, so it can be sold to
+ * the Bureau (for less than a camera photo) or listed on Squatchslist. The same shot twice gives the
+ * same photo. The phone picks what its trail cams catch (trail-cams.ts); here it has to be a real
+ * creature that's out at that hour, a shot from the last two weeks, and a dozen a day at most.
+ */
+export const fileCamShot = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const camId = String(row.camId ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(camId)) throw new Error("Unknown trail cam");
+    const at = Math.round(Number(row.at));
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!Number.isFinite(at) || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) throw new Error("That photo isn't right.");
+    return { camId, at, lat, lon, kind: String(row.kind ?? "") };
+  })
+  .handler(async ({ context, data }): Promise<{ id: string }> => {
+    const sql = await openSql();
+    const creature = creatureById.get(data.kind);
+    if (!creature) throw new Error("Unknown creature");
+    if (creature.sacred) throw new Error("Photos of sacred figures aren't for sale.");
+    if (data.at > Date.now() + 60_000 || data.at < Date.now() - 14 * 86_400_000) throw new Error("That photo's too old to sell.");
+    const { sunHour, whenOk } = await import("@/lib/cryptids");
+    if (!whenOk(creature.when, sunHour(data.at, data.lon))) throw new Error("That photo isn't right.");
+    const had = await sql<{ id: string }>`select id from cam_shots where user_id = ${context.userId} and cam_id = ${data.camId} and taken_at = ${new Date(data.at)}`;
+    if (had[0]) return { id: had[0].id };
+    await guard(sql, context.userId, "cam");
+    const today = await sql<{ n: number }>`select count(*)::int as n from cam_shots where user_id = ${context.userId} and created_at > now() - interval '1 day'`;
+    if (Number(today[0]?.n ?? 0) >= CAM_SHOTS_A_DAY) throw new Error(`That's ${CAM_SHOTS_A_DAY} trail cam photos today. Keep the rest tomorrow.`);
+    const id = `tc-${crypto.randomUUID()}`;
+    const made = await sql<{ id: string }>`
+      insert into cam_shots (id, user_id, kind, cam_id, taken_at, lat, lon)
+      values (${id}, ${context.userId}, ${creature.id}, ${data.camId}, ${new Date(data.at)}, ${data.lat}, ${data.lon})
+      on conflict (user_id, cam_id, taken_at) do nothing returning id
+    `;
+    const kept = made[0]?.id ?? (await sql<{ id: string }>`select id from cam_shots where user_id = ${context.userId} and cam_id = ${data.camId} and taken_at = ${new Date(data.at)}`)[0]?.id;
+    if (!kept) throw new Error("That didn't keep. Try again.");
+    await file(sql, context.userId, kept, { clear: false, clarity: null, framing: null, lens: false });
+    return { id: kept };
+  });
 
 /** A staged photo: its owner has it (whoever staged it, or bought it); filed once, looking about as good as a real one. */
 async function fileHoax(sql: Sql, userId: string, id: string, shot: ShotFacts) {
@@ -684,7 +757,9 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   const glut = await sql<{ n: number }>`
     select count(*)::int as n from cryptid_photos where kind = ${row.kind} and sold_at > ${week} and sold_to = 'The Bureau'
   `;
-  const raw = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
+  const camera = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
+  // Trail cam footage: grainy, a date stamp, nobody holding the camera. Worth less.
+  const raw = id.startsWith("tc-") ? { amount: Math.max(1, Math.round(camera.amount * TRAIL_CAM_X)), parts: [...camera.parts, `Trail cam footage ×${TRAIL_CAM_X}`] } : camera;
   // Your credibility: what buyers think of your photos (and a ferret along, fed, charms them a little).
   const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
   const charm = (await import("@/lib/station")).ferretX((await import("@/lib/station")).boostOf(pet, "ferret"));
@@ -1485,7 +1560,7 @@ export const myCollection = createServerFn({ method: "GET" })
       select c.specimen_id, c.kind, c.clear, c.grade, c.grading_until, c.listed, c.exposed, c.hoaxer, s.traits, s.notable
       from cryptid_photos c left join cryptid_specimens s on s.id = c.specimen_id
       where c.user_id = ${context.userId} and c.sold_at is null
-        and ((s.id is not null and s.user_id <> ${context.userId}) or c.specimen_id like 'hx-%')
+        and ((s.id is not null and s.user_id <> ${context.userId}) or c.specimen_id like 'hx-%' or c.specimen_id like 'tc-%')
       order by c.filed_at desc limit 200
     `;
     const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;

@@ -172,7 +172,7 @@ async function listToday(sql: Sql, pack: SquatchPack) {
   const { PETS } = await import("@/lib/station");
   const day = sqDay();
   // Today's board not made yet: making it will list this week's things anyway.
-  const made = await sql`select 1 from sq_days where day = ${day} and state = 'done'`;
+  const made = await sql`select 1 from sq_days where day = ${day} and state in ('done', 'full')`;
   if (!made[0]) return;
   const listed = new Set((await sql<{ item: string }>`select item from sq_posts where day = ${day} and item is not null`).map((r) => r.item));
   const now = Date.now();
