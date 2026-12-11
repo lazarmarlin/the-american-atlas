@@ -1213,9 +1213,22 @@ function HoaxWorkshop() {
   const wallet = useWallet((s) => s.wallet);
   const [kind, setKind] = useState("");
   const [staging, setStaging] = useState<{ id: string; kind: string } | null>(null);
+  /** Staged already (the costume's spent), still waiting for a picture. */
+  const [pending, setPending] = useState<{ id: string; kind: string; at: number }[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!wallet?.kit.includes("costume")) return null;
+  const hasCostume = Boolean(wallet?.kit.includes("costume"));
+  const refreshPending = () =>
+    void import("@/lib/bounty")
+      .then(({ pendingHoaxes }) => pendingHoaxes())
+      .then(setPending)
+      .catch(() => {});
+  useEffect(() => {
+    refreshPending();
+  }, [hasCostume]);
+  // Shown while there's a costume to use, a staged one waiting for its picture, or one being shot
+  // right now. (It used to hide the moment staging spent the costume, taking the camera with it.)
+  if (!hasCostume && !pending.length && !staging && !note) return null;
   const options = SHOWN_CREATURES.filter((c) => !c.sacred);
   const creature = staging ? creatureById.get(staging.kind) : undefined;
   async function stage() {
@@ -1225,24 +1238,52 @@ function HoaxWorkshop() {
     try {
       const { createHoax } = await import("@/lib/bounty");
       const r = await createHoax({ data: { kind } });
-      useWallet.getState().set(r.wallet);
       setStaging({ id: r.id, kind });
+      useWallet.getState().set(r.wallet);
+      setPending((list) => [{ id: r.id, kind, at: Date.now() }, ...list]);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't work.");
     } finally {
       setBusy(false);
     }
   }
+  const nameOf = (k: string) => creatureById.get(k)?.name ?? "cryptid";
   return (
     <div className="rounded-card border border-dashed border-line bg-surface p-3">
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">Hoax workshop</p>
-      <p className="mt-1 text-sm">You've got a cheap costume. Pick what to fake, then go take the picture.</p>
-      <div className="mt-2 flex gap-2">
-        <Picker label="What to fake" placeholder="Fake a…" value={kind} onChange={setKind} options={options.map((c) => ({ value: c.id, label: c.name }))} className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm" />
-        <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
-          Stage it
-        </button>
-      </div>
+      {pending.length ? (
+        <ul className="mt-2 grid gap-2" aria-label="Staged, waiting for a picture">
+          {pending.map((h) => (
+            <li key={h.id} className="flex items-center gap-2 rounded-lg bg-elevated px-3 py-2">
+              <span className="min-w-0 flex-1 text-sm">
+                Your {nameOf(h.kind)} is staged and waiting.
+                <span className="block text-xs text-muted">The costume's on: take the picture any time this week.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setNote(null);
+                  setStaging({ id: h.id, kind: h.kind });
+                }}
+                className="h-10 shrink-0 rounded-lg bg-ink px-3 text-sm font-semibold text-bg"
+              >
+                Take the picture
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hasCostume ? (
+        <>
+          <p className="mt-2 text-sm">You've got a cheap costume. Pick what to fake, then tap Stage it: the camera opens and your buddy in the suit walks into frame.</p>
+          <div className="mt-2 flex gap-2">
+            <Picker label="What to fake" placeholder="Fake a…" value={kind} onChange={setKind} options={options.map((c) => ({ value: c.id, label: c.name }))} className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm" />
+            <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+              {busy ? "Staging…" : "Stage it"}
+            </button>
+          </div>
+        </>
+      ) : null}
       <p className="mt-2 text-xs text-muted">Buyers catch some (graders catch most). Caught, your credibility drops and the photo's worthless.</p>
       {note ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       {staging && creature ? (
@@ -1250,19 +1291,26 @@ function HoaxWorkshop() {
           creature={creature}
           seed={`${staging.id}|hoax`}
           onClose={() => {
+            // Backed out before a picture: it stays staged (the costume's spent on it already).
             setStaging(null);
-            setNote("You walked off with the costume still on. It's used up.");
+            setNote(`Still staged: take the picture of your ${creature.name} whenever you're ready.`);
+            refreshPending();
           }}
           onFled={() => {
+            const id = staging.id;
             setStaging(null);
             setNote("Your buddy in the suit tripped. The costume's ruined.");
+            setPending((list) => list.filter((h) => h.id !== id));
+            void import("@/lib/bounty").then(({ ruinHoax }) => ruinHoax({ data: id })).catch(() => {});
           }}
           onSnap={async (photo) => {
             try {
-              await saveHuntPhoto(staging.id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
+              const id = staging.id;
+              await saveHuntPhoto(id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
               const { filePhoto } = await import("@/lib/bounty");
-              await filePhoto({ data: { id: staging.id, clear: photo.clear, ...(photo.shot ?? {}) } });
-              setNote("Staged. It's in your collection, looking very convincing.");
+              await filePhoto({ data: { id, clear: photo.clear, ...(photo.shot ?? {}) } });
+              setNote("Staged. It's in your collection (Money › Collection), looking very convincing. Sell it like any photo.");
+              setPending((list) => list.filter((h) => h.id !== id));
               setStaging(null);
               return true;
             } catch {

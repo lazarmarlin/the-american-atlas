@@ -706,6 +706,37 @@ export const createHoax = createServerFn({ method: "POST" })
     return { id, wallet: await walletFor(sql, context.userId) };
   });
 
+/**
+ * Hoaxes you've staged but haven't photographed yet (the camera closed, the app went away): the
+ * costume's already spent on them, so they wait a week for their picture.
+ */
+export const pendingHoaxes = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ id: string; kind: string; at: number }[]> => {
+    const sql = await openSql();
+    const rows = await sql<{ id: string; kind: string; created_at: unknown }>`
+      select h.id, h.kind, h.created_at from hoax_photos h
+      where h.user_id = ${context.userId} and h.created_at > now() - interval '7 days'
+        and not exists (select 1 from cryptid_photos c where c.specimen_id = h.id)
+      order by h.created_at desc limit 5
+    `;
+    return rows.map((r) => ({ id: r.id, kind: r.kind, at: ms(r.created_at) ?? 0 }));
+  });
+
+/** A staged hoax that went wrong in front of the camera (it got away): gone, costume and all. */
+export const ruinHoax = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String(typeof input === "string" ? input : ((input as { id?: unknown } | null)?.id ?? ""));
+    if (!/^hx-[0-9a-f-]{36}$/.test(id)) throw new Error("Unknown photo");
+    return id;
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await openSql();
+    await sql`delete from hoax_photos where id = ${data} and user_id = ${context.userId} and not exists (select 1 from cryptid_photos c where c.specimen_id = ${data})`;
+    return { ok: true as const };
+  });
+
 /** Right after a catch: file its photo (with what the camera knew). */
 export const filePhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -2147,16 +2178,42 @@ export const buyInsurance = createServerFn({ method: "POST" })
   });
 
 /** Hoaxes you've sold in the last couple of hours that nobody caught (Critter argues about them). */
+/** Where a hoax of yours surfaced: who bought it, or that it's listed on Squatchslist. */
+export type HoaxOut = { id: string; kind: string; at: number; where: "bureau" | "paper" | "poster" | "squatchslist" | "sold"; clear: boolean; caught: number | null };
+
+/**
+ * Your staged photos out in the world in the last day (Critter argues about each one, critter.ts
+ * hoaxDebate): from when it first went public (sold to a buyer, or listed on Squatchslist), and when
+ * somebody caught it, if they did.
+ */
 export const myHoaxBuzz = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .handler(async ({ context }): Promise<HoaxOut[]> => {
     const sql = await openSql();
-    const rows = await sql<{ specimen_id: string; kind: string; sold_at: unknown; sold_to: string | null }>`
-      select specimen_id, kind, sold_at, sold_to from cryptid_photos
-      where user_id = ${context.userId} and hoax and not exposed and sold_for > 0 and sold_at > now() - interval '2 hours'
-      order by sold_at desc limit 3
+    const rows = await sql<{ specimen_id: string; kind: string; clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; listed_at: unknown; caught_at: unknown }>`
+      select c.specimen_id, c.kind, c.clear, c.sold_at, c.sold_to, c.sold_for,
+        (select min(l.created_at) from market_listings l where l.specimen_id = c.specimen_id) as listed_at,
+        (select max(g.at) from hunt_ledger g where g.reason = 'hoax-caught' and g.ref = c.specimen_id) as caught_at
+      from cryptid_photos c
+      where c.hoax and c.hoaxer = ${context.userId}
+        and (c.sold_at > now() - interval '1 day'
+          or exists (select 1 from market_listings l where l.specimen_id = c.specimen_id and l.created_at > now() - interval '1 day'))
+      order by coalesce(c.sold_at, now()) desc limit 20
     `;
-    return rows.map((r) => ({ id: r.specimen_id, kind: r.kind, at: ms(r.sold_at) ?? 0, to: r.sold_to ?? "" }));
+    const out: HoaxOut[] = [];
+    for (const r of rows) {
+      const listed = ms(r.listed_at);
+      const sold = ms(r.sold_at);
+      const caught = ms(r.caught_at);
+      // Caught at the counter before it ever went out: nothing to argue about (it never went public).
+      if (!listed && caught && sold && Math.abs(caught - sold) < 60_000) continue;
+      const to = (r.sold_to ?? "").toLowerCase();
+      const where: HoaxOut["where"] = listed && (!sold || listed <= sold) ? "squatchslist" : to.includes("poster") ? "poster" : to.includes("bureau") ? "bureau" : to ? "paper" : "sold";
+      const at = Math.min(...[listed, sold].filter((x): x is number => x != null));
+      if (!Number.isFinite(at)) continue;
+      out.push({ id: r.specimen_id, kind: r.kind, at, where, clear: Boolean(r.clear), caught: caught ?? null });
+    }
+    return out.slice(0, 5);
   });
 
 /** Your latest staged photo (your parrot won't stop repeating it). */
