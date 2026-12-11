@@ -11,7 +11,10 @@ import { allowCamera } from "@/lib/mic";
 import { useBackClose } from "@/lib/sheet-back";
 import { buildTime } from "@/lib/hunt-level";
 import { drawPaperPhoto, keepPaperPhoto, markRead, outNow, useIssues, type Issue } from "@/lib/newspapers";
-import { BATTERY_MS, BUILD_MS, camLive, camShots, drawSighting, MAX_OUT, markSeen, nightAt, removeCam, useTrailCams, type Sighting, type TrailCam } from "@/lib/trail-cams";
+import { BATTERY_MS, BUILD_MS, camLive, camShots, drawSighting, MAX_OUT, markKept, markSeen, nightAt, removeCam, useTrailCams, type Sighting, type TrailCam } from "@/lib/trail-cams";
+import { saveHuntPhoto } from "@/lib/hunt-photos";
+import { useWallet } from "@/lib/hunt-wallet";
+import { ListPhoto, SellPhoto } from "@/components/hunt-money";
 
 const PAPER = "#f3ecdc";
 const INK = "#1f1c17";
@@ -294,7 +297,7 @@ function ShotView({ cam, sighting, onClose }: { cam: TrailCam; sighting: Sightin
   }, [cam, sighting]);
   const night = nightAt(sighting.at, cam.lon);
   return createPortal(
-    <div role="dialog" aria-label="Trail cam photo" className="fixed inset-0 z-[68] flex flex-col bg-black text-white" onClick={onClose}>
+    <div role="dialog" aria-label="Trail cam photo" className="fixed inset-0 z-[68] flex flex-col overflow-y-auto bg-black text-white" onClick={onClose}>
       <div className="safe-top flex justify-end p-3">
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
           <X className="size-5" />
@@ -309,9 +312,66 @@ function ShotView({ cam, sighting, onClose }: { cam: TrailCam; sighting: Sightin
           {night ? "Caught at night" : "Caught in daylight"}, {shortWhen(sighting.at)}
           {sighting.spot ? ` near ${sighting.spot}` : ""}. It may come back around the same time.
         </p>
+        {shot && creature && !creature.sacred ? <SellShot cam={cam} sighting={sighting} shot={shot} /> : null}
       </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * Selling a trail cam photo: kept first (filed with the server and saved to your collection, Money ›
+ * collection), then the Bureau buys it (for less than a camera photo: it's trail cam footage) or it
+ * goes up on Squatchslist at your price.
+ */
+function SellShot({ cam, sighting, shot }: { cam: TrailCam; sighting: Sighting; shot: string }) {
+  const [id, setId] = useState<string | null>(sighting.kept ?? null);
+  const [panel, setPanel] = useState<"sell" | "list" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const where = useWallet((s) => s.where);
+  async function keep(next: "sell" | "list") {
+    if (id) {
+      setPanel((v) => (v === next ? null : next));
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      const { fileCamShot } = await import("@/lib/bounty");
+      const got = await fileCamShot({ data: { camId: cam.id, at: sighting.at, kind: sighting.kind, lat: cam.lat, lon: cam.lon } });
+      await saveHuntPhoto(got.id, { url: shot, clear: false, odds: 0, at: sighting.at });
+      await markKept(cam.id, sighting.at, got.id);
+      setId(got.id);
+      setPanel(next);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "No connection: buyers need one.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    // Taps in here don't close the photo.
+    <div className="mt-4" onClick={(e) => e.stopPropagation()}>
+      <div className="flex flex-wrap justify-center gap-2">
+        {(["sell", "list"] as const).map((p) => (
+          <button
+            key={p}
+            type="button"
+            disabled={busy}
+            aria-expanded={panel === p}
+            onClick={() => void keep(p)}
+            className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
+          >
+            {p === "sell" ? "Sell" : "List on Squatchslist"}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-white/55">Trail cam footage sells for less than a camera photo. Kept photos are in Money › Your collection too.</p>
+      {note ? <p className="mt-2 text-xs text-white/80">{note}</p> : null}
+      {id && panel === "sell" ? <SellPhoto specimenId={id} clear={false} state={where.state} paper={where.paper} /> : null}
+      {id && panel === "list" ? <ListPhoto specimenId={id} clear={false} /> : null}
+    </div>
   );
 }
 

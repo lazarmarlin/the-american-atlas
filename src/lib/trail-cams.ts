@@ -39,7 +39,15 @@ export const CAM_FEET = 700;
 const GAP_MS = 6 * 3_600_000;
 
 export type Build = { id: string; at: number; store: string; storeName: string };
-export type Sighting = { at: number; kind: string; spot: string; seen?: boolean; shot?: string };
+export type Sighting = {
+  at: number;
+  kind: string;
+  spot: string;
+  seen?: boolean;
+  shot?: string;
+  /** Kept as a photo you can sell (bounty.ts fileCamShot): its id in your collection. */
+  kept?: string;
+};
 export type TrailCam = {
   id: string;
   n: number;
@@ -236,6 +244,15 @@ export async function markSeen(camId: string, at: number, shot?: string) {
   await saveCams({
     ...state,
     cams: state.cams.map((c) => (c.id !== camId ? c : { ...c, sightings: c.sightings.map((s) => (s.at !== at ? s : { ...s, seen: true, shot: shot ?? s.shot })) })),
+  });
+}
+
+/** Kept: the photo's in your collection now (to sell or list), under this id. */
+export async function markKept(camId: string, at: number, id: string) {
+  const state = await loadCams();
+  await saveCams({
+    ...state,
+    cams: state.cams.map((c) => (c.id !== camId ? c : { ...c, sightings: c.sightings.map((s) => (s.at !== at ? s : { ...s, kept: id })) })),
   });
 }
 

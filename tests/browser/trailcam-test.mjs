@@ -130,6 +130,12 @@ await page.locator('[role="dialog"][aria-label^="Cam 1"] li button').first().cli
 const shot = await page.evaluate(() => { const d = document.querySelector('[role="dialog"][aria-label="Trail cam photo"]'); return { text: d?.innerText, img: d?.querySelector("img")?.src.slice(0, 20) }; });
 check("the photo opens: 'Is that a …?', when, and a clue it may come back", /Is that a/.test(shot.text) && /come back/.test(shot.text) && shot.img.startsWith("data:image/jpeg"), shot);
 await page.screenshot({ path: "tests/browser/.run/cam/shot.png" });
+// Selling it: Sell (the Bureau) and List on Squatchslist, under the photo (the sale itself needs an
+// account: squatch-book-test sells one).
+const shotDialog = page.locator('[role="dialog"][aria-label="Trail cam photo"]');
+check("a trail cam photo can be sold or listed", (await shotDialog.getByRole("button", { name: "Sell", exact: true }).count()) === 1 && (await shotDialog.getByRole("button", { name: "List on Squatchslist" }).count()) === 1, await shotDialog.innerText());
+await shotDialog.getByRole("button", { name: "Sell", exact: true }).click(); await page.waitForTimeout(1500);
+check("…tapping it doesn't close the photo", (await shotDialog.count()) === 1);
 // 6. Place flow (fake camera).
 await page.evaluate(async () => {
   const Rm = await import("/node_modules/.vite/deps/react.js"); const React = Rm.default ?? Rm;

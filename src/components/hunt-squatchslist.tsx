@@ -12,9 +12,9 @@ import { saveHuntPhoto } from "@/lib/hunt-photos";
 import { PetPortrait } from "@/components/hunt-station";
 import { ROLL } from "@/lib/photo-market";
 import type { Species } from "@/lib/station";
-import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, textProblem, type Section } from "@/lib/squatch";
+import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, spareKind, textProblem, type Section } from "@/lib/squatch";
 import type { SqBoard, SqPost } from "@/lib/squatch-desk";
-import { sellerGlyph, sqPetById } from "@/lib/squatch-shops";
+import { petLook, recipeGlyph, sellerGlyph, sqPetById } from "@/lib/squatch-shops";
 import { hasGlyph, useLiveGlyphs } from "@/lib/live-glyphs";
 import { petGlyph } from "@/lib/station";
 
@@ -50,9 +50,51 @@ function itemGlyph(item: string | null): string | null {
     const p = sqPetById.get(id);
     name = p ? petGlyph(p.species, p.breed) : null;
   } else if (kind === "gear" || kind === "ing") name = id;
-  else if (kind === "recipe") name = "jar";
+  else if (kind === "recipe") name = recipeGlyph(id);
   else if (kind === "bait") name = "bait";
+  else if (kind === "spare") name = spareKind(item);
   return name && hasGlyph(name) ? name : null;
+}
+
+/** A shop pet's portrait, in its own coat and accessory (squatch-shops.ts petLook), or null. */
+function shopPet(item: string | null) {
+  if (!item?.startsWith("pet:")) return null;
+  const p = sqPetById.get(item.slice(4));
+  return p ? { species: p.species, breed: p.breed, variant: p.variant, ...petLook(p) } : null;
+}
+
+/** A word post's own picture: a glyph, or a track print. */
+function PostPic({ pic, size }: { pic: string; size: number }) {
+  if (pic.startsWith("print-")) return <img src={`/hunt-prints/${pic}.webp`} alt="" width={size} height={size} className="object-contain" draggable={false} />;
+  return hasGlyph(pic) ? <Glyph name={pic} size={size} paper /> : null;
+}
+const hasPic = (pic: string | null | undefined): pic is string => Boolean(pic && (pic.startsWith("print-") || hasGlyph(pic)));
+
+/** The picture beside a listing: the photo, the pet, the thing for sale, or the post's own picture. */
+function ListPic({ p }: { p: SqPost }) {
+  const box = "float-right ml-2 grid size-10 place-items-center overflow-hidden rounded-sm border bg-white";
+  if (p.market?.thumb) return <img src={p.market.thumb} alt="" className="float-right ml-2 size-10 rounded-sm border object-cover" style={{ borderColor: RULE }} />;
+  const pet = shopPet(p.item);
+  if (pet)
+    return (
+      <span className={box} style={{ borderColor: RULE }}>
+        <PetPortrait pet={pet} size={34} />
+      </span>
+    );
+  const g = itemGlyph(p.item) ?? (p.market?.what === "film" && hasGlyph("film-roll") ? "film-roll" : null);
+  if (g)
+    return (
+      <span className={box} style={{ borderColor: RULE }}>
+        <Glyph name={g} size={36} paper />
+      </span>
+    );
+  if (hasPic(p.pic))
+    return (
+      <span className={box} style={{ borderColor: RULE }}>
+        <PostPic pic={p.pic} size={34} />
+      </span>
+    );
+  return null;
 }
 const INK = "#222";
 const RULE = "#cfc6ae";
@@ -150,7 +192,7 @@ export function Squatchslist() {
       ) : null}
       <div className="px-3 py-3">
         {screen.at === "home" ? (
-          <Home onSection={(s) => setScreen({ at: "section", section: s })} onNew={(s) => setScreen({ at: "new", section: s })} onMine={() => setScreen({ at: "mine" })} />
+          <Home counts={board ? countBySection(board.posts) : null} onSection={(s) => setScreen({ at: "section", section: s })} onNew={(s) => setScreen({ at: "new", section: s })} onMine={() => setScreen({ at: "mine" })} />
         ) : screen.at === "section" ? (
           <ListView
             title={sectionById.get(screen.section)!.name}
@@ -203,7 +245,16 @@ export function Squatchslist() {
   );
 }
 
-function Home({ onSection, onNew, onMine }: { onSection: (s: Section) => void; onNew: (s: Section) => void; onMine: () => void }) {
+/** A price beside a post: for anything that's for sale or wanted (not a townsperson's look-only post). */
+const showsPrice = (p: SqPost) => Boolean(sectionById.get(p.section)?.item) && !(p.joke && p.npc && p.price === 0 && p.section !== "free");
+
+function countBySection(posts: SqPost[]) {
+  const out: Partial<Record<Section, number>> = {};
+  for (const p of posts) out[p.section] = (out[p.section] ?? 0) + 1;
+  return out;
+}
+
+function Home({ counts, onSection, onNew, onMine }: { counts: Partial<Record<Section, number>> | null; onSection: (s: Section) => void; onNew: (s: Section) => void; onMine: () => void }) {
   return (
     <div className="grid gap-3">
       <div className="flex items-center justify-between text-sm">
@@ -221,6 +272,7 @@ function Home({ onSection, onNew, onMine }: { onSection: (s: Section) => void; o
               <span className="text-lg font-bold underline underline-offset-2" style={{ color: LINK }}>
                 {s.name}
               </span>
+              {counts ? <span className="ml-1.5 text-sm tabular-nums text-[#666]">({counts[s.id] ?? 0})</span> : null}
               <span className="block text-xs">{s.blurb}</span>
             </button>
           </li>
@@ -253,18 +305,12 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus, hi
         {posts.map((p) => (
           <li key={p.id} className="py-1.5" style={{ borderColor: RULE }}>
             <button type="button" onClick={() => onOpen(p)} className="block w-full text-left" aria-label={p.title}>
-              {p.market?.thumb ? (
-                <img src={p.market.thumb} alt="" className="float-right ml-2 size-10 rounded-sm border object-cover" style={{ borderColor: RULE }} />
-              ) : itemGlyph(p.item) ? (
-                <span className="float-right ml-2 grid size-10 place-items-center rounded-sm border bg-white" style={{ borderColor: RULE }}>
-                  <Glyph name={itemGlyph(p.item)} size={36} paper />
-                </span>
-              ) : null}
+              <ListPic p={p} />
               <span className="mr-2 text-xs tabular-nums">{stamp(p.at)}</span>
               <span className="underline underline-offset-2" style={{ color: visited[p.id] ? VISITED : LINK }} data-visited={visited[p.id] ? "" : undefined}>
                 {p.title}
               </span>
-              {sectionById.get(p.section)!.item ? <span className="ml-1 text-sm"> – {money(p.price)}</span> : null}
+              {showsPrice(p) ? <span className="ml-1 text-sm"> – {money(p.price)}</span> : <span className="ml-1 text-sm italic">{p.section === "photos" && p.npc ? " – just looking" : ""}</span>}
               <span className="ml-1 text-xs text-[#666]">
                 ({p.mine ? "you" : p.name}){showStatus && p.status !== "open" ? ` · ${p.status}` : ""}
                 {p.mine && p.market?.offers.length ? ` · ${p.market.offers.length} ${p.market.offers.length === 1 ? "offer" : "offers"}` : ""}
@@ -288,21 +334,29 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, o
       </button>
       <h3 className="mt-2 text-xl font-bold">
         {post.title}
-        {sectionById.get(post.section)!.item ? <span className="font-normal"> – {money(post.price)}</span> : null}
+        {showsPrice(post) ? <span className="font-normal"> – {money(post.price)}</span> : null}
       </h3>
       <p className="flex items-center gap-1.5 text-xs text-[#666]">
         {post.npc ? (
           <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-white">
-            <Glyph name={sellerGlyph(post.who)} emoji={post.emoji} size={28} paper />
+            <Glyph name={post.avatar && hasGlyph(post.avatar) ? post.avatar : sellerGlyph(post.who)} emoji={post.emoji} size={28} paper />
           </span>
         ) : null}
         <span>
           posted {stamp(post.at)} by {post.mine ? "you" : post.name} · {sectionById.get(post.section)!.name}
         </span>
       </p>
-      {itemGlyph(post.item) ? (
+      {shopPet(post.item) ? (
+        <span className="mt-2 grid size-36 place-items-center rounded-sm border bg-white" style={{ borderColor: RULE }} aria-label={`A picture of ${itemName(post.item!)}`}>
+          <PetPortrait pet={shopPet(post.item)!} size={120} />
+        </span>
+      ) : itemGlyph(post.item) ? (
         <span className="mt-2 grid size-36 place-items-center rounded-sm border bg-white" style={{ borderColor: RULE }} aria-label={`A picture of the ${itemName(post.item!)}`}>
           <Glyph name={itemGlyph(post.item)} size={128} paper />
+        </span>
+      ) : hasPic(post.pic) ? (
+        <span className="mt-2 grid size-36 place-items-center rounded-sm border bg-white" style={{ borderColor: RULE }} aria-label="The picture with the post">
+          <PostPic pic={post.pic} size={128} />
         </span>
       ) : null}
       {post.item ? (

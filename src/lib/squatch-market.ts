@@ -27,7 +27,13 @@ export async function fairValue(l: Listing): Promise<number> {
   if (l.photo) {
     const creature = creatureById.get(l.photo.kind);
     if (!creature) return 10;
-    return bureauPrice({ creature, clear: l.photo.clear, size: l.photo.size, notable: Boolean(l.photo.notable), grade: l.photo.grade, enhanced: l.photo.enhanced }, "", 0).amount;
+    const price = bureauPrice({ creature, clear: l.photo.clear, size: l.photo.size, notable: Boolean(l.photo.notable), grade: l.photo.grade, enhanced: l.photo.enhanced }, "", 0).amount;
+    // Trail cam footage (bounty.ts TRAIL_CAM_X): the town knows it's worth less too.
+    if (l.photo.specimenId.startsWith("tc-")) {
+      const { TRAIL_CAM_X } = await import("@/lib/bounty");
+      return Math.max(1, Math.round(price * TRAIL_CAM_X));
+    }
+    return price;
   }
   if (l.what === "film") return filmPrice(marketDay()) * Math.max(1, l.rolls ?? 1);
   if (l.what === "pet" && l.pet) return Math.round((110 + 14 * l.pet.level) * (l.pet.variant ? 2 : 1));
