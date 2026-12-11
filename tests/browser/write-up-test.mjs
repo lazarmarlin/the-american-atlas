@@ -56,8 +56,8 @@ const got = await page.evaluate(async (stamp) => {
     none: await one({ id: `p:museum:OH:n${stamp}`, name: `Nowhere Museum ${stamp}`, lat: 40, lon: -83, state: "OH", pts: 15 }),
     road: await one({ id: "r:US:OH:23", name: "US 23", lat: 40, lon: -83, state: "OH", category: "route" }),
     busy: await one({ id: `p:museum:OH:b${stamp}`, name: `Busy Bee Museum ${stamp}`, lat: 40, lon: -83, state: "OH", pts: 15 }),
-    busyKept: await (await import("/src/lib/idb-kv.ts")).kvStore("writeup").get(`p:museum:OH:b${stamp}`),
-    nowhereKept: await (await import("/src/lib/idb-kv.ts")).kvStore("writeup").get(`p:museum:OH:n${stamp}`),
+    busyKept: await (await import("/src/lib/idb-kv.ts")).kvStore("writeup2").get(`p:museum:OH:b${stamp}`),
+    nowhereKept: await (await import("/src/lib/idb-kv.ts")).kvStore("writeup2").get(`p:museum:OH:n${stamp}`),
     longer: await (await import("/src/lib/wiki.ts")).wikiLonger("Old Stone Mill (Ohio)"),
   };
 }, stamp);

@@ -32,7 +32,8 @@ export const SOURCE_LABEL: Record<WriteUpSource, string> = {
   facts: "From the Atlas",
 };
 
-const store = kvStore("writeup");
+// "writeup2": a fresh start, so write-ups kept before the AI got better are looked up again.
+const store = kvStore("writeup2");
 const KEEP_MS = 30 * 86_400_000;
 const KEEP_FACTS_MS = 86_400_000;
 /** The stand-in when the AI couldn't be asked: only a few minutes, so it's asked again soon. */
