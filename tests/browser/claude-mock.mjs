@@ -15,6 +15,7 @@ http.createServer((req, res) => {
       const name = (/Name: (.*)/.exec(u) ?? [])[1] ?? "It";
       const state = (/State: (.*)/.exec(u) ?? [])[1] ?? "";
       res.setHeader("content-type", "application/json");
+      if (/Busy/.test(name)) { res.statusCode = 529; return res.end(JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })); }
       if (/Nowhere/.test(name)) return res.end(JSON.stringify({ content: [{ type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: name } }, { type: "web_search_tool_result", tool_use_id: "srv_1", content: [] }, { type: "text", text: "NONE" }], stop_reason: "end_turn" }));
       return res.end(JSON.stringify({ content: [
         { type: "text", text: "Let me look that up." },

@@ -32,10 +32,13 @@ export const SOURCE_LABEL: Record<WriteUpSource, string> = {
   facts: "From the Atlas",
 };
 
-const store = kvStore("writeup");
+// "writeup2": a fresh start, so write-ups kept before the AI got better are looked up again.
+const store = kvStore("writeup2");
 const KEEP_MS = 30 * 86_400_000;
 const KEEP_FACTS_MS = 86_400_000;
-type Kept = { at: number; w: WriteUp };
+/** The stand-in when the AI couldn't be asked: only a few minutes, so it's asked again soon. */
+const KEEP_RETRY_MS = 10 * 60_000;
+type Kept = { at: number; w: WriteUp; retry?: boolean };
 
 const fromWiki = (page: WikiPage | null): WriteUp | null => (page ? { source: "wikipedia", title: page.title, text: page.extract, image: page.image, url: page.url, links: [] } : null);
 
@@ -172,10 +175,28 @@ async function npsFor(p: WriteUpPlace): Promise<WriteUp | null> {
   return r ? { source: "nps", title: r.title, text: r.text, image: r.image, url: r.url, links: [] } : null;
 }
 
-async function aiFor(p: WriteUpPlace): Promise<WriteUp | null> {
-  const { aiWriteUp } = await import("@/lib/write-up-ai");
-  const r = await aiWriteUp({ data: { id: p.id, name: p.name } });
-  return r.text ? { source: "ai", title: p.name, text: r.text, image: null, url: null, links: r.links } : null;
+/** The town nearest a place ("Johnstown, PA"), for the AI to search by. */
+async function nearTown(p: WriteUpPlace): Promise<string> {
+  if (p.lat == null || p.lon == null) return "";
+  const { loadTowns } = await import("@/lib/board-places");
+  const towns = await loadTowns().catch(() => []);
+  let best: { name: string; state: string } | null = null;
+  let bestD = Infinity;
+  for (const t of towns) {
+    const d = milesApart(p.lat, p.lon, t.lat, t.lon);
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best && bestD < 40 ? `${best.name}, ${best.state}` : "";
+}
+
+/** The AI's write-up, or null; `retry`: it couldn't be asked just now (busy, off, a limit), so don't keep the stand-in long. */
+async function aiFor(p: WriteUpPlace): Promise<{ w: WriteUp | null; retry: boolean }> {
+  const [{ aiWriteUp }, near] = await Promise.all([import("@/lib/write-up-ai"), nearTown(p)]);
+  const r = await aiWriteUp({ data: { id: p.id, name: p.name, near } });
+  return { w: r.text ? { source: "ai", title: p.name, text: r.text, image: null, url: null, links: r.links } : null, retry: !r.text && (!!r.busy || !!r.off) };
 }
 
 // ---- What we know ----
@@ -193,16 +214,21 @@ function factsFor(p: WriteUpPlace, kind: string): WriteUp {
 /** The best write-up there is for a place. Never null. */
 export async function writeUpFor(p: WriteUpPlace): Promise<WriteUp> {
   const kept = await store.get<Kept>(p.id).catch(() => undefined);
-  if (kept && Date.now() - kept.at < (kept.w.source === "facts" ? KEEP_FACTS_MS : KEEP_MS)) return kept.w;
+  if (kept && Date.now() - kept.at < (kept.retry ? KEEP_RETRY_MS : kept.w.source === "facts" ? KEEP_FACTS_MS : KEEP_MS)) return kept.w;
   const kind = p.category || kindOf(p.id);
   let w: WriteUp | null = null;
+  let retry = false;
   if (wikiWorthy(kind) && p.lat != null && p.lon != null) {
     w = fromWiki(await wikiFor(p).catch(() => null));
     w ??= await wikidataFor(p, kind).catch(() => null);
     if (!w && tagsFor({ id: p.id, name: p.name, category: kind }).some((t) => t.id === "nps")) w = await npsFor(p).catch(() => null);
-    w ??= await aiFor(p).catch(() => null);
+    if (!w) {
+      const ai = await aiFor(p).catch(() => ({ w: null, retry: true }));
+      w = ai.w;
+      retry = ai.retry;
+    }
   }
   w ??= factsFor(p, kind);
-  void store.put(p.id, { at: Date.now(), w } satisfies Kept).catch(() => undefined);
+  void store.put(p.id, { at: Date.now(), w, retry } satisfies Kept).catch(() => undefined);
   return w;
 }

@@ -16,6 +16,7 @@ const json = (r, body) => r.fulfill({ contentType: "application/json", body: JSO
 // Wikipedia knows only "Old Stone Mill (Ohio)", and only by that title.
 await ctx.route(/wikipedia\.org/, (r) => {
   const u = decodeURIComponent(r.request().url());
+  if (/prop=extracts/.test(u) && /Old_Stone_Mill|Old Stone Mill/.test(u)) return json(r, { query: { pages: { 7: { title: "Old Stone Mill (Ohio)", extract: "A stone grist mill from 1832 on the Black River.\n\nHistory\nIt ground corn for the valley until 1910, then sat empty.\n\nToday\nThe county restored it in 1985; it opens on summer Sundays." } } } });
   if (/summary\/Old_Stone_Mill_\(Ohio\)/.test(u)) return json(r, { type: "standard", title: "Old Stone Mill (Ohio)", extract: "A stone grist mill from 1832 on the Black River.", content_urls: { mobile: { page: "https://en.m.wikipedia.org/wiki/Old_Stone_Mill" } } });
   if (/summary\//.test(u)) return r.fulfill({ status: 404, body: "{}" });
   return json(r, { query: { geosearch: [], pages: {} } });
@@ -54,6 +55,10 @@ const got = await page.evaluate(async (stamp) => {
     ai: await one({ id: `p:museum:OH:t${stamp}`, name: `Tiny Thimble Museum ${stamp}`, lat: 40, lon: -83, state: "OH", pts: 15 }),
     none: await one({ id: `p:museum:OH:n${stamp}`, name: `Nowhere Museum ${stamp}`, lat: 40, lon: -83, state: "OH", pts: 15 }),
     road: await one({ id: "r:US:OH:23", name: "US 23", lat: 40, lon: -83, state: "OH", category: "route" }),
+    busy: await one({ id: `p:museum:OH:b${stamp}`, name: `Busy Bee Museum ${stamp}`, lat: 40, lon: -83, state: "OH", pts: 15 }),
+    busyKept: await (await import("/src/lib/idb-kv.ts")).kvStore("writeup2").get(`p:museum:OH:b${stamp}`),
+    nowhereKept: await (await import("/src/lib/idb-kv.ts")).kvStore("writeup2").get(`p:museum:OH:n${stamp}`),
+    longer: await (await import("/src/lib/wiki.ts")).wikiLonger("Old Stone Mill (Ohio)"),
   };
 }, stamp);
 check("a National Register listing with only a Wikidata item: lines from its facts", got.item.source === "wikidata" && /Harlan House is a house in Elyria\./.test(got.item.text) && /Built in 1885 in the Queen Anne style, designed by Frank Packard\./.test(got.item.text) && /National Register of Historic Places/.test(got.item.text) && !/United States\./.test(got.item.text), got.item);
@@ -61,16 +66,19 @@ check("…one whose article is under another name: that article, found through W
 check("a park unit: the Park Service's own description and picture", got.nps.source === "nps" && /sandstone cliffs/.test(got.nps.text) && /zion\.jpg/.test(got.nps.image ?? ""), got.nps);
 check("nothing anywhere: the AI looks it up and writes it, citing what it read", got.ai.source === "ai" && /well-loved stop in Ohio/.test(got.ai.text) && got.ai.links?.[0]?.url === "https://www.example.com/place", got.ai);
 const lines = asked().slice(before);
-check("…asked by name, kind and state (the kind and state from the place's id)", lines.some((l) => l.includes(`Tiny Thimble Museum ${stamp}`) && /Kind of place: museum/.test(l) && /State: Ohio/.test(l)), lines);
+check("…asked by name, kind, state and the town it's near", lines.some((l) => l.includes(`Tiny Thimble Museum ${stamp}`) && /Kind of place: museum/.test(l) && /State: Ohio/.test(l) && /Near: [^|]+, OH/.test(l)), lines);
+check("the AI busy: what the Atlas knows for now, kept only a few minutes so it's asked again soon", got.busy.source === "facts" && got.busyKept?.retry === true && got.nowhereKept?.retry === false, [got.busy, got.busyKept, got.nowhereKept]);
+check("more of a Wikipedia article, for reading the whole thing", /restored it in 1985/.test(got.longer ?? ""), got.longer);
 check("the AI finds nothing: what the Atlas knows, never blank", got.none.source === "facts" && /^A museum in Ohio\./.test(got.none.text) && /Worth 15 points/.test(got.none.text), got.none);
 check("roads aren't looked up, just described", got.road.source === "facts" && !lines.some((l) => /US 23/.test(l)), got.road);
 
 // Kept for everyone: asking the server again (as anyone would) doesn't look it up again.
 const n1 = asked().length;
-const again = await page.evaluate(async (stamp) => {
+const near = (/Near: ([^|]+?)\s*$/.exec(lines.find((l) => l.includes(`Tiny Thimble Museum ${stamp}`)) ?? "") ?? [])[1] ?? "";
+const again = await page.evaluate(async ([stamp, near]) => {
   const { aiWriteUp } = await import("/src/lib/write-up-ai.ts");
-  return aiWriteUp({ data: { id: `p:museum:OH:t${stamp}`, name: `Tiny Thimble Museum ${stamp}` } });
-}, stamp);
+  return aiWriteUp({ data: { id: `p:museum:OH:t${stamp}`, name: `Tiny Thimble Museum ${stamp}`, near } });
+}, [stamp, near]);
 check("the AI write-up is kept on the server: asked again, no new lookup", /well-loved/.test(again.text ?? "") && asked().length === n1, { again, n1, now: asked().length });
 const bad = await page.evaluate(async () => {
   const { aiWriteUp } = await import("/src/lib/write-up-ai.ts");
@@ -88,6 +96,12 @@ await found.getByRole("listitem").first().getByRole("button").first().click();
 await boards.getByTestId("ai-note").first().waitFor({ timeout: 15000 }).catch(() => {});
 const shown = await found.getByRole("listitem").first().innerText();
 check("the finder shows the AI write-up, marked \"This is being generated by AI\", with what it read", /well-loved stop in Wisconsin/.test(shown) && /This is being generated by AI/.test(shown) && /Local guide/.test(shown), shown.slice(0, 600));
+await found.getByRole("listitem").first().getByRole("button", { name: /Read all about/ }).click();
+const whole = page.getByRole("dialog", { name: /About Giant Muskie/ });
+await whole.getByTestId("write-up-text").waitFor({ timeout: 15000 }).catch(() => {});
+const wholeText = await whole.innerText().catch(() => "");
+check("tap the write-up: the whole thing in a card of its own, still marked AI, with the points", /well-loved stop in Wisconsin/.test(wholeText) && /This is being generated by AI/.test(wholeText) && /Worth \d+ points/.test(wholeText), wholeText.slice(0, 500));
+await whole.getByRole("button", { name: "Close" }).click(); await page.waitForTimeout(600);
 // …and on the map: the place's own card says so too, and "Read more" opens the whole write-up.
 await found.getByRole("listitem").first().getByRole("button", { name: "On the map" }).click();
 await page.getByTestId("ai-badge").first().waitFor({ timeout: 15000 }).catch(() => {});
