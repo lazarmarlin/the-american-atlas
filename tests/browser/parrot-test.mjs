@@ -43,7 +43,7 @@ const cred2 = (await call(B, "myWallet")).ok.cred;
 console.log(`   hoaxes: ${soldH} slipped by, ${caughtH} caught`);
 check("hoaxes that slip by earn +1 each with a parrot", cred2 === Math.max(0, Math.min(100, before + soldH - 15 * caughtH)) || (caughtH && cred2 <= before), [before, cred2, soldH, caughtH]);
 const buzz = (await call(B, "myHoaxBuzz")).ok;
-check("hoax buzz: the ones that slipped by", buzz.length === Math.min(3, soldH), buzz);
+check("hoax buzz: the ones that slipped by (up to 5)", buzz.length === Math.min(5, soldH) && buzz.every((b) => b.where === "bureau"), buzz);
 check("last hoax is bigfoot", (await call(B, "myLastHoax")).ok === "bigfoot");
 if (soldH) {
   // Critter, twenty minutes later (the page's clock moved on)
