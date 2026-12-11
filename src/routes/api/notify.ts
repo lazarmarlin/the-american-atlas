@@ -51,6 +51,7 @@ export const Route = createFileRoute("/api/notify")({
                 title: m.from,
                 body: m.preview,
                 thread: `${m.thread.kind}:${m.thread.id}`,
+                ...(m.picture ? { picture: true } : {}),
                 ...(m.sealed ? { sealed: { body: m.sealed, kind: m.kind ?? "text", keys: pubOf } } : {}),
               })),
             ].slice(0, 8),

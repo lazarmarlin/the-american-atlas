@@ -46,7 +46,7 @@ import { WikiCard, type WikiPlace } from "@/components/wiki-card";
 import { wikiWorthy } from "@/lib/wiki";
 import { ChatCamera } from "@/components/chat-camera";
 import { chatPhotoData } from "@/lib/chat-photo";
-import { MessageBoard } from "@/components/friend-chat";
+import { MessageBoard, primeChats } from "@/components/friend-chat";
 import { BoardsPage } from "@/components/boards-page";
 import { ImportLogButton } from "@/components/import-log-button";
 import { StopsLog, type GroupSpot } from "@/components/stops-log";
@@ -456,6 +456,33 @@ function AtlasShell() {
     setPickingHome(true);
     setSheet(8);
   };
+  // Chats opened by name (a notification) draw straight away from the saved list.
+  useEffect(() => {
+    if (user?.id) primeChats(user.id);
+  }, [user?.id]);
+  // Typing on a phone: the tab bar steps aside the moment a text box gets focus, before the keyboard
+  // moves (styles.css .typing). Waiting for the page to shrink left a frame or two where the bar sat
+  // above the keyboard, over the chat.
+  useEffect(() => {
+    const root = document.documentElement;
+    const isText = (node: Element | null) => {
+      if (!node) return false;
+      if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return true;
+      if (node instanceof HTMLInputElement) return !/^(checkbox|radio|range|button|submit|reset|file|color|image|hidden)$/i.test(node.type);
+      return (node as HTMLElement).isContentEditable === true;
+    };
+    const sync = () => root.classList.toggle("typing", isText(document.activeElement));
+    const onIn = () => sync();
+    // Focus moving between two text boxes passes through the page: look once it's landed.
+    const onOut = () => window.setTimeout(sync, 0);
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    return () => {
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+      root.classList.remove("typing");
+    };
+  }, []);
   // Shared from Android's share menu (a link, text, photos): which chat should it go to?
   const [shared, setShared] = useState<import("@/lib/share-in").Shared | null>(null);
   useEffect(() => {
@@ -744,7 +771,7 @@ function AtlasShell() {
       .then(({ listBoards }) => listBoards())
       .then((rows) => {
         if (!live) return;
-        const due = rows.filter((row) => row.kind === "car" && row.role !== "check" && row.due);
+        const due = rows.filter((row) => row.kind === "car" && row.role !== "check" && row.due && !row.archived);
         setCarDue(due.reduce((sum, row) => sum + (row.due ?? 0), 0));
         const day = localDay(Date.now());
         const key = `atlas.car-reminded.${user.id}`;

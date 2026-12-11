@@ -106,6 +106,8 @@ export type BoardInfo = BoardCard & {
   due?: number;
   cars?: number;
   spent?: number;
+  /** Put away by you (just for you): listed under Archived. */
+  archived?: boolean;
 };
 export type BoardOpen = BoardCard & {
   role: BoardRole;
@@ -785,10 +787,11 @@ export const listBoards = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<BoardInfo[]> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const rows = await sql<{ id: string; kind: string; title: string; owner_id: string; role: string | null; updated_at: unknown; doc: unknown }>`
-      select b.id, b.kind, b.title, b.owner_id, s.role, b.updated_at, b.doc
+    const rows = await sql<{ id: string; kind: string; title: string; owner_id: string; role: string | null; updated_at: unknown; doc: unknown; archived: boolean }>`
+      select b.id, b.kind, b.title, b.owner_id, s.role, b.updated_at, b.doc, (a.board_id is not null) as archived
       from boards b
       left join board_shares s on s.board_id = b.id and s.user_id = ${context.userId}
+      left join board_archive a on a.board_id = b.id and a.user_id = ${context.userId}
       where b.owner_id = ${context.userId} or s.user_id = ${context.userId}
       order by b.updated_at desc
       limit 100
@@ -813,10 +816,29 @@ export const listBoards = createServerFn({ method: "GET" })
         total: doc.items.length,
         start: doc.start,
         end: doc.end,
+        ...(row.archived ? { archived: true } : {}),
         ...extra,
       });
     }
     return out;
+  });
+
+/** Put a board away, or bring it back: just for you (your own, or one shared with you). */
+export const setBoardArchived = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { id?: unknown; on?: unknown };
+    const id = String(row.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    return { id, on: row.on === true };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await loadAccess(sql, context.userId, data.id);
+    if (data.on) await sql`insert into board_archive (user_id, board_id) values (${context.userId}, ${data.id}) on conflict do nothing`;
+    else await sql`delete from board_archive where user_id = ${context.userId} and board_id = ${data.id}`;
+    return { ok: true, archived: data.on };
   });
 
 export const openBoard = createServerFn({ method: "POST" })
@@ -907,6 +929,7 @@ export const deleteBoard = createServerFn({ method: "POST" })
     await sql`delete from square_cards where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from square_games where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from board_play where board_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from board_archive where board_id = ${data.id}`.catch(() => undefined);
     return { ok: true };
   });
 

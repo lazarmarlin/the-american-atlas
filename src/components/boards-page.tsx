@@ -16,13 +16,14 @@ import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, Gauge, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, Gauge, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import {
   BOARD_CATEGORIES,
   BOARD_KINDS,
   PLAYER_KINDS,
   createBoard,
   deleteBoard,
+  setBoardArchived,
   listBoards,
   openBoard,
   saveBoard,
@@ -156,8 +157,24 @@ export function BoardsPage({
 
   const [category, setCategory] = useState<string>(startCategory);
   const inCategory = (row: BoardInfo) => category === "all" || !!BOARD_KINDS.find((kind) => kind.id === row.kind)?.cats.includes(category as never);
-  const mine = (rows ?? []).filter((row) => row.role === "owner");
-  const shared = (rows ?? []).filter((row) => row.role !== "owner");
+  const [showArchived, setShowArchived] = useState(false);
+  const live = (rows ?? []).filter((row) => !row.archived);
+  const mine = live.filter((row) => row.role === "owner");
+  const shared = live.filter((row) => row.role !== "owner");
+  const archived = (rows ?? []).filter((row) => row.archived);
+  const openArchived = open ? Boolean(rows?.find((row) => row.id === open.id)?.archived) : false;
+
+  /** Put a board away (just for you) or bring it back; the list updates straight away. */
+  async function archive(id: string, on: boolean) {
+    setRows((now) => now?.map((row) => (row.id === id ? { ...row, archived: on } : row)) ?? now);
+    try {
+      await setBoardArchived({ data: { id, on } });
+      setNote(on ? "Archived. Find it under Archived at the bottom of Boards." : "Back in your boards.");
+    } catch (err) {
+      setRows((now) => now?.map((row) => (row.id === id ? { ...row, archived: !on } : row)) ?? now);
+      setNote(err instanceof Error ? err.message : "Couldn't do that.");
+    }
+  }
 
   return createPortal(
     <div
@@ -171,6 +188,27 @@ export function BoardsPage({
       <ScreenHeader
         title="Boards"
         onBack={back}
+        right={
+          open ? (
+            <button
+              type="button"
+              aria-label={openArchived ? "Unarchive this board" : "Archive this board"}
+              onClick={() => {
+                const id = open.id;
+                void archive(id, !openArchived).then(() => {
+                  // Archived: back to the list (unless it was opened from a chat).
+                  if (!openArchived && !focusId) {
+                    setOpen(null);
+                  }
+                });
+              }}
+              className="flex h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted active:bg-elevated"
+            >
+              {openArchived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+              {openArchived ? "Unarchive" : "Archive"}
+            </button>
+          ) : null
+        }
       />
       {note ? <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-muted">{note}</p> : null}
       {open ? (
@@ -240,6 +278,23 @@ export function BoardsPage({
           ) : null}
           {mine.filter(inCategory).length ? <BoardList title="Yours" rows={mine.filter(inCategory)} onOpen={(id) => void show(id)} /> : null}
           {shared.filter(inCategory).length ? <BoardList title="Shared with you" rows={shared.filter(inCategory)} onOpen={(id) => void show(id)} /> : null}
+          {archived.length ? (
+            <section className="mt-6">
+              <button
+                type="button"
+                aria-expanded={showArchived}
+                onClick={() => setShowArchived((v) => !v)}
+                className="flex h-10 w-full items-center gap-2 text-left text-sm text-muted"
+              >
+                <Archive className="size-4" />
+                <span className="flex-1">Archived ({archived.length})</span>
+                <ChevronDown className={"size-4 transition-transform " + (showArchived ? "rotate-180" : "")} />
+              </button>
+              {showArchived ? (
+                <BoardList title="" rows={archived} onOpen={(id) => void show(id)} onRestore={(id) => void archive(id, false)} />
+              ) : null}
+            </section>
+          ) : null}
         </div>
       )}
     </div>,
@@ -247,10 +302,10 @@ export function BoardsPage({
   );
 }
 
-function BoardList({ title, rows, onOpen }: { title: string; rows: BoardInfo[]; onOpen: (id: string) => void }) {
+function BoardList({ title, rows, onOpen, onRestore }: { title: string; rows: BoardInfo[]; onOpen: (id: string) => void; onRestore?: (id: string) => void }) {
   return (
-    <section className="mt-6">
-      <Label>{title}</Label>
+    <section className={title ? "mt-6" : "mt-1"}>
+      {title ? <Label>{title}</Label> : null}
       <ul className="mt-2 grid gap-2">
         {rows.map((row) => {
           const days = row.kind === "trip" ? dayCount(row.start, row.end) : null;
@@ -284,8 +339,14 @@ function BoardList({ title, rows, onOpen }: { title: string; rows: BoardInfo[]; 
                     </span>
                   ) : null}
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-faint" />
+                {onRestore ? null : <ChevronRight className="size-4 shrink-0 text-faint" />}
               </button>
+              {onRestore ? (
+                <button type="button" onClick={() => onRestore(row.id)} className="mt-1 flex h-9 items-center gap-1.5 px-2 text-xs text-muted">
+                  <ArchiveRestore className="size-3.5" />
+                  Unarchive {row.title}
+                </button>
+              ) : null}
             </li>
           );
         })}
