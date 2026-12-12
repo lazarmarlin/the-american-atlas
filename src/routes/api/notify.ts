@@ -24,6 +24,9 @@ export const Route = createFileRoute("/api/notify")({
         // this every so often in the background, so it needs no scheduler. Nothing when R2 isn't set up.
         const { fileChores } = await import("@/lib/file-chores.server");
         const { gameNotices } = await import("@/lib/board-play");
+        // And anyone overdue on a safety check-in: their friend hears (explorer-checkin.ts).
+        const { sweepCheckins } = await import("@/lib/explorer-checkin");
+        await sweepCheckins(sql).catch(() => 0);
         const [summary, reactions, games] = await Promise.all([unreadFor(me), reactionNotices(me), gameNotices(me), fileChores(sql, 2000)]);
         // Encrypted ones: the locked body and both keys' public halves, so the phone (which holds its
         // private key) can say what it says. The server still can't read it.

@@ -115,6 +115,17 @@ const BINGO_POOL = [
   "Fireworks stand", "Waffle House", "Jesus billboard", "Antique shop", "Mile marker 100", "Speed trap", "Yellow car", "Limo", "Tunnel", "Roadkill",
 ];
 
+/** Explorer bingo (explorer mode): things you see at ghost towns and ruins, from outside. Nothing that means going in. */
+const EXPLORER_POOL = [
+  "Rusted car", "Faded painted sign", "Collapsed roof", "Mailbox still standing", "Broken window", "Old gas pump", "Rail tracks", "Old headstone", "Mine headframe",
+  "Water tower", "Old schoolhouse", "Church with no roof", "Tumbleweed", "Boarded-up storefront", "Saloon front", "Chimney standing alone", "Rusty tin roof",
+  "Wagon wheel", "Bank vault", "Railroad depot", "Barbed wire", "Stone ruins", "Log cabin", "Windmill", "Tailings pile", "Ore cart", "Picket fence",
+  "Historical marker", "No trespassing sign", "Hand pump", "Outhouse", "Trestle", "Lizard on a wall", "Bird nest in a ruin", "Doorway to nowhere",
+  "Ghost sign on brick", "Hitching post", "Porch swing", "Old fuel can", "Sagging power line",
+];
+export const BINGO_DECKS = { road: { name: "Road trip", pool: BINGO_POOL }, explorer: { name: "Explorer", pool: EXPLORER_POOL } } as const;
+type Deck = keyof typeof BINGO_DECKS;
+
 function seeded(text: string) {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) {
@@ -128,10 +139,10 @@ function seeded(text: string) {
   };
 }
 
-/** A player's card: 24 squares from the pool, shuffled by board and player, with a free middle. */
-function bingoCard(boardId: string, userId: string) {
+/** A player's card: 24 squares from the deck's pool, shuffled by board and player, with a free middle. */
+function bingoCard(boardId: string, userId: string, deck: Deck = "road") {
   const rand = seeded(`${boardId}:${userId}`);
-  const pool = BINGO_POOL.slice();
+  const pool = [...BINGO_DECKS[deck].pool];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -158,7 +169,10 @@ function bingoState(marked: Set<number>) {
 export function BingoGame({ api }: { api: BoardApi }) {
   const { board } = api;
   const tag = userTag(api.me);
-  const card = useMemo(() => bingoCard(board.id, api.me), [board.id, api.me]);
+  // The deck (road trip or explorer): picked before anyone marks a square, the same for everyone.
+  const deck: Deck = board.doc.extra?.deck === "explorer" ? "explorer" : "road";
+  const card = useMemo(() => bingoCard(board.id, api.me, deck), [board.id, api.me, deck]);
+  const anyMarked = board.doc.items.some((item) => item.meta?.bingoCell != null);
   const marksOf = (id: string) => new Set(board.doc.items.filter((item) => item.by === id && item.meta?.bingoCell != null).map((item) => Number(item.meta?.bingoCell)));
   const mine = marksOf(api.me);
   const me = bingoState(mine);
@@ -189,6 +203,14 @@ export function BingoGame({ api }: { api: BoardApi }) {
         </div>
       ) : null}
       <Card>
+        <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Deck">
+          {(Object.keys(BINGO_DECKS) as Deck[]).map((d) => (
+            <Pill key={d} on={deck === d} disabled={!api.canEdit || (anyMarked && deck !== d)} onClick={() => api.setExtra({ deck: d })}>
+              {BINGO_DECKS[d].name}
+            </Pill>
+          ))}
+          {anyMarked ? <span className="text-[11px] text-faint">Squares are marked: the deck stays.</span> : null}
+        </div>
         <div className="flex items-baseline justify-between">
           <Label>Your card</Label>
           <span className="text-xs text-faint">{me.lines.length ? `${me.lines.length} ${me.lines.length === 1 ? "line" : "lines"}` : `${me.best} of 5 in a line`}</span>

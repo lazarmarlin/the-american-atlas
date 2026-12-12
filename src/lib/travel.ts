@@ -58,6 +58,9 @@ const PASS_CATS = [
   "college",
   "ferry",
   "tunnel",
+  "ruins",
+  "lost",
+  "railtrail",
 ];
 
 const PLACE_MILES = 0.25;

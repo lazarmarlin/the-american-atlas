@@ -899,7 +899,7 @@ function OfflineMapsSection() {
           {maps.regions.map((region) => (
             <li key={region.abbr} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
               <span className="min-w-0 flex-1">
-                <span className="block text-sm">{name(region.abbr)}</span>
+                <span className="block text-sm">{region.label ? `Around ${region.label}` : name(region.abbr)}</span>
                 <span className="block text-xs text-faint">
                   {formatBytes(region.bytes)} · {region.auto ? "saved ahead" : "saved"} {new Date(region.savedAt).toLocaleDateString()}
                 </span>

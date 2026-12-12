@@ -4,6 +4,7 @@
  * slow enough, under the daily cap, with the gear it takes), gear and bait
  * pickups, bait set out, and your specimens.
  */
+import { withHaunts } from "@/lib/haunted";
 import type { BrandId } from "@/lib/brands";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
@@ -62,7 +63,8 @@ import { gearCap, levelInfo, perksFor, SIGHTING_XP_A_DAY, XP_FOR, XP_FOR_TIER, x
 import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, secretByFood, type Ingredient, type Recipe } from "@/lib/hunt-recipes";
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
-const SPOT_RE = /^osm:[nwr]\d{1,14}$/;
+// OpenStreetMap spots, and ghost towns (haunted.ts).
+const SPOT_RE = /^(osm:[nwr]\d{1,14}|haunt:wdQ\d{1,12})$/;
 const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"];
 /** An area's spots are kept a month (for everyone), then looked up again. A lookup in progress holds the area 50 seconds. */
 const KEEP_MS = 30 * 86_400_000;
@@ -218,7 +220,9 @@ async function serverTile(sql: Sql, tile: string): Promise<HuntTile | null> {
 export const readServerTile = createServerOnlyFn((sql: Sql, tile: string) => serverTile(sql, tile));
 
 async function serverSpots(sql: Sql, tile: string): Promise<HuntSpot[] | null> {
-  return (await serverTile(sql, tile))?.spots ?? null;
+  const data = await serverTile(sql, tile);
+  // With its ghost towns, as the phone has them (haunted.ts).
+  return data ? withHaunts(tile, data).spots : null;
 }
 
 function rowToSpecimen(row: Record<string, unknown>): Specimen {

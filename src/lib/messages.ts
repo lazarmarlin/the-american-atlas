@@ -1538,7 +1538,13 @@ export async function reactionNotices(me: string): Promise<{ id: string; title: 
 /** What's new since you last looked: messages per friend and group, and likes. */
 export const unreadSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<UnreadSummary> => unreadFor(context.userId));
+  .handler(async ({ context }): Promise<UnreadSummary> => {
+    // The open app asks this often: a good moment to notice anyone overdue on a safety check-in.
+    const { getSql } = await import("@/lib/db");
+    const { sweepCheckins } = await import("@/lib/explorer-checkin");
+    await sweepCheckins(await getSql()).catch(() => 0);
+    return unreadFor(context.userId);
+  });
 
 /**
  * The work behind unreadSummary, also used by /api/notify (where the phone's

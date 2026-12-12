@@ -10,6 +10,7 @@
  */
 
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
+import { HAUNT_PER_MILLE, hauntedHour, isHaunt } from "@/lib/haunted";
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
 import { ICE_RATE, skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
@@ -196,6 +197,11 @@ export function wandererAt(at: number): Roam | null {
   return roamAt(at, WANDERERS);
 }
 
+/** A ghost: something that glows and keeps to ruins or cemeteries (not the sacred ones, and no legendaries). */
+export function isGhost(c: Creature) {
+  return c.tier !== "legendary" && !c.sacred && c.body === "glow" && (c.habitats.includes("ruins") || c.habitats.includes("graves"));
+}
+
 /**
  * What's at each spot in a window. `stateOf` says which state a spot is in
  * (regionals only show up in theirs). Legendaries take the spot nearest
@@ -264,12 +270,16 @@ export function spawnsFor(
     const hour = sunHour(now, spot[4]);
     const sky = legacy ? null : weatherAt(spot);
     const iced = Boolean(sky?.frozen) && spot[1] === "water";
-    if (h % 1000 >= (legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour) + (iced ? ICE_RATE : 0))) continue;
+    // A ghost town after dark: haunted. Ghosts only, any hour of the night, and far more often.
+    const haunted = isHaunt(spot) && hauntedHour(hour);
+    if (h % 1000 >= (haunted ? HAUNT_PER_MILLE : legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour) + (iced ? ICE_RATE : 0))) continue;
     let state: string | null | undefined;
     // Passing through on its way somewhere: it can turn up, but rarely.
     const passing = new Set<string>();
     const fits = pool.filter((c) => {
-      if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
+      if (haunted) {
+        if (!isGhost(c) || !monthOk(c.months, now)) return false;
+      } else if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
       // Everywhere (commons, and the few regionals with no states), or only in its states (this month's, as it migrates).
       const r = reach.get(c.id)!;
       if (!r.where) return true;

@@ -29,7 +29,7 @@ const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-
 /** The atlas's layers the game map hides (the squares' own atlas look too: the game draws its own). */
 const ATLAS_LAYERS = [
   "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
-  "offer-halo", "offer-line", "offer-dots", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
+  "offer-halo", "offer-line", "offer-dots", "offer-rings", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
   "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops", "my-pins-dot", "my-pins-label",
 ];
 
@@ -229,7 +229,7 @@ function roundPhoto(url: string, ring: string) {
 const SPOT_HIDE = [
   "states-fill", "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
   "offer-halo", "offer-line", "route-halo", "route-line", "trip-line", "ghost-saved-haze", "ghost-saved-line", "ghost-haze", "ghost-line",
-  "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "offer-dots", "offer-icons", "place-dots", "place-icons",
+  "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "offer-dots", "offer-rings", "offer-icons", "place-dots", "place-icons",
   "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots", "my-pins-dot", "my-pins-label",
 ];
 
@@ -330,7 +330,8 @@ function lineFeatures(items: Mark[]) {
     }));
 }
 
-type Shown = Mark & { tier?: number };
+/** `acc`: an explorer place's access (explorer.ts), drawn as a colored ring. */
+type Shown = Mark & { tier?: number; acc?: string };
 
 function offerLineFeatures(items: Shown[]) {
   return items
@@ -349,7 +350,7 @@ function offerDotFeatures(items: Shown[]) {
     .map((item) => ({
       type: "Feature" as const,
       id: item.id,
-      properties: { id: item.id, pts: item.points, tier: item.tier ?? 0, kind: kindFor(item.category, item.name, item.points, item.sys) },
+      properties: { id: item.id, pts: item.points, tier: item.tier ?? 0, kind: kindFor(item.category, item.name, item.points, item.sys), ...(item.acc ? { acc: item.acc } : {}) },
       geometry: { type: "Point" as const, coordinates: [item.lon as number, item.lat as number] },
     }));
 }
@@ -515,6 +516,7 @@ export function AtlasMap({
     map.setFilter("offer-line", offerFilter);
     map.setFilter("offer-halo", offerFilter);
     map.setFilter("offer-dots", offerFilter);
+    if (map.getLayer("offer-rings")) map.setFilter("offer-rings", ["all", offerFilter, ["has", "acc"]]);
     if (map.getLayer("offer-icons")) map.setFilter("offer-icons", offerFilter);
     const savedFilter = (hidden.length ? ["!", ["in", ["get", "kind"], ["literal", hidden]]] : null) as ExpressionSpecification | null;
     map.setFilter("place-dots", savedFilter);
@@ -1137,6 +1139,19 @@ export function AtlasMap({
             "circle-stroke-color": ink,
             "circle-stroke-width": 0.6,
             "circle-opacity": 0.8,
+          },
+        });
+        // Explorer mode: a ring around each place in the color of whether you can go (explorer.ts ACCESS).
+        map.addLayer({
+          id: "offer-rings",
+          type: "circle",
+          source: "offer-places",
+          filter: ["all", offerFilter, ["has", "acc"]],
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 6, 8, 9, 12, 13, 16, 16],
+            "circle-color": "rgba(0,0,0,0)",
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1.6, 10, 2.4],
+            "circle-stroke-color": ["match", ["get", "acc"], "public", "#4fae7a", "tours", "#3d8fd4", "road", "#e0a640", "private", "#e8705f", "gone", "#9b8fb0", "#a8a29a"],
           },
         });
         map.addLayer({
