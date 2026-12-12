@@ -121,7 +121,7 @@ export type TriviaGame = {
  */
 export type DrawStroke = { c: number; w: number; d: string };
 export const DRAW_COLORS = ["#1d1d1f", "#e8705f", "#3d8fd4", "#4fae7a", "#e0a640", "#8b7ad6", "#8a5a3c", "#ffffff"];
-/** How long the others get to guess, from when the drawing's sent. */
+/** How long the others get to guess, from when one of them taps Start (not when it's sent: they may not be looking). */
 export const DRAW_SECONDS = 60;
 export type DrawGame = {
   k: "draw";
@@ -132,8 +132,14 @@ export type DrawGame = {
   /** The one picked (only the drawer sees it, until the round's over; the others see its shape: "_____ ___"). */
   word: string | null;
   strokes: DrawStroke[] | null;
-  /** When the drawing was sent (server time): the minute runs from here. */
+  /** When the drawing was sent (server time). */
   sentAt: number | null;
+  /**
+   * When a guesser tapped Start (server time): the minute runs from here, and until then the
+   * guessers don't get the drawing at all. Missing on rounds from before Start was a thing: those
+   * ran from sentAt.
+   */
+  startedAt?: number | null;
   guesses: { by: string; text: string; right: boolean }[];
   end: { by: string | null } | null;
   /** Everyone who's drawn, in turn, so the next round goes to someone new. */
@@ -206,6 +212,7 @@ export type GameMove =
   | { t: "draw"; strokes: DrawStroke[] }
   | { t: "guess"; text: string }
   | { t: "timeup" }
+  | { t: "start" }
   | { t: "fleet"; ships: { at: number; down: boolean }[] }
   | { t: "shot"; i: number }
   | { t: "tale"; i: number; mode: "solo" | "turns" }
@@ -265,7 +272,7 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
       return { k: "quiz", topic: null, level: "any", seen: [], qs: [], n: 0, picks: {}, score: {}, end: false, wins: {}, round: 1 };
     case "draw": {
       const seed = now % 100000;
-      return { k: "draw", drawer: owner, choices: drawChoices(seed, 0), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: [owner], seed, round: 0, wins: {} };
+      return { k: "draw", drawer: owner, choices: drawChoices(seed, 0), word: null, strokes: null, sentAt: null, startedAt: null, guesses: [], end: null, turns: [owner], seed, round: 0, wins: {} };
     }
     case "ships":
       return { k: "ships", seats: [owner], fleets: [null, null], shots: [[], []], turn: 0, starter: 0, end: null, wins: {} };
@@ -547,8 +554,13 @@ function madMove(game: MadlibsGame, move: GameMove, me: string, people: string[]
   throw new GameError("That's not a Mad Libs move.");
 }
 
+/** When the minute started: a guesser's Start (or, on older rounds, when it was sent). null: not yet. */
+export const drawClock = (game: DrawGame): number | null => (game.startedAt === undefined ? game.sentAt : game.startedAt);
 /** The minute's up (a little grace for a guess sent on the last second). */
-export const drawOver = (game: DrawGame, now: number, grace = 0) => game.sentAt !== null && now > game.sentAt + DRAW_SECONDS * 1000 + grace;
+export const drawOver = (game: DrawGame, now: number, grace = 0) => {
+  const from = drawClock(game);
+  return from !== null && now > from + DRAW_SECONDS * 1000 + grace;
+};
 
 function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], now: number): DrawGame {
   if (move.t === "again") {
@@ -558,7 +570,7 @@ function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], 
     const at = people.indexOf(game.drawer);
     const drawer = fresh ?? people[(at + 1) % people.length] ?? me;
     const round = game.round + 1;
-    return { ...game, drawer, choices: drawChoices(game.seed, round), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: fresh ? [...game.turns, fresh] : [drawer], round };
+    return { ...game, drawer, choices: drawChoices(game.seed, round), word: null, strokes: null, sentAt: null, startedAt: null, guesses: [], end: null, turns: fresh ? [...game.turns, fresh] : [drawer], round };
   }
   if (game.end) throw new GameError("This round's over. Play again!");
   if (move.t === "word") {
@@ -572,15 +584,22 @@ function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], 
     if (me !== game.drawer) throw new GameError("It's their turn to draw.");
     if (!game.word) throw new GameError("Pick what to draw first.");
     if (game.strokes) throw new GameError("You've already sent it.");
-    return { ...game, strokes: cleanStrokes(move.strokes), sentAt: now };
+    return { ...game, strokes: cleanStrokes(move.strokes), sentAt: now, startedAt: null };
+  }
+  if (move.t === "start") {
+    // A guesser's ready: the drawing shows up and the minute starts (for everyone guessing).
+    if (me === game.drawer) throw new GameError("They start it when they're ready to guess.");
+    if (!game.strokes) throw new GameError("They're still drawing.");
+    return drawClock(game) !== null ? game : { ...game, startedAt: now };
   }
   if (move.t === "timeup") {
-    if (!game.strokes || !drawOver(game, now, -1500)) throw new GameError("There's still time!");
+    if (!game.strokes || drawClock(game) === null || !drawOver(game, now, -1500)) throw new GameError("There's still time!");
     return { ...game, end: { by: null } };
   }
   if (move.t === "guess") {
     if (me === game.drawer) throw new GameError("You drew it!");
     if (!game.strokes || !game.word) throw new GameError("They're still drawing.");
+    if (drawClock(game) === null) throw new GameError("Tap Start to see the drawing first.");
     if (drawOver(game, now, 3000)) return { ...game, end: { by: null } };
     const text = String(move.text ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
     if (!text) throw new GameError("Type a guess.");
@@ -868,7 +887,9 @@ export function viewFor(state: GameState, me: string): GameState {
     }
     case "draw": {
       if (state.end || state.drawer === me) return state;
-      return { ...state, choices: [], word: state.word ? state.word.replace(/[^ -]/g, "_") : null };
+      // Sent but not started: that there's a drawing, not the drawing itself (no peeking before the clock).
+      const hidden = state.strokes && drawClock(state) === null;
+      return { ...state, choices: [], word: state.word ? state.word.replace(/[^ -]/g, "_") : null, strokes: hidden ? [] : state.strokes };
     }
     case "madlibs":
       // Others' words stay hidden till the story's read out.
@@ -1101,7 +1122,7 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
     case "draw": {
       const b = before as DrawGame;
       const r = after.round;
-      if (after.strokes && !b.strokes) everyone(`${moverName} drew something. You've got ${DRAW_SECONDS} seconds to guess!`, `drew:${r}`);
+      if (after.strokes && !b.strokes) everyone(`${moverName} drew something for you to guess. Tap Start when you're ready: you get ${DRAW_SECONDS} seconds.`, `drew:${r}`);
       else if (after.end && !b.end) {
         if (after.end.by) {
           tell(after.drawer, `${moverName} guessed your drawing: ${after.word}.`, `end:${r}`);

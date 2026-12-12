@@ -4559,6 +4559,10 @@ function AtlasShell() {
                 visitedOn: [...mark.visits].map((visit) => visit.visitedOn).filter(Boolean).sort().at(-1) ?? null,
               }))}
               you={tracker ?? you}
+              onOpenBoard={(id) => {
+                setBoardFocus(id);
+                setBoardsOpen(true);
+              }}
               onOpenHere={(lat, lon, label, from) => {
                 setFriendId(null);
                 setSpot({ id: `here:${lat.toFixed(3)},${lon.toFixed(3)}`, lat, lon, from: from ?? null, sheet, label: label ?? "Here" });

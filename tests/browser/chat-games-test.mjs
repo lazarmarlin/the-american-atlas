@@ -117,6 +117,40 @@ await mapTap(B, "MO", 0.3, 0.4);
 await card(B, "Hot or cold").getByRole("button", { name: /Guess here \(MO\)/ }).click(); await B.page.waitForTimeout(1200);
 check("hot or cold: Missouri's warmer", await card(B, "Hot or cold").getByText(/warmer/).count() > 0, await card(B, "Hot or cold").innerText());
 await shot(B, "Hot or cold", "game-hotcold");
+// Fingers on the map: two pinch it in around where they are, one drags it, a tap still guesses.
+{
+  const map = card(B, "Hot or cold").getByTestId("hotcold-map");
+  await map.scrollIntoViewIfNeeded();
+  const viewOf = async () => (await map.getAttribute("data-view")).split(" ").map(Number);
+  const touch = (steps) => map.evaluate(async (el, steps) => {
+    const box = el.getBoundingClientRect();
+    for (const [type, id, fx, fy] of steps) {
+      el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", isPrimary: id === 1, clientX: box.left + box.width * fx, clientY: box.top + box.height * fy, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  }, steps);
+  const [, , w0] = await viewOf();
+  // Pinch out over Missouri: fingers from 10% apart to 40% apart.
+  const pinch = [["pointerdown", 1, 0.55, 0.5], ["pointerdown", 2, 0.65, 0.5]];
+  for (let k = 1; k <= 8; k++) pinch.push(["pointermove", 1, 0.55 - 0.15 * (k / 8), 0.5], ["pointermove", 2, 0.65 + 0.15 * (k / 8), 0.5]);
+  pinch.push(["pointerup", 2, 0.8, 0.5], ["pointerup", 1, 0.4, 0.5]);
+  await touch(pinch); await B.page.waitForTimeout(300);
+  const [x1, y1, w1] = await viewOf();
+  check(`hot or cold: a pinch zooms in (${Math.round(w0)} wide → ${Math.round(w1)})`, w1 < w0 / 2.5 && w1 > w0 / 6, [w0, w1]);
+  const drag = [["pointerdown", 1, 0.5, 0.5]];
+  for (let k = 1; k <= 8; k++) drag.push(["pointermove", 1, 0.5 - 0.3 * (k / 8), 0.5 - 0.2 * (k / 8)]);
+  drag.push(["pointerup", 1, 0.2, 0.3]);
+  await touch(drag); await B.page.waitForTimeout(300);
+  const [x2, y2, w2] = await viewOf();
+  check("hot or cold: one finger drags the zoomed map (east and south), same zoom", x2 > x1 + 1 && y2 > y1 + 1 && Math.abs(w2 - w1) < 0.01, [x1, y1, x2, y2]);
+  check("…and the chat left it alone (no message menu from holding the map)", !(await B.page.getByRole("button", { name: "Copy" }).count()) && !(await B.page.locator("div.z-50.fixed.inset-0").count()));
+  check("…and \"Whole map\" is there to zoom back out", (await card(B, "Hot or cold").getByRole("button", { name: "Whole map" }).count()) === 1);
+  // A tap (no movement) still places a guess, zoomed in.
+  await touch([["pointerdown", 1, 0.5, 0.5], ["pointerup", 1, 0.5, 0.5]]); await B.page.waitForTimeout(400);
+  check("hot or cold: a tap, zoomed in, still places a guess", (await card(B, "Hot or cold").getByRole("button", { name: /Guess here \([A-Z]{2}\)/ }).count()) === 1, await card(B, "Hot or cold").innerText());
+  await card(B, "Hot or cold").getByRole("button", { name: "Whole map" }).click(); await B.page.waitForTimeout(300);
+  check("…Whole map: back out to all of the lower 48", Math.abs((await viewOf())[2] - 795) < 0.5, await viewOf());
+}
 
 // Twenty questions: Ana thinks of a moose; Ben asks and guesses; Ana answers.
 await see(A, "Twenty questions"); await see(B, "Twenty questions");
