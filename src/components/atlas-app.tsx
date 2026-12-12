@@ -37,7 +37,7 @@ import { fallbackBlurb, lookupPlace, mapsUrl, type PlaceBlurb } from "@/lib/plac
 import type { WriteUpSource } from "@/lib/write-up";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
 import { ACCESS, ACCESS_ORDER, EXPLORER_KINDS, isExplorerKind, type Access } from "@/lib/explorer";
-import { ExplorerSection } from "@/components/explorer-section";
+import { ExplorerPeek, ExplorerSection } from "@/components/explorer-section";
 import { CheckinBanner } from "@/components/explorer-checkin";
 import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
@@ -3342,7 +3342,8 @@ function AtlasShell() {
                 if (pin) setFriendNote(null);
               }}
               onOffer={(id) => {
-                const mark = offers.find((item) => item.id === id);
+                // Explorer mode's places are their own list.
+                const mark = (explorerOn ? explorerOffers : offers).find((item) => item.id === id);
                 if (!mark) return;
                 if (fastAdd) quickAdd(mark);
                 else openFromMap(mark);
@@ -6186,6 +6187,7 @@ function Detail({
           </button>
         )}
       </div>
+      {small && isExplorerKind(mark.category) ? <ExplorerPeek mark={mark} /> : null}
       {small ? (
         // The short card: points and Add; swipe up (or the up arrow) for the details.
         <div className="mt-2 flex items-center gap-3">

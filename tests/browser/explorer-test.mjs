@@ -43,6 +43,33 @@ await page.reload(); await page.waitForTimeout(4500);
 check("…the key starts folded to one line (after a reload)", (await page.getByRole("group", { name: "Explorer key" }).evaluate((d) => d.open).catch(() => null)) === false);
 check("…and explorer mode stays on after a reload", (await page.getByRole("button", { name: "Explorer", pressed: true }).count()) === 1 || (await page.evaluate(() => localStorage.getItem("atlas.explorer"))) === "1");
 
+// ---- Tap an explorer marker on the map: its card, with whether you can go and how far it is
+await page.waitForFunction(() => window.__atlasMap?.loaded?.(), null, { timeout: 30000 }).catch(() => {});
+const pt = await page.evaluate(async () => {
+  const map = window.__atlasMap;
+  const bodie = (await (await import("/src/lib/atlas-model.ts")).usPlaces("ghost")).find((p) => p.name === "Bodie");
+  map.jumpTo({ center: [bodie.lon, bodie.lat], zoom: 11 });
+  await new Promise((r) => map.once("idle", r));
+  // Up near the top, clear of the sheet.
+  const box = map.getCanvas().getBoundingClientRect();
+  const want = 320 - box.top;
+  map.panBy([0, map.project([bodie.lon, bodie.lat]).y - want], { duration: 0 });
+  await new Promise((r) => map.once("idle", r));
+  const p = map.project([bodie.lon, bodie.lat]);
+  const x = box.left + p.x, y = box.top + p.y;
+  const under = document.elementFromPoint(x, y);
+  return { x, y, under: under?.tagName + "." + String(under?.className).slice(0, 40), feats: map.queryRenderedFeatures([p.x, p.y]).map((f) => f.layer.id).slice(0, 6) };
+});
+await page.waitForTimeout(1500);
+await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(2000);
+// The short card's line, or (opened whole) the Exploring section.
+const peekText = (await page.getByTestId("explorer-peek").first().innerText().catch(() => "")) || (await page.getByTestId("explorer-section").first().innerText().catch(() => ""));
+check("tap a ghost town's marker: its card opens, Public and how far from you", /Public/.test(peekText) && /[\d,]+ mi west of you/.test(peekText), peekText || pt);
+check("…it's Bodie's card", (await page.getByRole("heading", { name: "Bodie" }).count()) > 0);
+await page.getByRole("button", { name: "Show the whole card" }).first().click().catch(() => {}); await page.waitForTimeout(1000);
+check("…the whole card: Exploring, with the distance", /mi west of you/.test(await page.getByTestId("explorer-distance").first().innerText().catch(() => "")));
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+
 // ---- A ghost town's card, opened from a Place finder board
 const make = (kind, title) => page.evaluate(async ([kind, title]) => (await import("/src/lib/boards.ts")).createBoard({ data: { kind, title } }), [kind, title]);
 const boards = page.getByRole("dialog", { name: "Boards" });
