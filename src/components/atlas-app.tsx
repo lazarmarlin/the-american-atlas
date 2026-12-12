@@ -10,6 +10,7 @@ import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
+import { Ghost } from "lucide-react";
 import { Award, Car, ChartColumn, Check, ChevronDown, SlidersHorizontal, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCurrentUser, useCurrentUserState } from "@/lib/auth/use-current-user";
 import {
@@ -35,6 +36,8 @@ import { type Trip, type TripStop } from "@/lib/trips";
 import { fallbackBlurb, lookupPlace, mapsUrl, type PlaceBlurb } from "@/lib/place-info";
 import type { WriteUpSource } from "@/lib/write-up";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
+import { ACCESS, ACCESS_ORDER, EXPLORER_KINDS, isExplorerKind, type Access } from "@/lib/explorer";
+import { ExplorerSection } from "@/components/explorer-section";
 import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
 import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracking";
@@ -619,6 +622,35 @@ function AtlasShell() {
   const [viewZoom, setViewZoom] = useState(3);
   const [viewBase, setViewBase] = useState<number | null>(null);
   const [hiddenKinds, setHiddenKinds] = useState<string[]>([]);
+  // Explorer mode: ghost towns, ruins, lost landmarks and old rail lines across the country, ringed in
+  // the color of whether you can go; everything else steps back. Private places only when asked.
+  const [explorerOn, setExplorerOnRaw] = useState(() => {
+    try {
+      return localStorage.getItem("atlas.explorer") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setExplorerOn = (on: boolean) => {
+    setExplorerOnRaw(on);
+    try {
+      localStorage.setItem("atlas.explorer", on ? "1" : "0");
+    } catch {
+      /* fine */
+    }
+  };
+  const [explorerPool, setExplorerPool] = useState<{ id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; acc: Access }[] | null>(null);
+  const [explorerPrivate, setExplorerPrivate] = useState(false);
+  useEffect(() => {
+    if (!explorerOn || explorerPool) return;
+    let live = true;
+    void Promise.all([import("@/lib/board-places").then(({ loadKinds }) => loadKinds([...EXPLORER_KINDS])), import("@/lib/explorer").then(({ accessIndex }) => accessIndex())])
+      .then(([places, access]) => live && setExplorerPool(places.map((p) => ({ ...p, acc: access[p.id] ?? "check" }))))
+      .catch(() => live && setExplorerPool([]));
+    return () => {
+      live = false;
+    };
+  }, [explorerOn, explorerPool]);
   const [visitedOnly, setVisitedOnly] = useState(false);
   /** How far down the map the card and chips at the top reach, so the whole-country view fits below them. */
   const topOverlay = useRef<HTMLDivElement>(null);
@@ -2557,6 +2589,20 @@ function AtlasShell() {
     return [...routes, ...places];
   }, [loadedPlaces, savedIds, stateAbbr, stateRoads]);
 
+  // Explorer mode's places on the map (not ones you've been to: those are your own pins), and the kinds it hides.
+  const explorerOffers = useMemo(() => {
+    if (!explorerOn || !explorerPool) return [];
+    return explorerPool
+      .filter((p) => !savedIds.has(p.id) && (explorerPrivate || p.acc !== "private"))
+      .map((p) => ({ ...placeToMark(p, p.category, p.state), tier: p.acc === "public" ? 0 : 1, acc: p.acc }));
+  }, [explorerOn, explorerPool, explorerPrivate, savedIds]);
+  const explorerHidden = useMemo(() => placeKinds.map((k) => k.id).filter((id) => !isExplorerKind(id)), []);
+  const explorerCounts = useMemo(() => {
+    const out: Partial<Record<Access, number>> = {};
+    for (const p of explorerPool ?? []) out[p.acc] = (out[p.acc] ?? 0) + 1;
+    return out;
+  }, [explorerPool]);
+
   const badgeGroups = useMemo(() => {
     const q = badgeQuery.trim().toLowerCase();
     const filtered = q
@@ -3226,7 +3272,7 @@ function AtlasShell() {
               selected={selected}
               showRoads={showRoads}
               showCounties={showCounties}
-              hiddenKinds={hiddenKinds}
+              hiddenKinds={explorerOn ? explorerHidden : hiddenKinds}
               useIcons={useIcons}
               visitedOnly={visitedOnly}
               stateBorder={theme === "light" && stateBorder.toLowerCase() === "#f3f0e6" ? "#2b2e26" : stateBorder}
@@ -3240,7 +3286,7 @@ function AtlasShell() {
               reservationColor={reservationColor}
               markerIcon={markerIcon}
               markerColor={markerColor}
-              offers={offers}
+              offers={explorerOn ? explorerOffers : offers}
               tripLine={tripLine}
               ghostLive={ghostLiveLines}
               ghostSaved={ghostSavedLines}
@@ -4092,6 +4138,43 @@ function AtlasShell() {
               <Layers className="size-3.5" aria-hidden />
               {mapBase === "satellite" ? "Satellite" : mapBase === "terrain" ? "Terrain" : "Layers"}
             </button>
+            <button
+              type="button"
+              aria-pressed={explorerOn}
+              onClick={() => setExplorerOn(!explorerOn)}
+              className={"flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] " + (explorerOn ? "border-[#9b8fb0] bg-[#9b8fb0]/15 text-ink" : "border-line bg-surface text-ink")}
+            >
+              <Ghost className="size-3.5" aria-hidden />
+              Explorer
+            </button>
+            {explorerOn ? (
+              <details className="group basis-full rounded-2xl border border-line bg-surface/95 px-2.5 py-1.5 text-[11px] shadow-sm" role="group" aria-label="Explorer key">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate text-muted">{explorerPool ? `${explorerPool.length.toLocaleString()} places to explore` : "Finding places to explore…"}</span>
+                  {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (
+                    <span key={a} className="size-2.5 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS[a].color }} title={ACCESS[a].label} />
+                  ))}
+                  <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-1 leading-snug text-muted">
+                  {explorerPool ? `${explorerPool.length.toLocaleString()} ghost towns, ruins, lost landmarks and old rail lines.` : ""} The ring says whether you can go.
+                </p>
+                <ul className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1">
+                  {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (
+                    <li key={a} className="flex items-center gap-1.5">
+                      <span className="size-3 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS[a].color }} />
+                      {ACCESS[a].label}
+                      {explorerCounts[a] ? <span className="text-faint tabular-nums">{explorerCounts[a]!.toLocaleString()}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+                <label className="mt-1.5 flex items-center gap-1.5">
+                  <input type="checkbox" checked={explorerPrivate} onChange={(e) => setExplorerPrivate(e.target.checked)} className="size-3.5 accent-[#e8705f]" />
+                  <span className="size-3 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS.private.color }} />
+                  Show private places{explorerCounts.private ? ` (${explorerCounts.private})` : ""}: look from the road only
+                </label>
+              </details>
+            ) : null}
             {radarOn ? <RadarChip /> : null}
             <NearbyParkAlerts you={you} />
             <button
@@ -6161,6 +6244,7 @@ function Detail({
         {line ? ` · ${line}` : !saved && mark.lat == null ? " · Counted on your list, not pinned." : ""}
       </p>
       {small ? null : addButton}
+      {!small && isExplorerKind(mark.category) ? <ExplorerSection mark={mark} /> : null}
       {saved ? (
         <button
           type="button"
