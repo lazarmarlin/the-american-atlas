@@ -76,7 +76,15 @@ function homeState(entry: CatalogEntry) {
  */
 export async function canonicalPlace(id: string, state?: string) {
   const entry = await lookupPlace(id);
-  if (!entry) return null;
+  if (!entry) {
+    // An abandoned building from OpenStreetMap, looked up in explorer mode (explorer-osm.ts).
+    if (id.startsWith("p:derelict:")) {
+      const { derelictPlace, DERELICT_POINTS } = await import("@/lib/explorer-osm");
+      const hit = await derelictPlace(id);
+      if (hit) return { name: hit.name, category: "derelict", sys: "", points: DERELICT_POINTS, state: hit.state };
+    }
+    return null;
+  }
   return {
     name: entry.name,
     category: entry.category,

@@ -15,6 +15,7 @@ const ONE: Record<string, string> = {
   span: "bridge",
   tunnel: "tunnel",
   ruins: "ruin",
+  derelict: "abandoned building (closed, empty, usually private property)",
   lost: "lost landmark (demolished; only the spot where it stood is left)",
   railtrail: "rail trail or old rail line",
   fort: "fort",
