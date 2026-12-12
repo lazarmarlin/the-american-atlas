@@ -38,7 +38,7 @@ const CATS = {
   space: ["Space centers", "space center", "space centers"],
   observatory: ["Observatories", "observatory", "observatories"],
   geo: ["Geographic oddities", "geographic oddity", "geographic oddities"],
-  ghost: ["Ghost towns", "ghost town", "ghost towns"],
+  ghost: ["Explorer", "ghost town", "ghost towns"],
   ruins: ["Explorer", "ruin", "ruins"],
   lost: ["Explorer", "lost landmark", "lost landmarks"],
   railtrail: ["Explorer", "rail trail or old line", "rail trails and old lines"],

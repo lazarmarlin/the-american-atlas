@@ -100,6 +100,18 @@ check(`…Find where it stood: how far, and an arrow (${stood.replace(/\n/g, " "
 await ctx.setGeolocation({ latitude: 40.79389, longitude: -73.92417 }); await page.waitForTimeout(1500);
 await lost.getByRole("button", { name: "Update where I am" }).click(); await page.waitForTimeout(1500);
 check("…on the spot: you're standing where it stood", /standing where it stood/.test(await lost.getByTestId("where-it-stood").innerText().catch(() => "")));
+// ---- Badges and explorer bingo
+const badges = await page.evaluate(async () => (await import("/src/lib/badges.ts")).listBadgeProgress().then((b) => b.filter((x) => x.group === "Explorer").map((x) => x.name)));
+check(`explorer badges: ghost towns by state, ruins, lost landmarks, rail trails (${badges.length})`, badges.includes("Five ghost towns in Nevada") && badges.some((n) => /ruin/i.test(n)) && badges.some((n) => /lost landmark/i.test(n)) && badges.some((n) => /rail trail/i.test(n)) && badges.some((n) => /ghost town/i.test(n)), badges.slice(0, 12));
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await make("bingo", "Ghost bingo");
+await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Boards/ }).click(); await page.waitForTimeout(1500);
+await boards.getByRole("button", { name: /Ghost bingo/ }).first().click(); await page.waitForTimeout(2000);
+await boards.getByRole("group", { name: "Deck" }).getByRole("button", { name: "Explorer" }).click(); await page.waitForTimeout(1500);
+const cells = await boards.locator(".grid-cols-5 button").allInnerTexts();
+check("explorer bingo: an Explorer deck, all things you see from outside", cells.length === 25 && cells.filter((c) => /Rusted car|Faded painted sign|Collapsed roof|Mailbox still standing|Broken window|Mine headframe|Chimney standing alone|Rail tracks|Tumbleweed|Ghost sign on brick|Outhouse|Trestle|Ore cart|Wagon wheel|Saloon front|Doorway to nowhere/.test(c)).length >= 3 && !cells.some((c) => /Cop with someone pulled over|Waffle House/.test(c)), cells);
+await boards.locator(".grid-cols-5 button").first().click(); await page.waitForTimeout(1500);
+check("…once a square's marked, the deck stays", await boards.getByRole("group", { name: "Deck" }).getByRole("button", { name: "Road trip" }).isDisabled());
 check("no page errors", !errs.length, errs);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
