@@ -792,6 +792,71 @@ function ferryBoat(g: CanvasRenderingContext2D, color: string) {
   g.stroke();
 }
 
+/** A broken wall: an arch with its top gone, a few fallen stones. */
+function ruinedWall(g: CanvasRenderingContext2D) {
+  g.beginPath();
+  g.moveTo(4, 27);
+  g.lineTo(4, 9);
+  g.lineTo(8, 11);
+  g.lineTo(11, 7);
+  g.lineTo(13, 12);
+  g.lineTo(13, 27);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(19, 27);
+  g.lineTo(19, 15);
+  g.lineTo(22, 12);
+  g.lineTo(25, 16);
+  g.lineTo(28, 14);
+  g.lineTo(28, 27);
+  g.closePath();
+  g.fill();
+  g.fillRect(14.5, 24, 3, 3);
+  g.fillRect(15.5, 20.5, 2.5, 2.5);
+  g.clearRect(6, 15, 3, 4);
+  g.clearRect(22, 19, 3, 4);
+}
+
+/** Where a building stood: its outline in dashes, nothing inside. */
+function lostOutline(g: CanvasRenderingContext2D) {
+  g.save();
+  g.lineWidth = 2.6;
+  g.setLineDash([3.2, 2.4]);
+  g.strokeStyle = g.fillStyle as string;
+  g.beginPath();
+  g.moveTo(5, 27);
+  g.lineTo(5, 13);
+  g.lineTo(16, 5);
+  g.lineTo(27, 13);
+  g.lineTo(27, 27);
+  g.closePath();
+  g.stroke();
+  g.restore();
+  g.beginPath();
+  g.arc(16, 19, 2.6, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** A stretch of track running off into the distance. */
+function railTrack(g: CanvasRenderingContext2D) {
+  g.beginPath();
+  g.moveTo(9, 28);
+  g.lineTo(14, 4);
+  g.lineTo(15.6, 4);
+  g.lineTo(11.6, 28);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(20.4, 28);
+  g.lineTo(16.4, 4);
+  g.lineTo(18, 4);
+  g.lineTo(23, 28);
+  g.closePath();
+  g.fill();
+  for (const [y, w] of [[25, 15], [19.5, 11], [14.5, 8], [10, 6], [6.2, 4.4]] as const) g.fillRect(16 - w / 2, y, w, 1.8);
+}
+
 function tunnelPortal(g: CanvasRenderingContext2D) {
   g.beginPath();
   g.moveTo(3, 27);
@@ -871,6 +936,9 @@ function drawKind(g: CanvasRenderingContext2D, kind: string, color: string) {
   else if (kind === "college") mortarboard(g);
   else if (kind === "ferry") ferryBoat(g, color);
   else if (kind === "tunnel") tunnelPortal(g);
+  else if (kind === "ruins") ruinedWall(g);
+  else if (kind === "lost") lostOutline(g);
+  else if (kind === "railtrail") railTrack(g);
   else diamond(g);
 }
 

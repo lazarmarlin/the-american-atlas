@@ -17,7 +17,7 @@ export type LatLon = { lat: number; lon: number };
 export const SIGHT_KINDS = [
   "museum", "park", "waterfall", "beach", "ghost", "winery", "brewery", "distillery", "amusement", "landmark", "bridge", "pass",
   "garden", "zoo", "diner", "fort", "ski", "refuge", "lighthouse", "dam", "drivein", "observatory", "battlefield", "roadside",
-  "cave", "hotspring", "aviation", "forest", "ship", "cemetery", "president", "tunnel", "span", "lake", "peak", "capitol",
+  "cave", "hotspring", "aviation", "forest", "ship", "cemetery", "president", "tunnel", "ruins", "lost", "railtrail", "span", "lake", "peak", "capitol",
   "geo", "railroad", "highpoint", "space", "unesco", "seashore", "reservation",
 ];
 

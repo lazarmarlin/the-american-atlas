@@ -1013,6 +1013,9 @@ function AtlasShell() {
       "college",
       "ferry",
       "tunnel",
+      "ruins",
+      "lost",
+      "railtrail",
     ];
     loadRoads(stateAbbr).then((rows) => {
       if (!dead) setStateRoads(rows);

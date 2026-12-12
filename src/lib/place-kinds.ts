@@ -65,6 +65,9 @@ export const placeKinds: PlaceKind[] = [
   { id: "aviation", label: "Air & space museums", color: "#7fb2e0", tier: 2, legend: true },
   { id: "observatory", label: "Observatories", color: "#a99ad8", tier: 2, legend: true },
   { id: "ghost", label: "Ghost towns", color: "#cfc6b8", tier: 2, legend: true },
+  { id: "ruins", label: "Ruins", color: "#b39b7d", tier: 2, legend: true },
+  { id: "lost", label: "Lost landmarks", color: "#9b8fb0", tier: 2, legend: true },
+  { id: "railtrail", label: "Rail trails & old lines", color: "#8c7a62", tier: 2, legend: true },
   { id: "college", label: "Colleges", color: "#c46a6a", tier: 2, legend: true },
   { id: "ferry", label: "Ferries", color: "#5ab0c8", tier: 2, legend: true },
   { id: "tunnel", label: "Tunnels", color: "#9a9a9a", tier: 2, legend: true },
@@ -126,6 +129,7 @@ const ONE: Record<string, string> = {
   peak: "Fourteener", pass: "Mountain pass", dam: "Dam", lake: "Lake", ship: "Museum ship", railroad: "Heritage railroad",
   aviation: "Air & space museum", space: "Space center", observatory: "Observatory", geo: "Geographic oddity",
   ghost: "Ghost town", unesco: "World Heritage site", ski: "Ski area", college: "College", ferry: "Ferry", tunnel: "Tunnel",
+  ruins: "Ruins", lost: "Lost landmark", railtrail: "Rail trail or old line",
 };
 
 /** The kind of place in words, for a card: "Historic site", "National Park Service site", "Road". */

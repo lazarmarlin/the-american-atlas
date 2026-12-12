@@ -34,6 +34,10 @@ export const COLLECTIONS: { id: string; label: string; emoji: string }[] = [
   { id: "tag:ufos", label: "UFO spots", emoji: "🛸" },
   { id: "tag:cryptids", label: "Cryptid spots", emoji: "👣" },
   { id: "kind:space", label: "Space sites", emoji: "🚀" },
+  { id: "kind:ghost", label: "Ghost towns", emoji: "👻" },
+  { id: "kind:lost", label: "Lost landmarks", emoji: "🏚️" },
+  { id: "kind:ruins", label: "Ruins", emoji: "🧱" },
+  { id: "kind:railtrail", label: "Rail trails & old lines", emoji: "🛤️" },
 ];
 
 const MILESTONES: [number, string][] = [
