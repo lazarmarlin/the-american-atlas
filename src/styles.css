@@ -426,6 +426,12 @@
     grid-template-rows: minmax(0, 1fr) auto auto;
   }
 
+  /* A tapped place's card: never taller than the screen below the status bar (a long card, like an
+     explorer place's, scrolls inside instead of running up under the phone's notification bar). */
+  .app-shell.sheet-card:not(.drive-mode) .app-sheet {
+    max-height: calc(100dvh - env(safe-area-inset-top) - var(--tabs-h, 0px) - 3rem);
+  }
+
   .app-shell.has-tabs .app-tabs {
     grid-column: 1;
     grid-row: 3;

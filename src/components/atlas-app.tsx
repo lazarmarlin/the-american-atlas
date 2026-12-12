@@ -6171,7 +6171,7 @@ function Detail({
   );
   return (
     <div
-      className={(solo ? "safe-bottom bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}
+      className={(solo ? "safe-bottom min-h-0 overflow-y-auto overscroll-contain bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}
       onPointerDown={
         onShrink
           ? (event) => {
