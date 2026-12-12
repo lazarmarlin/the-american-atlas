@@ -35,7 +35,7 @@ const onMap = await page.evaluate(() => {
   return { n: feats.length, accs, ring: Boolean(map.getLayer("offer-rings")), kinds: [...new Set(feats.map((f) => f.properties.kind))] };
 });
 check("…the explorer places are on the map, each with its access ring (no private ones yet)", onMap.ring && onMap.n > 3000 && !onMap.accs.private && !onMap.accs.none && onMap.accs.public > 100 && onMap.accs.gone > 300, onMap);
-check("…only explorer kinds", onMap.kinds.every((k) => ["ghost", "ruins", "lost", "railtrail"].includes(k)), onMap.kinds);
+check("…only explorer kinds", onMap.kinds.every((k) => ["ghost", "ruins", "lost", "railtrail", "derelict"].includes(k)), onMap.kinds);
 await key.getByLabel(/Show private places/).check(); await page.waitForTimeout(1500);
 const withPrivate = await page.evaluate(() => window.__atlasMap.querySourceFeatures("offer-places").filter((f) => f.properties.acc === "private").length);
 check(`…show private places: they come up too (${withPrivate})`, withPrivate > 50, withPrivate);

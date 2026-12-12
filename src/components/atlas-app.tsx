@@ -704,7 +704,12 @@ function AtlasShell() {
       window.clearTimeout(timer);
     };
   }, [explorerOn, explorerBox, derelictTry]);
-  const explorerAll = useMemo(() => (explorerPool ? [...explorerPool, ...Object.values(derelict)] : null), [explorerPool, derelict]);
+  // The shipped list, plus abandoned buildings found live that it doesn't have yet.
+  const explorerAll = useMemo(() => {
+    if (!explorerPool) return null;
+    const have = new Set(explorerPool.map((p) => p.id));
+    return [...explorerPool, ...Object.values(derelict).filter((p) => !have.has(p.id))];
+  }, [explorerPool, derelict]);
   const [visitedOnly, setVisitedOnly] = useState(false);
   /** How far down the map the card and chips at the top reach, so the whole-country view fits below them. */
   const topOverlay = useRef<HTMLDivElement>(null);
@@ -4223,8 +4228,8 @@ function AtlasShell() {
                   <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
                 </summary>
                 <p className="mt-1 leading-snug text-muted">
-                  {explorerPool ? `${explorerPool.length.toLocaleString()} ghost towns, ruins, lost landmarks and old rail lines.` : ""}{" "}
-                  {Object.keys(derelict).length ? `Plus ${Object.keys(derelict).length.toLocaleString()} abandoned buildings around here.` : "Zoom in for abandoned buildings too."} The ring says whether you can go.
+                  {explorerPool ? `${explorerPool.filter((p) => p.category !== "derelict").length.toLocaleString()} ghost towns, ruins, lost landmarks and old rail lines, and ${explorerPool.filter((p) => p.category === "derelict").length.toLocaleString()} abandoned buildings.` : ""}{" "}
+                  {explorerAll && explorerPool && explorerAll.length > explorerPool.length ? `Plus ${(explorerAll.length - explorerPool.length).toLocaleString()} more found around here.` : ""} The ring says whether you can go.
                 </p>
                 <ul className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1">
                   {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (

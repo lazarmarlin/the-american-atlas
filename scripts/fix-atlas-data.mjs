@@ -37,6 +37,8 @@ const NAME_FIXES = {
   "Espa\u00c3\u00b1ola": "Espa\u00f1ola",
   "Ca\u00c3\u00b1on City": "Ca\u00f1on City",
   "Utqiag\u00cc\u0087vik": "Utqia\u0121vik",
+  // The official U.S. names (GNIS): Lake Ontario became Lake America in August 2026.
+  "Lake Ontario": "Lake America",
 };
 
 /** Records with no real counterpart in the state they claim. */
@@ -360,6 +362,7 @@ const POINTS = {
   ruins: () => 15,
   lost: () => 10,
   railtrail: () => 10,
+  derelict: () => 10,
   ski: () => 15,
   tunnel: () => 15,
   crossing: (row) => (row.pts === 15 ? 15 : 10), // the six biggest rivers 15

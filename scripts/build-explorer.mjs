@@ -365,8 +365,11 @@ for (const p of all) {
 }
 const OUT = path.join(ATLAS, "explorer");
 fs.mkdirSync(OUT, { recursive: true });
-for (const [st, facts] of Object.entries(byState)) fs.writeFileSync(path.join(OUT, `${st}.json`), JSON.stringify(facts));
-fs.writeFileSync(path.join(OUT, "access.json"), JSON.stringify(access));
+// Abandoned buildings (scripts/build-derelict.mjs) live in the same files: keep them.
+const keepDerelict = (file) => (fs.existsSync(file) ? Object.fromEntries(Object.entries(readJson(file)).filter(([id]) => id.startsWith("p:derelict:"))) : {});
+for (const st of new Set([...Object.keys(byState), ...fs.readdirSync(OUT).filter((f) => /^[A-Z]{2}\.json$/.test(f)).map((f) => f.slice(0, 2))]))
+  fs.writeFileSync(path.join(OUT, `${st}.json`), JSON.stringify({ ...(byState[st] ?? {}), ...keepDerelict(path.join(OUT, `${st}.json`)) }));
+fs.writeFileSync(path.join(OUT, "access.json"), JSON.stringify({ ...access, ...keepDerelict(path.join(OUT, "access.json")) }));
 const tally = {};
 for (const a of Object.values(access)) tally[a] = (tally[a] ?? 0) + 1;
 console.log("Access:", JSON.stringify(tally));

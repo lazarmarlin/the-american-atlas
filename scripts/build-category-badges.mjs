@@ -42,6 +42,7 @@ const CATS = {
   ruins: ["Explorer", "ruin", "ruins"],
   lost: ["Explorer", "lost landmark", "lost landmarks"],
   railtrail: ["Explorer", "rail trail or old line", "rail trails and old lines"],
+  derelict: ["Explorer", "abandoned building", "abandoned buildings"],
   unesco: ["World Heritage", "World Heritage site", "World Heritage sites"],
   ski: ["Ski areas", "ski area", "ski areas"],
   college: ["Colleges", "college", "colleges"],
