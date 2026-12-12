@@ -16,9 +16,11 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      # Geofabrik turns away too many downloads at once.
+      max-parallel: 1
       matrix:
         # The big regions (us-west won't fit on a runner in one go) as single states where needed.
-        region: [us/california, us/oregon, us/washington, us/nevada, us/arizona, us/utah, us/idaho, us/montana, us/wyoming, us/colorado, us/new-mexico]
+        region: [us/california, us/arizona, us/wyoming]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,9 +69,9 @@ jobs:
       - name: Push to data/raw-derelict
         run: |
           cd raw
-          git init -q -b data/raw-derelict-west
+          git init -q -b data/raw-derelict-west2
           git config user.name "atlas-data-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -q -m "Abandoned buildings from run ${{ github.run_id }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data/raw-derelict-west
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data/raw-derelict-west2
