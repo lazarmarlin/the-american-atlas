@@ -4,11 +4,11 @@
  * emptied, its population over the years, a picture, whether it was a mining town or is underwater.
  * Access first, always: a lot of what's abandoned is somebody's property, or unsafe, or both.
  */
-/** The kinds shipped with the app (public/atlas). */
-export const EXPLORER_KINDS = ["ghost", "ruins", "lost", "railtrail"] as const;
-/** Abandoned buildings: from OpenStreetMap, looked up an area at a time (explorer-osm.ts). */
+/** Abandoned buildings: from OpenStreetMap (scripts/build-derelict.mjs), topped up live an area at a time (explorer-osm.ts). */
 export const DERELICT = "derelict";
-export const isExplorerKind = (category: string) => category === DERELICT || (EXPLORER_KINDS as readonly string[]).includes(category);
+/** The kinds shipped with the app (public/atlas). */
+export const EXPLORER_KINDS = ["ghost", "ruins", "lost", "railtrail", DERELICT] as const;
+export const isExplorerKind = (category: string) => (EXPLORER_KINDS as readonly string[]).includes(category);
 
 export type Access = "public" | "tours" | "road" | "private" | "gone" | "check";
 export const ACCESS: Record<Access, { label: string; color: string; line: string }> = {
@@ -60,7 +60,9 @@ export function rememberDerelict(id: string, what: string, a: Access, why: strin
 const byState = new Map<string, Promise<Record<string, ExplorerFacts>>>();
 /** What's known of one explorer place, or null. */
 export async function explorerFacts(id: string): Promise<ExplorerFacts | null> {
-  if (id.startsWith(`p:${DERELICT}:`)) return derelictFacts.get(id) ?? null;
+  // Found live this session; otherwise it's in the state's file like the rest.
+  const live = derelictFacts.get(id);
+  if (live) return live;
   const st = id.split(":")[2];
   if (!st || !/^[A-Z]{2}$/.test(st)) return null;
   let got = byState.get(st);

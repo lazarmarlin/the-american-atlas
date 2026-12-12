@@ -50,12 +50,15 @@ check("zoomed out: no areas looked up", asks === 0, asks);
 await page.evaluate(async ([lat, lon]) => { const map = window.__atlasMap; map.jumpTo({ center: [lon, lat], zoom: 12 }); await new Promise((r) => map.once("idle", r)); }, [HERE.latitude, HERE.longitude]);
 await page.waitForTimeout(6000);
 const feats = await page.evaluate(() => window.__atlasMap.querySourceFeatures("offer-places").filter((f) => f.properties.kind === "derelict").map((f) => [f.properties.id, f.properties.acc]));
-const ids = [...new Set(feats.map((f) => f[0]))];
-check(`zoomed in on Youngstown: abandoned buildings on the map (${ids.length})`, ids.length === 3, feats);
-check("…each with its access ring (no private ones unless asked)", feats.every((f) => f[1] === "check") && !ids.some((id) => id.endsWith("osmw502")), feats);
+const all = [...new Set(feats.map((f) => f[0]))];
+// The stand-in's own (ids 501–505), on top of the ones shipped with the app (our OpenStreetMap copy).
+const ids = all.filter((id) => /osm[wn]50\d$/.test(id));
+check(`zoomed in on Youngstown: the shipped abandoned buildings are there (${all.length - ids.length})`, all.length - ids.length >= 20, all.length);
+check(`…plus ones looked up live that the shipped list doesn't have (${ids.length})`, ids.length === 3, ids);
+check("…each with its access ring (no private ones unless asked)", feats.filter((f) => ids.includes(f[0])).every((f) => f[1] === "check") && !ids.some((id) => id.endsWith("osmw502")), feats);
 check("…not old streets", !ids.some((id) => /osmw504/.test(id)), ids);
 await page.getByRole("group", { name: "Explorer key" }).locator("summary").click().catch(() => {}); await page.waitForTimeout(300);
-check("…and the key counts them", /Plus 4 abandoned buildings around here/.test(await page.getByRole("group", { name: "Explorer key" }).innerText().catch(() => "")), await page.getByRole("group", { name: "Explorer key" }).innerText().catch(() => ""));
+check("…and the key counts them", /Plus 4 more found around here/.test(await page.getByRole("group", { name: "Explorer key" }).innerText().catch(() => "")), await page.getByRole("group", { name: "Explorer key" }).innerText().catch(() => ""));
 
 await page.getByRole("group", { name: "Explorer key" }).locator("summary").click().catch(() => {}); await page.waitForTimeout(300);
 // Tap one.

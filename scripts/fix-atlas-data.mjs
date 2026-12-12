@@ -360,6 +360,7 @@ const POINTS = {
   ruins: () => 15,
   lost: () => 10,
   railtrail: () => 10,
+  derelict: () => 10,
   ski: () => 15,
   tunnel: () => 15,
   crossing: (row) => (row.pts === 15 ? 15 : 10), // the six biggest rivers 15
