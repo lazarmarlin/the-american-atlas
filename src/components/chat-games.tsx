@@ -4,7 +4,7 @@
  * src/lib/game-rules.ts; moves go through src/lib/board-play.ts.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Eraser, Flag, RotateCcw, Send, Shuffle, Undo2 } from "lucide-react";
+import { Eraser, Flag, Maximize2, Play, RotateCcw, Send, Shuffle, Undo2 } from "lucide-react";
 import { openGame, playGame, type GamePlay } from "@/lib/board-play";
 import {
   COLS,
@@ -64,7 +64,8 @@ type Ctx = {
  * One game. `compact`: inside a chat bubble (narrower, and a header with
  * what it is, since there's no board screen around it).
  */
-export function GameBoard({ id, compact = false }: { id: string; compact?: boolean }) {
+/** A game, playing. `onFull` (in a chat): a button to open it full screen on the Boards page. */
+export function GameBoard({ id, compact = false, onFull }: { id: string; compact?: boolean; onFull?: () => void }) {
   const [play, setPlay] = useState<GamePlay | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,6 +160,11 @@ export function GameBoard({ id, compact = false }: { id: string; compact?: boole
         <div className="mb-2 flex items-center gap-2">
           <BoardKindIcon kind={play.kind} size="sm" />
           <p className="min-w-0 flex-1 truncate text-[11px] tracking-[0.14em] text-faint uppercase">{KIND_LOOK[play.kind].label}</p>
+          {onFull ? (
+            <button type="button" onClick={onFull} aria-label="Full screen" title="Full screen" className="-my-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full text-muted active:bg-elevated">
+              <Maximize2 className="size-4" />
+            </button>
+          ) : null}
         </div>
       ) : null}
       {gone && !play ? <p className="py-6 text-center text-sm text-muted">{gone}</p> : null}
@@ -463,12 +469,27 @@ export const HEAT: Record<Heat, { label: string; color: string; emoji: string }>
   freezing: { label: "Freezing", color: "#8f9fb3", emoji: "🥶" },
 };
 const FULL = { x: 75, y: 18, w: 795, h: 500 };
+type View = { x: number; y: number; w: number; h: number };
+/** As close as you can zoom: about a county across. */
+const MIN_W = 40;
+const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** A view kept to the map's shape and inside the lower 48. */
+function fitView(v: { x: number; y: number; w: number }): View {
+  const w = clampTo(v.w, MIN_W, FULL.w);
+  const h = (w * FULL.h) / FULL.w;
+  return { x: clampTo(v.x, FULL.x, FULL.x + FULL.w - w), y: clampTo(v.y, FULL.y, FULL.y + FULL.h - h), w, h };
+}
+const viewAround = (c: { x: number; y: number }, w: number) => fitView({ x: c.x - w / 2, y: c.y - (w * FULL.h) / FULL.w / 2, w });
 
 function HotCold({ ctx, game }: { ctx: Ctx; game: HotColdGame }) {
   const map = useUsMap();
   const svg = useRef<SVGSVGElement>(null);
   const [spot, setSpot] = useState<MapSpot | null>(null);
-  const [zoom, setZoom] = useState(false);
+  // Where the map's looking: the whole lower 48, or zoomed in (pinch, drag, the zoom button, or by itself when you're close).
+  const [view, setView] = useState<View>(FULL);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const zoom = view.w < FULL.w - 1;
   const hiderId = game.seats[game.hider];
   const seekerSeat = game.hider === 0 ? 1 : 0;
   const seat = game.seats.indexOf(ctx.me);
@@ -479,19 +500,94 @@ function HotCold({ ctx, game }: { ctx: Ctx; game: HotColdGame }) {
 
   // Close: zoom in around the last guess (a finger is ~10 miles on the whole map).
   useEffect(() => {
-    if (last && (last.heat === "fire" || last.heat === "hot") && !game.end) setZoom(true);
-    if (game.end) setZoom(false);
+    if (last && (last.heat === "fire" || last.heat === "hot") && !game.end && viewRef.current.w > 260) setView(viewAround(last, 260));
+    if (game.end) setView(FULL);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.guesses.length, game.end]);
   useEffect(() => setSpot(null), [game.guesses.length, Boolean(game.pin)]);
 
   const centre = spot ?? last ?? null;
-  const view = zoom && centre ? { x: Math.max(FULL.x, Math.min(FULL.x + FULL.w - 260, centre.x - 130)), y: Math.max(FULL.y, Math.min(FULL.y + FULL.h - 164, centre.y - 82)), w: 260, h: 164 } : FULL;
-  const r = view.w / 160;
+  // Pins and dots stay the same size on screen as you zoom (up to a point).
+  const r = Math.max(view.w, 120) / 160;
+
+  // ---- Fingers: one drags the map, two pinch it; a tap that doesn't move places the pin.
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ moved: boolean; from: { x: number; y: number }; view: View; pinch: { mid: { x: number; y: number }; dist: number; view: View } | null } | null>(null);
+  const two = () => {
+    const [a, b] = [...fingers.current.values()];
+    return { mid: { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 }, dist: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)) };
+  };
+  function down(event: React.PointerEvent<SVGSVGElement>) {
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    try {
+      svg.current?.setPointerCapture(event.pointerId);
+    } catch {
+      /* fine */
+    }
+    if (fingers.current.size === 1) gesture.current = { moved: false, from: { x: event.clientX, y: event.clientY }, view: viewRef.current, pinch: null };
+    else if (fingers.current.size === 2 && gesture.current) {
+      gesture.current.moved = true;
+      gesture.current.pinch = { ...two(), view: viewRef.current };
+    }
+  }
+  function move(event: React.PointerEvent<SVGSVGElement>) {
+    if (!fingers.current.has(event.pointerId) || !gesture.current || !svg.current) return;
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const box = svg.current.getBoundingClientRect();
+    const g = gesture.current;
+    if (fingers.current.size >= 2 && g.pinch) {
+      // Pinch: the point under your fingers stays under them.
+      const now = two();
+      const v = g.pinch.view;
+      const w = clampTo((v.w * g.pinch.dist) / now.dist, MIN_W, FULL.w);
+      const mx = v.x + ((g.pinch.mid.x - box.left) / box.width) * v.w;
+      const my = v.y + ((g.pinch.mid.y - box.top) / box.height) * v.h;
+      const h = (w * FULL.h) / FULL.w;
+      setView(fitView({ x: mx - ((now.mid.x - box.left) / box.width) * w, y: my - ((now.mid.y - box.top) / box.height) * h, w }));
+      return;
+    }
+    const dx = event.clientX - g.from.x;
+    const dy = event.clientY - g.from.y;
+    if (!g.moved && Math.hypot(dx, dy) < 6) return;
+    g.moved = true;
+    const k = g.view.w / box.width;
+    setView(fitView({ x: g.view.x - dx * k, y: g.view.y - dy * k, w: g.view.w }));
+  }
+  function up(event: React.PointerEvent<SVGSVGElement>) {
+    const g = gesture.current;
+    const was = fingers.current.size;
+    fingers.current.delete(event.pointerId);
+    if (was === 1 && g && !g.moved && event.type === "pointerup") tap(event);
+    if (fingers.current.size === 1 && g) {
+      // From a pinch back to one finger: carry on dragging from here, no jump.
+      const [rest] = [...fingers.current.values()];
+      gesture.current = { moved: true, from: rest!, view: viewRef.current, pinch: null };
+    }
+    if (!fingers.current.size) gesture.current = null;
+  }
+  // A mouse wheel (or a trackpad pinch) zooms on the full-screen board, and anywhere with Ctrl held.
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const wheel = (event: WheelEvent) => {
+      if (ctx.compact && !event.ctrlKey) return;
+      event.preventDefault();
+      const box = el.getBoundingClientRect();
+      const v = viewRef.current;
+      const w = clampTo(v.w * Math.exp(event.deltaY * 0.0025), MIN_W, FULL.w);
+      const mx = v.x + ((event.clientX - box.left) / box.width) * v.w;
+      const my = v.y + ((event.clientY - box.top) / box.height) * v.h;
+      setView(fitView({ x: mx - ((event.clientX - box.left) / box.width) * w, y: my - ((event.clientY - box.top) / box.height) * ((w * FULL.h) / FULL.w), w }));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [Boolean(map), ctx.compact]);
 
   function tap(event: React.PointerEvent<SVGSVGElement>) {
     if (!(hiding || seeking) || ctx.busy) return;
     const el = svg.current;
-    const st = (event.target as Element).getAttribute?.("data-st");
+    // The state under the finger (the map holds on to the finger, so the event's own target is the map).
+    const st = document.elementFromPoint(event.clientX, event.clientY)?.getAttribute?.("data-st");
     if (!el || !st) return;
     const m = el.getScreenCTM();
     if (!m) return;
@@ -521,8 +617,17 @@ function HotCold({ ctx, game }: { ctx: Ctx; game: HotColdGame }) {
           <svg
             ref={svg}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-            className={"block h-auto w-full touch-manipulation " + (hiding || seeking ? "cursor-crosshair" : "")}
-            onPointerUp={tap}
+            className={"block h-auto w-full select-none " + (hiding || seeking ? "cursor-crosshair" : "")}
+            // In a chat at the whole map, a drag still scrolls the chat; zoomed in, or full screen, it moves the map.
+            style={{ touchAction: zoom || !ctx.compact ? "none" : "pan-y" }}
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+            // The chat leaves it alone: no hold for the message menu, no swipe to reply, while you pinch and drag.
+            data-no-swipe=""
+            data-testid="hotcold-map"
+            data-view={`${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)}`}
             role="img"
             aria-label="Map of the lower 48"
           >
@@ -548,11 +653,12 @@ function HotCold({ ctx, game }: { ctx: Ctx; game: HotColdGame }) {
         ) : (
           <div className="grid aspect-[8/5] place-items-center text-sm text-muted">Unfolding the map…</div>
         )}
-        {map && centre && !game.end ? (
-          <button type="button" onClick={() => setZoom((z) => !z)} className="absolute top-2 right-2 h-8 rounded-full bg-surface/90 px-3 text-xs shadow">
+        {map && (zoom || (centre && !game.end)) ? (
+          <button type="button" onClick={() => setView(zoom ? FULL : viewAround(centre!, 260))} className="absolute top-2 right-2 h-8 rounded-full bg-surface/90 px-3 text-xs shadow">
             {zoom ? "Whole map" : "Zoom in"}
           </button>
         ) : null}
+        {map && !zoom && (hiding || seeking) ? <p className="pointer-events-none absolute bottom-1.5 left-2 rounded-full bg-surface/80 px-2 py-0.5 text-[10px] text-muted">Pinch to zoom</p> : null}
       </div>
       {hiding || seeking ? (
         <button
@@ -1171,7 +1277,10 @@ function DrawIt({ ctx, game }: { ctx: Ctx; game: DrawGame }) {
   const drawing = game.drawer === ctx.me;
   const [text, setText] = useState("");
   const [now, setNow] = useState(() => ctx.clock());
-  const deadline = game.sentAt !== null ? game.sentAt + DRAW_SECONDS * 1000 : null;
+  // The minute runs from a guesser's Start (older rounds: from when it was sent).
+  const clockFrom = game.startedAt === undefined ? game.sentAt : game.startedAt;
+  const started = clockFrom !== null;
+  const deadline = clockFrom !== null ? clockFrom + DRAW_SECONDS * 1000 : null;
   const left = deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
   const sentTimeUp = useRef<number | null>(null);
   // Seen this drawing arrive already (no replay when you scroll back to it).
@@ -1184,7 +1293,7 @@ function DrawIt({ ctx, game }: { ctx: Ctx; game: DrawGame }) {
     }
   });
   useEffect(() => {
-    if (!game.strokes) return;
+    if (!game.strokes?.length) return;
     try {
       sessionStorage.setItem(seenKey, "1");
     } catch {
@@ -1224,8 +1333,12 @@ function DrawIt({ ctx, game }: { ctx: Ctx; game: DrawGame }) {
           ? `Draw: ${word}`
           : `${ctx.name(game.drawer)} is drawing…`
         : drawing
-          ? "They're guessing…"
-          : "What is it?";
+          ? started
+            ? "They're guessing…"
+            : "Sent! Waiting for them to start"
+          : started
+            ? "What is it?"
+            : "Your drawing to guess";
 
   return (
     <div>
@@ -1248,7 +1361,18 @@ function DrawIt({ ctx, game }: { ctx: Ctx; game: DrawGame }) {
       ) : null}
 
       {!game.end && drawing && game.word && !game.strokes ? <DrawPad ctx={ctx} onSend={(strokes) => ctx.send({ t: "draw", strokes })} /> : null}
-      {game.strokes ? <DrawingView strokes={game.strokes} replay={replay && !drawing} /> : null}
+      {game.strokes && (drawing || started || game.end) ? <DrawingView strokes={game.strokes} replay={replay && !drawing} /> : null}
+      {/* Sent, not started: a blank canvas and Start. The drawing comes (and the minute starts) on the tap. */}
+      {game.strokes && !drawing && !started && !game.end ? (
+        <div className="mx-auto grid aspect-square w-full max-w-[22rem] place-items-center rounded-xl border border-line bg-white" data-testid="draw-start">
+          <div className="grid justify-items-center gap-2 px-4 text-center">
+            <button type="button" disabled={ctx.busy} onClick={() => ctx.send({ t: "start" })} className="flex h-12 items-center gap-2 rounded-full bg-ink px-6 text-base font-semibold text-bg disabled:opacity-60">
+              <Play className="size-5" aria-hidden="true" /> Start
+            </button>
+            <p className="text-xs text-[#6b6b6b]">The drawing shows up when you tap, and you get {DRAW_SECONDS} seconds to guess.</p>
+          </div>
+        </div>
+      ) : null}
       {!game.end && !drawing && game.word && !game.strokes ? <p className="py-8 text-center text-sm text-faint">The drawing shows up here when it's sent.</p> : null}
 
       {left !== null && !game.end ? (
@@ -1268,7 +1392,7 @@ function DrawIt({ ctx, game }: { ctx: Ctx; game: DrawGame }) {
         </ul>
       ) : null}
 
-      {!game.end && !drawing && game.strokes ? (
+      {!game.end && !drawing && game.strokes && started ? (
         <form
           className="mt-2 flex gap-2"
           onSubmit={(e) => {

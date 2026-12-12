@@ -136,6 +136,27 @@ if (another) {
     check("turning one down", /Turned down/.test(await A.page.getByLabel("Squatchslist", { exact: true }).innerText()));
   }
 }
+// Change a price on the screen: your post, a new price, still up.
+{
+  await open(A.page);
+  await A.page.getByRole("button", { name: "my posts" }).click(); await A.page.waitForTimeout(1500);
+  const minePosts = A.page.getByRole("list", { name: "my posts listings" }).getByRole("button");
+  const n = await minePosts.count();
+  let opened = false;
+  for (let i = 0; i < n && !opened; i++) {
+    if (/sold|closed/.test(await minePosts.nth(i).innerText())) continue;
+    await minePosts.nth(i).click(); await A.page.waitForTimeout(600);
+    opened = (await A.page.getByLabel("New price").count()) === 1;
+    if (!opened) { await A.page.goBack().catch(() => {}); await A.page.waitForTimeout(400); }
+  }
+  check("your open post on Squatchslist has a change-price box", opened);
+  if (opened) {
+    await A.page.getByLabel("New price").fill("17");
+    await A.page.getByRole("button", { name: "change price" }).click(); await A.page.waitForTimeout(1500);
+    const sq = await A.page.getByLabel("Squatchslist", { exact: true }).innerText();
+    check("…change it: \"Now $17.\", and it shows at $17 in your posts", /Now \$17\./.test(sq) && /\$17/.test(sq), sq.slice(0, 500));
+  }
+}
 // Money › Collection.
 await C.page.getByRole("tab", { name: "Money" }).click().catch(() => {}); await C.page.waitForTimeout(600);
 await C.page.getByRole("tab", { name: /Collection/ }).click().catch((e) => console.log(String(e).slice(0, 200))); await C.page.waitForTimeout(2500);

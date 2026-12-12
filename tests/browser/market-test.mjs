@@ -82,6 +82,28 @@ const mine = (await A.call(B, "marketBoard")).ok.mine.find((l) => l.rolls);
 const before = (await A.call(B, "myWallet")).ok.film;
 const after = (await A.call(B, "cancelListing", { id: mine.id })).ok.film;
 check("take down film: back in the bag", after === before + 12, [before, after]);
+// Change a price without taking it down; take a photo down and hear where it went; list it again; sold first, said so.
+{
+  const D = "/src/lib/squatch-desk.ts";
+  const listed = (await A.call(B, "listPhoto", { id: ids[0].id, clear: true, price: 40, image: ids[0].url, thumb: ids[0].url })).ok;
+  check("Ann lists her mothman photo at $40", listed?.id, listed);
+  let board = (await A.call(D, "sqReprice", { id: listed.id, price: 25 })).ok;
+  check("Squatchslist: change the price to $25, still up", board?.note === "Now $25." && board.mine.find((p) => p.id === listed.id)?.price === 2500 && board.mine.find((p) => p.id === listed.id)?.status === "open", board?.note);
+  const rp = await A.call(B, "repriceListing", { id: listed.id, price: 22 });
+  check("the photo's List panel: change it to $22", rp.ok?.price === 22 && (await A.call(B, "marketBoard")).ok.mine.find((l) => l.id === listed.id)?.price === 22, rp);
+  check("someone else can't change it", /isn't yours/.test((await Bo.call(B, "repriceListing", { id: listed.id, price: 1 })).err ?? ""));
+  board = (await A.call(D, "sqTakeDown", { id: listed.id })).ok;
+  check("take it down: says where the photo went (back with her catch)", /Taken down\. The photo's yours again, with your catch/.test(board?.note ?? ""), board?.note);
+  const again = (await A.call(B, "listPhoto", { id: ids[0].id, clear: true, price: 1, image: ids[0].url, thumb: ids[0].url })).ok;
+  check("…and it lists again straight away, at a new price", again?.id && again.id !== listed.id, again);
+  const stir = (await A.call(D, "devMarketStir", { id: again.id, hours: 3, sure: "buy" })).ok;
+  check("a townsperson buys it at $1", stir?.sold, stir);
+  const late = await A.call(B, "cancelListing", { id: again.id });
+  check("taking it down after it sold: says it sold, and to whom", /already sold, to [A-Z]/.test(late.err ?? ""), late);
+  board = (await A.call(D, "sqTakeDown", { id: again.id })).ok;
+  check("…on Squatchslist too", /already sold/.test(board?.note ?? ""), board?.note);
+  check("…and a price change too", /already sold/.test((await A.call(B, "repriceListing", { id: again.id, price: 5 })).err ?? ""));
+}
 // UI: Ann's sold photo marked; Bob's collection
 await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
 await A.page.getByRole("button", { name: "Basecamp" }).click(); await A.page.waitForTimeout(800);

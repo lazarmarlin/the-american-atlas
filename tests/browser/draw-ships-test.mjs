@@ -1,5 +1,6 @@
-// Draw it and battleship in a chat. Draw it: Ana picks a thing and draws it on the pad, Ben watches it
-// play back and has a minute to guess. Battleship: both place ships (shuffled, a ship turned), take
+// Draw it and battleship in a chat. Draw it: Ana picks a thing and draws it on the pad; Ben sees a
+// blank canvas and Start (no clock yet, however long he waits), taps it, watches it play back and has
+// a minute to guess. The game in the chat opens full screen. Battleship: both place ships (shuffled, a ship turned), take
 // shots by tapping, and the other side's ships stay hidden.
 import { chromium } from "playwright";
 const BASE = "http://127.0.0.1:8080";
@@ -55,8 +56,15 @@ check("drawing sideways doesn't start a reply (or the message menu)", (await A.p
 await dA.getByRole("button", { name: "Undo" }).click(); await A.page.waitForTimeout(300);
 await dA.getByRole("button", { name: /Send it/ }).click(); await A.page.waitForTimeout(1500);
 let sv = (await A.call(G, "openGame", { id: draw.id })).ok.state;
-check("the drawing's sent: two lines (one undone)", sv.strokes?.length === 2 && sv.sentAt, sv.strokes?.length);
+check("the drawing's sent: two lines (one undone)", sv.strokes?.length === 2 && sv.sentAt && sv.startedAt === null, sv.strokes?.length);
 await dB.scrollIntoViewIfNeeded(); await B.page.waitForTimeout(4500);
+let bText = await dB.innerText();
+check("Ben: a blank canvas and Start, no drawing, no clock, nowhere to guess yet", (await dB.getByTestId("draw-start").count()) === 1 && (await dB.getByLabel("The drawing").count()) === 0 && !/\d+s left/.test(bText) && (await dB.getByLabel("Your guess").count()) === 0, bText);
+const peek = (await B.call(G, "openGame", { id: draw.id })).ok.state;
+check("…and his phone doesn't even get the drawing before Start", Array.isArray(peek.strokes) && peek.strokes.length === 0 && peek.startedAt === null, peek.strokes?.length);
+await A.page.waitForTimeout(3000);
+check("Ana: waiting for Ben to start", /Waiting for them to start/.test(await dA.innerText()) && !/\d+s left/.test(await dA.innerText()), await dA.innerText());
+await dB.getByRole("button", { name: "Start", exact: true }).click(); await B.page.waitForTimeout(2000);
 check("Ben: the drawing, the word's shape, the clock", (await dB.getByLabel("The drawing").count()) === 1 && /_/.test(await dB.innerText()) && /\d+s left/.test(await dB.innerText()), await dB.innerText());
 check("Ben can't see the word", !(await dB.innerText()).toLowerCase().includes(pickedWord));
 const px = await dB.getByLabel("The drawing").evaluate((c) => { const g = c.getContext("2d"); const d = g.getImageData(0, 0, c.width, c.height).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 200) ink++; return ink; });
@@ -71,7 +79,15 @@ check("next round: Ben's turn to pick", (await dB.locator("button.capitalize").c
 // The minute runs out (the server's clock moved on, here: sent long ago).
 sv = (await B.call(G, "playGame", { id: draw.id, move: { t: "word", i: 0 } })).ok.state;
 sv = (await B.call(G, "playGame", { id: draw.id, move: { t: "draw", strokes: [{ c: 0, w: 2, d: "0a0a0b0b" }] } })).ok;
+check("time's up isn't allowed before Start", (await A.call(G, "playGame", { id: draw.id, move: { t: "timeup" } })).ok.error);
+await A.call(G, "playGame", { id: draw.id, move: { t: "start" } });
 check("time's up isn't allowed early", (await A.call(G, "playGame", { id: draw.id, move: { t: "timeup" } })).ok.error);
+// The game in the chat opens full screen, on the Boards page.
+await dA.scrollIntoViewIfNeeded();
+await dA.getByRole("button", { name: "Full screen" }).click(); await A.page.waitForTimeout(2500);
+const fullBoards = A.page.getByRole("dialog", { name: "Boards" });
+check("Full screen: the game opens on the Boards page", (await fullBoards.count()) === 1 && /Draw it/i.test(await fullBoards.innerText()) && /What is it\?/.test(await fullBoards.innerText()) && (await fullBoards.getByRole("button", { name: "Full screen" }).count()) === 0, (await fullBoards.innerText().catch(() => "")).slice(0, 300));
+await A.page.goto(BASE + "/"); await A.page.waitForTimeout(3500); await A.openChat("ben"); await A.page.waitForTimeout(1500);
 
 // ---- Battleship
 const ships = (await A.call("/src/lib/boards.ts", "createBoard", { kind: "ships" })).ok;

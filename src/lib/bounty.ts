@@ -1387,7 +1387,8 @@ export const cancelListing = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: id }): Promise<Wallet> => {
     const sql = await openSql();
-    await closeMarket(sql, context.userId, id);
+    // Sold before you got to it (a townsperson, a friend): say so, rather than "taken down" with the photo gone.
+    if (!(await closeMarket(sql, context.userId, id))) throw new Error(await listingGone(sql, context.userId, id));
     return walletFor(sql, context.userId);
   });
 
@@ -1565,6 +1566,53 @@ export const closeMarket = createServerOnlyFn(async (sql: Sql, me: string, id: s
   `;
   return Boolean(rows[0]);
 });
+
+/** Change a listing's price while it's up (the seller): no taking it down. Offers already made stay as they were. */
+export const repriceMarket = createServerOnlyFn(async (sql: Sql, me: string, id: string, price: number): Promise<boolean> => {
+  const rows = await sql<{ id: string }>`
+    update market_listings set price = ${price}
+    where id = ${id} and seller_id = ${me} and sold_at is null and closed_at is null
+    returning id
+  `;
+  return Boolean(rows[0]);
+});
+
+/** Why a listing of yours can't be changed or taken down: it sold (to whom, for what), or it's already down. */
+export const listingGone = createServerOnlyFn(async (sql: Sql, me: string, id: string): Promise<string> => {
+  const l = (await sql<{ sold_at: unknown; closed_at: unknown; buyer_npc: string | null; buyer_id: string | null; price: number; seller_id: string }>`
+    select sold_at, closed_at, buyer_npc, buyer_id, price, seller_id from market_listings where id = ${id}
+  `)[0];
+  if (!l || l.seller_id !== me) return "That listing isn't yours.";
+  if (l.sold_at) return `It already sold, to ${l.buyer_npc ? npcName(l.buyer_npc) : "a hunter"} for $${Number(l.price).toLocaleString("en-US")} (after Squatchslist's 5%, the money's yours).`;
+  if (l.closed_at) return "It's already been taken down.";
+  return "That didn't work.";
+});
+
+/** Where a listing's thing went when it came down: a photo back with your catch, its trail cam or your collection; film and goods in your bag; a pet home. */
+export const backFrom = createServerOnlyFn(async (sql: Sql, me: string, what: string, specimenId: string | null): Promise<string> => {
+  if (what === "film" || what === "item") return "It's back in your bag.";
+  if (what === "pet") return "They're back home at your station.";
+  if (!specimenId) return "It's yours again.";
+  if (specimenId.startsWith("tc-")) return "The photo's yours again: it's with its trail cam, and in Money › Your collection. List it again from there.";
+  if (specimenId.startsWith("hx-")) return "The photo's yours again, in Money › Your collection. List it again from there.";
+  const own = (await sql<{ user_id: string }>`select user_id from cryptid_specimens where id = ${specimenId}`)[0]?.user_id === me;
+  return own ? "The photo's yours again, with your catch. List it again from there." : "The photo's yours again, in Money › Your collection. List it again from there.";
+});
+
+/** A new price for one of your listings (the photo's List panel). */
+export const repriceListing = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!LISTING_RE.test(id)) throw new Error("Unknown listing");
+    return { id, price: parsePrice(row.price) };
+  })
+  .handler(async ({ context, data }): Promise<{ price: number }> => {
+    const sql = await openSql();
+    if (!(await repriceMarket(sql, context.userId, data.id, data.price))) throw new Error(await listingGone(sql, context.userId, data.id));
+    return { price: data.price };
+  });
 
 /** Buy a listing (Money's old friends market; Squatchslist uses buyMarket). */
 export const buyListing = createServerFn({ method: "POST" })

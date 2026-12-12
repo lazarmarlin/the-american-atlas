@@ -1955,7 +1955,7 @@ export function ChatThread({
                 ) : null}
                 {row.kind === "voice" ? <VoiceNote thread={thread} id={row.id} seconds={Number(row.body) || 1} local={clips.current.get(row.id) ?? ""} meId={meId} /> : null}
                 {row.kind === "board" && row.board && isGameKind(row.board.kind) ? (
-                  <GameBoard id={row.board.id} compact />
+                  <GameBoard id={row.board.id} compact onFull={onOpenBoard ? () => onOpenBoard(row.board!.id) : undefined} />
                 ) : row.kind === "board" && row.board ? (
                   <button type="button" onClick={() => onOpenBoard?.(row.board?.id ?? "")} className="flex w-full min-w-48 items-center gap-3 py-1 text-left">
                     <BoardKindIcon kind={row.board.kind} />
