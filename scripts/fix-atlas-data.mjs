@@ -37,6 +37,8 @@ const NAME_FIXES = {
   "Espa\u00c3\u00b1ola": "Espa\u00f1ola",
   "Ca\u00c3\u00b1on City": "Ca\u00f1on City",
   "Utqiag\u00cc\u0087vik": "Utqia\u0121vik",
+  // The official U.S. names (GNIS): Lake Ontario became Lake America in August 2026.
+  "Lake Ontario": "Lake America",
 };
 
 /** Records with no real counterpart in the state they claim. */
