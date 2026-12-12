@@ -33,13 +33,14 @@ export type BoardKind =
   | "squares"
   | "finder"
   | "collect"
+  | "explore"
   | "along"
   | "reach"
   | "today"
   | GameKind;
-export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "collect", "along", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "explore", "collect", "along", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
 /** The place boards with a list of kept places that tick off as you get to them, like the wish list. */
-const PLACE_LIST_KINDS = new Set<string>(["collect", "along", "reach", "today"]);
+const PLACE_LIST_KINDS = new Set<string>(["collect", "along", "reach", "today", "explore"]);
 type BoardCategory = "plan" | "money" | "car" | "play" | "games" | "memories";
 /** Small extra facts on an item or a board (a game's score, a fill-up's gallons). */
 export type BoardMeta = Record<string, string | number | boolean | null>;
@@ -149,6 +150,7 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "along", name: "Along my route", line: "From one town to another: what's near the road, in order, and how long each detour adds.", cats: ["plan"] },
   { id: "reach", name: "Within reach", line: "How much driving you've got, and the places you haven't been that fit.", cats: ["plan"] },
   { id: "today", name: "Today's picks", line: "Today's weather where you are, and the places it's good for.", cats: ["plan"] },
+  { id: "explore", name: "Explorer", line: "Ghost towns, ruins and abandoned buildings near you: whether you can go, their history, and a plan for who's going.", cats: ["plan"] },
   { id: "collect", name: "Collections", line: "Get to them all: every capitol, every World's Largest. Fills in as you travel.", cats: ["plan"] },
   { id: "meals", name: "Camp meals", line: "Meals and groceries, so nobody forgets the coffee.", cats: ["plan"] },
   { id: "split", name: "Split costs", line: "Who paid for what, and who owes whom.", cats: ["money"] },
@@ -752,7 +754,7 @@ export const tickWishes = createServerFn({ method: "POST" })
     const sql = await getSql();
     const rows = await sql<{ id: string; owner_id: string; title: string; doc: unknown; kind: string }>`
       select b.id, b.owner_id, b.title, b.doc, b.kind from boards b
-      where b.kind in ('wish', 'finder', 'chains', 'collect', 'along', 'reach', 'today') and (b.owner_id = ${context.userId} or exists (select 1 from board_shares s where s.board_id = b.id and s.user_id = ${context.userId}))
+      where b.kind in ('wish', 'finder', 'chains', 'collect', 'along', 'reach', 'today', 'explore') and (b.owner_id = ${context.userId} or exists (select 1 from board_shares s where s.board_id = b.id and s.user_id = ${context.userId}))
       limit 40
     `;
     const ticked: { board: string; place: string }[] = [];
