@@ -1381,7 +1381,7 @@ export function AtlasMap({
             propsRef.current.onSelect(savedId);
             return;
           }
-          const offer = map.queryRenderedFeatures(area, { layers: ["offer-icons", "offer-dots", "offer-line", "offer-halo"] });
+          const offer = map.queryRenderedFeatures(area, { layers: ["offer-icons", "offer-dots", "offer-rings", "offer-line", "offer-halo"].filter((l) => map?.getLayer(l)) });
           const offerId = offer[0]?.properties?.id;
           if (typeof offerId === "string") {
             propsRef.current.onOffer(offerId);

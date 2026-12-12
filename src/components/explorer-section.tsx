@@ -12,8 +12,48 @@ import { useHeading } from "@/lib/heading";
 import { ExplorerReports } from "@/components/explorer-reports";
 import { CheckinPanel } from "@/components/explorer-checkin";
 import { ThenNow } from "@/components/then-now";
+import { lastKnownFix, milesBetween } from "@/lib/nearby";
+import { bearing } from "@/lib/motion";
 
 type Place = { id: string; name: string; category: string; state: string; lat: number | null; lon: number | null };
+
+const POINTS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+
+/** "3.2 mi northeast of you" from the phone's last known spot (null when there isn't one). */
+export function distanceFromYou(lat: number | null, lon: number | null): string | null {
+  if (lat == null || lon == null) return null;
+  const fix = lastKnownFix();
+  if (!fix) return null;
+  const miles = milesBetween(fix.lat, fix.lon, lat, lon);
+  if (miles < 0.05) return "You're here";
+  const far = miles < 0.2 ? `${Math.round((miles * 5280) / 10) * 10} ft` : miles < 10 ? `${miles.toFixed(1)} mi` : `${Math.round(miles).toLocaleString()} mi`;
+  return `${far} ${POINTS[Math.round(bearing(fix, { lat, lon }) / 45) % 8]} of you`;
+}
+
+/** The short card's line for an explorer place: can you go, and how far it is. */
+export function ExplorerPeek({ mark }: { mark: Place }) {
+  const [facts, setFacts] = useState<ExplorerFacts | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void explorerFacts(mark.id).then((f) => live && setFacts(f), () => live && setFacts(null));
+    return () => {
+      live = false;
+    };
+  }, [mark.id]);
+  const access = facts ? ACCESS[facts.a] : null;
+  const away = distanceFromYou(mark.lat, mark.lon);
+  if (!access && !away) return null;
+  return (
+    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="explorer-peek">
+      {access ? (
+        <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ background: access.color }}>
+          {access.label}
+        </span>
+      ) : null}
+      {away ? <span className="text-muted">{away}</span> : null}
+    </p>
+  );
+}
 
 export function ExplorerSection({ mark, children }: { mark: Place; children?: ReactNode }) {
   const [facts, setFacts] = useState<ExplorerFacts | null | undefined>(undefined);
@@ -42,6 +82,11 @@ export function ExplorerSection({ mark, children }: { mark: Place; children?: Re
         </div>
       ) : facts === null ? (
         <p className="mt-1 text-sm">Who owns it isn't known: look for signs, and ask locally.</p>
+      ) : null}
+      {distanceFromYou(mark.lat, mark.lon) ? (
+        <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted" data-testid="explorer-distance">
+          <Navigation2 className="size-3.5" aria-hidden /> {distanceFromYou(mark.lat, mark.lon)}
+        </p>
       ) : null}
       {facts?.img || lines.length ? (
         <div className="mt-3 flex gap-3">
