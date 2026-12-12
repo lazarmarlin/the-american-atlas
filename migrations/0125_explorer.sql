@@ -22,6 +22,8 @@ create table if not exists explorer_checkins (
   friend_id text not null,
   place_id text,
   place_name text not null,
+  -- The explorer's time zone (IANA), so "back by 3:40 PM" means their 3:40.
+  zone text not null default 'America/New_York',
   lat double precision,
   lon double precision,
   started_at timestamptz not null default now(),

@@ -38,6 +38,7 @@ import type { WriteUpSource } from "@/lib/write-up";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
 import { ACCESS, ACCESS_ORDER, EXPLORER_KINDS, isExplorerKind, type Access } from "@/lib/explorer";
 import { ExplorerSection } from "@/components/explorer-section";
+import { CheckinBanner } from "@/components/explorer-checkin";
 import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
 import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracking";
@@ -3229,6 +3230,10 @@ function AtlasShell() {
       style={cardOnly ? undefined : { ["--sheet" as string]: hunting ? "0px" : sheet <= 12 ? "var(--sheet-peek)" : `${sheet}dvh` }}
     >
       {popped ? null : <UpdatePrompt hold={driving} />}
+      {/* Checked in somewhere (explorer mode's safety check-in): time left, I'm out, more time. */}
+      <div className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[60] mx-auto max-w-md">
+        <CheckinBanner />
+      </div>
       {viewing ? (
         <PhotoViewer
           photos={viewing.list}
