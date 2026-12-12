@@ -87,6 +87,8 @@ const fit = await page.getByTestId("explorer-section").first().evaluate((el) => 
 check("the whole card stays below the top of the screen, and scrolls", fit.sheetTop >= 40 && fit.scroller && fit.tall && fit.moved > 0, fit);
 const card = page.getByTestId("place-card");
 check("…a fade at the bottom while there's more, none at the top yet", (await page.getByTestId("card-fade-bottom").count()) === 1 && (await page.getByTestId("card-fade-top").count()) === 0);
+const gap = await page.evaluate(() => { const f = document.querySelector("[data-testid=card-fade-bottom]").getBoundingClientRect(); const c = document.querySelector("[data-testid=place-card]").getBoundingClientRect(); return Math.round(c.bottom - f.bottom); });
+check("…the bottom fade reaches the card's bottom edge (nothing crisp under it)", Math.abs(gap) <= 1, gap);
 await card.evaluate((el) => el.scrollTo(0, 300)); await page.waitForTimeout(400);
 const arrows = await page.getByTestId("card-arrows").evaluate((el) => { const a = el.getBoundingClientRect(); const c = el.closest("[data-testid=place-card]").getBoundingClientRect(); return { a: Math.round(a.top), c: Math.round(c.top) }; });
 check("…scrolled: the arrows stay at the top, with a fade under them", Math.abs(arrows.a - arrows.c) <= 2 && (await page.getByTestId("card-fade-top").count()) === 1 && (await page.getByRole("button", { name: "Shrink the card" }).isVisible()), arrows);
