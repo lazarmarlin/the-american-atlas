@@ -1,3 +1,4 @@
+import { renameWaters } from "@/lib/water-names";
 import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
@@ -625,6 +626,8 @@ export function AtlasMap({
 
       map.on("load", () => {
         if (!map) return;
+        // The Gulf of America and Lake America, not OpenStreetMap's old names.
+        renameWaters(map as never);
         const empty = { type: "FeatureCollection" as const, features: [] };
         // Cities and towns draw a bit larger than other pins so they stand out.
         const townBoost = (base: number) =>
