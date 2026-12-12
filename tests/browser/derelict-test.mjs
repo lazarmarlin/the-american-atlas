@@ -41,6 +41,8 @@ await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: 
 await page.goto(BASE + "/"); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await page.evaluate(([lat, lon]) => localStorage.setItem("atlas.last-fix", JSON.stringify({ lat, lon, t: Date.now() })), [HERE.latitude, HERE.longitude]);
+// A new account opens with You half up (the map's controls step aside): down to the map.
+if (!(await page.getByRole("button", { name: "Explorer" }).isVisible().catch(() => false))) { await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Map/ }).click(); await page.waitForTimeout(800); }
 if (await page.getByRole("button", { name: "Filters" }).count()) await page.getByRole("button", { name: "Filters" }).click();
 await page.getByRole("button", { name: "Explorer" }).click(); await page.waitForTimeout(3000);
 await page.waitForFunction(() => window.__atlasMap?.loaded?.(), null, { timeout: 30000 }).catch(() => {});

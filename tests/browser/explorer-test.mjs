@@ -21,6 +21,8 @@ await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await page.evaluate(([lat, lon]) => localStorage.setItem("atlas.last-fix", JSON.stringify({ lat, lon, t: Date.now() })), [HERE.latitude, HERE.longitude]);
 
 // ---- The chip and the map
+// A new account opens with You half up (the map's controls step aside): down to the map.
+if (!(await page.getByRole("button", { name: "Explorer" }).isVisible().catch(() => false))) { await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Map/ }).click(); await page.waitForTimeout(800); }
 if (await page.getByRole("button", { name: "Filters" }).count()) await page.getByRole("button", { name: "Filters" }).click();
 await page.getByRole("button", { name: "Explorer" }).click(); await page.waitForTimeout(4000);
 const key = page.getByRole("group", { name: "Explorer key" });
@@ -40,6 +42,7 @@ await key.getByLabel(/Show private places/).check(); await page.waitForTimeout(1
 const withPrivate = await page.evaluate(() => window.__atlasMap.querySourceFeatures("offer-places").filter((f) => f.properties.acc === "private").length);
 check(`…show private places: they come up too (${withPrivate})`, withPrivate > 50, withPrivate);
 await page.reload(); await page.waitForTimeout(4500);
+if (!(await page.getByRole("button", { name: "Explorer" }).isVisible().catch(() => false))) { await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Map/ }).click(); await page.waitForTimeout(800); }
 check("…the key starts folded to one line (after a reload)", (await page.getByRole("group", { name: "Explorer key" }).evaluate((d) => d.open).catch(() => null)) === false);
 check("…and explorer mode stays on after a reload", (await page.getByRole("button", { name: "Explorer", pressed: true }).count()) === 1 || (await page.evaluate(() => localStorage.getItem("atlas.explorer"))) === "1");
 

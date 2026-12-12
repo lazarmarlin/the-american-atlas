@@ -40,6 +40,10 @@ type Saved = {
   showParks: boolean;
   /** Shade states by how much of their cryptid bestiary you've caught. */
   showBestiary: boolean;
+  /** The map's top-left card and filters tuck themselves away while you pan or zoom. */
+  tuckOnMove: boolean;
+  /** …and while a place's card is open. */
+  tuckWithCard: boolean;
   showTowns: boolean;
   showReservations: boolean;
   /** Your own photo pins on the map. */
@@ -71,6 +75,8 @@ type Settings = Saved & {
   setFastAdd: (fastAdd: boolean) => void;
   setShowParks: (showParks: boolean) => void;
   setShowBestiary: (showBestiary: boolean) => void;
+  setTuckOnMove: (tuckOnMove: boolean) => void;
+  setTuckWithCard: (tuckWithCard: boolean) => void;
   setShowTowns: (showTowns: boolean) => void;
   setShowReservations: (showReservations: boolean) => void;
   setFollowState: (followState: boolean) => void;
@@ -98,6 +104,8 @@ const DEFAULTS: Saved = {
   fastAdd: false,
   showParks: true,
   showBestiary: false,
+  tuckOnMove: false,
+  tuckWithCard: false,
   showTowns: true,
   showReservations: true,
   followState: false,
@@ -133,6 +141,8 @@ function readSaved(): Saved {
       fastAdd: raw.fastAdd === true,
       showParks: raw.showParks !== false,
       showBestiary: raw.showBestiary === true,
+      tuckOnMove: raw.tuckOnMove === true,
+      tuckWithCard: raw.tuckWithCard === true,
       showTowns: raw.showTowns !== false,
       showReservations: raw.showReservations !== false,
       followState: raw.followState === true,
@@ -212,6 +222,14 @@ export const useSettings = create<Settings>((set) => ({
     write({ showParks });
     set({ showParks });
   },
+  setTuckOnMove: (tuckOnMove) => {
+    write({ tuckOnMove });
+    set({ tuckOnMove });
+  },
+  setTuckWithCard: (tuckWithCard) => {
+    write({ tuckWithCard });
+    set({ tuckWithCard });
+  },
   setShowBestiary: (showBestiary) => {
     write({ showBestiary });
     set({ showBestiary });
@@ -281,6 +299,8 @@ export const useSettings = create<Settings>((set) => ({
     if (typeof saved.fastAdd === "boolean") next.fastAdd = saved.fastAdd;
     if (typeof saved.showParks === "boolean") next.showParks = saved.showParks;
     if (typeof saved.showBestiary === "boolean") next.showBestiary = saved.showBestiary;
+    if (typeof saved.tuckOnMove === "boolean") next.tuckOnMove = saved.tuckOnMove;
+    if (typeof saved.tuckWithCard === "boolean") next.tuckWithCard = saved.tuckWithCard;
     if (typeof saved.showTowns === "boolean") next.showTowns = saved.showTowns;
     if (typeof saved.showReservations === "boolean") next.showReservations = saved.showReservations;
     if (typeof saved.showPhotos === "boolean") next.showPhotos = saved.showPhotos;

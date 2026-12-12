@@ -366,6 +366,19 @@ function AtlasShell() {
       return false;
     }
   });
+  // Settings: tuck them away while you move the map, or while a place card is open.
+  const tuckOnMove = useSettings((s) => s.tuckOnMove);
+  const tuckWithCard = useSettings((s) => s.tuckWithCard);
+  const [handMoving, setHandMoving] = useState(false);
+  const handTimer = useRef(0);
+  const onHandMove = (moving: boolean) => {
+    window.clearTimeout(handTimer.current);
+    // Back a moment after you stop, so a quick nudge doesn't flicker them.
+    if (moving) setHandMoving(true);
+    else handTimer.current = window.setTimeout(() => setHandMoving(false), 1200);
+  };
+  /** Tucked for a card, then shown again by tapping the button: until that card closes. */
+  const [peekForCard, setPeekForCard] = useState(false);
   const tuckControls = (on: boolean) => {
     setControlsTucked(on);
     try {
@@ -2702,6 +2715,11 @@ function AtlasShell() {
   }, [marks, offers, stateAbbr, viewBase, viewZoom]);
 
   const cardOnly = mapCard && focus != null;
+  // The map's controls tucked away: by the arrow, while moving the map, or for a place card (settings).
+  const tucked = controlsTucked || (tuckOnMove && handMoving) || (tuckWithCard && cardOnly && !peekForCard);
+  useEffect(() => {
+    if (!cardOnly) setPeekForCard(false);
+  }, [cardOnly]);
 
   // The tab bar: Map (the menu tucked away), Chats, Boards, and You (the menu up).
   // The hunt has its own map: no tab bar, no atlas buttons (its card has the way out).
@@ -2711,6 +2729,8 @@ function AtlasShell() {
     if (sheet > 12) lastSheetUp.current = sheet;
   }, [sheet]);
   const activeTab: AppTab = mailOpen ? "chats" : boardsOpen && boardsTabbed ? "boards" : sheet > 12 && !cardOnly ? "you" : "map";
+  // You is open: the map's controls (top and bottom) step aside.
+  const youOpen = activeTab === "you";
   function pickTab(next: AppTab) {
     setGhostOpen(false);
     if (next !== "chats") {
@@ -3460,6 +3480,7 @@ function AtlasShell() {
               centerOut={mapCenter}
               onGroupStop={(id) => setGroupPick(group?.spots.find((s) => s.id === id) ?? null)}
               onAway={setMapAway}
+              onHandMove={onHandMove}
               onBox={(box, zoom) => {
                 lastBox.current = { box, zoom };
                 if (explorerOn) {
@@ -3713,7 +3734,8 @@ function AtlasShell() {
           </div>
           {tabsOn && user?.id ? (
             // One row along the bottom: Ghost trail and Drive, then friends' faces (the zoom buttons sit beside it).
-            <div className="pointer-events-auto max-w-[calc(100%-3.25rem)]">
+            // Tucked away with the top controls, and out of the way while You is open.
+            <div className={"pointer-events-auto max-w-[calc(100%-3.25rem)]" + (tucked || youOpen ? " hidden" : "")} data-testid="map-bottom-row">
             <FriendFaces
               meId={user.id}
               onCount={setFacesCount}
@@ -4079,10 +4101,13 @@ function AtlasShell() {
               }}
             />
           ) : null}
-          {controlsTucked && !group && !spot?.label && !gameOn && !hunting ? (
+          {tucked && !youOpen && !group && !spot?.label && !gameOn && !hunting ? (
             <button
               type="button"
-              onClick={() => tuckControls(false)}
+              onClick={() => {
+                if (controlsTucked) tuckControls(false);
+                if (tuckWithCard && cardOnly) setPeekForCard(true);
+              }}
               aria-label="Show the map controls"
               className="pointer-events-auto flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 text-xs shadow-sm backdrop-blur-sm"
             >
@@ -4091,7 +4116,7 @@ function AtlasShell() {
               <ChevronDown className="size-3.5 text-muted" aria-hidden />
             </button>
           ) : null}
-          <div ref={tallyCard} className={"pointer-events-auto relative rounded-card border border-line bg-surface/95 py-2 pr-9 pl-3 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting || controlsTucked ? "hidden" : "")}>
+          <div ref={tallyCard} className={"pointer-events-auto relative rounded-card border border-line bg-surface/95 py-2 pr-9 pl-3 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting || tucked || youOpen ? "hidden" : "")}>
             <button
               type="button"
               onClick={() => tuckControls(true)}
@@ -4127,7 +4152,7 @@ function AtlasShell() {
             </div>
           ) : null}
           {/* Not much map showing (a short phone, the sheet pulled up): the filters fold into one button. */}
-          {mapTight && !mapTiny && !gameOn && !hunting && !controlsTucked ? (
+          {mapTight && !mapTiny && !gameOn && !hunting && !tucked && !youOpen ? (
             <button
               type="button"
               aria-expanded={filtersOpen}
@@ -4138,7 +4163,7 @@ function AtlasShell() {
               {filtersOpen ? "Hide filters" : "Filters"}
             </button>
           ) : null}
-          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny || controlsTucked ? " hidden" : "")}>
+          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny || tucked || youOpen ? " hidden" : "")}>
             <div className="flex h-8 overflow-hidden rounded-full border border-line bg-surface text-[11px]">
               <button
                 type="button"
