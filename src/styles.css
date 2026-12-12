@@ -823,3 +823,30 @@ html.real-ar body > *:not(.real-ar-layer) {
   82%, 100% { transform: translateX(var(--slide)); }
 }
 @media (prefers-reduced-motion: reduce) { .slide-text { animation: none; } }
+
+/* A tall place card: a soft, blurred fade where content runs under the arrows at the top (once
+   you've scrolled) and off the bottom (while there's more below). */
+.card-fade {
+  pointer-events: none;
+  height: 1.5rem;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.card-fade-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  background: linear-gradient(to bottom, var(--color-surface), transparent);
+  mask-image: linear-gradient(to bottom, black, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+}
+.card-fade-bottom {
+  position: sticky;
+  bottom: 0;
+  height: 2.5rem;
+  margin: -2.5rem -1rem 0;
+  background: linear-gradient(to top, var(--color-surface), transparent);
+  mask-image: linear-gradient(to top, black 30%, transparent);
+  -webkit-mask-image: linear-gradient(to top, black 30%, transparent);
+}
