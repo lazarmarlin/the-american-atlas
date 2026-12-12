@@ -90,6 +90,10 @@ export function SettingsPage({
   const setShowParks = useSettings((s) => s.setShowParks);
   const showBestiary = useSettings((s) => s.showBestiary);
   const setShowBestiary = useSettings((s) => s.setShowBestiary);
+  const tuckOnMove = useSettings((s) => s.tuckOnMove);
+  const tuckWithCard = useSettings((s) => s.tuckWithCard);
+  const setTuckOnMove = useSettings((s) => s.setTuckOnMove);
+  const setTuckWithCard = useSettings((s) => s.setTuckWithCard);
   const setShowTowns = useSettings((s) => s.setShowTowns);
   const setShowReservations = useSettings((s) => s.setShowReservations);
   const setShowPhotos = useSettings((s) => s.setShowPhotos);
@@ -675,6 +679,13 @@ export function SettingsPage({
             </button>
           ))}
         </div>
+      </section>
+
+      <section className="mt-8">
+        <h2 className="font-serif text-2xl">Map controls</h2>
+        <p className="mt-1 text-sm text-muted">The card and filters at the top left of the map. The arrow on the card tucks them away any time.</p>
+        <SwitchRow label="Tuck away while I move the map" on={tuckOnMove} onToggle={() => setTuckOnMove(!tuckOnMove)} />
+        <SwitchRow label="Tuck away while a place card is open" on={tuckWithCard} onToggle={() => setTuckWithCard(!tuckWithCard)} />
       </section>
 
       <section className="mt-8">

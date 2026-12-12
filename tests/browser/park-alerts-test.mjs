@@ -27,6 +27,8 @@ const far = (await call({ lat: 41.5, lon: -81.7, miles: 40 })).ok;
 check("nowhere near a park: nothing", far?.parks.length === 0, far);
 
 // ---- On the map: the chip, then the list
+// A new account opens with You half up (the map's controls step aside): down to the map.
+if (!(await page.getByRole("button", { name: "Near me" }).isVisible().catch(() => false))) { await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Map/ }).click(); await page.waitForTimeout(800); }
 await page.getByRole("button", { name: "Near me" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: /Move the menu down|Close/ }).first().click().catch(() => {}); await page.waitForTimeout(800);
 const chip = page.getByRole("button", { name: /Zion · 2 alerts/ });

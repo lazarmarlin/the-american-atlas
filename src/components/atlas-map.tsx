@@ -172,6 +172,8 @@ type Props = {
   onAway?: (away: boolean) => void;
   /** The view after each move: [south, west, north, east] and the zoom. */
   onBox?: (box: [number, number, number, number], zoom: number) => void;
+  /** You're moving the map by hand (dragging, pinching, wheeling), and when you stop. */
+  onHandMove?: (moving: boolean) => void;
   /** Trip routes drawn on the map (a recap, or everyone on a shared trip), each in its own color. */
   tripRoutes?: { color: string; lines: [number, number][][]; dots?: [number, number][] }[];
   /**
@@ -445,6 +447,7 @@ export function AtlasMap({
   fitTo = null,
   onAway,
   onBox,
+  onHandMove,
   spotlight = null,
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
@@ -463,8 +466,8 @@ export function AtlasMap({
   const navPick = useRef<string | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
-  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onGroupStop, onMyPin, onHold });
-  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onGroupStop, onMyPin, onHold };
+  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold });
+  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold };
   const statesRef = useRef(states);
   statesRef.current = states;
   const viewRef = useRef({ stateAbbr, showCounties, followState });
@@ -620,6 +623,9 @@ export function AtlasMap({
       live.on("dragend", () => (handBusy.current = false));
       // Pinching or wheeling to zoom: don't fight it with a follow move.
       live.on("zoomstart", (event) => byHand(event) && (handBusy.current = true));
+      // Telling the app you're moving the map yourself (it can tuck its controls away meanwhile).
+      live.on("movestart", (event) => byHand(event) && propsRef.current.onHandMove?.(true));
+      live.on("moveend", () => propsRef.current.onHandMove?.(false));
       live.on("zoomend", () => (handBusy.current = false));
       // For browser tests in development only.
       if (import.meta.env.DEV) (window as Window & { __atlasMap?: unknown }).__atlasMap = map;
