@@ -1,0 +1,74 @@
+name: Fetch abandoned buildings
+
+# Every named abandoned or disused building in the US from OpenStreetMap (closed schools, churches,
+# hospitals, theaters, hotels, factories, dead malls, ruins), for scripts/build-derelict.mjs.
+# One job per Geofabrik region, filtered with osmium (no Overpass server needed); the results go to
+# the data/raw-derelict branch (raw data only; never merged).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["data/fetch-derelict"]
+    paths: ["scripts/derelict-extract.mjs", ".github/workflows/fetch-derelict.yml"]
+
+jobs:
+  osm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        region: [us-midwest, us-northeast, us-pacific, us-south, us-west, us/alaska, us/hawaii]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install osmium
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Download extract
+        run: curl -sSfL --retry 6 --retry-all-errors --retry-delay 30 -o region.osm.pbf "https://download.geofabrik.de/north-america/${{ matrix.region }}-latest.osm.pbf" && ls -lh region.osm.pbf
+      - name: Filter
+        run: |
+          osmium tags-filter region.osm.pbf \
+            nwr/disused:amenity nwr/abandoned:amenity nwr/disused:building nwr/abandoned:building \
+            nwr/building=ruins,abandoned nwr/historic=ruins nwr/ruins \
+            nwr/disused:tourism nwr/abandoned:tourism nwr/disused:man_made nwr/abandoned:man_made \
+            nwr/disused:industrial nwr/abandoned:industrial nwr/disused:leisure nwr/abandoned:leisure \
+            nwr/disused:shop=mall,department_store nwr/abandoned:shop=mall,department_store \
+            nwr/abandoned=yes nwr/disused=yes \
+            -o derelict.osm.pbf --overwrite
+          rm region.osm.pbf
+          osmium export derelict.osm.pbf -f geojsonseq -a type,id -o derelict.geojsonseq --overwrite
+          ls -lh derelict.geojsonseq
+      - name: Extract
+        id: name
+        run: |
+          NAME="derelict-$(echo '${{ matrix.region }}' | tr '/' '-')"
+          mkdir -p out
+          node --max-old-space-size=6000 scripts/derelict-extract.mjs derelict.geojsonseq "out/$NAME.json"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: out
+          retention-days: 7
+
+  collect:
+    needs: [osm]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: raw
+      - name: Push to data/raw-derelict
+        run: |
+          cd raw
+          git init -q -b data/raw-derelict
+          git config user.name "atlas-data-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Abandoned buildings from run ${{ github.run_id }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data/raw-derelict
