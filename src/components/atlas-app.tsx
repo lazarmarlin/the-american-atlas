@@ -4855,6 +4855,11 @@ function AtlasShell() {
             setSnap({ ...picture, lat: withPlace && fix ? fix.lat : null, lon: withPlace && fix ? fix.lon : null, takenAt: Date.now() });
           }}
           onSendVideo={(file) => setSnapVideo(file)}
+          onSendMany={(files) => {
+            // Several photos from the phone: the same send sheet as photos shared into the app.
+            setSnapOpen(false);
+            setShared({ images: files.map((f) => URL.createObjectURL(f)) });
+          }}
         />
       ) : null}
       {snapVideo ? <SendVideoSheet file={snapVideo} onClose={() => setSnapVideo(null)} /> : null}
@@ -6388,24 +6393,39 @@ function Detail({
               (addingPhoto ? "text-faint" : "text-muted")
             }
           >
-            {addingPhoto ? "Adding the photo…" : "Add a photo of this place"}
+            {addingPhoto ? "Adding photos…" : "Add photos of this place"}
             <input
               type="file"
               accept="image/*"
+              multiple
               disabled={addingPhoto}
               className="sr-only"
+              data-testid="place-photo-input"
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []).slice(0, 20);
                 event.target.value = "";
-                if (!file) return;
+                if (!files.length) return;
                 setAddingPhoto(true);
                 setDetailNote(null);
-                void onAddPhoto(file)
-                  .then(() => setDetailNote("Added to your photos. It stays private until you share it."))
-                  .catch((err: unknown) => {
-                    setDetailNote(err instanceof Error ? err.message : "Couldn't add that photo");
-                  })
-                  .finally(() => setAddingPhoto(false));
+                void (async () => {
+                  // One at a time (each is shrunk and uploaded); keep going past one that fails.
+                  let ok = 0;
+                  let problem: string | null = null;
+                  for (const file of files) {
+                    try {
+                      await onAddPhoto(file);
+                      ok++;
+                    } catch (err) {
+                      problem = err instanceof Error ? err.message : "Couldn't add that photo";
+                    }
+                  }
+                  setDetailNote(
+                    ok
+                      ? `Added ${ok === 1 ? "the photo" : `${ok} photos`} to your photos${problem ? ` (${files.length - ok} didn't go: ${problem})` : ""}. ${ok === 1 ? "It stays" : "They stay"} private until you share ${ok === 1 ? "it" : "them"}.`
+                      : (problem ?? "Couldn't add those photos"),
+                  );
+                  setAddingPhoto(false);
+                })();
               }}
             />
           </label>

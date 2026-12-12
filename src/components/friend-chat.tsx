@@ -2286,6 +2286,12 @@ export function ChatThread({
           onClose={() => setCameraOpen(false)}
           onSend={(file, withPlace) => sendPhoto(file, withPlace && you ? { lat: you.lat, lon: you.lon } : null, "")}
           onSendVideo={(file) => sendMediaFile(file, "video")}
+          onSendMany={(files) => {
+            // Several from the phone: one album, with a caption first (as from the photo button).
+            setCameraOpen(false);
+            setCaption("");
+            setCaptionFor(files.slice(0, MAX_ALBUM));
+          }}
         />
       ) : null}
       {ticker ? (
