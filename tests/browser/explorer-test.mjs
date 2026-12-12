@@ -60,6 +60,14 @@ async function openFromFinder(title, where, kindLabel, search, name) {
   await row.getByRole("button").first().click(); await page.waitForTimeout(800);
   await row.getByRole("button", { name: "On the map" }).click(); await page.waitForTimeout(3000);
 }
+// Old photos of Bodie, set ahead (the real lookup goes to the Library of Congress and Commons).
+const dot = (color) => page.evaluate((color) => { const c = document.createElement("canvas"); c.width = 160; c.height = 120; const g = c.getContext("2d"); g.fillStyle = color; g.fillRect(0, 0, 160, 120); return c.toDataURL("image/png"); }, color);
+const bodieFirst = await page.evaluate(async () => (await (await import("/src/lib/atlas-model.ts")).usPlaces("ghost")).find((p) => p.name === "Bodie").id);
+const oldOnes = [
+  { src: await dot("#8a7a60"), year: 1890, title: "Main Street, Bodie", credit: "Library of Congress", link: "https://www.loc.gov/item/95507666/", source: "loc" },
+  { src: await dot("#6a5a40"), year: 1935, title: "Bodie church", credit: "Historic American Buildings Survey, Library of Congress", link: "https://www.loc.gov/pictures/collection/hh/", source: "habs" },
+];
+check("seed Bodie's old photos (dev)", (await page.evaluate(async ([placeId, photos]) => (await import("/src/lib/then-now.ts")).devOldPhotos({ data: { placeId, photos } }).then(() => true, (e) => String(e)), [bodieFirst, oldOnes])) === true);
 await openFromFinder("Ghosts", "California", "Ghost towns", "Bodie", "Bodie");
 const section = page.getByTestId("explorer-section").first();
 await section.waitFor({ timeout: 10000 }).catch(() => {});
@@ -69,6 +77,27 @@ check("…its story: founded in 1876", /Founded in 1876/.test(text), text.slice(
 check("…the golden hour today (or tomorrow morning), in the phone's time", /Golden hour (today|tomorrow morning): \d{1,2}:\d\d/.test(text), text);
 await section.getByText("Before you go").click(); await page.waitForTimeout(300);
 check("…and before you go: the hazards and how to leave it", /Mine shafts/.test(await section.innerText()) && /Take only photos/.test(await section.innerText()));
+// ---- Then and now
+const tn = section.getByTestId("then-now");
+check("then and now: the oldest photo first, with its year and who holds it", /1890 · Library of Congress/.test(await tn.innerText().catch(() => "")), await tn.innerText().catch(() => ""));
+check("…two old photos to pick from", (await tn.getByRole("group", { name: "Old photos" }).getByRole("button").count()) === 2);
+await tn.getByRole("button", { name: "Old photo, 1935" }).click(); await page.waitForTimeout(300);
+check("…pick another: its credit shows", /1935 · Historic American Buildings Survey/.test(await tn.innerText()));
+const nowPng = Buffer.from(await page.evaluate(async () => { const c = document.createElement("canvas"); c.width = 400; c.height = 300; const g = c.getContext("2d"); g.fillStyle = "#3a7bd5"; g.fillRect(0, 0, 400, 300); const b = await new Promise((r) => c.toBlob(r, "image/png")); return [...new Uint8Array(await b.arrayBuffer())]; }));
+await tn.getByTestId("then-now-input").setInputFiles({ name: "now.png", mimeType: "image/png", buffer: nowPng }); await page.waitForTimeout(1500);
+check("…take yours: a slider between then and now", await tn.getByTestId("then-now-compare").isVisible() && (await tn.getByLabel("Slide between then and now").count()) === 1);
+await tn.getByLabel("Slide between then and now").fill("10"); await page.waitForTimeout(200);
+check("…slide it: the old photo covers less", /inset\(0px 90%|inset\(0 90%/.test(await tn.getByTestId("then-now-compare").locator("div").first().getAttribute("style")));
+await section.screenshot({ path: "tests/browser/.run/then-now.png" });
+await page.reload(); await page.waitForTimeout(4000);
+await openFromFinder("Ghosts again", "California", "Ghost towns", "Bodie", "Bodie");
+const tn2 = page.getByTestId("explorer-section").first().getByTestId("then-now");
+await tn2.waitFor({ timeout: 10000 }).catch(() => {});
+await page.waitForTimeout(800);
+check("…yours is still there next time (kept on the phone)", await tn2.getByTestId("then-now-compare").isVisible().catch(() => false));
+await tn2.getByRole("button", { name: "Remove mine" }).click(); await page.waitForTimeout(500);
+check("…remove it: back to the old photo alone", !(await tn2.getByTestId("then-now-compare").count()) && /Take yours from the same spot/.test(await tn2.innerText()));
+
 // ---- Condition reports
 const reports = section.getByTestId("explorer-reports");
 check("reports: none yet, and a way to add one", /No reports yet/.test(await reports.innerText()));
@@ -78,7 +107,7 @@ check("…a note with a link is turned away", /No links/.test(linky), linky);
 await reports.getByRole("button", { name: "Report what it's like" }).click();
 await reports.getByRole("button", { name: /Fenced off/ }).click();
 await reports.getByLabel("A note for the next visitor").fill("Chain across the old road; walk in from the lot.");
-await reports.getByRole("button", { name: "Send report" }).click(); await page.waitForTimeout(1500);
+await reports.getByRole("button", { name: "Send report" }).click(); await reports.getByRole("button", { name: /Send report|Sending/ }).waitFor({ state: "detached", timeout: 60000 }).catch(() => {});
 text = await reports.innerText();
 check("…yours goes up, newest first, with the note", /Fenced off/.test(text) && /Chain across the old road/.test(text) && /You/.test(text), text);
 check("…and the next visitor is warned first: fenced off, don't go in", /Fenced off.*says the latest report.*Don't go in/s.test(await reports.getByTestId("report-warning").innerText().catch(() => "")));

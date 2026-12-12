@@ -11,6 +11,7 @@ import { clockOf, sunDay } from "@/lib/sun-day";
 import { useHeading } from "@/lib/heading";
 import { ExplorerReports } from "@/components/explorer-reports";
 import { CheckinPanel } from "@/components/explorer-checkin";
+import { ThenNow } from "@/components/then-now";
 
 type Place = { id: string; name: string; category: string; state: string; lat: number | null; lon: number | null };
 
@@ -56,6 +57,7 @@ export function ExplorerSection({ mark, children }: { mark: Place; children?: Re
         </div>
       ) : null}
       {facts?.pop && facts.pop.length >= 2 ? <PeopleChart pop={facts.pop} /> : null}
+      <ThenNow placeId={mark.id} name={mark.name} />
       <ExplorerReports placeId={mark.id} />
       {mark.lat != null && mark.lon != null ? <GoldenHour lat={mark.lat} lon={mark.lon} /> : null}
       {mark.category === "lost" && mark.lat != null && mark.lon != null ? <WhereItStood lat={mark.lat} lon={mark.lon} /> : null}
