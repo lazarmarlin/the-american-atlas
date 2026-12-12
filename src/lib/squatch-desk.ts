@@ -479,13 +479,42 @@ export const sqTakeDown = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sql = await openSql();
     if (data.id.startsWith("ml-")) {
-      const { closeMarket } = await import("@/lib/bounty");
+      const { backFrom, closeMarket, listingGone } = await import("@/lib/bounty");
+      const l = (await sql<{ what: string; specimen_id: string | null }>`select what, specimen_id from market_listings where id = ${data.id}`)[0];
       const done = await closeMarket(sql, context.userId, data.id);
-      return boardOf(sql, context.userId, null, done ? "Taken down. It's yours again." : undefined);
+      // Where it went (so it doesn't seem to vanish), or that it sold first.
+      return boardOf(sql, context.userId, null, done && l ? `Taken down. ${await backFrom(sql, context.userId, l.what, l.specimen_id)}` : await listingGone(sql, context.userId, data.id));
     }
     const r = (await sql<Row>`update sq_posts set status = 'closed', done_at = now() where id = ${data.id} and user_id = ${context.userId} and status = 'open' returning *`)[0];
     if (r) await giveBack(sql, context.userId, r);
     return boardOf(sql, context.userId, null, r ? "Taken down." : undefined);
+  });
+
+/** A new price for one of your posts, while it's up: a market listing (photo, pet, film, kit) or a for-sale post. Dollars. */
+export const sqReprice = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((d: unknown) => {
+    const row = (d ?? {}) as { id?: unknown; price?: unknown };
+    const { id } = readId({ id: row.id });
+    const price = Math.round(Number(row.price));
+    if (!Number.isFinite(price) || price < 1) throw new Error("Pick a price from $1.");
+    return { id, price };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await openSql();
+    if (data.id.startsWith("ml-")) {
+      const { listingGone, repriceMarket } = await import("@/lib/bounty");
+      if (data.price > 1_000_000) throw new Error("Pick a price up to $1,000,000.");
+      const done = await repriceMarket(sql, context.userId, data.id, data.price);
+      return boardOf(sql, context.userId, null, done ? `Now $${data.price.toLocaleString("en-US")}.` : await listingGone(sql, context.userId, data.id));
+    }
+    if (data.price > MAX_PRICE) throw new Error(`Price it from $1 to $${MAX_PRICE}.`);
+    const r = (await sql<Row>`
+      update sq_posts set price_cents = ${data.price * 100}
+      where id = ${data.id} and user_id = ${context.userId} and status = 'open' and section in ('sale', 'pets') and price_cents > 0
+      returning *
+    `)[0];
+    return boardOf(sql, context.userId, null, r ? `Now $${data.price}.` : "That post isn't up anymore.");
   });
 
 /** Take a townsperson's offer on your listing, or turn it down. */

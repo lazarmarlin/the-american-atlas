@@ -219,6 +219,7 @@ export function Squatchslist() {
             onDown={() => void act(async () => (await desk()).sqTakeDown({ data: { id: screen.post.id } }), { at: "mine" })}
             onReport={() => void act(async () => (await desk()).sqReport({ data: { id: screen.post.id } }), { at: "section", section: screen.post.section })}
             onOffer={(id, take) => void act(async () => (await desk()).sqOffer({ data: { id, take } }), { at: "mine" })}
+            onReprice={(price) => void act(async () => (await desk()).sqReprice({ data: { id: screen.post.id, price } }), { at: "mine" })}
           />
         ) : (
           <NewPost
@@ -323,7 +324,10 @@ function ListView({ title, posts, loading, onOpen, onNew, onBack, showStatus, hi
   );
 }
 
-function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, onOffer }: { post: SqPost; busy: boolean; have: number; onBack: () => void; onBuy: () => void; onFill: () => void; onDown: () => void; onReport: () => void; onOffer: (id: string, take: boolean) => void }) {
+function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, onOffer, onReprice }: { post: SqPost; busy: boolean; have: number; onBack: () => void; onBuy: () => void; onFill: () => void; onDown: () => void; onReport: () => void; onOffer: (id: string, take: boolean) => void; onReprice: (dollars: number) => void }) {
+  // Your own listing, still up, with a price: change it right here (no taking it down to do it).
+  const canReprice = post.mine && post.status === "open" && (Boolean(post.market) || ((post.section === "sale" || post.section === "pets") && post.price > 0));
+  const [price, setPrice] = useState(() => String(Math.round(post.price / 100)));
   const btn = "h-10 rounded border px-3 text-sm font-bold disabled:opacity-50";
   const sale = BUY_SECTIONS.includes(post.section);
   useLiveGlyphs((st) => st.live);
@@ -398,6 +402,23 @@ function PostView({ post, busy, have, onBack, onBuy, onFill, onDown, onReport, o
         </div>
       ) : null}
       {post.mine && post.market?.soldTo ? <p className="mt-2 text-sm italic">sold to {post.market.soldTo}</p> : null}
+      {canReprice ? (
+        <form
+          className="mt-4 flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (Number(price) >= 1 && Number(price) * 100 !== post.price) onReprice(Number(price));
+          }}
+        >
+          <label className="flex h-10 items-center gap-1 rounded border px-2 text-sm" style={{ borderColor: RULE }}>
+            $
+            <input inputMode="numeric" aria-label="New price" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, "").slice(0, 7))} className="w-20 bg-transparent outline-none" />
+          </label>
+          <button type="submit" disabled={busy || !(Number(price) >= 1) || Number(price) * 100 === post.price} className="h-10 rounded border px-3 text-sm font-bold disabled:opacity-50" style={{ borderColor: RULE }}>
+            change price
+          </button>
+        </form>
+      ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {post.mine ? (
           post.status === "open" ? (
