@@ -88,7 +88,7 @@ export function ExplorerSection({ mark, children }: { mark: Place; children?: Re
           <Navigation2 className="size-3.5" aria-hidden /> {distanceFromYou(mark.lat, mark.lon)}
         </p>
       ) : null}
-      {facts?.img || lines.length ? (
+      {facts?.img || lines.length || facts?.d ? (
         <div className="mt-3 flex gap-3">
           {facts?.img ? <img src={commonsImage(facts.img, 320)} alt="" loading="lazy" className="size-20 shrink-0 rounded-lg object-cover" /> : null}
           <div className="min-w-0">

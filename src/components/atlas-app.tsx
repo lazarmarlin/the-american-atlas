@@ -37,6 +37,9 @@ import { fallbackBlurb, lookupPlace, mapsUrl, type PlaceBlurb } from "@/lib/plac
 import type { WriteUpSource } from "@/lib/write-up";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
 import { ACCESS, ACCESS_ORDER, EXPLORER_KINDS, isExplorerKind, type Access } from "@/lib/explorer";
+
+/** Zoomed in this far, explorer mode looks up abandoned buildings around you. */
+const DERELICT_MIN_ZOOM = 9;
 import { ExplorerPeek, ExplorerSection } from "@/components/explorer-section";
 import { CheckinBanner } from "@/components/explorer-checkin";
 import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
@@ -652,6 +655,56 @@ function AtlasShell() {
       live = false;
     };
   }, [explorerOn, explorerPool]);
+  // Abandoned buildings (OpenStreetMap, explorer-osm.ts): looked up for the areas you look at, zoomed in.
+  type PoolPlace = NonNullable<typeof explorerPool>[number];
+  const [derelict, setDerelict] = useState<Record<string, PoolPlace>>({});
+  const [explorerBox, setExplorerBox] = useState<{ box: [number, number, number, number]; zoom: number } | null>(null);
+  const derelictDone = useRef(new Set<string>());
+  const lastBox = useRef<{ box: [number, number, number, number]; zoom: number } | null>(null);
+  // Turned on where you already are: look there.
+  useEffect(() => {
+    if (explorerOn && lastBox.current) setExplorerBox(lastBox.current);
+  }, [explorerOn]);
+  const [derelictTry, setDerelictTry] = useState(0);
+  useEffect(() => {
+    if (!explorerOn || !explorerBox || explorerBox.zoom < DERELICT_MIN_ZOOM) return;
+    let live = true;
+    let timer = 0;
+    void (async () => {
+      const m = await import("@/lib/explorer-osm");
+      const want = m.derelictTilesIn(explorerBox.box).filter((t) => !derelictDone.current.has(t));
+      if (!want.length) return;
+      try {
+        const { tiles } = await m.derelictTiles({ data: { tiles: want } });
+        if (!live) return;
+        const { rememberDerelict } = await import("@/lib/explorer");
+        const add: Record<string, PoolPlace> = {};
+        let waiting = false;
+        for (const t of want) {
+          const list = tiles[t];
+          if (!list) {
+            waiting = true;
+            continue;
+          }
+          derelictDone.current.add(t);
+          for (const [id, name, lat, lon, what, acc] of list) {
+            rememberDerelict(id, what, acc, m.derelictWhy(acc));
+            add[id] = { id, name, category: "derelict", state: id.split(":")[2] ?? "", lat, lon, pts: m.DERELICT_POINTS, acc };
+          }
+        }
+        if (Object.keys(add).length) setDerelict((cur) => ({ ...cur, ...add }));
+        // Areas still being looked up: ask again in a bit (a few times).
+        if (waiting && derelictTry < 12) timer = window.setTimeout(() => setDerelictTry((n) => n + 1), 1500);
+      } catch {
+        /* the map just won't have them this time */
+      }
+    })();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [explorerOn, explorerBox, derelictTry]);
+  const explorerAll = useMemo(() => (explorerPool ? [...explorerPool, ...Object.values(derelict)] : null), [explorerPool, derelict]);
   const [visitedOnly, setVisitedOnly] = useState(false);
   /** How far down the map the card and chips at the top reach, so the whole-country view fits below them. */
   const topOverlay = useRef<HTMLDivElement>(null);
@@ -2592,17 +2645,17 @@ function AtlasShell() {
 
   // Explorer mode's places on the map (not ones you've been to: those are your own pins), and the kinds it hides.
   const explorerOffers = useMemo(() => {
-    if (!explorerOn || !explorerPool) return [];
-    return explorerPool
+    if (!explorerOn || !explorerAll) return [];
+    return explorerAll
       .filter((p) => !savedIds.has(p.id) && (explorerPrivate || p.acc !== "private"))
       .map((p) => ({ ...placeToMark(p, p.category, p.state), tier: p.acc === "public" ? 0 : 1, acc: p.acc }));
-  }, [explorerOn, explorerPool, explorerPrivate, savedIds]);
+  }, [explorerOn, explorerAll, explorerPrivate, savedIds]);
   const explorerHidden = useMemo(() => placeKinds.map((k) => k.id).filter((id) => !isExplorerKind(id)), []);
   const explorerCounts = useMemo(() => {
     const out: Partial<Record<Access, number>> = {};
-    for (const p of explorerPool ?? []) out[p.acc] = (out[p.acc] ?? 0) + 1;
+    for (const p of explorerAll ?? []) out[p.acc] = (out[p.acc] ?? 0) + 1;
     return out;
-  }, [explorerPool]);
+  }, [explorerAll]);
 
   const badgeGroups = useMemo(() => {
     const q = badgeQuery.trim().toLowerCase();
@@ -3394,6 +3447,13 @@ function AtlasShell() {
               centerOut={mapCenter}
               onGroupStop={(id) => setGroupPick(group?.spots.find((s) => s.id === id) ?? null)}
               onAway={setMapAway}
+              onBox={(box, zoom) => {
+                lastBox.current = { box, zoom };
+                if (explorerOn) {
+                  setExplorerBox({ box, zoom });
+                  setDerelictTry(0);
+                }
+              }}
               onView={(zoom, base) => {
                 setViewZoom(zoom);
                 setViewBase(base);
@@ -4156,14 +4216,15 @@ function AtlasShell() {
             {explorerOn ? (
               <details className="group basis-full rounded-2xl border border-line bg-surface/95 px-2.5 py-1.5 text-[11px] shadow-sm" role="group" aria-label="Explorer key">
                 <summary className="flex cursor-pointer list-none items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate text-muted">{explorerPool ? `${explorerPool.length.toLocaleString()} places to explore` : "Finding places to explore…"}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted">{explorerAll ? `${explorerAll.length.toLocaleString()} places to explore` : "Finding places to explore…"}</span>
                   {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (
                     <span key={a} className="size-2.5 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS[a].color }} title={ACCESS[a].label} />
                   ))}
                   <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
                 </summary>
                 <p className="mt-1 leading-snug text-muted">
-                  {explorerPool ? `${explorerPool.length.toLocaleString()} ghost towns, ruins, lost landmarks and old rail lines.` : ""} The ring says whether you can go.
+                  {explorerPool ? `${explorerPool.length.toLocaleString()} ghost towns, ruins, lost landmarks and old rail lines.` : ""}{" "}
+                  {Object.keys(derelict).length ? `Plus ${Object.keys(derelict).length.toLocaleString()} abandoned buildings around here.` : "Zoom in for abandoned buildings too."} The ring says whether you can go.
                 </p>
                 <ul className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1">
                   {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (

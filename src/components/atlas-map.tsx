@@ -169,6 +169,8 @@ type Props = {
   fitTo?: { tick: number; points: [number, number][]; maxZoom: number } | null;
   /** Whether the map is zoomed in past the whole-country view. */
   onAway?: (away: boolean) => void;
+  /** The view after each move: [south, west, north, east] and the zoom. */
+  onBox?: (box: [number, number, number, number], zoom: number) => void;
   /** Trip routes drawn on the map (a recap, or everyone on a shared trip), each in its own color. */
   tripRoutes?: { color: string; lines: [number, number][][]; dots?: [number, number][] }[];
   /**
@@ -441,6 +443,7 @@ export function AtlasMap({
   focusTick = 0,
   fitTo = null,
   onAway,
+  onBox,
   spotlight = null,
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
@@ -459,8 +462,8 @@ export function AtlasMap({
   const navPick = useRef<string | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
-  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop, onMyPin, onHold });
-  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop, onMyPin, onHold };
+  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onGroupStop, onMyPin, onHold });
+  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onGroupStop, onMyPin, onHold };
   const statesRef = useRef(states);
   statesRef.current = states;
   const viewRef = useRef({ stateAbbr, showCounties, followState });
@@ -1455,6 +1458,8 @@ export function AtlasMap({
           if (!map) return;
           const home = map.cameraForBounds(USA, { padding: 28 })?.zoom ?? 3;
           propsRef.current.onAway?.(map.getZoom() > home + 0.4);
+          const b = map.getBounds();
+          propsRef.current.onBox?.([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], map.getZoom());
           // Follow the view into another state, once zoomed in past a state's
           // whole-state view (not while flying between states or out to the country).
           followView(true);

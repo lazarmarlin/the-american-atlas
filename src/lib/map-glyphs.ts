@@ -793,6 +793,30 @@ function ferryBoat(g: CanvasRenderingContext2D, color: string) {
 }
 
 /** A broken wall: an arch with its top gone, a few fallen stones. */
+/** An empty building: a block with a sagging roof line and dark, broken windows. */
+function brokenWindows(g: CanvasRenderingContext2D) {
+  g.beginPath();
+  g.moveTo(5, 27);
+  g.lineTo(5, 10);
+  g.lineTo(16, 5);
+  g.lineTo(27, 10);
+  g.lineTo(27, 27);
+  g.closePath();
+  g.fill();
+  // Windows: two boarded, one broken, and the door.
+  g.clearRect(8.5, 13, 4, 4);
+  g.clearRect(19.5, 13, 4, 4);
+  g.clearRect(14, 20, 4, 7);
+  g.strokeStyle = g.fillStyle;
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(19.5, 13);
+  g.lineTo(23.5, 17);
+  g.moveTo(8.5, 15);
+  g.lineTo(12.5, 15);
+  g.stroke();
+}
+
 function ruinedWall(g: CanvasRenderingContext2D) {
   g.beginPath();
   g.moveTo(4, 27);
@@ -937,6 +961,7 @@ function drawKind(g: CanvasRenderingContext2D, kind: string, color: string) {
   else if (kind === "ferry") ferryBoat(g, color);
   else if (kind === "tunnel") tunnelPortal(g);
   else if (kind === "ruins") ruinedWall(g);
+  else if (kind === "derelict") brokenWindows(g);
   else if (kind === "lost") lostOutline(g);
   else if (kind === "railtrail") railTrack(g);
   else diamond(g);
