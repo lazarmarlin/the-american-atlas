@@ -3,6 +3,7 @@
  * R2; the server only hands out links (and looks an area up the first time anyone needs it).
  */
 import type { HuntSpot } from "@/lib/cryptids";
+import { withHaunts } from "@/lib/haunted";
 import type { HuntTile } from "@/lib/hunt";
 import { GEAR_KINDS, isIngredient, type GearKind, type Supply } from "@/lib/hunt-supplies";
 import { kvStore } from "@/lib/idb-kv";
@@ -18,7 +19,7 @@ export async function keptTile(tile: string): Promise<HuntTile | null> {
   const kept = await tileStore.get<KeptTile>(tile).catch(() => undefined);
   // Kept before gear and bait (no supplies list): looked up again.
   if (!kept || Date.now() - kept.at > TILE_KEEP_MS || !Array.isArray(kept.tile?.supplies)) return null;
-  return kept.tile;
+  return withHaunts(tile, kept.tile);
 }
 
 export function keepTile(tile: string, data: HuntTile) {
@@ -64,7 +65,7 @@ export async function tileQuietly(tile: string): Promise<HuntTile | null> {
     const res = await fetch(url);
     if (!res.ok) return null;
     const raw = (await res.json()) as unknown;
-    const data = readTileFile(raw);
+    const data = withHaunts(tile, readTileFile(raw));
     if (!Array.isArray(raw)) keepTile(tile, data);
     else spotCache.set(tile, data);
     return data;

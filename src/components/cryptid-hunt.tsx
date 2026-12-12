@@ -26,6 +26,7 @@ import {
   huntTilesNear,
   specimenRank,
   spawnsFor,
+  sunHour,
   tracksArea,
   windowOf,
   catchSeed,
@@ -102,6 +103,8 @@ import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
+import { isHaunt, hauntedHour, withHaunts } from "@/lib/haunted";
+import { HAUNT_RANGE_FEET, HauntedMeter } from "@/components/haunted-meter";
 
 export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string };
 
@@ -385,7 +388,8 @@ export function CryptidHunt({
     let tries = 0;
     let timer = 0;
     const missing = new Set<string>();
-    const got = (tile: string, data: HuntTile, keep: boolean) => {
+    const got = (tile: string, raw: HuntTile, keep: boolean) => {
+      const data = withHaunts(tile, raw);
       spotCache.set(tile, data);
       if (keep) void tileStore.put(tile, { at: Date.now(), tile: data } satisfies KeptTile).catch(() => undefined);
       setTiles((cur) => ({ ...cur, [tile]: data }));
@@ -956,6 +960,23 @@ export function CryptidHunt({
   const baitNeed = baitCreature ? gearFor(baitCreature) : [];
   const baitMissing = bag && baitCreature ? baitNeed.filter((k) => !(bag.gear[k] ?? 0)) : [];
   const closest = near[0];
+  // A ghost town after dark nearby: the EMF meter, toward whatever haunts it tonight.
+  const hauntRange = HAUNT_RANGE_FEET * (kitQ("emf-meter") ? 2 : 1);
+  const haunt = useMemo(() => {
+    if (!fix) return null;
+    let best: { town: HuntSpot; feet: number } | null = null;
+    for (const data of Object.values(tiles)) {
+      for (const spot of data?.spots ?? []) {
+        if (!isHaunt(spot) || !hauntedHour(sunHour(Date.now(), spot[4]))) continue;
+        const feet = feetBetween(fix.lat, fix.lon, spot[3], spot[4]);
+        if (feet <= hauntRange && (!best || feet < best.feet)) best = { town: spot, feet };
+      }
+    }
+    if (!best) return null;
+    const ghost = near.find((s) => s.spot[0] === best.town[0]) ?? null;
+    return { town: best.town, ghostFeet: ghost?.feet ?? null, ghost: ghost?.creature ?? null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fix, tiles, near, hauntRange, tick]);
   // Can't get to it (the end of a fenced dock, across the water)? Within FAR_FEET, binoculars reach it.
   const farOne = !here && closest && closest.feet <= FAR_FEET + slack ? closest : null;
   const farNeed: GearKind[] = farOne ? [...new Set<GearKind>([...gearFor(farOne.creature), "binoculars"])] : [];
@@ -1091,6 +1112,7 @@ export function CryptidHunt({
               {status}
             </p>
           )}
+          {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="flex h-9 items-center rounded-full border border-accent px-3 text-sm font-bold whitespace-nowrap text-accent">
               Lv {level.level}
