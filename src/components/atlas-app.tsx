@@ -5983,6 +5983,27 @@ function Detail({
 }) {
   // Swipe the card up for the details, down for the short card.
   const swipe = useRef<{ y: number; at: number } | null>(null);
+  // A tall card scrolls: fades at the top (once scrolled) and the bottom (while there's more).
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ top: false, bottom: false });
+  const measureEdges = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const top = el.scrollTop > 4;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 4;
+    setEdges((cur) => (cur.top === top && cur.bottom === bottom ? cur : { top, bottom }));
+  };
+  useEffect(() => {
+    if (!solo) return;
+    measureEdges();
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measureEdges);
+    ro.observe(el);
+    for (const child of [...el.children]) ro.observe(child);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solo, small, mark.id]);
   const road = mark.category === "route" || mark.category === "drive";
   const line = road ? (mark.paths.length ? "Drawn as a thin line along the road." : "This road's line isn't in the atlas yet.") : null;
   const [blurb, setBlurb] = useState<(PlaceBlurb & { source?: WriteUpSource }) | null | undefined>(undefined);
@@ -6166,6 +6187,9 @@ function Detail({
   );
   return (
     <div
+      ref={scroller}
+      onScroll={solo ? measureEdges : undefined}
+      data-testid={solo ? "place-card" : undefined}
       className={(solo ? "safe-bottom min-h-0 overflow-y-auto overscroll-contain bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}
       onPointerDown={
         onShrink
@@ -6191,7 +6215,9 @@ function Detail({
     >
       {onShrink ? (
         // Like the main menu: down tucks the card away to the short card, up brings back the details.
-        <div className={"relative " + (onBack ? "min-h-11" : "")}>
+        // The arrows stay put at the top while the card scrolls under them.
+        <div className={"sticky top-0 z-[2] -mx-4 bg-surface px-4 " + (onBack ? "min-h-11" : "")} data-testid="card-arrows">
+        {edges.top ? <div aria-hidden="true" data-testid="card-fade-top" className="card-fade card-fade-top" /> : null}
         {onBack ? (
           <button type="button" onClick={onBack} className="absolute top-0 left-0 z-[1] flex h-11 items-center gap-0.5 pr-2 text-sm text-muted">
             <ChevronLeft className="size-4" aria-hidden />
@@ -6444,6 +6470,7 @@ function Detail({
         </div>
       ) : null}
       </div>
+      {solo && edges.bottom ? <div aria-hidden="true" data-testid="card-fade-bottom" className="card-fade card-fade-bottom" /> : null}
     </div>
   );
 }
