@@ -1,0 +1,28 @@
+// The map's card and filters tuck into one small button for more map, and stay tucked next time.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 400)); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+const p = await ctx.newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
+await p.goto(BASE + "/"); await p.waitForTimeout(2500);
+await p.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "x" }) }), `tuck-${Date.now()}@t.dev`);
+await p.goto(BASE + "/"); await p.waitForTimeout(4000);
+await p.getByRole("button", { name: "Skip" }).click().catch(() => {});
+const shown = async () => ({ card: await p.getByText(/on the map$/).first().isVisible().catch(() => false), explorer: await p.getByRole("button", { name: "Explorer" }).isVisible().catch(() => false), pill: await p.getByRole("button", { name: "Show the map controls" }).isVisible().catch(() => false) });
+let s = await shown();
+check("to start: the card and filters show", s.card && s.explorer && !s.pill, s);
+await p.getByRole("button", { name: "Tuck the map controls away" }).click(); await p.waitForTimeout(400);
+s = await shown();
+check("tuck them away: one small button instead", !s.card && !s.explorer && s.pill, s);
+await p.reload(); await p.waitForTimeout(4000);
+s = await shown();
+check("…still tucked away next time", !s.card && !s.explorer && s.pill, s);
+await p.getByRole("button", { name: "Show the map controls" }).click(); await p.waitForTimeout(400);
+s = await shown();
+check("tap it: everything's back", s.card && s.explorer && !s.pill, s);
+check("no page errors", errs.length === 0, errs);
+await browser.close();
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+process.exit(fails ? 1 : 0);

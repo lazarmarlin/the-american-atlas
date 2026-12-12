@@ -26,17 +26,16 @@ console.log("share", JSON.stringify(await B.call("/src/lib/live-share.ts", "setL
 const now = Date.now(); const pts = []; for (let i = 0; i < 10; i++) pts.push([38.9 + i * 0.01, -99.3, now - (10 - i) * 20000]);
 console.log("push", JSON.stringify(await B.call("/src/lib/live-share.ts", "pushLiveTrail", { points: pts, deviceId: "dev-test-1" })));
 await p.reload(); await p.waitForTimeout(9000);
-const chip = p.getByRole("button", { name: /taylor('s live trail| · live · Hide)/ });
-check("a friend sharing live shows on the map without tapping Watch", await chip.count() === 1);
-const lines = await p.evaluate(() => window.__atlasMap.getSource("friend-trail")?.serialize().data?.features?.length ?? -1);
-console.log("friend trail features", lines);
+const trail = () => p.evaluate(() => window.__atlasMap.getSource("friend-live")?.serialize().data?.features?.length ?? -1);
+check("a friend sharing live shows on the map without tapping Watch", (await trail()) > 0, await trail());
+check("…with no chip over the map for it", (await p.getByRole("button", { name: /taylor('s live trail| · live · Hide)/ }).count()) === 0);
 await p.screenshot({ path: "tests/browser/.run/sc/e1-live-default.png" });
-await chip.click(); await p.waitForTimeout(13500);
-check("Hide keeps it hidden on the next check", await p.getByRole("button", { name: /taylor('s live trail| · live · Hide)/ }).count() === 0);
 // --- Messages: read receipt and times
 await A.tab("Friends"); await p.getByRole("button", { name: "Move the menu up" }).click().catch(() => {}); await p.waitForTimeout(500);
 await p.getByText("taylor", { exact: true }).first().click(); await p.waitForTimeout(1500);
 check("opening a sharing friend's page says you're watching", await p.getByRole("button", { name: /Watching their live trail/ }).count() === 1);
+await p.getByRole("button", { name: "Stop showing their trail on the map" }).click(); await p.waitForTimeout(13500);
+check("…Stop showing: the trail's off the map, and stays off on the next check", (await trail()) <= 0, await trail());
 await p.getByRole("button", { name: /^Message taylor/ }).click(); await p.waitForTimeout(1500);
 await p.getByPlaceholder("Message").fill("Morning! Leaving at 9"); await p.getByRole("button", { name: "Send", exact: true }).click(); await p.waitForTimeout(1500);
 let txt = await p.getByRole("dialog", { name: "Chat with taylor" }).innerText();
