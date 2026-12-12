@@ -21,7 +21,7 @@ import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, Gauge, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Gauge, Plus, Search, Send, Trash2, Users, X } from "lucide-react";
 import {
   BOARD_CATEGORIES,
   BOARD_KINDS,
@@ -113,6 +113,12 @@ export function BoardsPage({
   // From a chat, back returns to that chat. From the boards list, back returns
   // to the list. The swipe and the chevron use the same step.
   function back() {
+    // Picking boards: back stops picking first.
+    if (picked && !open) {
+      setPicked(null);
+      setConfirmDelete(false);
+      return;
+    }
     if (open && !focusId) {
       setOpen(null);
       setNote(null);
@@ -169,6 +175,47 @@ export function BoardsPage({
   const archived = (rows ?? []).filter((row) => row.archived);
   const openArchived = open ? Boolean(rows?.find((row) => row.id === open.id)?.archived) : false;
 
+  // Picking boards (a long press on one): archive or delete several at once.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const togglePick = (id: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur ?? []);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size ? next : null;
+    });
+  const pickedRows = (rows ?? []).filter((row) => picked?.has(row.id));
+  const pickedAllArchived = pickedRows.length > 0 && pickedRows.every((row) => row.archived);
+  const pickedMine = pickedRows.filter((row) => row.role === "owner");
+  async function archivePicked() {
+    const on = !pickedAllArchived;
+    const ids = pickedRows.map((row) => row.id);
+    setPicked(null);
+    setRows((now) => now?.map((row) => (ids.includes(row.id) ? { ...row, archived: on } : row)) ?? now);
+    const res = await Promise.allSettled(ids.map((id) => setBoardArchived({ data: { id, on } })));
+    const failed = res.filter((r) => r.status === "rejected").length;
+    if (failed) void refresh();
+    const n = ids.length - failed;
+    setNote(failed ? `${n} of ${ids.length} ${on ? "archived" : "brought back"}; try the rest again.` : on ? `Archived ${n} ${n === 1 ? "board" : "boards"}. Find ${n === 1 ? "it" : "them"} under Archived at the bottom.` : `${n} ${n === 1 ? "board" : "boards"} back in your boards.`);
+  }
+  async function deletePicked() {
+    const ids = pickedMine.map((row) => row.id);
+    const skipped = pickedRows.length - ids.length;
+    setConfirmDelete(false);
+    setPicked(null);
+    setRows((now) => now?.filter((row) => !ids.includes(row.id)) ?? now);
+    const res = await Promise.allSettled(ids.map((id) => deleteBoard({ data: { id } })));
+    const failed = res.filter((r) => r.status === "rejected").length;
+    if (failed) void refresh();
+    const n = ids.length - failed;
+    setNote(
+      `Deleted ${n} ${n === 1 ? "board" : "boards"}.` +
+        (failed ? ` ${failed} didn't go: try again.` : "") +
+        (skipped ? ` ${skipped} shared with you ${skipped === 1 ? "wasn't" : "weren't"} deleted (only whoever made a board can); archive ${skipped === 1 ? "it" : "them"} instead.` : ""),
+    );
+  }
+
   /** Put a board away (just for you) or bring it back; the list updates straight away. */
   async function archive(id: string, on: boolean) {
     setRows((now) => now?.map((row) => (row.id === id ? { ...row, archived: on } : row)) ?? now);
@@ -216,6 +263,42 @@ export function BoardsPage({
         }
       />
       {note ? <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-muted">{note}</p> : null}
+      {picked && !open ? (
+        <div role="toolbar" aria-label="Picked boards" className="shrink-0 border-b border-line bg-surface px-3 py-2">
+          {confirmDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 flex-1 text-sm">
+                Delete {pickedMine.length} {pickedMine.length === 1 ? "board" : "boards"} for everyone? This can't be undone.
+              </p>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="h-9 rounded-full border border-line px-3 text-sm">
+                Keep
+              </button>
+              <button type="button" onClick={() => void deletePicked()} className="h-9 rounded-full bg-[#c4473a] px-3 text-sm font-medium text-white">
+                Delete
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button type="button" aria-label="Stop picking" onClick={() => setPicked(null)} className="grid size-9 place-items-center rounded-full active:bg-elevated">
+                <X className="size-5" />
+              </button>
+              <p className="min-w-0 flex-1 text-sm font-medium">{picked.size} picked</p>
+              <button type="button" onClick={() => void archivePicked()} className="flex h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm">
+                {pickedAllArchived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+                {pickedAllArchived ? "Unarchive" : "Archive"}
+              </button>
+              <button
+                type="button"
+                disabled={!pickedMine.length}
+                onClick={() => setConfirmDelete(true)}
+                className="flex h-9 items-center gap-1.5 rounded-full border border-[#c4473a] px-3 text-sm text-[#c4473a] disabled:opacity-40"
+              >
+                <Trash2 className="size-4" /> Delete
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
       {open ? (
         <BoardEditor
           key={open.id}
@@ -281,8 +364,8 @@ export function BoardsPage({
               <p className="mt-1 text-sm text-muted">Start one above, then send it to whoever's coming.</p>
             </div>
           ) : null}
-          {mine.filter(inCategory).length ? <BoardList title="Yours" rows={mine.filter(inCategory)} onOpen={(id) => void show(id)} /> : null}
-          {shared.filter(inCategory).length ? <BoardList title="Shared with you" rows={shared.filter(inCategory)} onOpen={(id) => void show(id)} /> : null}
+          {mine.filter(inCategory).length ? <BoardList title="Yours" rows={mine.filter(inCategory)} onOpen={(id) => void show(id)} picked={picked} onPick={togglePick} /> : null}
+          {shared.filter(inCategory).length ? <BoardList title="Shared with you" rows={shared.filter(inCategory)} onOpen={(id) => void show(id)} picked={picked} onPick={togglePick} /> : null}
           {archived.length ? (
             <section className="mt-6">
               <button
@@ -296,7 +379,7 @@ export function BoardsPage({
                 <ChevronDown className={"size-4 transition-transform " + (showArchived ? "rotate-180" : "")} />
               </button>
               {showArchived ? (
-                <BoardList title="" rows={archived} onOpen={(id) => void show(id)} onRestore={(id) => void archive(id, false)} />
+                <BoardList title="" rows={archived} onOpen={(id) => void show(id)} onRestore={(id) => void archive(id, false)} picked={picked} onPick={togglePick} />
               ) : null}
             </section>
           ) : null}
@@ -307,7 +390,26 @@ export function BoardsPage({
   );
 }
 
-function BoardList({ title, rows, onOpen, onRestore }: { title: string; rows: BoardInfo[]; onOpen: (id: string) => void; onRestore?: (id: string) => void }) {
+function BoardList({
+  title,
+  rows,
+  onOpen,
+  onRestore,
+  picked,
+  onPick,
+}: {
+  title: string;
+  rows: BoardInfo[];
+  onOpen: (id: string) => void;
+  onRestore?: (id: string) => void;
+  /** Boards picked (a long press starts picking); a tap then picks or unpicks instead of opening. */
+  picked?: Set<string> | null;
+  onPick?: (id: string) => void;
+}) {
+  const press = useRef<{ id: string; timer: number; x: number; y: number; fired: boolean } | null>(null);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+  };
   return (
     <section className={title ? "mt-6" : "mt-1"}>
       {title ? <Label>{title}</Label> : null}
@@ -318,9 +420,49 @@ function BoardList({ title, rows, onOpen, onRestore }: { title: string; rows: Bo
             <li key={row.id}>
               <button
                 type="button"
-                onClick={() => onOpen(row.id)}
-                className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-3 text-left active:bg-elevated"
+                aria-pressed={picked ? picked.has(row.id) : undefined}
+                onPointerDown={(event) => {
+                  if (!onPick) return;
+                  cancelPress();
+                  const id = row.id;
+                  press.current = {
+                    id,
+                    x: event.clientX,
+                    y: event.clientY,
+                    fired: false,
+                    timer: window.setTimeout(() => {
+                      if (press.current?.id !== id) return;
+                      press.current.fired = true;
+                      try {
+                        navigator.vibrate?.(15);
+                      } catch {
+                        /* no buzz */
+                      }
+                      onPick(id);
+                    }, 450),
+                  };
+                }}
+                onPointerMove={(event) => {
+                  const p = press.current;
+                  if (p && !p.fired && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) cancelPress();
+                }}
+                onPointerUp={cancelPress}
+                onPointerCancel={cancelPress}
+                onContextMenu={(event) => {
+                  if (onPick) event.preventDefault();
+                }}
+                onClick={() => {
+                  // The long press already picked it.
+                  if (press.current?.id === row.id && press.current.fired) {
+                    press.current = null;
+                    return;
+                  }
+                  if (picked && onPick) onPick(row.id);
+                  else onOpen(row.id);
+                }}
+                className={"flex w-full select-none items-center gap-3 rounded-2xl border px-3 py-3 text-left [-webkit-touch-callout:none] active:bg-elevated " + (picked?.has(row.id) ? "border-accent bg-accent/10" : "border-line bg-surface")}
               >
+                {picked ? picked.has(row.id) ? <CheckCircle2 className="size-6 shrink-0 text-accent" aria-hidden /> : <Circle className="size-6 shrink-0 text-faint" aria-hidden /> : null}
                 <BoardKindIcon kind={row.kind} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
@@ -344,9 +486,9 @@ function BoardList({ title, rows, onOpen, onRestore }: { title: string; rows: Bo
                     </span>
                   ) : null}
                 </span>
-                {onRestore ? null : <ChevronRight className="size-4 shrink-0 text-faint" />}
+                {onRestore || picked ? null : <ChevronRight className="size-4 shrink-0 text-faint" />}
               </button>
-              {onRestore ? (
+              {onRestore && !picked ? (
                 <button type="button" onClick={() => onRestore(row.id)} className="mt-1 flex h-9 items-center gap-1.5 px-2 text-xs text-muted">
                   <ArchiveRestore className="size-3.5" />
                   Unarchive {row.title}
