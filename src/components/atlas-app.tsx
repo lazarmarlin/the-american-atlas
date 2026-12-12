@@ -358,6 +358,22 @@ function AtlasShell() {
   /** Hardly any map at all: not even room for the Filters button. */
   const [mapTiny, setMapTiny] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // The map's top-left card and filters tucked into one small button, for more map (kept on the phone).
+  const [controlsTucked, setControlsTucked] = useState(() => {
+    try {
+      return localStorage.getItem("atlas.controls-tucked") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const tuckControls = (on: boolean) => {
+    setControlsTucked(on);
+    try {
+      localStorage.setItem("atlas.controls-tucked", on ? "1" : "0");
+    } catch {
+      /* not kept */
+    }
+  };
   useEffect(() => {
     const check = () => {
       const card = tallyCard.current?.getBoundingClientRect();
@@ -598,7 +614,6 @@ function AtlasShell() {
   /** While tracking: the closest county you haven't been to. */
   const [nextUp, setNextUp] = useState<NextCounty | null>(null);
   /** The friend's live-trail chip: name for a few seconds, then just a dot and first name. */
-  const [liveWide, setLiveWide] = useState(true);
   const nextAt = useRef<{ lat: number; lon: number; t: number } | null>(null);
   const nextAsk = useRef(0);
   const [near, setNear] = useState<NearMark[]>([]);
@@ -898,13 +913,6 @@ function AtlasShell() {
   const [friendFix, setFriendFix] = useState<{ id: string; lat: number; lon: number } | null>(null);
   const [friendLook, setFriendLook] = useState(0);
   const [friendLive, setFriendLive] = useState<{ id: string; name: string } | null>(null);
-  const liveKey = friendLive?.id ?? (friendLines.length ? "trail" : "");
-  useEffect(() => setLiveWide(true), [liveKey]);
-  useEffect(() => {
-    if (!liveKey || !liveWide) return;
-    const timer = window.setTimeout(() => setLiveWide(false), 10_000);
-    return () => window.clearTimeout(timer);
-  }, [liveKey, liveWide]);
   /** Live trails you've hidden: they stay hidden until that friend stops and starts sharing again. */
   const liveHidden = useRef(new Set<string>());
   /** A friend's saved trail is on the map: don't swap it for a live one. */
@@ -3701,48 +3709,7 @@ function AtlasShell() {
             · Hide
           </button>
         ) : null}
-        {!driving ? (
-          <>
-        {/* A friend's live trail: it shrinks after a few seconds, and a tap shows it in full again.
-            (The next new county isn't a chip any more: it took too much room. Drive mode still shows it.) */}
-        {/* Not over the hunt: it has its own card at the bottom and needs the map. */}
-        {(friendLive || friendLines.length) && !hunting ? (
-          <div className="flex max-w-full items-center gap-1.5">
-            {friendLive || friendLines.length ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!liveWide) {
-                    setLiveWide(true);
-                    return;
-                  }
-                  if (friendLive) liveHidden.current.add(friendLive.id);
-                  trailShown.current = false;
-                  setFriendLines([]);
-                  setFriendLive(null);
-                  setFriendFix(null);
-                }}
-                aria-label={friendLive ? `${friendLive.name}'s live trail${liveWide ? ": hide" : ""}` : `Friend's trail${liveWide ? ": hide" : ""}`}
-                className={
-                  "flex h-10 min-w-0 shrink items-center gap-1.5 rounded-full border border-line bg-surface/95 text-sm whitespace-nowrap shadow-sm backdrop-blur-sm " +
-                  (liveWide ? "px-3" : "shrink-0 px-2.5")
-                }
-              >
-                <span className={"size-2 shrink-0 rounded-full bg-accent " + (friendLive && liveNowOf(friendLive.id) ? "animate-pulse" : "opacity-70")} aria-hidden />
-                {liveWide ? (
-                  <>
-                    <span className="min-w-0 truncate">{friendLive ? friendLive.name : "Friend's trail"}</span>
-                    <span className="shrink-0 text-xs text-muted">{friendLive ? (liveNowOf(friendLive.id) ? "live · Hide" : `seen ${seenAgo(livePins.find((pin) => pin.id === friendLive.id)?.seenAt ?? Date.now())} · Hide`) : "Hide"}</span>
-                  </>
-                ) : (
-                  <span className="max-w-24 truncate text-xs text-muted">{friendLive ? friendLive.name.split(" ")[0] : "Trail"}</span>
-                )}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-          </>
-        ) : null}
+        {/* A friend's live trail has no chip on the map any more: stop showing it from their page in Friends. */}
           </div>
           {tabsOn && user?.id ? (
             // One row along the bottom: Ghost trail and Drive, then friends' faces (the zoom buttons sit beside it).
@@ -4112,7 +4079,27 @@ function AtlasShell() {
               }}
             />
           ) : null}
-          <div ref={tallyCard} className={"pointer-events-auto rounded-card border border-line bg-surface/95 px-3 py-2 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting ? "hidden" : "")}>
+          {controlsTucked && !group && !spot?.label && !gameOn && !hunting ? (
+            <button
+              type="button"
+              onClick={() => tuckControls(false)}
+              aria-label="Show the map controls"
+              className="pointer-events-auto flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 text-xs shadow-sm backdrop-blur-sm"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              {stats.places.toLocaleString()}
+              <ChevronDown className="size-3.5 text-muted" aria-hidden />
+            </button>
+          ) : null}
+          <div ref={tallyCard} className={"pointer-events-auto relative rounded-card border border-line bg-surface/95 py-2 pr-9 pl-3 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting || controlsTucked ? "hidden" : "")}>
+            <button
+              type="button"
+              onClick={() => tuckControls(true)}
+              aria-label="Tuck the map controls away"
+              className="absolute top-1 right-1 grid size-8 place-items-center rounded-full text-muted active:bg-elevated"
+            >
+              <ChevronUp className="size-4" />
+            </button>
             <div className="font-serif text-lg leading-none">{stats.places.toLocaleString()} on the map</div>
             <div className="mt-1 text-xs text-muted">
               {stateAbbr
@@ -4140,7 +4127,7 @@ function AtlasShell() {
             </div>
           ) : null}
           {/* Not much map showing (a short phone, the sheet pulled up): the filters fold into one button. */}
-          {mapTight && !mapTiny && !gameOn && !hunting ? (
+          {mapTight && !mapTiny && !gameOn && !hunting && !controlsTucked ? (
             <button
               type="button"
               aria-expanded={filtersOpen}
@@ -4151,7 +4138,7 @@ function AtlasShell() {
               {filtersOpen ? "Hide filters" : "Filters"}
             </button>
           ) : null}
-          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny ? " hidden" : "")}>
+          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny || controlsTucked ? " hidden" : "")}>
             <div className="flex h-8 overflow-hidden rounded-full border border-line bg-surface text-[11px]">
               <button
                 type="button"
@@ -4676,6 +4663,13 @@ function AtlasShell() {
               note={friendNote}
               liveNow={livePins}
               watchingLive={friendLive?.id ?? null}
+              onUnwatch={(id) => {
+                liveHidden.current.add(id);
+                trailShown.current = false;
+                setFriendLines([]);
+                setFriendLive(null);
+                setFriendFix(null);
+              }}
               onOpen={(id) => {
                 setFriendId(id);
                 setFriendLines([]);
