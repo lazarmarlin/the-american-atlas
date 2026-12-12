@@ -17,7 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        region: [us-midwest, us-northeast, us-pacific, us-south, us-west, us/alaska, us/hawaii]
+        # The big regions (us-west won't fit on a runner in one go) as single states where needed.
+        region: [us/california, us/oregon, us/washington, us/nevada, us/arizona, us/utah, us/idaho, us/montana, us/wyoming, us/colorado, us/new-mexico]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,9 +67,9 @@ jobs:
       - name: Push to data/raw-derelict
         run: |
           cd raw
-          git init -q -b data/raw-derelict
+          git init -q -b data/raw-derelict-west
           git config user.name "atlas-data-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -q -m "Abandoned buildings from run ${{ github.run_id }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data/raw-derelict
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data/raw-derelict-west
