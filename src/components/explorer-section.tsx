@@ -9,6 +9,7 @@ import { ChevronDown, Navigation2, Sunset } from "lucide-react";
 import { ACCESS, BEFORE_YOU_GO, commonsImage, explorerFacts, storyLines, type ExplorerFacts } from "@/lib/explorer";
 import { clockOf, sunDay } from "@/lib/sun-day";
 import { useHeading } from "@/lib/heading";
+import { ExplorerReports } from "@/components/explorer-reports";
 
 type Place = { id: string; name: string; category: string; state: string; lat: number | null; lon: number | null };
 
@@ -54,6 +55,7 @@ export function ExplorerSection({ mark, children }: { mark: Place; children?: Re
         </div>
       ) : null}
       {facts?.pop && facts.pop.length >= 2 ? <PeopleChart pop={facts.pop} /> : null}
+      <ExplorerReports placeId={mark.id} />
       {mark.lat != null && mark.lon != null ? <GoldenHour lat={mark.lat} lon={mark.lon} /> : null}
       {mark.category === "lost" && mark.lat != null && mark.lon != null ? <WhereItStood lat={mark.lat} lon={mark.lon} /> : null}
       {children}

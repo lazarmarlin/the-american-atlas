@@ -69,6 +69,23 @@ check("…its story: founded in 1876", /Founded in 1876/.test(text), text.slice(
 check("…the golden hour today (or tomorrow morning), in the phone's time", /Golden hour (today|tomorrow morning): \d{1,2}:\d\d/.test(text), text);
 await section.getByText("Before you go").click(); await page.waitForTimeout(300);
 check("…and before you go: the hazards and how to leave it", /Mine shafts/.test(await section.innerText()) && /Take only photos/.test(await section.innerText()));
+// ---- Condition reports
+const reports = section.getByTestId("explorer-reports");
+check("reports: none yet, and a way to add one", /No reports yet/.test(await reports.innerText()));
+const bodieId = await page.evaluate(async () => (await (await import("/src/lib/atlas-model.ts")).usPlaces("ghost")).find((p) => p.name === "Bodie").id);
+const linky = await page.evaluate(async (placeId) => (await import("/src/lib/explorer-reports.ts")).addReport({ data: { placeId, state: "standing", note: "see www.example.com" } }).then(() => "ok", (e) => String(e.message ?? e)), bodieId);
+check("…a note with a link is turned away", /No links/.test(linky), linky);
+await reports.getByRole("button", { name: "Report what it's like" }).click();
+await reports.getByRole("button", { name: /Fenced off/ }).click();
+await reports.getByLabel("A note for the next visitor").fill("Chain across the old road; walk in from the lot.");
+await reports.getByRole("button", { name: "Send report" }).click(); await page.waitForTimeout(1500);
+text = await reports.innerText();
+check("…yours goes up, newest first, with the note", /Fenced off/.test(text) && /Chain across the old road/.test(text) && /You/.test(text), text);
+check("…and the next visitor is warned first: fenced off, don't go in", /Fenced off.*says the latest report.*Don't go in/s.test(await reports.getByTestId("report-warning").innerText().catch(() => "")));
+const again = await page.evaluate(async (placeId) => (await import("/src/lib/explorer-reports.ts")).addReport({ data: { placeId, state: "standing", note: "" } }).then(() => "ok", (e) => String(e.message ?? e)), bodieId);
+check("…one report a place a day", /reported on this place today/.test(again), again);
+await reports.getByRole("button", { name: "Delete my report" }).click(); await page.waitForTimeout(1200);
+check("…delete yours: gone, and so is the warning", /No reports yet/.test(await reports.innerText()) && !(await reports.getByTestId("report-warning").count()));
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 
 // ---- A lost landmark: where it stood
