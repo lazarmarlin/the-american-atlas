@@ -824,29 +824,25 @@ html.real-ar body > *:not(.real-ar-layer) {
 }
 @media (prefers-reduced-motion: reduce) { .slide-text { animation: none; } }
 
-/* A tall place card: a soft, blurred fade where content runs under the arrows at the top (once
-   you've scrolled) and off the bottom (while there's more below). */
+/* A tall place card: a soft fade where content runs under the arrows at the top (once you've
+   scrolled) and off the bottom (while there's more below). Just a gradient: a blur behind it drew
+   a hard-edged band on phones. */
 .card-fade {
   pointer-events: none;
-  height: 1.5rem;
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
 }
 .card-fade-top {
   position: absolute;
   left: 0;
   right: 0;
   top: 100%;
-  background: linear-gradient(to bottom, var(--color-surface), transparent);
-  mask-image: linear-gradient(to bottom, black, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+  height: 1.75rem;
+  background: linear-gradient(to bottom, var(--color-surface), color-mix(in srgb, var(--color-surface) 60%, transparent) 45%, transparent);
 }
 .card-fade-bottom {
   position: sticky;
-  bottom: 0;
-  height: 2.5rem;
-  margin: -2.5rem -1rem 0;
-  background: linear-gradient(to top, var(--color-surface), transparent);
-  mask-image: linear-gradient(to top, black 30%, transparent);
-  -webkit-mask-image: linear-gradient(to top, black 30%, transparent);
+  /* Down over the card's bottom padding too (.safe-bottom), so nothing shows crisp below it. */
+  bottom: calc(-1 * max(0.75rem, env(safe-area-inset-bottom)));
+  height: 3.5rem;
+  margin: -3.5rem -1rem 0;
+  background: linear-gradient(to top, var(--color-surface), color-mix(in srgb, var(--color-surface) 75%, transparent) 35%, color-mix(in srgb, var(--color-surface) 30%, transparent) 70%, transparent);
 }
