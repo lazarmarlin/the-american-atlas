@@ -73,6 +73,15 @@ await page.waitForTimeout(1500);
 await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(2500);
 check("tap it: North Side School's card", (await page.getByRole("heading", { name: "North Side School" }).count()) > 0);
 await page.getByRole("button", { name: "Show the whole card" }).first().click().catch(() => {}); await page.waitForTimeout(1000);
+const fit = await page.getByTestId("explorer-section").first().evaluate((el) => {
+  let box = el.parentElement;
+  while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+  const sheet = el.closest(".app-sheet").getBoundingClientRect();
+  if (!box) return { sheetTop: sheet.top, scroller: false };
+  const before = box.scrollTop; box.scrollTop = 400; const moved = box.scrollTop - before; box.scrollTop = 0;
+  return { sheetTop: Math.round(sheet.top), scroller: true, tall: box.scrollHeight > box.clientHeight, moved };
+});
+check("the whole card stays below the top of the screen, and scrolls", fit.sheetTop >= 40 && fit.scroller && fit.tall && fit.moved > 0, fit);
 const section = page.getByTestId("explorer-section").first();
 const text = await section.innerText().catch(() => "");
 check("…Check access, private property, a closed school, and how far", /Check access/.test(text) && /private property/.test(text) && /Closed school/.test(text) && /mi (north|northwest|west)[a-z]* of you|ft/.test(text), text.slice(0, 500));
