@@ -346,7 +346,8 @@ export async function openPreview(userId: string, friendId: string, body: string
     const raw = ((JSON.parse(td.decode(await openBytes(k.key, unb64(k.env.d)))) as { t?: string }).t ?? "").trim();
     // A shared Critter post: its words, not the card's details on the last line.
     const tag = raw.lastIndexOf("\ncritter:{");
-    const t = tag >= 0 ? raw.slice(0, tag) : raw;
+    const song = raw.lastIndexOf("\nlyrics:{");
+    const t = song >= 0 ? raw.slice(0, song).split("\n").slice(0, 2).join(" · ") : tag >= 0 ? raw.slice(0, tag) : raw;
     const label = kind === "photo" ? "Photo" : kind === "voice" ? "Voice note" : kind === "video" ? "Video" : kind === "file" ? "File" : "";
     return label ? (t ? `${label}: ${t}` : label) : t;
   } catch {

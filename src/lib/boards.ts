@@ -34,11 +34,12 @@ export type BoardKind =
   | "finder"
   | "collect"
   | "explore"
+  | "lyrics"
   | "along"
   | "reach"
   | "today"
   | GameKind;
-export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "explore", "collect", "along", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "explore", "collect", "along", "lyrics", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
 /** The place boards with a list of kept places that tick off as you get to them, like the wish list. */
 const PLACE_LIST_KINDS = new Set<string>(["collect", "along", "reach", "today", "explore"]);
 type BoardCategory = "plan" | "money" | "car" | "play" | "games" | "memories";
@@ -180,6 +181,7 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "wyrroad", name: "Would you rather: road", line: "Road trip would-you-rathers. See who picks the same.", cats: ["games"] },
   { id: "wyr", name: "Would you rather", line: "Would-you-rathers about anything at all.", cats: ["games"] },
   { id: "journal", name: "Trip journal", line: "A line a day, with where you went.", cats: ["memories"] },
+  { id: "lyrics", name: "Lyrics", line: "Songs' words in one place: send a few lines, or the whole song, to a chat.", cats: ["play", "memories"] },
   { id: "bestof", name: "Best of the trip", line: "Best meal, best view, worst motel. Everyone picks.", cats: ["memories"] },
   { id: "postcards", name: "Postcards", line: "Who to send one to, and who's had theirs.", cats: ["memories"] },
 ];
@@ -243,6 +245,10 @@ function boardSummary(kind: BoardKind, doc: BoardDoc): string | null {
     }
     case "journal":
       return items.length ? `${items.length} ${items.length === 1 ? "entry" : "entries"}` : "Nothing written yet";
+    case "lyrics": {
+      const songs = items.filter((item) => item.meta?.song === true);
+      return songs.length ? `${songs.length} ${songs.length === 1 ? "song" : "songs"}${songs.length === 1 ? `: ${songs[0]!.text}` : ""}` : "No songs yet";
+    }
     case "bestof": {
       const cats = items.filter((item) => item.meta?.cat === true).length;
       return `${cats} ${cats === 1 ? "category" : "categories"} · ${items.length - cats} picks`;
