@@ -101,6 +101,9 @@ function blurb(row: ChatMessage) {
   if (row.kind === "where") return "Where am I?";
   if (row.kind === "ai") return row.ai ? `AI: ${row.ai.q}` : "An AI answer";
   if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
+  // Lines from a song: the song and its first line, not the card's details on the last line.
+  const song = row.body.lastIndexOf("\nlyrics:{");
+  if (song >= 0) return row.body.slice(0, song).split("\n").slice(0, 2).join(" · ");
   // A shared Critter post: its words, not the card's details on the last line.
   const tag = row.body.lastIndexOf("\ncritter:{");
   return tag >= 0 ? row.body.slice(0, tag) : row.body;
@@ -202,8 +205,10 @@ function linkParts(text: string) {
 
 const ChatTicker = lazy(() => import("@/components/chat-ticker"));
 const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
+const ChatLyricCard = lazy(() => import("@/components/chat-lyric-card"));
 /** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
 const isCritterShare = (body: string) => body.includes("\ncritter:{");
+const isLyricShare = (body: string) => body.includes("\nlyrics:{");
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -1970,7 +1975,11 @@ export function ChatThread({
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? (
-                  isCritterShare(row.body) ? (
+                  isLyricShare(row.body) ? (
+                    <Suspense fallback={<p className="break-words whitespace-pre-line">{blurb(row)}</p>}>
+                      <ChatLyricCard body={row.body} />
+                    </Suspense>
+                  ) : isCritterShare(row.body) ? (
                     <Suspense fallback={<p className="break-words">{blurb(row)}</p>}>
                       <ChatCritterCard body={row.body} />
                     </Suspense>

@@ -1455,6 +1455,9 @@ export type UnreadSummary = {
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
 export const withoutShareTag = (body: string) => {
+  // …and a song's lines (lyrics-share.ts): the song and its first line.
+  const song = body.lastIndexOf("\nlyrics:{");
+  if (song >= 0) return body.slice(0, song).split("\n").slice(0, 2).join(" · ");
   const at = body.lastIndexOf("\ncritter:{");
   return at >= 0 ? body.slice(0, at) : body;
 };
