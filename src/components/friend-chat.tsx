@@ -1142,6 +1142,31 @@ export function ChatThread({
    * A picture pasted into the message box: a cut-out (a sticker copied from Google Photos) goes as a
    * sticker and is kept in My stickers; anything else goes the way a picked photo does (with a caption).
    */
+  /**
+   * Pictures pasted into the message box or dropped on the chat (a screenshot, say): one goes the
+   * usual way (a sticker if it looks like one, else a photo with a caption first); several, an album.
+   */
+  function takePictures(files: File[]) {
+    const pics = files.filter((f) => f.type.startsWith("image/")).slice(0, MAX_ALBUM);
+    if (!pics.length) return false;
+    if (pics.length === 1) void pastePicture(pics[0]!);
+    else {
+      setCaption("");
+      setCaptionFor(pics);
+    }
+    return true;
+  }
+  /** The pictures in a paste or a drop: as files, or as file items (some browsers give only those). */
+  function picturesIn(data: DataTransfer | null): File[] {
+    if (!data) return [];
+    const files = [...data.files];
+    if (files.length) return files;
+    return [...data.items].filter((item) => item.kind === "file").map((item) => item.getAsFile()).filter((f): f is File => Boolean(f));
+  }
+  const [dropping, setDropping] = useState(false);
+  const dropDepth = useRef(0);
+  const carriesFiles = (event: React.DragEvent) => [...event.dataTransfer.types].includes("Files");
+
   async function pastePicture(file: File) {
     const { looksLikeSticker, makeSticker, haveSticker, addMySticker } = await import("@/lib/sticker-store");
     if (!(await looksLikeSticker(file))) {
@@ -1565,8 +1590,39 @@ export function ChatThread({
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
     swipeRef.current = { row: message, x: event.clientX, y: event.clientY, on: false, armed: false, timer: 0 };
+    // A mouse (on the web): the pointer runs ahead of the message, or is let go off it. Its moves and
+    // its letting go are followed on the whole window, so the swipe still slides and finishes (a
+    // finger's touch already stays with the message it started on).
+    if (event.pointerType !== "touch") {
+      const bubble = event.currentTarget;
+      const move = (e: PointerEvent) => {
+        // Off the message (over it, the message's own handler has it).
+        if (swipeRef.current?.row.id === message.id && !(e.target instanceof Node && bubble.contains(e.target))) holdMove(e);
+      };
+      const done = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("blur", cancel);
+        if (swipeRef.current?.row.id === message.id) {
+          holdEnd();
+          swipeEnd(true);
+        }
+      };
+      const cancel = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("blur", cancel);
+        if (swipeRef.current?.row.id === message.id) {
+          holdEnd();
+          swipeEnd(false);
+        }
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", done);
+      window.addEventListener("blur", cancel);
+    }
   }
-  function holdMove(event: React.PointerEvent) {
+  function holdMove(event: { clientX: number; clientY: number }) {
     const p = press.current;
     if (p && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) holdEnd();
     const sw = swipeRef.current;
@@ -1638,7 +1694,39 @@ export function ChatThread({
       : undefined;
 
   return (
-    <div className={fill ? "relative flex min-h-0 flex-1 flex-col" : "relative mt-4"} style={ground}>
+    <div
+      className={fill ? "relative flex min-h-0 flex-1 flex-col" : "relative mt-4"}
+      style={ground}
+      // A picture dragged in from the computer (a screenshot, a photo): drop it anywhere on the chat.
+      onDragEnter={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        dropDepth.current += 1;
+        setDropping(true);
+      }}
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(event) => {
+        if (!carriesFiles(event)) return;
+        dropDepth.current = Math.max(0, dropDepth.current - 1);
+        if (!dropDepth.current) setDropping(false);
+      }}
+      onDrop={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        dropDepth.current = 0;
+        setDropping(false);
+        if (!takePictures(picturesIn(event.dataTransfer))) setNote("Only pictures can be dropped here.");
+      }}
+    >
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-bg/80 text-sm font-medium" data-testid="chat-drop">
+          Drop to send the picture
+        </div>
+      ) : null}
       {fill ? null : (
         <p className="px-2 text-sm text-muted">
           {group ? "Everyone in this chat sees what you send." : "Text, a photo, a place, or a Google Photos link."} Hold a message for options.
@@ -2212,11 +2300,8 @@ export function ChatThread({
           maxLength={500}
           onChange={(event) => setDraft(event.target.value)}
           onPaste={(event) => {
-            // A picture on the clipboard (not text): a sticker or a photo.
-            const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
-            if (!file) return;
-            event.preventDefault();
-            void pastePicture(file);
+            // Pictures on the clipboard (not text): a sticker, a photo, or several as an album.
+            if (takePictures(picturesIn(event.clipboardData))) event.preventDefault();
           }}
           onFocus={() => window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }), 300)}
           onKeyDown={(event) => {
