@@ -1,7 +1,22 @@
 // The Lyrics board: add a song (its words pasted in), open it, pick lines, send them to a friend as
 // a card; the friend's chat draws the card (song, lines, where to listen) and its preview reads well.
 // (The words here are made up for the test.)
+import http from "node:http";
 import { chromium } from "playwright";
+// A stand-in LRCLIB (made-up songs): the board looks words up there.
+let asked = "";
+const lrclib = http.createServer((req, res) => {
+  asked = req.url;
+  res.setHeader("content-type", "application/json");
+  if (!req.url.startsWith("/api/search")) return res.end("[]");
+  const synced = "[00:01.00] Neon on the motel sign\n[00:04.50] Vacancy tonight\n[00:08.00] Ice machine is humming low";
+  res.end(JSON.stringify([
+    { id: 1, trackName: "Motel Neon", artistName: "The Mile Markers", albumName: "Rest Area", duration: 201, instrumental: false, plainLyrics: null, syncedLyrics: synced },
+    { id: 2, trackName: "Motel Neon", artistName: "The Mile Markers", albumName: "Live at the Diner", duration: 215, instrumental: false, plainLyrics: "dup", syncedLyrics: null },
+    { id: 3, trackName: "Motel Neon (Reprise)", artistName: "The Mile Markers", albumName: "Rest Area", duration: 64, instrumental: true, plainLyrics: null, syncedLyrics: null },
+  ]));
+});
+await new Promise((r) => lrclib.listen(8092, "127.0.0.1", r));
 const BASE = "http://127.0.0.1:8080";
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 const stamp = Date.now().toString(36);
@@ -59,7 +74,22 @@ const card = q.getByTestId("lyric-card").first();
 const cardText = await card.innerText().catch(() => "");
 check("…in his chat it's a card: song, artist, the lines, and where to listen", /County Road Song/.test(cardText) && /The Mile Markers/.test(cardText) && /Headlights on the water tower/.test(cardText) && /We were out of luck/.test(cardText) && /YouTube/.test(cardText) && !/lyrics:/.test(cardText), cardText);
 await card.screenshot({ path: "tests/browser/.run/lyric-card.png" }).catch(() => {});
+// Looking a song up (LRCLIB).
+await p.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Boards/ }).click().catch(() => {}); await p.waitForTimeout(600);
+await boards.getByRole("button", { name: "Back to the songs" }).click().catch(() => {}); await p.waitForTimeout(400);
+await boards.getByRole("button", { name: "Add a song" }).click();
+await boards.getByLabel("Song").fill("Motel Neon"); await boards.getByLabel("Artist").fill("Mile Markers");
+await boards.getByRole("button", { name: "Look up the words" }).click(); await p.waitForTimeout(2000);
+const found = boards.getByRole("list", { name: "Found songs" });
+const foundText = await found.innerText().catch(() => "");
+check("look it up: the matches (one per song, with album and length)", (await found.getByRole("button").count()) === 2 && /Rest Area · 3:21/.test(foundText) && /Instrumental/.test(foundText) && /track_name=Motel\+Neon&artist_name=Mile\+Markers/.test(asked), { foundText, asked });
+await found.getByRole("button").first().click(); await p.waitForTimeout(400);
+const words = await boards.getByLabel("Words").inputValue();
+check("…pick one: song, artist and words filled in (timestamps taken off)", (await boards.getByLabel("Song").inputValue()) === "Motel Neon" && (await boards.getByLabel("Artist").inputValue()) === "The Mile Markers" && words === "Neon on the motel sign\nVacancy tonight\nIce machine is humming low", words);
+await boards.getByRole("button", { name: "Save" }).click(); await p.waitForTimeout(1200);
+check("…saved like any song", /Vacancy tonight/.test(await boards.innerText()));
 check("no page errors", A.errs.length === 0 && B.errs.length === 0, [...A.errs, ...B.errs]);
+lrclib.close();
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 process.exit(fails ? 1 : 0);
