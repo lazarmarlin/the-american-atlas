@@ -1,10 +1,11 @@
 /**
- * The Lyrics board: songs' words kept together (pasted or typed in: the app doesn't fetch lyrics).
+ * The Lyrics board: songs' words kept together (looked up on LRCLIB, or pasted or typed in).
  * Open a song to read it, tap lines to pick them, and send them to a chat as a card; or send the
  * whole song, as this board. Everyone on the board can add songs.
  */
 import { useMemo, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Music, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Music, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
+import type { FoundSong } from "@/lib/lyrics-lookup";
 import type { BoardItem } from "@/lib/boards";
 import type { BoardApi } from "@/components/board-kinds";
 import { Card } from "@/components/board-kinds";
@@ -60,6 +61,35 @@ function SongEditor({ api, song, onDone }: { api: BoardApi; song: BoardItem | nu
   const [artist, setArtist] = useState(song?.note ?? "");
   const [words, setWords] = useState(song ? lyricsFromMeta(song.meta) : "");
   const ok = title.trim().length > 0 && words.trim().length > 0;
+  // Looking it up on LRCLIB: by what's typed in Song and Artist.
+  const [found, setFound] = useState<FoundSong[] | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [lookNote, setLookNote] = useState<string | null>(null);
+  async function lookUp() {
+    if (!title.trim() && !artist.trim()) {
+      setLookNote("Type the song (and the artist, if you know it) first.");
+      return;
+    }
+    setLooking(true);
+    setLookNote(null);
+    try {
+      const { findLyrics } = await import("@/lib/lyrics-lookup");
+      const rows = await findLyrics({ data: { song: title, artist } });
+      setFound(rows);
+      if (!rows.length) setLookNote("Nothing found. Check the spelling, or paste the words in.");
+    } catch (err) {
+      setLookNote(err instanceof Error ? err.message : "Couldn't look it up");
+    } finally {
+      setLooking(false);
+    }
+  }
+  function pick(f: FoundSong) {
+    setTitle(f.song);
+    setArtist(f.artist);
+    setWords(f.instrumental && !f.words ? "(Instrumental)" : f.words.slice(0, MAX_LYRICS));
+    setFound(null);
+    setLookNote(f.words.length > MAX_LYRICS ? "That's a long one: it's cut to fit." : null);
+  }
   function save() {
     if (!ok) return;
     const meta = { song: true, ...lyricsToMeta(words) };
@@ -83,6 +113,26 @@ function SongEditor({ api, song, onDone }: { api: BoardApi; song: BoardItem | nu
         Artist
         <input value={artist} onChange={(e) => setArtist(e.target.value)} maxLength={140} className="mt-1 h-11 w-full rounded-lg border border-line bg-bg px-3 outline-none" placeholder="Who sings it" />
       </label>
+      <button type="button" disabled={looking} onClick={() => void lookUp()} className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-full border border-line text-sm disabled:opacity-50">
+        <Search className="size-4" /> {looking ? "Looking it up…" : "Look up the words"}
+      </button>
+      {lookNote ? <p className="mt-1.5 text-sm text-muted">{lookNote}</p> : null}
+      {found?.length ? (
+        <ul className="mt-2 grid gap-1" aria-label="Found songs">
+          {found.map((f) => (
+            <li key={`${f.id}-${f.song}`}>
+              <button type="button" onClick={() => pick(f)} className="w-full rounded-lg border border-line px-3 py-2 text-left active:bg-elevated">
+                <span className="block text-sm font-medium">{f.song}</span>
+                <span className="block text-xs text-muted">
+                  {[f.artist, f.album, f.seconds ? `${Math.floor(f.seconds / 60)}:${String(f.seconds % 60).padStart(2, "0")}` : ""].filter(Boolean).join(" · ")}
+                  {f.instrumental ? " · Instrumental" : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {found?.length ? <p className="mt-1 text-xs text-faint">From LRCLIB, the open lyrics database.</p> : null}
       <label className="mt-2 block text-sm">
         Words
         <textarea
