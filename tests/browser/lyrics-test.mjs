@@ -88,6 +88,16 @@ const words = await boards.getByLabel("Words").inputValue();
 check("…pick one: song, artist and words filled in (timestamps taken off)", (await boards.getByLabel("Song").inputValue()) === "Motel Neon" && (await boards.getByLabel("Artist").inputValue()) === "The Mile Markers" && words === "Neon on the motel sign\nVacancy tonight\nIce machine is humming low", words);
 await boards.getByRole("button", { name: "Save" }).click(); await p.waitForTimeout(1200);
 check("…saved like any song", /Vacancy tonight/.test(await boards.innerText()));
+// A long one: up to 10,000 characters.
+await boards.getByRole("button", { name: "Back to the songs" }).click(); await p.waitForTimeout(400);
+await boards.getByRole("button", { name: "Add a song" }).click();
+const LONG = Array.from({ length: 300 }, (_, i) => `Mile marker ${i + 1} and the road keeps going`).join("\n").slice(0, 9800);
+await boards.getByLabel("Song").fill("The Long Way Round");
+await boards.getByLabel("Words").fill(LONG);
+check("a long song: the counter allows 10,000", /9,800 \/ 10,000/.test(await boards.innerText()));
+await boards.getByRole("button", { name: "Save" }).click(); await p.waitForTimeout(3000);
+const kept = await p.evaluate(async () => { const m = await import("/src/lib/boards.ts"); const l = await import("/src/lib/lyrics-share.ts"); const b = (await m.listBoards()).find((r) => r.kind === "lyrics"); const doc = (await m.openBoard({ data: { id: b.id } })).doc; const song = doc.items.find((i) => i.text === "The Long Way Round"); return song ? l.lyricsFromMeta(song.meta).length : -1; });
+check("…all 9,800 characters kept on the server", kept === 9800, kept);
 check("no page errors", A.errs.length === 0 && B.errs.length === 0, [...A.errs, ...B.errs]);
 lrclib.close();
 await browser.close();

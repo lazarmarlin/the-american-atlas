@@ -195,15 +195,19 @@ const NAMES = Object.fromEntries(BOARD_KINDS.map((kind) => [kind.id, kind.name])
 const META_KEY = /^[a-zA-Z]{1,16}$/;
 
 /** Small facts: up to 16 short keys with short values. */
+/** A Lyrics board song's words (lyrics-share.ts): its chunks may run longer than other settings. */
+const WORDS_KEY = /^w[a-n]$/;
+const WORDS_CHUNK = 720;
 function cleanMeta(value: unknown): BoardMeta | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const song = (value as Record<string, unknown>).song === true;
   const out: BoardMeta = {};
   let n = 0;
   for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
     if (n >= 16 || !META_KEY.test(key)) continue;
     if (raw === null || typeof raw === "boolean") out[key] = raw;
     else if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) < 1e13) out[key] = raw;
-    else if (typeof raw === "string") out[key] = raw.slice(0, 200);
+    else if (typeof raw === "string") out[key] = raw.slice(0, song && WORDS_KEY.test(key) ? WORDS_CHUNK : 200);
     else continue;
     n += 1;
   }

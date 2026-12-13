@@ -52,11 +52,11 @@ export function listenLinks(song: string, artist: string) {
 }
 
 // ---------------------------------------------------------------- a song's words kept on a board item
-/** The words, in meta chunks (a board item keeps short strings, under letter-only keys: wa, wb, …): about 2,800 characters a song. */
+/** The words, in meta chunks (under letter-only keys: wa, wb, …; boards.ts lets a song's run to 720): up to 10,000 characters a song. */
 const chunkKey = (i: number) => `w${String.fromCharCode(97 + i)}`;
 export const LYRIC_CHUNKS = 14;
-const CHUNK = 200;
-export const MAX_LYRICS = LYRIC_CHUNKS * CHUNK;
+const CHUNK = 720;
+export const MAX_LYRICS = 10_000;
 export function lyricsToMeta(words: string): Record<string, string> {
   const text = words.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_LYRICS);
   const out: Record<string, string> = {};
