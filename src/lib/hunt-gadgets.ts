@@ -74,7 +74,7 @@ export function useGadgets(): Gadgets | null {
     let live = true;
     void loadGadgets().then((g) => live && setState(g)).catch(() => undefined);
     listeners.add(setState);
-    const timer = window.setInterval(() => void loadGadgets().then((g) => live && setState(g)).catch(() => undefined), 15_000);
+    const timer = window.setInterval(() => void loadGadgets().then((g) => live && setState(g)).catch(() => undefined), 45_000);
     return () => {
       live = false;
       listeners.delete(setState);

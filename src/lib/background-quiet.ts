@@ -1,3 +1,5 @@
+import { nativeApp } from "@/lib/native";
+
 /**
  * The phone app in the background: the app's repeating timers (redraws, checks for this and that)
  * skip their turns, so it isn't busy all day on a screen nobody's looking at. Travel tracking
@@ -8,9 +10,11 @@
  * spoken "coming up"s while driving, and the phone's own message checks (MessageWatch.java).
  * A short trip away (a glance at another app) changes nothing: only after QUIET_AFTER_MS.
  * Back on screen, everything carries on at its next turn.
+ *
+ * On the web too: a tab left open in the background used to ask the server for updates all day.
+ * Tracking's own timers (live sharing, stop and visit uploads) use `keepTicking`, which never
+ * goes quiet.
  */
-import { nativeApp } from "@/lib/native";
-
 const QUIET_AFTER_MS = 20_000;
 let hiddenAt = 0;
 
@@ -19,10 +23,21 @@ export function quietNow() {
   return hiddenAt > 0 && Date.now() - hiddenAt > QUIET_AFTER_MS;
 }
 
+let realInterval: typeof window.setInterval | null = null;
+
+/**
+ * A repeating timer that keeps going in a background web tab: for tracking only. In the phone
+ * app it goes quiet like the rest, as before (the location service does this work there).
+ */
+export function keepTicking(fn: () => void, ms: number): number {
+  if (nativeApp || !realInterval) return window.setInterval(fn, ms);
+  return realInterval(fn, ms);
+}
+
 let installed = false;
-/** `always`: for tests (off the phone it does nothing otherwise). */
-export function installBackgroundQuiet(always = false) {
-  if (installed || !(nativeApp || always) || typeof window === "undefined" || typeof document === "undefined") return;
+/** On the phone and on the web alike (`always` is kept for the tests). */
+export function installBackgroundQuiet(_always = false) {
+  if (installed || typeof window === "undefined" || typeof document === "undefined") return;
   installed = true;
   const note = () => {
     hiddenAt = document.visibilityState === "hidden" ? hiddenAt || Date.now() : 0;
@@ -30,6 +45,7 @@ export function installBackgroundQuiet(always = false) {
   note();
   document.addEventListener("visibilitychange", note);
   const real = window.setInterval.bind(window);
+  realInterval = real;
   window.setInterval = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
     if (typeof handler !== "function") return real(handler, ms, ...args);
     const fn = handler as (...a: unknown[]) => void;

@@ -114,7 +114,7 @@ export function useTrailCams(): CamState | null {
     pull();
     listeners.add(setState);
     // A build finishing.
-    const timer = window.setInterval(pull, 15_000);
+    const timer = window.setInterval(pull, 45_000);
     return () => {
       live = false;
       listeners.delete(setState);
