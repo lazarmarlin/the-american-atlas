@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { tagsFor } from "@/lib/place-tags";
 import { PlaceOpenContext, type OpenablePlace } from "@/lib/place-open";
 // First: the phone app goes quiet in the background (repeating timers pause).
-import { quietNow } from "@/lib/background-quiet";
+import { keepTicking, quietNow } from "@/lib/background-quiet";
 import { sendSealed } from "@/lib/chat-outbox";
 import { useTheme } from "@/lib/theme";
 import { DateField, todayIso } from "@/components/date-field";
@@ -792,7 +792,7 @@ function AtlasShell() {
         .then((snap) => setPendingSync(snap.pending))
         .catch(() => {});
     };
-    const timer = window.setInterval(retry, 30_000);
+    const timer = keepTicking(retry, 30_000);
     document.addEventListener("visibilitychange", retry);
     return () => {
       window.clearInterval(timer);
@@ -1413,7 +1413,7 @@ function AtlasShell() {
         });
     void flushStops().finally(load);
     const retry = () => void flushStops();
-    const timer = window.setInterval(retry, 60_000);
+    const timer = keepTicking(retry, 60_000);
     window.addEventListener("online", retry);
     return () => {
       dead = true;
@@ -2229,7 +2229,7 @@ function AtlasShell() {
     if (known) paintTracker(known, true);
     push(takeNativeFixes());
     refreshDot();
-    const beat = window.setInterval(() => {
+    const beat = keepTicking(() => {
       shareLive();
       // Friend distances (only if you've switched them on), every 10 minutes at most.
       void import("@/lib/friend-distance-spot").then(({ keepDistanceSpot }) => keepDistanceSpot());
