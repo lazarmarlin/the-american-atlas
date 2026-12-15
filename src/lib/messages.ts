@@ -1538,6 +1538,38 @@ export async function reactionNotices(me: string): Promise<{ id: string; title: 
   }
 }
 
+/** One chat read up to now (leaving it: what came in since its last check counts too). */
+export const markThreadRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: unknown) => parseThread((data as { thread?: unknown })?.thread))
+  .handler(async ({ context, data: thread }) => {
+    const sql = await openThread(context.userId, thread);
+    await sql`
+      insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
+      on conflict (user_id, thread) do update set read_at = now()
+    `;
+    return { ok: true };
+  });
+
+/** Every chat and the thumbs-up read up to now ("Mark all as read"). */
+export const markAllRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const me = context.userId;
+    await sql`
+      insert into message_reads (user_id, thread, read_at)
+      select ${me}, key, now() from (
+        select f.friend_id as key from friendships f where f.user_id = ${me}
+        union select 'g:' || g.group_id from chat_group_members g where g.user_id = ${me}
+        union select 'likes'
+      ) k
+      on conflict (user_id, thread) do update set read_at = now()
+    `;
+    return { ok: true };
+  });
+
 /** What's new since you last looked: messages per friend and group, and likes. */
 export const unreadSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])

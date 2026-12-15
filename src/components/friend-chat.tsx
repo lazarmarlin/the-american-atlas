@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
 import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
 import { songLink } from "@/lib/song-link";
-import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
+import { PAGE_SIZE, deleteMessage, markAllRead, markThreadRead, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
 import { TILE_NAMES } from "@/lib/state-tiles";
@@ -720,6 +720,10 @@ export function ChatThread({
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("focus", tick);
       useChat.getState().setOpen(null);
+      // Leaving: anything that came in since the last check was on screen too, so it's read.
+      void markThreadRead({ data: { thread } })
+        .catch(() => undefined)
+        .finally(() => void useChat.getState().refresh());
       unwatchE2e.current();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3465,6 +3469,10 @@ export function MessageBoard({
   const [rowMenu, setRowMenu] = useState<BoardItem | null>(null);
   const press = useRef<{ timer: number; fired: boolean } | null>(null);
   const rowKey = (row: BoardItem) => `${row.thread.kind}:${row.thread.id}`;
+  const [marking, setMarking] = useState(false);
+  // A new message in: the list reloads too, so its previews and order are current.
+  const newestUnread = unread.latest[0]?.id ?? "";
+  const anyUnread = Object.values(unread.friends).some((n) => n > 0) || Object.values(unread.groups).some((n) => n > 0) || unread.likes > 0;
   const unreadOf = (row: BoardItem) => (row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id]) ?? 0;
   const arranged = rows ? arrangeChats(rows, rowKey, (row) => row.at, unreadOf, pins) : null;
   useLookVersion();
@@ -3536,7 +3544,7 @@ export function MessageBoard({
       dead = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, newestUnread]);
   if (open) {
     return (
       <ChatScreen
@@ -3575,7 +3583,33 @@ export function MessageBoard({
       style={keys.up ? { top: keys.top, height: keys.height, bottom: "auto" } : undefined}
     >
       {tabbed && !keys.up ? bump : null}
-      <ScreenHeader title="Messages" onBack={onClose} />
+      <ScreenHeader
+        title="Messages"
+        onBack={onClose}
+        right={
+          anyUnread ? (
+            <button
+              type="button"
+              data-testid="mark-all-read"
+              disabled={marking}
+              onClick={() => {
+                setMarking(true);
+                // Cleared straight away; the server catches up.
+                useChat.setState((state) => ({ summary: { ...state.summary, friends: {}, groups: {}, likes: 0 } }));
+                markAllRead()
+                  .catch(() => setNote("Couldn't mark them read. Try again with a signal."))
+                  .finally(() => {
+                    setMarking(false);
+                    void useChat.getState().refresh();
+                  });
+              }}
+              className="rounded-full px-3 py-1.5 text-sm font-medium text-accent disabled:opacity-50"
+            >
+              Mark all as read
+            </button>
+          ) : undefined
+        }
+      />
       <form
         className="px-3 pt-3"
         onSubmit={(event) => {
