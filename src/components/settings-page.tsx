@@ -36,6 +36,7 @@ import { cachedFriends, cachedGroups } from "@/lib/chat-cache";
 import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
 import { ChatBackups } from "@/components/chat-backup";
+import { AccountBackupSection } from "@/components/account-backup";
 
 export function SettingsPage({
   onPickHome,
@@ -291,6 +292,7 @@ export function SettingsPage({
         ) : null}
         {syncNote ? <p className="mt-2 text-sm text-muted">{syncNote}</p> : null}
       </section>
+      <AccountBackupSection meId={meId} />
 
       <section className="mt-8">
         <h2 className="font-serif text-2xl">Profile</h2>
