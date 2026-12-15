@@ -13,6 +13,7 @@ import { localDay } from "@/lib/drive-log";
 import { pointsForVisit } from "@/lib/visits";
 import type { Mark } from "@/lib/marks";
 import { tripDates } from "@/lib/trips";
+import { TripPoster } from "@/components/map-poster";
 
 
 // ---------------------------------------------------------------- sketch
@@ -183,6 +184,7 @@ export function TripRecap({
 }) {
   const [card, setCard] = useState<TripCard | null>(null);
   const [sending, setSending] = useState(false);
+  const [poster, setPoster] = useState(false);
   useEffect(() => {
     let dead = false;
     void buildTripCard(trip, marks).then((next) => {
@@ -214,6 +216,9 @@ export function TripRecap({
               <button type="button" onClick={() => setSending(true)} className="h-12 w-full rounded-lg border border-line text-sm">
                 Send to a chat
               </button>
+              <button type="button" onClick={() => setPoster(true)} className="h-12 w-full rounded-lg border border-line text-sm">
+                Make a map poster
+              </button>
             </div>
           </>
         ) : (
@@ -221,6 +226,7 @@ export function TripRecap({
         )}
       </div>
       {sending && card ? <SendTripSheet card={card} onClose={() => setSending(false)} /> : null}
+      {poster && card ? <TripPoster trip={trip} card={card} marks={marks} name="" onClose={() => setPoster(false)} /> : null}
     </div>,
     document.body,
   );
