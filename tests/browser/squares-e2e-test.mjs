@@ -34,7 +34,7 @@ const openBoards = async () => {
 };
 let dlg = await openBoards();
 await dlg.getByRole("button", { name: "Play", exact: true }).click(); await P.waitForTimeout(300);
-await dlg.getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2500);
+await if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await P.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2500);
 await dlg.getByLabel("City or town").fill("Columbus, oh"); await P.waitForTimeout(600);
 // (force: the search list is never "stable" to Playwright while the setup settles; a person taps it fine.)
 await dlg.getByRole("button", { name: "Columbus, OH" }).click({ force: true }); await P.waitForTimeout(800);

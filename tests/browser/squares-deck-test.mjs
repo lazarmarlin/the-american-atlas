@@ -13,7 +13,7 @@ await page.goto(BASE + "/"); await page.waitForTimeout(2500); await page.getByRo
 await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Boards")?.click()); await page.waitForTimeout(1800);
 const dlg = page.getByRole("dialog", { name: "Boards" });
 await dlg.getByRole("button", { name: "Play", exact: true }).click(); await page.waitForTimeout(300);
-await dlg.getByRole("button", { name: /^City squares/ }).first().click(); await page.waitForTimeout(2500);
+await if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^City squares/ }).first().click(); await page.waitForTimeout(2500);
 await dlg.getByLabel("City or town").fill("Columbus, oh"); await page.waitForTimeout(600);
 await dlg.getByRole("button", { name: "Columbus, OH" }).click(); await page.waitForTimeout(3500);
 const deckLine = await dlg.getByText(/cards can come up here/).textContent().catch(() => "");
@@ -105,7 +105,7 @@ check("the 'card done' pop-up shows", (await page.getByText("City squares · car
 await page.screenshot({ path: "tests/browser/.run/games/sq-card-done.png" });
 await page.getByRole("button", { name: "Got it" }).click(); await page.waitForTimeout(400);
 await page.getByRole("button", { name: /Back/ }).first().click(); await page.waitForTimeout(800);
-await dlg.getByRole("button", { name: /^City squares/ }).first().click(); await page.waitForTimeout(2000);
+await if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^City squares/ }).first().click(); await page.waitForTimeout(2000);
 await dlg.getByRole("button", { name: "County", exact: true }).click(); await page.waitForTimeout(3500);
 await dlg.getByLabel("County", { exact: true }).fill("franklin, oh");
 await page.waitForTimeout(600);

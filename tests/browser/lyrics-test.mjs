@@ -41,7 +41,7 @@ const WORDS = "Gravel on the county road\nDust behind the truck\n\nHeadlights on
 const p = A.page;
 await p.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Boards/ }).click(); await p.waitForTimeout(1500);
 const boards = p.getByRole("dialog", { name: "Boards" });
-await boards.getByRole("button", { name: /^Lyrics/ }).first().click(); await p.waitForTimeout(2500);
+await if (!(await boards.getByTestId("board-starters").count())) { await boards.getByRole("button", { name: "New board" }).click(); await p.waitForTimeout(300); } await boards.getByTestId("board-starters").getByRole("button", { name: /^Lyrics/ }).first().click(); await p.waitForTimeout(2500);
 check("a new Lyrics board: no songs yet", /No songs yet/.test(await boards.innerText()));
 await boards.getByRole("button", { name: "Add a song" }).click();
 await boards.getByLabel("Song").fill("County Road Song");

@@ -94,7 +94,7 @@ await B.call(SQ, "pauseSquares", { id: board.id, on: false });
 // ---- Parks: a national park game from the setup screen.
 await P.getByRole("button", { name: /Back/ }).first().click(); await P.waitForTimeout(800);
 await dlg.getByRole("button", { name: "Play", exact: true }).click().catch(() => {}); await P.waitForTimeout(300);
-await dlg.getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2000);
+await if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await P.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2000);
 await dlg.getByRole("button", { name: "National park", exact: true }).click(); await P.waitForTimeout(3000);
 await dlg.getByLabel("Park name").fill("smoky"); await P.waitForTimeout(600);
 const hits = await dlg.locator("ul button").allInnerTexts();
@@ -111,7 +111,7 @@ const ps = (await A.call(SQ, "squaresState", { id: parkBoard.id })).ok;
 check("it's saved as a national park", ps.game?.place === "national", ps.game?.place);
 // State parks list loads too.
 await P.getByRole("button", { name: /Back/ }).first().click(); await P.waitForTimeout(800);
-await dlg.getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2000);
+await if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await P.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^City squares/ }).first().click(); await P.waitForTimeout(2000);
 await dlg.getByRole("button", { name: "State park", exact: true }).click(); await P.waitForTimeout(3000);
 await dlg.getByLabel("Park name").fill("hocking"); await P.waitForTimeout(600);
 const sh = await dlg.locator("ul button").allInnerTexts();
