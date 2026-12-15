@@ -133,6 +133,16 @@ const idOf = (input: unknown) => {
   return id;
 };
 
+/** Fills in what a word game's move needs from the atlas (place names), over whatever the phone sent. */
+async function withPlaces(move: GameMove): Promise<GameMove> {
+  if (move.t !== "say" && move.t !== "random" && move.t !== "words") return move;
+  const places = await import("@/lib/place-names.server");
+  if (move.t === "say") return { t: "say", text: String(move.text ?? "").slice(0, 60), place: await places.findPlace(String(move.text ?? "")) };
+  if (move.t === "random") return { t: "random", pick: await places.randomPlace() };
+  const words = Array.isArray(move.words) ? move.words.slice(0, 200).map((w) => String(w ?? "").slice(0, 20)) : [];
+  return { t: "words", words, places: await places.arePlaces(words) };
+}
+
 /** The game as you may see it. */
 export const openGame = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -154,12 +164,14 @@ export const playGame = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<GamePlay & { error?: string }> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    // The word games' place names are looked up here, never taken from the phone.
+    const move = await withPlaces(data.move);
     // Two people moving at once: try again on top of what the other one saved.
     for (let attempt = 0; attempt < 4; attempt++) {
       const game = await load(sql, context.userId, data.id);
       let next: GameState;
       try {
-        next = applyMove(game.state, data.move, context.userId, game.people.map((p) => p.id));
+        next = applyMove(game.state, move, context.userId, game.people.map((p) => p.id));
       } catch (err) {
         if (err instanceof GameError) return { ...out(data.id, context.userId, game), error: err.message };
         throw err;
