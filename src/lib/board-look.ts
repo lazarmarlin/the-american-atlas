@@ -1,5 +1,5 @@
 /** Each board kind's look (icon, colour, words), and board dates and money in words. */
-import { Ghost, Music, Brush, CloudSun, Compass, Medal, Route, Target, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
+import { CaseSensitive, CircleDot, Crown, Dices, Ellipsis, KeyRound, Layers, LayoutGrid, Link2, ListChecks, SquareDashed, Ghost, Music, Brush, CloudSun, Compass, Medal, Route, Target, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
 import type { BoardKind } from "@/lib/boards";
 
 type Look = { icon: typeof ListTodo; tint: string; label: string; done: string; doneSection: string; empty: string; add: string };
@@ -47,6 +47,17 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   madlibs: { icon: ScrollText, tint: "#c98a3e", label: "Mad Libs", done: "told", doneSection: "Stories", empty: "", add: "" },
   wyr: { icon: Scale, tint: "#d98fb0", label: "Would you rather", done: "picked", doneSection: "Picked", empty: "", add: "" },
   squares: { icon: Grid2x2Check, tint: "#4fae7a", label: "City squares", done: "filled", doneSection: "Filled", empty: "", add: "" },
+  hangman: { icon: CaseSensitive, tint: "#e36a4f", label: "Hangman", done: "played", doneSection: "Played", empty: "", add: "" },
+  dots: { icon: SquareDashed, tint: "#3d8fd4", label: "Dots and boxes", done: "played", doneSection: "Played", empty: "", add: "" },
+  checkers: { icon: Crown, tint: "#c4473a", label: "Checkers", done: "played", doneSection: "Played", empty: "", add: "" },
+  reversi: { icon: CircleDot, tint: "#4fae7a", label: "Reversi", done: "played", doneSection: "Played", empty: "", add: "" },
+  mancala: { icon: Ellipsis, tint: "#c98a3e", label: "Mancala", done: "played", doneSection: "Played", empty: "", add: "" },
+  memory: { icon: Layers, tint: "#8b7ad6", label: "Memory match", done: "played", doneSection: "Played", empty: "", add: "" },
+  codes: { icon: KeyRound, tint: "#e0a640", label: "Code breaker", done: "played", doneSection: "Played", empty: "", add: "" },
+  wordchain: { icon: Link2, tint: "#6fc3ad", label: "Word chain", done: "played", doneSection: "Played", empty: "", add: "" },
+  categories: { icon: ListChecks, tint: "#d98fb0", label: "Categories", done: "played", doneSection: "Played", empty: "", add: "" },
+  wordgrid: { icon: LayoutGrid, tint: "#74aee0", label: "Word grid", done: "played", doneSection: "Played", empty: "", add: "" },
+  dice: { icon: Dices, tint: "#e8705f", label: "Road dice", done: "played", doneSection: "Played", empty: "", add: "" },
 };
 
 export function itemId() {

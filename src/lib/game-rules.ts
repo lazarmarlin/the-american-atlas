@@ -7,9 +7,24 @@
  */
 import { DRAW_WORDS, WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
 import { TALES, taleBlanks } from "@/lib/madlibs";
+import {
+  CLASSIC_KINDS,
+  CLASSIC_NAMES,
+  classicLine,
+  classicMove,
+  classicMyTurn,
+  classicNudges,
+  classicView,
+  classicWaiting,
+  isClassicKind,
+  newClassic,
+  type ClassicKind,
+  type ClassicMove,
+  type ClassicState,
+} from "@/lib/classic-games";
 
-export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs" | "quiz";
-export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs", "quiz"];
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs" | "quiz" | ClassicKind;
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs", "quiz", ...CLASSIC_KINDS];
 export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
 
 /** A tally of wins by person, kept across rematches. */
@@ -194,7 +209,8 @@ export type MadlibsGame = {
 /** How many earlier stories a game keeps. */
 export const MAD_PAST = 30;
 
-export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame | MadlibsGame;
+export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame | MadlibsGame | ClassicState;
+const isClassic = (state: GameState): state is ClassicState => isClassicKind(state.k);
 
 export type GameMove =
   | { t: "cell"; i: number }
@@ -219,7 +235,8 @@ export type GameMove =
   | { t: "fill"; text: string }
   | { t: "shuffle" }
   | { t: "topic"; topic: string | null; level?: QuizLevel }
-  | { t: "again" };
+  | { t: "again" }
+  | ClassicMove;
 
 /** General trivia's topics: Open Trivia DB's categories (ids), gathered up a little. */
 export const QUIZ_TOPICS: { id: string; name: string; cats: number[] }[] = [
@@ -241,7 +258,8 @@ export const QUIZ_TOPICS: { id: string; name: string; cats: number[] }[] = [
 ];
 
 /** A move that can't be played, in words for the person who tried. */
-export class GameError extends Error {}
+export { GameError } from "@/lib/game-error";
+import { GameError } from "@/lib/game-error";
 
 export const DUEL_PICKS: { id: DuelPick; name: string; beats: DuelPick; how: string }[] = [
   { id: "bigfoot", name: "Bigfoot", beats: "jackalope", how: "Bigfoot stomps the jackalope" },
@@ -280,6 +298,8 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
       const seed = now % 100000;
       return { k: "madlibs", teller: owner, choices: taleChoices(seed, 0), seed, round: 0, tale: null, mode: "solo", words: [], by: [], done: false, past: [] };
     }
+    default:
+      return newClassic(kind, owner, now);
   }
 }
 
@@ -496,6 +516,7 @@ function shuffled(length: number, seed: number) {
  */
 export function applyMove(state: GameState, move: GameMove, me: string, people: string[], now = Date.now()): GameState {
   if (!people.includes(me)) throw new GameError("You're not in this game.");
+  if (isClassic(state)) return classicMove(state, move as ClassicMove, me, people);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -864,6 +885,7 @@ function wyrMove(game: WyrGame, move: GameMove, me: string, people: string[]): W
 
 /** The game as this person may see it: someone else's secrets left out. */
 export function viewFor(state: GameState, me: string): GameState {
+  if (isClassic(state)) return classicView(state, me);
   switch (state.k) {
     case "duel": {
       const seat = state.seats.indexOf(me);
@@ -914,6 +936,7 @@ export function viewFor(state: GameState, me: string): GameState {
 
 /** Whose move it is, if it's one person's (to say "Your turn" and to nudge). */
 export function waitingOn(state: GameState): string[] {
+  if (isClassic(state)) return classicWaiting(state);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -950,6 +973,7 @@ export function waitingOn(state: GameState): string[] {
  * Wider than waitingOn: a drawing to guess, a question the others have answered.
  */
 export function myTurnIn(state: GameState, me: string): string | null {
+  if (isClassic(state)) return classicMyTurn(state, me);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -978,6 +1002,7 @@ export function myTurnIn(state: GameState, me: string): string | null {
 
 /** One line for the boards list and the chat list. */
 export function gameLine(state: GameState, name: (id: string) => string): string {
+  if (isClassic(state)) return classicLine(state, name);
   switch (state.k) {
     case "ttt":
     case "four": {
@@ -1038,6 +1063,7 @@ const GAME_NAMES: Record<GameKind, string> = {
   ships: "battleship",
   madlibs: "Mad Libs",
   quiz: "trivia",
+  ...CLASSIC_NAMES,
 };
 
 /**
@@ -1045,6 +1071,7 @@ const GAME_NAMES: Record<GameKind, string> = {
  * question to answer. `key` makes each one once only (the phone shows an id one time).
  */
 export function nudgesFor(before: GameState, after: GameState, mover: string, name: (id: string) => string, people: string[]): { to: string; body: string; key: string }[] {
+  if (isClassic(after)) return classicNudges(before as ClassicState, after, mover, name, people);
   const moverName = name(mover);
   const others = people.filter((p) => p !== mover);
   const label = GAME_NAMES[after.k];
