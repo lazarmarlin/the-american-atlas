@@ -19,7 +19,7 @@ await page.evaluate(([lat, lon]) => localStorage.setItem("atlas.last-fix", JSON.
 // Start one from Boards.
 await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Boards/ }).click(); await page.waitForTimeout(1500);
 const boards = page.getByRole("dialog", { name: "Boards" });
-await boards.getByRole("button", { name: /^Explorer/ }).first().click(); await page.waitForTimeout(3500);
+await if (!(await boards.getByTestId("board-starters").count())) { await boards.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await boards.getByTestId("board-starters").getByRole("button", { name: /^Explorer/ }).first().click(); await page.waitForTimeout(3500);
 const list = boards.getByRole("list", { name: "Places to explore" });
 await list.waitFor({ timeout: 15000 }).catch(() => {});
 let text = await boards.innerText();

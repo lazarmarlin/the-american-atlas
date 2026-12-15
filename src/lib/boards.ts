@@ -103,6 +103,8 @@ export type BoardCard = {
 };
 export type BoardPerson = { id: string; name: string };
 export type BoardInfo = BoardCard & {
+  /** Pinned to the top of your list (just for you). */
+  pinned?: boolean;
   /** A line for the list (a budget's money left, a game's score). */
   summary?: string | null;
   role: BoardRole;
@@ -806,19 +808,91 @@ async function gameSummary(sql: Sql, boardId: string, me: string): Promise<strin
   }
 }
 
+/** Boards that only make sense once something's in them (City squares keep their game in their own tables). */
+const NEVER_EMPTY = new Set<string>(["squares"]);
+
+/**
+ * A board nobody's done anything with: made, maybe looked at, and left. Nothing in it, its own
+ * name, never sent anywhere, no game started. Those don't stay in your list (opening a kind of
+ * board to see what it does shouldn't keep one).
+ */
+async function untouched(sql: Sql, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await sql<{ id: string; kind: string; title: string; doc: unknown }>`
+    select b.id, b.kind, b.title, b.doc from boards b
+    where b.id = any(${ids})
+      and not exists (select 1 from board_shares s where s.board_id = b.id)
+      and not exists (select 1 from board_play p where p.board_id = b.id)
+  `;
+  const blank = JSON.stringify(readDoc(emptyDoc()));
+  return new Set(
+    rows
+      .filter((row) => !NEVER_EMPTY.has(row.kind) && row.title === NAMES[kindOf(row.kind)] && JSON.stringify(readDoc(row.doc)) === blank)
+      .map((row) => row.id),
+  );
+}
+
+async function dropBoards(sql: Sql, ids: string[]) {
+  if (!ids.length) return;
+  await sql`delete from boards where id = any(${ids})`;
+  await sql`delete from board_archive where board_id = any(${ids})`.catch(() => undefined);
+  await sql`delete from board_pins where board_id = any(${ids})`.catch(() => undefined);
+}
+
+/** Leaving a board you just made: gone again if you didn't do anything with it. */
+export const dropIfUntouched = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    return { id };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const own = await sql<{ id: string }>`select id from boards where id = ${data.id} and owner_id = ${context.userId}`;
+    const empty = own.length ? await untouched(sql, [data.id]) : new Set<string>();
+    if (empty.has(data.id)) await dropBoards(sql, [data.id]);
+    return { dropped: empty.has(data.id) };
+  });
+
+/** Pin a board to the top of your list, or unpin it: just for you. */
+export const setBoardPinned = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { id?: unknown; on?: unknown };
+    const id = String(row.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    return { id, on: row.on === true };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await loadAccess(sql, context.userId, data.id);
+    if (data.on) await sql`insert into board_pins (user_id, board_id) values (${context.userId}, ${data.id}) on conflict do nothing`;
+    else await sql`delete from board_pins where user_id = ${context.userId} and board_id = ${data.id}`;
+    return { ok: true, pinned: data.on };
+  });
+
 export const listBoards = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<BoardInfo[]> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const rows = await sql<{ id: string; kind: string; title: string; owner_id: string; role: string | null; updated_at: unknown; doc: unknown; archived: boolean }>`
-      select b.id, b.kind, b.title, b.owner_id, s.role, b.updated_at, b.doc, (a.board_id is not null) as archived
+    // Your own boards left untouched for a while (opened to see what they do): cleared out first.
+    const stale = await sql<{ id: string }>`
+      select id from boards where owner_id = ${context.userId} and updated_at < now() - interval '10 minutes'
+    `;
+    await dropBoards(sql, [...(await untouched(sql, stale.map((row) => row.id)))]);
+    const rows = await sql<{ id: string; kind: string; title: string; owner_id: string; role: string | null; updated_at: unknown; doc: unknown; archived: boolean; pinned: boolean }>`
+      select b.id, b.kind, b.title, b.owner_id, s.role, b.updated_at, b.doc, (a.board_id is not null) as archived, (p.board_id is not null) as pinned
       from boards b
       left join board_shares s on s.board_id = b.id and s.user_id = ${context.userId}
       left join board_archive a on a.board_id = b.id and a.user_id = ${context.userId}
+      left join board_pins p on p.board_id = b.id and p.user_id = ${context.userId}
       where b.owner_id = ${context.userId} or s.user_id = ${context.userId}
-      order by b.updated_at desc
-      limit 100
+      order by (p.board_id is not null) desc, b.updated_at desc
+      limit 200
     `;
     const out: BoardInfo[] = [];
     for (const row of rows) {
@@ -841,6 +915,7 @@ export const listBoards = createServerFn({ method: "GET" })
         start: doc.start,
         end: doc.end,
         ...(row.archived ? { archived: true } : {}),
+        ...(row.pinned ? { pinned: true } : {}),
         ...extra,
       });
     }
@@ -954,6 +1029,7 @@ export const deleteBoard = createServerFn({ method: "POST" })
     await sql`delete from square_games where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from board_play where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from board_archive where board_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from board_pins where board_id = ${data.id}`.catch(() => undefined);
     return { ok: true };
   });
 
