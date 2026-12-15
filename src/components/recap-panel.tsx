@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { STATE_NAMES } from "@/lib/state-names";
-import { Play, Send, Share2 } from "lucide-react";
+import { Map as MapIcon, Play, Send, Share2 } from "lucide-react";
 import { YearReview } from "@/components/year-review";
+import { YearPoster, posterYears } from "@/components/map-poster";
 import { SendImageSheet } from "@/components/chat-send";
 import { flushDriveLog } from "@/lib/drive-log";
 import { formatMiles } from "@/lib/ghost-trail";
@@ -121,6 +122,8 @@ export function RecapPanel({ name, marks = [], onOpenPlace }: { name: string; ma
 
   const [sending, setSending] = useState(false);
   const [reviewYear, setReviewYear] = useState<number | null>(null);
+  const [posterYear, setPosterYear] = useState<number | null>(null);
+  const years = posterYears(marks);
   const now = new Date();
   const reviewSeason = now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 ? now.getFullYear() - 1 : null;
 
@@ -167,6 +170,23 @@ export function RecapPanel({ name, marks = [], onOpenPlace }: { name: string; ma
           </span>
         </button>
       ) : null}
+      <div className="mt-3 rounded-card border border-line px-4 py-3" data-testid="year-poster-start">
+        <div className="flex items-center gap-3">
+          <MapIcon className="size-5 shrink-0 text-accent" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block font-serif text-xl leading-tight">Year map poster</span>
+            <span className="block text-xs text-muted">Every county and road of your year, print size</span>
+          </span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {years.slice(0, 6).map((y) => (
+            <button key={y} type="button" onClick={() => setPosterYear(y)} className="h-10 rounded-full border border-line px-4 text-sm">
+              {y}
+            </button>
+          ))}
+        </div>
+      </div>
+      {posterYear ? <YearPoster year={posterYear} name={name} marks={marks} onClose={() => setPosterYear(null)} /> : null}
       {reviewYear ? (
         <YearReview
           year={reviewYear}
