@@ -198,6 +198,9 @@ BODY_FIX = {
     "Route 66 Road Coyote": "hound", "Desert Glass Lizard": "beast", "Grave Hound": "hound", "Skinwalker": "glow",
     "Beast of Busco (Oscar)": "beast", "Momo (Missouri Monster)": "biped", "Bunny Man": "biped",
     "Kelly–Hopkinsville Goblins": "small", "Squonk": "beast",
+    "Pager Imp": "small", "Defib Eel": "serpent", "Autoclave Salamander": "beast", "Biohazard Blob": "small",
+    "Linen Ghoul": "glow", "Gurney Crawler": "beast", "The Night Shift": "biped", "MRI Moth": "winged",
+    "Sanatorium Hill Hound": "hound",
     # Added Nov 30 2026 (campus and big-box, goofy everyday ones, small-town folklore, road cousins).
     "The Pledge": "biped", "The Associate": "biped", "The RA": "glow", "The Night Manager": "biped", "The Registrar": "biped",
     "The Tailgater": "biped", "Shopping Cart Stray": "beast", "Lawn Flamingo Lurker": "winged", "Sock Goblin": "small",
