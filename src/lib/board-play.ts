@@ -153,6 +153,34 @@ export const openGame = createServerFn({ method: "POST" })
     return out(data.id, context.userId, await load(sql, context.userId, data.id));
   });
 
+/** Nothing's changed since the version you have: no need to send the game again. */
+export type GameSame = { id: string; same: true; version: number; now: number };
+
+/**
+ * A game on screen checking for changes every few seconds: the game itself (and its drawings,
+ * words, cards) only comes back when its version has moved on from the one you have; otherwise
+ * just "same". Every so often the phone asks with no version, for the full game (who's in it can
+ * change without a move).
+ */
+export const pollGame = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const have = (input as { have?: unknown } | null)?.have;
+    return { id: idOf(input), have: typeof have === "number" && Number.isInteger(have) ? have : null };
+  })
+  .handler(async ({ context, data }): Promise<GamePlay | GameSame> => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    if (data.have !== null) {
+      const { loadAccess } = await import("@/lib/boards");
+      await loadAccess(sql, context.userId, data.id);
+      const rows = await sql<{ version: number }>`select version from board_play where board_id = ${data.id}`;
+      const version = Number(rows[0]?.version ?? -1);
+      if (version === data.have) return { id: data.id, same: true, version, now: Date.now() };
+    }
+    return out(data.id, context.userId, await load(sql, context.userId, data.id));
+  });
+
 /** Plays a move; says why not if it can't be played. */
 export const playGame = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

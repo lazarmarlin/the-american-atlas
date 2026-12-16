@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
 import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
 import { songLink } from "@/lib/song-link";
+import { cachedGame, freshGame } from "@/lib/game-cache";
 import { PAGE_SIZE, deleteMessage, markAllRead, markThreadRead, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
@@ -40,7 +41,6 @@ import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon } from "@/components/board-ui";
 import { GameBoard } from "@/components/chat-games";
 import { isGameKind, myTurnIn } from "@/lib/game-rules";
-import { openGame } from "@/lib/board-play";
 import { KIND_LOOK } from "@/lib/board-look";
 import { tickerIn } from "@/lib/exchange-tickers";
 import { OPEN_TICKER, openTicker } from "@/components/chat-ticker-event";
@@ -53,8 +53,8 @@ import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
 import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
-import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
-import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
+import { loadStreaks, useChatPulse, usePulseFor, streakMayHaveChanged } from "@/lib/chat-pulse-live";
+import { STREAK_HURRY_MS, STREAK_SHOWS, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
 import { History, Sparkles, Sticker, UserPlus } from "lucide-react";
 import { AddPeopleSheet } from "@/components/chat-add-people";
 import { MyStickersSheet } from "@/components/my-stickers";
@@ -650,7 +650,8 @@ export function ChatThread({
           if (!filling) void fillHistory();
           if (offline) setNote(null);
           offline = false;
-          void useChat.getState().refresh();
+          // The other chats' unread counts: at most every 30 s from here (this chat checks every few seconds).
+          void useChat.getState().refreshSome();
         })
         .catch((err) => {
           if (dead) return;
@@ -825,7 +826,9 @@ export function ChatThread({
     const look = async () => {
       if (document.visibilityState !== "visible") return;
       for (const g of recentGames) {
-        const play = await openGame({ data: { id: g.boardId } }).catch(() => null);
+        // The card on screen keeps its game fresh: use that copy; otherwise ask whether it changed.
+        const kept = cachedGame(g.boardId);
+        const play = kept && Date.now() - kept.at < 6000 ? kept.play : await freshGame(g.boardId).catch(() => null);
         if (dead) return;
         const label = play ? myTurnIn(play.state, play.me) : null;
         if (label) {
@@ -850,6 +853,8 @@ export function ChatThread({
     const first = shownLast.current == null;
     if (shownLast.current === lastId) return;
     shownLast.current = lastId;
+    // A new message: it may have kept the streak going, so it's worked out again on the next check.
+    if (!first) streakMayHaveChanged();
     const follow = followBoard.current;
     const mineMoved = Boolean(follow && follow.until > Date.now() && bottomRow?.kind === "board" && bottomRow.board?.id === follow.id);
     if (mineMoved) followBoard.current = null;
@@ -3540,7 +3545,7 @@ export function MessageBoard({
   useEffect(() => {
     if (open) return;
     let dead = false;
-    myStreaks({ data: { zone: myZone() } })
+    loadStreaks()
       .then((next) => {
         if (!dead) setStreaks(next);
       })

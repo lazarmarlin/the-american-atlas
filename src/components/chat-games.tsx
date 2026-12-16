@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Eraser, Flag, Maximize2, Play, RotateCcw, Send, Shuffle, Undo2 } from "lucide-react";
-import { openGame, playGame, type GamePlay } from "@/lib/board-play";
+import { playGame, type GamePlay } from "@/lib/board-play";
+import { freshGame, keepGame } from "@/lib/game-cache";
 import {
   COLS,
   DUEL_PICKS,
@@ -80,6 +81,7 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
     // A slow answer from before a newer one shouldn't undo it.
     if (next.version < version.current) return;
     version.current = next.version;
+    keepGame(next);
     if (next.now) skew.current = next.now - Date.now();
     setPlay(next);
   };
@@ -91,7 +93,8 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
       if (stop) return;
       if (seen.current && document.visibilityState === "visible") {
         try {
-          take(await openGame({ data: { id } }));
+          // Only the version is checked unless it's changed (the game itself comes back then).
+          take(await freshGame(id));
           setGone(null);
         } catch (err) {
           setGone(err instanceof Error ? err.message : "Couldn't open the game.");
@@ -113,7 +116,7 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
     const watch = new IntersectionObserver(([entry]) => {
       const was = seen.current;
       seen.current = Boolean(entry?.isIntersecting);
-      if (!was && seen.current) void openGame({ data: { id } }).then(take).catch(() => undefined);
+      if (!was && seen.current) void freshGame(id).then(take).catch(() => undefined);
     });
     watch.observe(el);
     return () => watch.disconnect();

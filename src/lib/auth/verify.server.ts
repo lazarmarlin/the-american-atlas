@@ -65,9 +65,38 @@ export async function getSessionUser(
     headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${bearerToken}`);
   }
+  // The phone app signs in with a token, not a cookie, so the session cookie's five-minute cache
+  // doesn't cover it: every call (a chat checks every few seconds) looked the session up in the
+  // database. The same token's answer is kept here for a minute, like the cookie's.
+  const token = bearerToken || (headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? "");
+  const cookie = headers.get("cookie") ?? "";
+  const cacheable = Boolean(token) && !/session_data=/.test(cookie);
+  if (cacheable) {
+    const hit = tokenSessions.get(token);
+    if (hit && hit.until > Date.now()) return hit.user;
+  }
   const session = await auth.api.getSession({ headers });
-  if (!session?.user) return null;
-  return { id: session.user.id, email: session.user.email ?? null };
+  if (!session?.user) {
+    if (cacheable) tokenSessions.delete(token);
+    return null;
+  }
+  const user = { id: session.user.id, email: session.user.email ?? null };
+  if (cacheable) {
+    // A signed-out or expired session is never kept past its own end.
+    const ends = session.session?.expiresAt ? new Date(session.session.expiresAt).getTime() : Date.now() + TOKEN_CACHE_MS;
+    tokenSessions.set(token, { user, until: Math.min(Date.now() + TOKEN_CACHE_MS, ends) });
+    if (tokenSessions.size > 2000) tokenSessions.delete(tokenSessions.keys().next().value!);
+  }
+  return user;
+}
+
+/** Token sign-ins checked lately (per server instance): token → who, until when. */
+const TOKEN_CACHE_MS = 60_000;
+const tokenSessions = new Map<string, { user: VerifiedUser; until: number }>();
+
+/** Signing out: the token stops working here straight away (other server instances: within a minute). */
+export function forgetToken(token: string) {
+  tokenSessions.delete(token);
 }
 
 /**

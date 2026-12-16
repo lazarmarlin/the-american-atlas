@@ -122,7 +122,7 @@ import { clearLiveTrail, incomingLive, LIVE_SHARE_HOURS, pingLive, pullLiveTrail
 import { loadAccountSettings, saveAccountSettings, type AccountSettings } from "@/lib/account-settings";
 import { clearGhostCache, pullGhostCache, pushGhostCache } from "@/lib/ghost-cache";
 import { setTripRecording } from "@/lib/trips";
-import { friendPhotoPins, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
+import { friendPhotoPinsSince, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
 import { deleteLocalPhoto } from "@/lib/photo-local";
 import { readPhotoFile } from "@/lib/photo-file";
 import { listLocalPhotos, setLocalPhotoOwner } from "@/lib/photo-local";
@@ -3098,11 +3098,17 @@ function AtlasShell() {
   useEffect(() => {
     if (!user?.id) return;
     let dead = false;
+    // Previews already here aren't sent again: they come back empty and keep the one we have.
+    const thumbs = new Map<string, string>();
     const pull = () => {
       if (document.visibilityState === "hidden") return;
-      friendPhotoPins()
+      friendPhotoPinsSince({ data: { have: [...thumbs.keys()] } })
         .then((rows) => {
-          if (!dead) setSharedShots(rows);
+          if (dead) return;
+          const next = rows.map((row) => (row.thumb ? row : { ...row, thumb: thumbs.get(row.id) ?? "" }));
+          thumbs.clear();
+          for (const row of next) if (row.thumb) thumbs.set(row.id, row.thumb);
+          setSharedShots(next);
         })
         .catch(() => {});
     };

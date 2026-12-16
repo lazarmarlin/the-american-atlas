@@ -25,7 +25,8 @@ export type Streak = {
 
 /** What a friend's listening to (if they share it): the song, who it's by, and the app. */
 export type Listening = { title: string; artist: string; app: string };
-export type ChatPulse = { here: ChatPresent[]; streak: Streak | null; listening?: Listening | null };
+/** `kept`: the streak wasn't worked out this time (keep the one you have). */
+export type ChatPulse = { here: ChatPresent[]; streak: Streak | null; listening?: Listening | null; kept?: boolean };
 /** A song shown this long after the phone last said it was playing (a song's a few minutes; this covers a long one). */
 const LISTENING_FRESH_MIN = 20;
 
@@ -126,7 +127,9 @@ export const chatPulse = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
-    return { thread: parseThread(row.thread), typing: row.typing === true, gone: row.gone === true, zone: cleanZone(row.zone) };
+    // `streak: false`: only who's here and typing (the streak reads months of the chat, and it
+    // changes once a day at most, so the phone asks for it only now and then).
+    return { thread: parseThread(row.thread), typing: row.typing === true, gone: row.gone === true, zone: cleanZone(row.zone), streak: row.streak !== false };
   })
   .handler(async ({ context, data }): Promise<ChatPulse> => {
     const me = context.userId;
@@ -173,7 +176,7 @@ export const chatPulse = createServerFn({ method: "POST" })
         typing: Boolean(row.typing),
       };
     });
-    const streak = data.thread.kind === "friend" ? await streakBetween(sql, me, data.thread.id, data.zone) : null;
+    const streak = data.thread.kind === "friend" && data.streak ? await streakBetween(sql, me, data.thread.id, data.zone) : null;
     // What they're listening to, if they share it and it's fresh.
     const playing =
       data.thread.kind === "friend"
@@ -182,7 +185,7 @@ export const chatPulse = createServerFn({ method: "POST" })
             where user_id = ${data.thread.id} and updated_at > now() - make_interval(mins => ${LISTENING_FRESH_MIN})
           `.catch(() => [])
         : [];
-    return { here, streak, listening: playing[0] ?? null };
+    return { here, streak, listening: playing[0] ?? null, ...(data.thread.kind === "friend" && !data.streak ? { kept: true } : {}) };
   });
 
 /** Streaks with every friend, for the list of chats. Only the ones that show. */

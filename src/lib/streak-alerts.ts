@@ -16,8 +16,9 @@ export async function refreshStreakAlerts(now = Date.now()) {
   const { cancelHuntKind, scheduleHuntNotes } = await import("@/lib/hunt-notify");
   await cancelHuntKind("streak");
   if (!alertOn("streak")) return;
-  const { friendFaces, myStreaks, myZone } = await import("@/lib/chat-pulse");
-  const [streaks, faces] = await Promise.all([myStreaks({ data: { zone: myZone() } }), friendFaces()]);
+  const { friendFaces } = await import("@/lib/chat-pulse");
+  const { loadStreaks } = await import("@/lib/chat-pulse-live");
+  const [streaks, faces] = await Promise.all([loadStreaks(), friendFaces()]);
   const names = new Map(faces.map((f) => [f.id, f.name]));
   await scheduleHuntNotes(streakNotes(streaks, names, now));
 }

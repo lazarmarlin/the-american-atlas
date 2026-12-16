@@ -21,6 +21,8 @@ type ChatState = {
   open: string | null;
   setOpen: (thread: Thread | null) => void;
   refresh: () => Promise<void>;
+  /** The same, at most every 30 s: for an open chat's checks every few seconds (unread counts elsewhere don't need that pace). */
+  refreshSome: () => Promise<void>;
   total: () => number;
 };
 
@@ -42,6 +44,7 @@ function saveSeen(ids: Set<string>) {
 }
 
 let lastLikes = -1;
+let lastRefresh = 0;
 let accountId = "";
 
 export const useChat = create<ChatState>((set, get) => ({
@@ -56,7 +59,12 @@ export const useChat = create<ChatState>((set, get) => ({
     const s = get().summary;
     return Object.values(s.friends).reduce((a, b) => a + b, 0) + Object.values(s.groups).reduce((a, b) => a + b, 0) + s.likes;
   },
+  refreshSome: async () => {
+    if (Date.now() - lastRefresh < 30_000) return;
+    await get().refresh();
+  },
   refresh: async () => {
+    lastRefresh = Date.now();
     let summary: UnreadSummary;
     try {
       summary = await unreadSummary();
