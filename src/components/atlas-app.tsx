@@ -964,6 +964,8 @@ function AtlasShell() {
   const friendCode = (useSearch({ strict: false }) as { friend?: string }).friend;
   const navigate = useNavigate();
 
+  /** When the account copy last came down (see onOnline). */
+  const lastRefresh = useRef(Date.now());
   /** Saved places and trips have loaded (from the account, or the device when offline). */
   const loadedRef = useRef(false);
   useEffect(() => {
@@ -1008,6 +1010,14 @@ function AtlasShell() {
       });
     const onOnline = () => {
       setOffline(false);
+      // Back in signal: your changes go up straight away. The whole account copy comes down again
+      // at most every ten minutes (on the road the signal comes and goes all the time, and each
+      // download is every place and road you have).
+      if (Date.now() - lastRefresh.current < 10 * 60_000) {
+        void flushVault();
+        return;
+      }
+      lastRefresh.current = Date.now();
       void flushVault().then(() => refreshVault()).then((snap) => {
         if (!dead && snap) apply(snap, false);
       });
