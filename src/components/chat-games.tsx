@@ -147,6 +147,8 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
       .then((next) => {
         take(next);
         if (next.error) setNote(next.error);
+        // In a chat, your move brings the card down to the bottom: the chat follows it there.
+        else if (compact) window.dispatchEvent(new CustomEvent("atlas-board-moved", { detail: { id } }));
       })
       .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't play that."))
       .finally(() => setBusy(false));
