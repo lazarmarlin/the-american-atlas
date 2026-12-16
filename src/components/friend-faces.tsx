@@ -6,7 +6,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { YouMarkerFace } from "@/components/you-marker-face";
-import { friendFaces, myStreaks, myZone, STREAK_HURRY_MS, type FriendFace, type Streak } from "@/lib/chat-pulse";
+import { friendFaces, STREAK_HURRY_MS, type FriendFace, type Streak } from "@/lib/chat-pulse";
+import { loadStreaks } from "@/lib/chat-pulse-live";
 import { useChat } from "@/lib/chat-store";
 import { nickOf } from "@/lib/chat-look";
 import { useChatPins } from "@/lib/chat-pins";
@@ -50,7 +51,7 @@ export function FriendFaces({
           // A server from before the faces: no row.
           if (!dead) setFaces((cur) => cur ?? []);
         });
-      myStreaks({ data: { zone: myZone() } })
+      loadStreaks()
         .then((next) => {
           if (!dead) setStreaks(next);
         })

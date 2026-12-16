@@ -1,4 +1,4 @@
-import { listMarks, removeMark, saveMark, updateJournal, updateVisits, type Mark } from "@/lib/marks";
+import { removeMark, saveMark, syncMarks, updateJournal, updateVisits, type Mark } from "@/lib/marks";
 import { getProfile, saveMarker, saveProfile, type Profile } from "@/lib/profile";
 import { deleteTrip, ensureStops, listTrips, orderTripStops, saveTrip, setTripStop, type Trip, type TripStop } from "@/lib/trips";
 import { ensureVisits, type Visit } from "@/lib/visits";
@@ -157,10 +157,17 @@ async function mutate(op: Op, apply: (snap: VaultSnapshot) => VaultSnapshot) {
   void flushVault();
 }
 
+/** A place changed on the phone: its fingerprint goes, so the next sync downloads the server's copy of it. */
+const unsigned = (mark: Mark): Mark => {
+  if (mark.sig === undefined) return mark;
+  const { sig: _gone, ...rest } = mark;
+  return rest;
+};
+
 export function vaultSaveMark(mark: Mark) {
-  return mutate({ kind: "save-mark", mark }, (snap) => ({
+  return mutate({ kind: "save-mark", mark: unsigned(mark) }, (snap) => ({
     ...snap,
-    marks: [mark, ...snap.marks.filter((item) => item.id !== mark.id)],
+    marks: [unsigned(mark), ...snap.marks.filter((item) => item.id !== mark.id)],
   }));
 }
 
@@ -179,7 +186,7 @@ export function vaultVisits(id: string, visits: Visit[]) {
       if (item.id !== id) return item;
       const latest = visits[visits.length - 1];
       return {
-        ...item,
+        ...unsigned(item),
         visits,
         visitedOn: latest?.visitedOn ?? null,
         note: latest?.note ?? "",
@@ -301,7 +308,18 @@ export async function refreshVault(): Promise<VaultSnapshot | null> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return null;
   const flushed = await flushVault();
   if (!flushed || (await pendingCount()) > 0) return null;
-  const [marks, trips, profile] = await Promise.all([listMarks(), listTrips(), getProfile()]);
+  // Places: only the ones new or changed since this phone's copy come down (see syncMarks).
+  const local = (await readVault()).marks;
+  const have = Object.fromEntries(local.filter((mark) => mark.sig).map((mark) => [mark.id, mark.sig!]));
+  const [synced, trips, profile] = await Promise.all([syncMarks({ data: { have } }), listTrips(), getProfile()]);
+  const fresh = new Map(synced.marks.map((mark) => [mark.id, mark]));
+  const kept = new Map(local.filter((mark) => mark.sig).map((mark) => [mark.id, mark]));
+  const marks = synced.order.map((id) => fresh.get(id) ?? kept.get(id)).filter((mark): mark is Mark => Boolean(mark));
+  // Something missing (shouldn't be): the whole list once more, with nothing claimed.
+  if (marks.length !== synced.order.length) {
+    const all = await syncMarks({ data: { have: {} } });
+    marks.splice(0, marks.length, ...all.marks);
+  }
   const nextMarks = marks.map((mark) => ensureVisits(mark));
   const nextTrips = trips.map((trip) => ensureStops(trip));
   return inTurn(async () => {

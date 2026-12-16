@@ -592,14 +592,18 @@ const SHARED_TABS: Record<string, SharedOnly> = {
   // Search this chat: every message, plain texts too.
   messages: { kinds: ["text", "photo", "video", "file", "link", "place", "here", "trail", "day", "trip", "board", "poll", "voice"], links: false },
 };
-async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null): Promise<Row[]> {
+/**
+ * A page of the chat, newest first. `skip`: messages whose preview the phone already has: the
+ * database leaves those previews out (they're most of the bytes, and a chat checks every few seconds).
+ */
+async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null, skip: string[] = []): Promise<Row[]> {
   if (only) return listShared(sql, userId, thread, before, only);
   if (thread.kind === "group") {
     const anchor = before ? (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${before} and group_id = ${thread.id}`)[0] : null;
     if (before && !anchor) return [];
     return anchor
       ? sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
+          select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
           from group_messages m
           where group_id = ${thread.id}
             and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -608,7 +612,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
           limit ${PAGE_SIZE}
         `
       : sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
+          select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
           from group_messages m
           where group_id = ${thread.id}
             and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -627,7 +631,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
   if (before && !anchor) return [];
   return anchor
     ? sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
+        select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -636,7 +640,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
         limit ${PAGE_SIZE}
       `
     : sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
+        select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -743,7 +747,7 @@ export const listThread = createServerFn({ method: "POST" })
     const sql = await openThread(context.userId, thread);
     const rows = around
       ? [...(await listFrom(sql, context.userId, thread, around)).reverse(), ...(await listRows(sql, context.userId, thread, around))].reverse()
-      : (await listRows(sql, context.userId, thread, before, only)).reverse();
+      : (await listRows(sql, context.userId, thread, before, only, [...have])).reverse();
     const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())

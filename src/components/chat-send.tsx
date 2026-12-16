@@ -3,7 +3,8 @@ import { sendSealed } from "@/lib/chat-outbox";
 import { Check, Play, Search, Send, Users } from "lucide-react";
 import { Sheet } from "@/components/friend-chat";
 import { YouMarkerFace } from "@/components/you-marker-face";
-import { friendFaces, myStreaks, myZone, type FriendFace, type Streak } from "@/lib/chat-pulse";
+import { friendFaces, type FriendFace, type Streak } from "@/lib/chat-pulse";
+import { loadStreaks } from "@/lib/chat-pulse-live";
 import { DEFAULT_MARKER_ICON } from "@/lib/you-marker";
 import { listGroups, type ChatGroup } from "@/lib/chat-groups";
 import { prepareMedia, sendPrepared, sizeText, type Prepared } from "@/lib/chat-media";
@@ -57,7 +58,7 @@ export function SendToSheet({
           .catch(() => setFaces([])),
       );
     listGroups().then(setGroups).catch(() => setGroups([]));
-    myStreaks({ data: { zone: myZone() } }).then(setStreaks).catch(() => undefined);
+    loadStreaks().then(setStreaks).catch(() => undefined);
   }, []);
   useBackClose(onClose);
 

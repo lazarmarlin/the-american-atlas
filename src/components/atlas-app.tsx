@@ -122,7 +122,7 @@ import { clearLiveTrail, incomingLive, LIVE_SHARE_HOURS, pingLive, pullLiveTrail
 import { loadAccountSettings, saveAccountSettings, type AccountSettings } from "@/lib/account-settings";
 import { clearGhostCache, pullGhostCache, pushGhostCache } from "@/lib/ghost-cache";
 import { setTripRecording } from "@/lib/trips";
-import { friendPhotoPins, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
+import { friendPhotoPinsSince, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
 import { deleteLocalPhoto } from "@/lib/photo-local";
 import { readPhotoFile } from "@/lib/photo-file";
 import { listLocalPhotos, setLocalPhotoOwner } from "@/lib/photo-local";
@@ -964,6 +964,8 @@ function AtlasShell() {
   const friendCode = (useSearch({ strict: false }) as { friend?: string }).friend;
   const navigate = useNavigate();
 
+  /** When the account copy last came down (see onOnline). */
+  const lastRefresh = useRef(Date.now());
   /** Saved places and trips have loaded (from the account, or the device when offline). */
   const loadedRef = useRef(false);
   useEffect(() => {
@@ -1008,6 +1010,14 @@ function AtlasShell() {
       });
     const onOnline = () => {
       setOffline(false);
+      // Back in signal: your changes go up straight away. The whole account copy comes down again
+      // at most every ten minutes (on the road the signal comes and goes all the time, and each
+      // download is every place and road you have).
+      if (Date.now() - lastRefresh.current < 10 * 60_000) {
+        void flushVault();
+        return;
+      }
+      lastRefresh.current = Date.now();
       void flushVault().then(() => refreshVault()).then((snap) => {
         if (!dead && snap) apply(snap, false);
       });
@@ -3088,11 +3098,17 @@ function AtlasShell() {
   useEffect(() => {
     if (!user?.id) return;
     let dead = false;
+    // Previews already here aren't sent again: they come back empty and keep the one we have.
+    const thumbs = new Map<string, string>();
     const pull = () => {
       if (document.visibilityState === "hidden") return;
-      friendPhotoPins()
+      friendPhotoPinsSince({ data: { have: [...thumbs.keys()] } })
         .then((rows) => {
-          if (!dead) setSharedShots(rows);
+          if (dead) return;
+          const next = rows.map((row) => (row.thumb ? row : { ...row, thumb: thumbs.get(row.id) ?? "" }));
+          thumbs.clear();
+          for (const row of next) if (row.thumb) thumbs.set(row.id, row.thumb);
+          setSharedShots(next);
         })
         .catch(() => {});
     };
