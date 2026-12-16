@@ -385,9 +385,41 @@ export function ChatThread({
   const allUploads = useUploads((state) => state.list);
   const uploadsHere = allUploads.filter((u) => u.thread.kind === thread.kind && u.thread.id === thread.id);
   const draftBox = useRef<HTMLTextAreaElement>(null);
+  // The keyboard's word in progress (the underlined one it suggests for). Android keyboards put it
+  // back after the box is emptied on send, so sending ends it first, and a word put back just after a
+  // send is cleared again (sentWord).
+  const composing = useRef(false);
+  const sentWord = useRef<{ word: string; until: number } | null>(null);
   // Who else has this chat open (their avatar peeks in the corner), and the streak.
   const noteDraft = useChatPulse(thread);
   /** What's in the message box, set (typed, cleared after sending, an edit's words put in). */
+  /** Empties the box after sending, without the keyboard putting its last word back. */
+  function clearAfterSend(body: string) {
+    const box = draftBox.current;
+    sentWord.current = { word: body.split(/\s+/).pop() ?? "", until: Date.now() + 1500 };
+    // Moving focus off and back makes the keyboard finish its word now, before the box is emptied.
+    if (box && composing.current && document.activeElement === box) {
+      box.blur();
+      composing.current = false;
+    }
+    setDraft("");
+    box?.focus();
+  }
+
+  /** The keyboard put the sent message's last word back into the emptied box: take it out again. */
+  function leftover(value: string) {
+    const sent = sentWord.current;
+    // Only a word that appears all at once in the emptied box (typing it letter by letter is yours).
+    if (!sent || Date.now() > sent.until || !sent.word || draftText.current) return value;
+    const trimmed = value.trimStart();
+    if (trimmed === sent.word || trimmed === `${sent.word} `) return "";
+    if (trimmed.startsWith(sent.word) && trimmed.length > sent.word.length) {
+      // The next word typed straight onto it: keep only what's new.
+      return trimmed.slice(sent.word.length).trimStart();
+    }
+    return value;
+  }
+
   function setDraft(text: string) {
     draftText.current = text;
     const box = draftBox.current;
@@ -1039,9 +1071,8 @@ export function ChatThread({
     const id = newId();
     const quoting = replyTo;
     setNote(null);
-    setDraft("");
+    clearAfterSend(body);
     setReplyTo(null);
-    draftBox.current?.focus();
     const message = optimistic({
       id,
       kind,
@@ -2302,7 +2333,20 @@ export function ChatThread({
           rows={1}
           defaultValue=""
           maxLength={500}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            const value = leftover(event.target.value);
+            if (value !== event.target.value) {
+              sentWord.current = null;
+              event.target.value = value;
+            }
+            setDraft(value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
           onPaste={(event) => {
             // Pictures on the clipboard (not text): a sticker, a photo, or several as an album.
             if (takePictures(picturesIn(event.clipboardData))) event.preventDefault();
