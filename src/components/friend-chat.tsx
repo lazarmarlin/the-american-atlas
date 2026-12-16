@@ -738,6 +738,17 @@ export function ChatThread({
   const lastFrom = bottomRow && !(bottomRow.kind === "board" && bottomRow.board?.updatedAt === bottomRow.at) ? bottomRow.fromId : null;
   const shownLast = useRef<string | null>(null);
   const nearBottom = useRef(true);
+  // A move you just made in a game in this chat: when its card comes down to the bottom, the chat
+  // goes with it, so you don't have to scroll to find it again.
+  const followBoard = useRef<{ id: string; until: number } | null>(null);
+  useEffect(() => {
+    const onMoved = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (id) followBoard.current = { id, until: Date.now() + 10_000 };
+    };
+    window.addEventListener("atlas-board-moved", onMoved);
+    return () => window.removeEventListener("atlas-board-moved", onMoved);
+  }, []);
   // A $TICKER tapped in this chat: the stock's sheet, over the chat.
   const [ticker, setTicker] = useState<string | null>(null);
   useEffect(() => {
@@ -807,7 +818,10 @@ export function ChatThread({
     const first = shownLast.current == null;
     if (shownLast.current === lastId) return;
     shownLast.current = lastId;
-    if (first || lastFrom === meId || atBottom.current || (nearBottom.current && !history)) {
+    const follow = followBoard.current;
+    const mineMoved = Boolean(follow && follow.until > Date.now() && bottomRow?.kind === "board" && bottomRow.board?.id === follow.id);
+    if (mineMoved) followBoard.current = null;
+    if (first || mineMoved || lastFrom === meId || atBottom.current || (nearBottom.current && !history)) {
       node.scrollTo({ top: node.scrollHeight, behavior: first ? "auto" : "smooth" });
       setUnseen(false);
     } else setUnseen(true);
