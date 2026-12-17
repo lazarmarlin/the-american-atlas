@@ -73,11 +73,13 @@ export function FriendsPanel({
   onAddToMap,
   onOpenPlace,
   onOpenHere,
+  onOpenBoard,
   onShowGroup,
   onShareLive,
   resume = null,
   onResumed,
   watchingLive = null,
+  onUnwatch,
   sharedRecording = null,
   onStartShared,
   onEndShared,
@@ -97,8 +99,12 @@ export function FriendsPanel({
   /** Show a place from a chat; `from` is the chat to come back to. */
   onOpenPlace: (place: ChatPlace, from?: Thread) => void;
   onOpenHere?: (lat: number, lon: number, label?: string, from?: Thread) => void;
+  /** Open a board sent in a chat (or a game, full screen) on the Boards page. */
+  onOpenBoard?: (id: string) => void;
   /** The friend whose live trail is on the map. */
   watchingLive?: string | null;
+  /** Stop showing their live trail on the map (until they start sharing again). */
+  onUnwatch?: (id: string) => void;
   /** A chat to reopen (coming back from a place shown on the map). */
   resume?: Thread | null;
   onResumed?: () => void;
@@ -521,6 +527,11 @@ export function FriendsPanel({
                     return watching ? "Watching their live trail · Show on map" : "Watch live trail";
                   })()}
                 </button>
+                {onUnwatch && watchingLive === page.id ? (
+                  <button type="button" onClick={() => onUnwatch(page.id)} className="mt-2 h-10 w-full rounded-lg text-sm text-muted underline-offset-2 hover:underline">
+                    Stop showing their trail on the map
+                  </button>
+                ) : null}
                 {liveNow.find((item) => item.id === page.id)?.live === false ? (
                   <p className="mt-1.5 px-2 text-xs text-faint">Asking their phone where they are now. It updates here if it can.</p>
                 ) : null}
@@ -598,6 +609,7 @@ export function FriendsPanel({
                   onShow(lines);
                 }}
                 onOpenHere={onOpenHere}
+                onOpenBoard={onOpenBoard}
                 you={you}
               />
             ) : null}
@@ -946,6 +958,7 @@ export function FriendsPanel({
             { label: "Leave this chat", danger: true, onClick: () => setLeaving(true) },
           ]}
           thread={{ kind: "group", id: openGroup.id }}
+          onPeopleChanged={loadGroups}
           meId={meId}
           places={places}
           onAddToMap={onAddToMap}
@@ -959,6 +972,7 @@ export function FriendsPanel({
             onShow(lines);
           }}
           onOpenHere={onOpenHere}
+          onOpenBoard={onOpenBoard}
           you={you}
         />
       ) : null}

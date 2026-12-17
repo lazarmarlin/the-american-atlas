@@ -9,6 +9,34 @@ http.createServer((req, res) => {
     fs.writeFileSync("tests/browser/.run/claude-last.json", body);
     const u = j.messages?.[0]?.content ?? "";
     let text;
+    // Place write-ups (write-up-ai.ts): a search, then a few sentences citing it; "Nowhere" finds nothing.
+    if (/short write-ups for places/.test(j.system ?? "")) {
+      fs.appendFileSync("tests/browser/.run/claude-writeups.log", u.replace(/\n/g, " | ") + "\n");
+      const name = (/Name: (.*)/.exec(u) ?? [])[1] ?? "It";
+      const state = (/State: (.*)/.exec(u) ?? [])[1] ?? "";
+      res.setHeader("content-type", "application/json");
+      if (/Busy/.test(name)) { res.statusCode = 529; return res.end(JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })); }
+      if (/Nowhere/.test(name)) return res.end(JSON.stringify({ content: [{ type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: name } }, { type: "web_search_tool_result", tool_use_id: "srv_1", content: [] }, { type: "text", text: "NONE" }], stop_reason: "end_turn" }));
+      return res.end(JSON.stringify({ content: [
+        { type: "text", text: "Let me look that up." },
+        { type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: name } },
+        { type: "web_search_tool_result", tool_use_id: "srv_1", content: [{ type: "web_search_result", url: "https://www.example.com/place", title: "Local guide" }] },
+        { type: "text", text: `${name} is a well-loved stop in ${state}, known for its local history. `, citations: [{ type: "web_search_result_location", url: "https://www.example.com/place", title: "Local guide", cited_text: "well-loved" }] },
+        { type: "text", text: "Visitors can stop by most weekends from spring through fall." },
+      ], stop_reason: "end_turn" }));
+    }
+    // Ask AI in chats (chat-ai.ts): a web search, then an answer citing it.
+    if ((j.tools ?? []).some((t) => t.type?.startsWith("web_search"))) {
+      fs.writeFileSync("tests/browser/.run/claude-ask.json", body);
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ content: [
+        { type: "text", text: "Let me look that up." },
+        { type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: u } },
+        { type: "web_search_tool_result", tool_use_id: "srv_1", content: [{ type: "web_search_result", url: "https://www.example.com/lakeview", title: "Lakeview Motel" }] },
+        { type: "text", text: "Two good cheap ones nearby:\n\n" },
+        { type: "text", text: "- Lakeview Motel, about $89 a night\n- Presque Isle Inn, about $110", citations: [{ type: "web_search_result_location", url: "https://www.example.com/lakeview", title: "Lakeview Motel", cited_text: "Rooms from $89" }] },
+      ], stop_reason: "end_turn" }));
+    }
     if (/Write one post from each of these accounts/.test(u)) {
       fs.writeFileSync("tests/browser/.run/claude-funds.json", body);
       const hs = [...u.matchAll(/@(\w+)(?=[,)])/g)].map((m) => m[1]);

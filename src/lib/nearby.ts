@@ -60,6 +60,9 @@ const NEAR_CATS = [
   "college",
   "ferry",
   "tunnel",
+  "ruins",
+  "lost",
+  "railtrail",
 ];
 
 /** Miles from a fix to the nearest point of a road's lines (Infinity past `within` miles). */

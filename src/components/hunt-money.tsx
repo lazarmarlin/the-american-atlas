@@ -32,7 +32,8 @@ import type { Bounty } from "@/lib/photo-market";
 import { lastKnownFix, readDeviceLocation } from "@/lib/nearby";
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES } from "@/lib/hunt-supplies";
 import { mishapLog } from "@/lib/hunt-mishaps";
-import { badgeOf, brandById, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import { badgeOf, brandById, gearValue, gearValueWords, SHOPS, statWords, type Brand, type BrandId, type ShopId } from "@/lib/brands";
+import { CLEAR_CHANCE } from "@/lib/cryptid-photo";
 import { BrandDesk } from "@/components/hunt-brand-desk";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { HedgeFunds } from "@/components/hunt-funds";
@@ -418,6 +419,7 @@ function Outfitters() {
                 <Glyph name={k} emoji={emoji} size={28} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{b.name} {low(name)}</span>
+                  {!isKit ? <span className="block text-xs text-muted">{gearValueWords(gearValue(price, b.quality, CLEAR_CHANCE.common), money)}</span> : null}
                   {have ? <span className="block text-xs text-faint">{have}</span> : null}
                 </span>
                 <button type="button" disabled={(isKit && mine > 0 && !tradeUp) || full || busy !== null || wallet.cash < price} onClick={() => void buyBrand(item, b.id, `${b.name} ${low(name)}`)} className="h-10 shrink-0 rounded-lg border border-line px-3 text-sm font-semibold disabled:text-faint">
@@ -441,7 +443,7 @@ function Outfitters() {
         ))}
       </div>
       <p className="px-3 pt-2 text-xs text-muted italic">{here.tagline}</p>
-      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Kit breaks now and then, more in bad weather; tougher brands survive more. It wears with every catch, and a new model comes out each season: an old or worn piece works worse, so trade up and sell the old one on Squatchslist.</p>
+      <p className="px-3 text-xs text-muted">Prices change daily and move with each brand's stock. Single-use gear shows about what you pay per clear photo (of a common creature): better brands take clearer shots, and cheap ones sometimes fail and lose the catch. Kit breaks now and then, more in bad weather; tougher brands survive more. It wears with every catch, and a new model comes out each season: an old or worn piece works worse, so trade up and sell the old one on Squatchslist.</p>
       {shop === "ridgeway" ? (
       <ul className="mt-1 divide-y divide-line">
         {KIT_KINDS.map((k) => {
@@ -459,7 +461,9 @@ function Outfitters() {
         })}
         {GEAR_KINDS.map((g) => {
           const have = wallet.gear[g] ?? 0;
-          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], "Plain bag gear (also free at places around town).", `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
+          const price = wallet.prices[`gear:${g}`];
+          const worth = price ? ` ${gearValueWords(gearValue(price, 1, CLEAR_CHANCE.common), money)}.` : "";
+          return row(`gear:${g}`, GEAR_GLYPHS[g], GEAR_NAMES[g], `Plain bag gear (also free at places around town).${worth}`, `In your bag: ${have} of ${wallet.gearCap}`, have < wallet.gearCap);
         })}
       </ul>
       ) : null}
@@ -688,6 +692,8 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
   const [card, setCard] = useState<PhotoCard | null>(null);
   const [mine, setMine] = useState<Listing | null>(null);
   const [price, setPrice] = useState("");
+  // It sold before you could take it down: nothing more to do here.
+  const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
@@ -701,9 +707,11 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
       ]);
       if (!live) return;
       setCard(c);
-      setMine(board.mine.find((l) => l.photo?.specimenId === specimenId) ?? null);
+      const listing = board.mine.find((l) => l.photo?.specimenId === specimenId) ?? null;
+      setMine(listing);
+      if (listing) setPrice(String(listing.price));
       // A start: a bit over what the Bureau pays.
-      if (offers?.bureau) setPrice(String(Math.max(1, Math.round(offers.bureau.amount * 1.25))));
+      if (offers?.bureau && !listing) setPrice(String(Math.max(1, Math.round(offers.bureau.amount * 1.25))));
     })().catch(() => live && setNote("No connection: the market needs one."));
     return () => {
       live = false;
@@ -732,7 +740,28 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
       useWallet.getState().set(await cancelListing({ data: { id: mine.id } }));
       setMine(null);
       setCard((c) => (c ? { ...c, listed: false } : c));
-      setNote("Taken down.");
+      setNote("Taken down: it's yours again. List it again below, at any price.");
+    } catch (e) {
+      // Most likely it sold first (the message says to whom): it's not yours to list any more.
+      const why = e instanceof Error ? e.message : "That didn't work.";
+      setNote(why);
+      if (/already sold/.test(why)) {
+        setMine(null);
+        setGone(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reprice() {
+    if (busy || !mine || !(Number(price) >= 1)) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const { repriceListing } = await import("@/lib/bounty");
+      const got = await repriceListing({ data: { id: mine.id, price: Number(price) } });
+      setMine({ ...mine, price: got.price });
+      setNote(`Now ${money(got.price)} on Squatchslist.`);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't work.");
     } finally {
@@ -740,6 +769,7 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
     }
   }
   if (!card) return <p className="mt-3 text-xs text-white/60">{note ?? "Opening the market…"}</p>;
+  if (gone) return <p className="mx-auto mt-3 max-w-sm text-center text-sm text-white/85">{note}</p>;
   if (card.no) return <p className="mt-3 text-xs text-white/70">Photos of sacred figures aren't for sale.</p>;
   if (card.readyAt) return <p className="mt-3 text-xs text-white/70">It's at the Bureau being graded.</p>;
   return (
@@ -747,6 +777,17 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
       {card.listed ? (
         <>
           <p className="text-center text-sm text-white/85">Listed on Squatchslist{mine ? ` at ${money(mine.price)}` : ""}.</p>
+          {mine ? (
+            <div className="flex gap-2">
+              <label className="flex h-11 flex-1 items-center gap-1 rounded-xl border border-white/40 px-3">
+                <span className="text-white/60">$</span>
+                <input inputMode="numeric" aria-label="New price" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, "").slice(0, 7))} className="w-full bg-transparent text-sm outline-none" />
+              </label>
+              <button type="button" disabled={busy || !(Number(price) >= 1) || Number(price) === mine.price} onClick={() => void reprice()} className="h-11 rounded-xl bg-white px-4 text-sm font-semibold text-black disabled:opacity-60">
+                Change price
+              </button>
+            </div>
+          ) : null}
           <button type="button" disabled={busy || !mine} onClick={() => void takeDown()} className="rounded-xl border border-white/40 px-4 py-2.5 text-sm disabled:opacity-60">
             Take it down
           </button>
@@ -1209,9 +1250,22 @@ function HoaxWorkshop() {
   const wallet = useWallet((s) => s.wallet);
   const [kind, setKind] = useState("");
   const [staging, setStaging] = useState<{ id: string; kind: string } | null>(null);
+  /** Staged already (the costume's spent), still waiting for a picture. */
+  const [pending, setPending] = useState<{ id: string; kind: string; at: number }[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!wallet?.kit.includes("costume")) return null;
+  const hasCostume = Boolean(wallet?.kit.includes("costume"));
+  const refreshPending = () =>
+    void import("@/lib/bounty")
+      .then(({ pendingHoaxes }) => pendingHoaxes())
+      .then(setPending)
+      .catch(() => {});
+  useEffect(() => {
+    refreshPending();
+  }, [hasCostume]);
+  // Shown while there's a costume to use, a staged one waiting for its picture, or one being shot
+  // right now. (It used to hide the moment staging spent the costume, taking the camera with it.)
+  if (!hasCostume && !pending.length && !staging && !note) return null;
   const options = SHOWN_CREATURES.filter((c) => !c.sacred);
   const creature = staging ? creatureById.get(staging.kind) : undefined;
   async function stage() {
@@ -1221,24 +1275,52 @@ function HoaxWorkshop() {
     try {
       const { createHoax } = await import("@/lib/bounty");
       const r = await createHoax({ data: { kind } });
-      useWallet.getState().set(r.wallet);
       setStaging({ id: r.id, kind });
+      useWallet.getState().set(r.wallet);
+      setPending((list) => [{ id: r.id, kind, at: Date.now() }, ...list]);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't work.");
     } finally {
       setBusy(false);
     }
   }
+  const nameOf = (k: string) => creatureById.get(k)?.name ?? "cryptid";
   return (
     <div className="rounded-card border border-dashed border-line bg-surface p-3">
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">Hoax workshop</p>
-      <p className="mt-1 text-sm">You've got a cheap costume. Pick what to fake, then go take the picture.</p>
-      <div className="mt-2 flex gap-2">
-        <Picker label="What to fake" placeholder="Fake a…" value={kind} onChange={setKind} options={options.map((c) => ({ value: c.id, label: c.name }))} className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm" />
-        <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
-          Stage it
-        </button>
-      </div>
+      {pending.length ? (
+        <ul className="mt-2 grid gap-2" aria-label="Staged, waiting for a picture">
+          {pending.map((h) => (
+            <li key={h.id} className="flex items-center gap-2 rounded-lg bg-elevated px-3 py-2">
+              <span className="min-w-0 flex-1 text-sm">
+                Your {nameOf(h.kind)} is staged and waiting.
+                <span className="block text-xs text-muted">The costume's on: take the picture any time this week.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setNote(null);
+                  setStaging({ id: h.id, kind: h.kind });
+                }}
+                className="h-10 shrink-0 rounded-lg bg-ink px-3 text-sm font-semibold text-bg"
+              >
+                Take the picture
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hasCostume ? (
+        <>
+          <p className="mt-2 text-sm">You've got a cheap costume. Pick what to fake, then tap Stage it: the camera opens and your buddy in the suit walks into frame.</p>
+          <div className="mt-2 flex gap-2">
+            <Picker label="What to fake" placeholder="Fake a…" value={kind} onChange={setKind} options={options.map((c) => ({ value: c.id, label: c.name }))} className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm" />
+            <button type="button" disabled={!kind || busy} onClick={() => void stage()} className="h-11 rounded-lg border border-ink px-3 text-sm font-semibold disabled:border-line disabled:text-faint">
+              {busy ? "Staging…" : "Stage it"}
+            </button>
+          </div>
+        </>
+      ) : null}
       <p className="mt-2 text-xs text-muted">Buyers catch some (graders catch most). Caught, your credibility drops and the photo's worthless.</p>
       {note ? <p className="mt-2 rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       {staging && creature ? (
@@ -1246,19 +1328,26 @@ function HoaxWorkshop() {
           creature={creature}
           seed={`${staging.id}|hoax`}
           onClose={() => {
+            // Backed out before a picture: it stays staged (the costume's spent on it already).
             setStaging(null);
-            setNote("You walked off with the costume still on. It's used up.");
+            setNote(`Still staged: take the picture of your ${creature.name} whenever you're ready.`);
+            refreshPending();
           }}
           onFled={() => {
+            const id = staging.id;
             setStaging(null);
             setNote("Your buddy in the suit tripped. The costume's ruined.");
+            setPending((list) => list.filter((h) => h.id !== id));
+            void import("@/lib/bounty").then(({ ruinHoax }) => ruinHoax({ data: id })).catch(() => {});
           }}
           onSnap={async (photo) => {
             try {
-              await saveHuntPhoto(staging.id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
+              const id = staging.id;
+              await saveHuntPhoto(id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
               const { filePhoto } = await import("@/lib/bounty");
-              await filePhoto({ data: { id: staging.id, clear: photo.clear, ...(photo.shot ?? {}) } });
-              setNote("Staged. It's in your collection, looking very convincing.");
+              await filePhoto({ data: { id, clear: photo.clear, ...(photo.shot ?? {}) } });
+              setNote("Staged. It's in your collection (Money › Collection), looking very convincing. Sell it like any photo.");
+              setPending((list) => list.filter((h) => h.id !== id));
               setStaging(null);
               return true;
             } catch {

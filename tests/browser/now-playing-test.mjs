@@ -37,6 +37,7 @@ await B.openChat("ana"); await B.page.waitForTimeout(6000);
 const header = B.page.locator("header").first();
 const line = B.page.getByLabel("Listening to Shake It Off by Taylor Swift on Spotify");
 check("by her name: what she's listening to", (await line.count()) === 1, await header.innerText());
+check("tapping it opens the song in Spotify", (await line.getAttribute("href")) === "https://open.spotify.com/search/Shake%20It%20Off%20Taylor%20Swift" && (await line.getAttribute("target")) === "_blank", await line.getAttribute("href"));
 const sizes = await B.page.evaluate(() => { const l = document.querySelector('[aria-label^="Listening to"]'); const n = l?.parentElement?.firstElementChild; return { line: getComputedStyle(l).fontSize, name: n ? getComputedStyle(n).fontSize : null }; });
 check("small, beside the bigger name", parseFloat(sizes.line) < parseFloat(sizes.name ?? "0"), sizes);
 await B.page.screenshot({ path: "tests/browser/.run/sc/now-playing.png", clip: { x: 0, y: 0, width: 390, height: 120 } });

@@ -223,7 +223,53 @@ export type HistoryItem = {
 
 export async function listImports(): Promise<HistoryImport[]> {
   // Throws when the phone can't be read (an empty list would be saved over the real one).
-  return (await store.read<HistoryImport[]>("index")) ?? [];
+  const all = (await store.read<HistoryImport[]>("index")) ?? [];
+  const tidy = await dropOlderCopies(all);
+  if (tidy !== all) await store.put("index", tidy);
+  return tidy;
+}
+
+/**
+ * The same chat from more than one backup (a newer backup of it imported later): only the copy
+ * with the newest messages is kept, and the others go with their photos, so the phone doesn't
+ * fill up with whole copies of a long history. "The same chat": the same Signal chat name (and
+ * group or not), since a newer backup numbers its chats afresh. An import left with no chats goes.
+ */
+async function dropOlderCopies(all: HistoryImport[]): Promise<HistoryImport[]> {
+  const sameAs = (imp: HistoryImport, c: HistoryImport["chats"][number]) => `${imp.source === "atlas" ? "atlas" : "signal"}|${c.group ? "g" : "1"}|${c.title.trim().toLowerCase()}`;
+  // Which copy of each chat to keep: the newest messages (then the latest import).
+  const best = new Map<string, { importId: string; last: number; at: number }>();
+  for (const imp of all)
+    for (const c of imp.chats) {
+      const k = sameAs(imp, c);
+      const cur = best.get(k);
+      if (!cur || c.last > cur.last || (c.last === cur.last && imp.at > cur.at)) best.set(k, { importId: imp.id, last: c.last, at: imp.at });
+    }
+  let changed = false;
+  const out: HistoryImport[] = [];
+  for (const imp of all) {
+    const keep = imp.chats.filter((c) => best.get(sameAs(imp, c))?.importId === imp.id);
+    if (keep.length === imp.chats.length) {
+      out.push(imp);
+      continue;
+    }
+    changed = true;
+    const gone = imp.chats.filter((c) => !keep.includes(c));
+    if (!keep.length) {
+      // Nothing left in it: the whole import goes (all its photos with it).
+      const keys = gone.map((c) => `chat:${imp.id}:${c.id}`);
+      for (let n = 1; n <= imp.photos; n++) keys.push(`ph:${imp.id}:${n}`);
+      await store.drop(keys);
+      continue;
+    }
+    // Only some of its chats were replaced: those chats and their photos go.
+    for (const c of gone) {
+      const items = (await store.get<HistoryItem[]>(`chat:${imp.id}:${c.id}`)) ?? [];
+      await store.drop([`chat:${imp.id}:${c.id}`, ...items.flatMap((it) => it.photos)]);
+    }
+    out.push({ ...imp, chats: keep });
+  }
+  return changed ? out : all;
 }
 
 export async function importedChat(importId: string, chatId: string): Promise<HistoryItem[]> {
@@ -488,8 +534,12 @@ async function keepHistory(
     photos: photoCount,
     chats: clean.map((c) => ({ id: c.id, title: c.title, group: c.group, count: c.items.length, last: c.items.at(-1)?.at ?? 0 })).sort((a, b) => b.last - a.last),
   };
-  await store.put("index", [record, ...(await listImports())]);
-  return record;
+  // A newer backup of chats already here replaces the older copies (dropOlderCopies).
+  const all = await dropOlderCopies([record, ...(await listImports())]);
+  await store.put("index", all);
+  // An older backup than the one already here: what's kept is the newer copy.
+  const title = record.chats[0]?.title;
+  return all.find((x) => x.id === record.id) ?? all.find((x) => x.chats.some((c) => c.title === title && c.group === record.chats[0]?.group)) ?? record;
 }
 
 /** Reads and keeps a backup in one go, photos and all (prepareImport, then keep). */
@@ -617,32 +667,61 @@ export async function importIntoChat(
       size += bytes;
     };
 
-    for (let n = from0; n < items.length; n++) {
-      const it = items[n]!;
-      if (n % 50 === 0) step({ label: `Adding messages (${n.toLocaleString()} of ${items.length.toLocaleString()})`, done: n, total: items.length });
-      const from = it.mine ? meId : (who[it.from] ?? null);
-      if (!from) {
-        leftOut++;
-        upTo = n + 1;
-        continue;
+    // 1. Each message's id here (the same message always gets the same one), worked out up front…
+    type Planned = { n: number; it: (typeof items)[number]; from: string; textId: string | null; photoIds: string[] };
+    const planned: Planned[] = [];
+    for (let n = from0; n < items.length; n += 500) {
+      step({ label: "Checking what's already in the chat", done: n - from0, total: items.length - from0 });
+      const chunk = await Promise.all(
+        items.slice(n, n + 500).map(async (it, i): Promise<Planned | null> => {
+          const from = it.mine ? meId : (who[it.from] ?? null);
+          if (!from) return null;
+          const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
+          const photos = withPhotos ? it.photos : [];
+          const caption = it.text.length <= 500 ? it.text : "";
+          const textId = it.text && (!photos.length || !caption) ? await idFor(`${base}|t`) : null;
+          const photoIds = await Promise.all(photos.map((_, k) => idFor(`${base}|p${k}`)));
+          return { n: n + i, it, from, textId, photoIds };
+        }),
+      );
+      for (const p of chunk) {
+        if (p) planned.push(p);
+        else leftOut++;
       }
-      const base = `${threadKey}|${it.at}|${it.mine ? "me" : it.from}|${it.text}`;
-      const photos = withPhotos ? it.photos : [];
+    }
+    // 2. …so the chat can say which it already has (an earlier import of the same history):
+    // those are skipped before any photo's opened, anything's locked, or anything's sent.
+    const { importedAlready } = await import("@/lib/chat-import");
+    const ids = planned.flatMap((p) => [...(p.textId ? [p.textId] : []), ...p.photoIds]);
+    const have = new Set<string>();
+    for (let i = 0; i < ids.length; i += 5000) {
+      step({ label: "Checking what's already in the chat", done: items.length - from0, total: items.length - from0 });
+      for (const id of (await importedAlready({ data: { thread, ids: ids.slice(i, i + 5000) } })).have) have.add(id);
+    }
+    skipped += have.size;
+    const todo = planned.filter((p) => (p.textId && !have.has(p.textId)) || p.photoIds.some((id) => !have.has(id)));
+    // 3. Only what's new gets ready and sent.
+    for (const [done, p] of todo.entries()) {
+      const { it, from } = p;
+      if (done % 50 === 0) step({ label: `Adding new messages (${done.toLocaleString()} of ${todo.length.toLocaleString()})`, done, total: todo.length });
       const caption = it.text.length <= 500 ? it.text : "";
-      if (it.text && (!photos.length || !caption)) await push({ id: await idFor(`${base}|t`), from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
-      for (const [k, key] of photos.entries()) {
+      if (p.textId && !have.has(p.textId)) await push({ id: p.textId, from, name: it.from, at: it.at, kind: "text", body: it.text.slice(0, 4000) });
+      for (const [k, key] of (withPhotos ? it.photos : []).entries()) {
+        const id = p.photoIds[k]!;
+        if (have.has(id)) continue;
         const blob = await importedPhoto(key);
         if (!blob) continue;
         try {
           const { image, thumb } = await chatPhotoData(blob);
-          await push({ id: await idFor(`${base}|p${k}`), from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
+          await push({ id, from, name: it.from, at: it.at, kind: "photo", body: k === 0 ? caption : "", image, thumb });
         } catch {
           // A photo that won't shrink small enough: the rest still go.
         }
       }
       // Done once whatever's in the batch now has gone (the next flush).
-      upTo = n + 1;
+      upTo = p.n + 1;
     }
+    upTo = items.length;
     await flush();
     await store.drop([pKey]);
     step({ label: "Done", done: items.length, total: items.length });

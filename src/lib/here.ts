@@ -33,3 +33,14 @@ export async function nameHere(fix: Fix, yourPlaces: Spot[]): Promise<ChatHere> 
   }
   return { label: named.label === "Stop" ? "Here" : named.label, lat: fix.lat, lon: fix.lon, state: named.state, placeId: named.poiId };
 }
+
+/** The county a spot is in ("Boulder County", "CO"), or null: for a letter's stamp. */
+export async function countyHere(lat: number, lon: number): Promise<{ name: string; state: string } | null> {
+  const [{ loadCounties }, { countyContaining }] = await Promise.all([import("@/lib/atlas-model"), import("@/lib/counties")]);
+  for (const state of states.filter((s) => lon >= s.w && lon <= s.e && lat >= s.s && lat <= s.n)) {
+    const rows = (await loadCounties(state.abbr)) as Parameters<typeof countyContaining>[2];
+    const hit = countyContaining(lat, lon, rows);
+    if (hit) return { name: hit.name, state: state.abbr };
+  }
+  return null;
+}

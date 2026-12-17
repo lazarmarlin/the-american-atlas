@@ -18,32 +18,43 @@ const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; awai
 const v = { id: "v1", visitedOn: "2026-10-05", note: "", photo: "" };
 await A.call("/src/lib/marks.ts", "saveMark", { id: "county:55001", name: "Adams County", category: "county", state: "WI", lat: 43.97, lon: -89.77, sys: "", paths: [], visits: [v] });
 await A.call("/src/lib/marks.ts", "saveMark", { id: "county:17001", name: "Adams County", category: "county", state: "IL", lat: 39.99, lon: -91.19, sys: "", paths: [], visits: [v] });
-const p = A.page; await p.reload(); await p.waitForTimeout(2500);
+const p = A.page; await p.reload();
+// Wait for the atlas to open (not a fixed time: it takes longer on a slow machine).
+await p.waitForFunction(() => !document.body.innerText.includes("Opening the atlas"), null, { timeout: 60000 }); await p.waitForTimeout(1500);
 await p.mouse.click(186, 452); await p.waitForTimeout(500);
 await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Photos")?.click());
 await p.waitForTimeout(800);
 await p.locator('input[type=file][multiple]').first().setInputFiles(["tests/browser/fixtures/gps.jpg", "tests/browser/fixtures/nogps.jpg"]);
-await p.waitForTimeout(6000); void ("INPUTS", await p.locator("input[type=file]").count(), (await p.evaluate(() => document.body.innerText)).slice(0, 1500).replace(/\n/g, " | ")); await p.getByText("Nothing is saved until you add them.").waitFor({ timeout: 60000 });
-check("gps photo matched to Adams WI", await p.getByRole("button", { name: "Adams County, WI" }).count() === 1);
-await p.getByRole("button", { name: "No location. Pick a place" }).click();
-await p.getByPlaceholder("Search places you've added").fill("adams il");
-await p.getByRole("dialog").getByRole("button", { name: "Adams County, IL" }).click();
-check("manual pick set", await p.getByRole("button", { name: "Adams County, IL" }).count() === 1);
+await p.waitForTimeout(6000); void ("INPUTS", await p.locator("input[type=file]").count(), (await p.evaluate(() => document.body.innerText)).slice(0, 1500).replace(/\n/g, " | ")); await p.getByText("Nothing is saved until you add them.").first().waitFor({ timeout: 60000 });
+// The review: photos grouped by place (the one with a location already matched), one to place by hand.
+const review = p.getByRole("dialog", { name: "Review photos" });
+check("gps photo matched to Adams WI", (await review.getByText("Adams County, WI", { exact: true }).count()) === 1, await review.innerText());
+await review.getByRole("button", { name: "Pick a place", exact: true }).click();
+await p.getByRole("dialog", { name: "Pick a place" }).getByPlaceholder("Search places you've added").fill("adams il");
+await p.getByRole("dialog", { name: "Pick a place" }).getByRole("button", { name: /Adams County, IL/ }).click();
+await p.waitForTimeout(500);
+check("manual pick set", (await review.getByText("Adams County, IL", { exact: true }).count()) === 1, await review.innerText());
 await p.screenshot({ path: "tests/browser/.run/ph-1-candidates.png" });
-await p.getByRole("button", { name: "Add all remaining" }).click();
-await p.getByText(/Added 2 photos/).waitFor({ timeout: 60000 });
+await review.getByRole("button", { name: /^Add all/ }).click();
+await p.getByText(/Added 2 photos/).first().waitFor({ timeout: 60000 });
 const list = (await A.call("/src/lib/photos.ts", "listPhotos")).ok;
 check("two photos saved", list.length === 2, list.map((x) => x.poiId));
 const gpsRow = list.find((x) => x.poiId === "county:55001");
 const local = await p.evaluate((t) => new Date(t).toString(), gpsRow?.takenAt);
 check("EXIF time read as local 6:30 PM", local.includes("Oct 05 2026 18:30"), local);
+// Done reviewing: back to the photos.
+await p.getByRole("dialog", { name: "Review photos" }).getByRole("button", { name: "Done", exact: true }).click().catch(() => {}); await p.waitForTimeout(600);
 await p.getByRole("button", { name: "month", exact: true }).click(); await p.waitForTimeout(400);
 await p.screenshot({ path: "tests/browser/.run/ph-2-month.png" });
 await p.getByRole("button", { name: "trip", exact: true }).click(); await p.waitForTimeout(400);
 check("trip grouping shows a name", await p.getByText("Not on a trip").count() > 0);
 await p.getByRole("button", { name: "Cancel" }).click().catch(() => {}); await p.locator("ul").last().locator("img").first().click(); await p.waitForTimeout(1500);
 await p.screenshot({ path: "tests/browser/.run/ph-3-open.png" });
-await p.getByRole("button", { name: "Share with friends" }).click(); await p.waitForTimeout(800);
+// Share it with all friends: Share › All friends › Save.
+await p.getByRole("button", { name: "Share", exact: true }).click(); await p.waitForTimeout(500);
+const shareSheet = p.getByRole("dialog", { name: "Share photo" });
+await shareSheet.getByText("All friends", { exact: true }).click();
+await shareSheet.getByRole("button", { name: "Save", exact: true }).click(); await p.waitForTimeout(1500);
 await p.getByRole("button", { name: "Remove photo" }).click();
 check("remove asks first", await p.getByRole("button", { name: "Keep it" }).count() === 1);
 await p.getByRole("button", { name: "Keep it" }).click();

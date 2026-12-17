@@ -10,6 +10,7 @@
  */
 
 /** What kind of public place a hunt spot is (from OpenStreetMap). */
+import { HAUNT_PER_MILLE, hauntedHour, isHaunt } from "@/lib/haunted";
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { MIGRATION } from "@/lib/cryptid-migration";
 import { ICE_RATE, skyWeight, spawnRate, tileWeatherFor, type SkyNow } from "@/lib/hunt-sky";
@@ -95,7 +96,7 @@ export const windowOf = (ms: number) => Math.floor(ms / WINDOW_MS);
 /** Legendaries turn up for hunters from this level; creatures passing through or straying over from this one. */
 export const LEGEND_LEVEL = 5;
 export const PASSING_LEVEL = 3;
-/** How close a sighting has to be: the same 100 feet as "I'm here". */
+/** How close a sighting has to be (the hunt's own; City squares' "I'm here" is CARD_REACH_FEET). */
 export const SIGHT_FEET = 100;
 /**
  * With binoculars, from this far (feet): for a spot you can't walk to (the end of a fenced-off dock,
@@ -196,6 +197,11 @@ export function wandererAt(at: number): Roam | null {
   return roamAt(at, WANDERERS);
 }
 
+/** A ghost: something that glows and keeps to ruins or cemeteries (not the sacred ones, and no legendaries). */
+export function isGhost(c: Creature) {
+  return c.tier !== "legendary" && !c.sacred && c.body === "glow" && (c.habitats.includes("ruins") || c.habitats.includes("graves"));
+}
+
 /**
  * What's at each spot in a window. `stateOf` says which state a spot is in
  * (regionals only show up in theirs). Legendaries take the spot nearest
@@ -264,12 +270,16 @@ export function spawnsFor(
     const hour = sunHour(now, spot[4]);
     const sky = legacy ? null : weatherAt(spot);
     const iced = Boolean(sky?.frozen) && spot[1] === "water";
-    if (h % 1000 >= (legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour) + (iced ? ICE_RATE : 0))) continue;
+    // A ghost town after dark: haunted. Ghosts only, any hour of the night, and far more often.
+    const haunted = isHaunt(spot) && hauntedHour(hour);
+    if (h % 1000 >= (haunted ? HAUNT_PER_MILLE : legacy ? SPAWN_PER_MILLE : spawnRate(SPAWN_PER_MILLE, now, hour) + (iced ? ICE_RATE : 0))) continue;
     let state: string | null | undefined;
     // Passing through on its way somewhere: it can turn up, but rarely.
     const passing = new Set<string>();
     const fits = pool.filter((c) => {
-      if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
+      if (haunted) {
+        if (!isGhost(c) || !monthOk(c.months, now)) return false;
+      } else if (c.tier === "legendary" || !c.habitats.includes(spot[1]) || !whenOk(c.when, hour) || !monthOk(c.months, now)) return false;
       // Everywhere (commons, and the few regionals with no states), or only in its states (this month's, as it migrates).
       const r = reach.get(c.id)!;
       if (!r.where) return true;
@@ -455,14 +465,24 @@ export function cryptidBadges(specimens: { kind: string; state: string; notable:
 }
 
 // --- Group hunts: two or more friends at the same hunt spot (checked in within GROUP_MINUTES)
-// draw a legendary there for the group; three of you, one of the rarest.
+// may draw a legendary there for the group (GROUP_DRAW: not every spot, not every window); three
+// of you, maybe one of the rarest. One group legendary a day each (GROUP_PER_DAY, hunt.ts).
 
 export const GROUP_MINUTES = 20;
+/** A group legendary is a team photo: everyone gathered has this long after the first shot to get theirs. */
+export const TEAM_SHOT_MS = 60_000;
+/** The chance a spot draws one out this window: two of you, and three or more. */
+export const GROUP_DRAW = { two: 0.25, three: 0.35 };
+/** Group legendaries each person can catch in a day (a rolling 24 hours). */
+export const GROUP_PER_DAY = 1;
 
-/** What turns up for a group at a spot this window: a legendary, the rarer ones for three or more. */
+/** What turns up for a group at a spot this window, if anything: a legendary, the rarer ones for three or more. */
 export function groupCreature(spotId: string, win: number, size: number, preview = false): Creature | null {
   const legends = (preview ? CREATURES : CREATURES.filter((c) => !c.preview)).filter((c) => c.tier === "legendary" && !c.sacred);
   if (size < 2 || !legends.length) return null;
+  // Most spots, most windows: nothing (the same for everyone there; hash01-style roll).
+  const roll = (hash(`${spotId}|${win}|group-draw|${size >= 3 ? 3 : 2}`) % 10_000) / 10_000;
+  if (roll >= (size >= 3 ? GROUP_DRAW.three : GROUP_DRAW.two)) return null;
   // The rarer half (by catalog order, which runs famous to obscure) needs three.
   const pool = size >= 3 ? legends : legends.slice(0, Math.ceil(legends.length / 2));
   return pool[hash(`${spotId}|${win}|group|${size >= 3 ? 3 : 2}`) % pool.length]!;

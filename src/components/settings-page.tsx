@@ -36,6 +36,7 @@ import { cachedFriends, cachedGroups } from "@/lib/chat-cache";
 import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
 import { ChatBackups } from "@/components/chat-backup";
+import { AccountBackupSection } from "@/components/account-backup";
 
 export function SettingsPage({
   onPickHome,
@@ -90,6 +91,14 @@ export function SettingsPage({
   const setShowParks = useSettings((s) => s.setShowParks);
   const showBestiary = useSettings((s) => s.showBestiary);
   const setShowBestiary = useSettings((s) => s.setShowBestiary);
+  const tuckOnMove = useSettings((s) => s.tuckOnMove);
+  const tuckWithCard = useSettings((s) => s.tuckWithCard);
+  const voiceTranscripts = useSettings((s) => s.voiceTranscripts);
+  const livingSky = useSettings((s) => s.livingSky);
+  const setLivingSky = useSettings((s) => s.setLivingSky);
+  const setVoiceTranscripts = useSettings((s) => s.setVoiceTranscripts);
+  const setTuckOnMove = useSettings((s) => s.setTuckOnMove);
+  const setTuckWithCard = useSettings((s) => s.setTuckWithCard);
   const setShowTowns = useSettings((s) => s.setShowTowns);
   const setShowReservations = useSettings((s) => s.setShowReservations);
   const setShowPhotos = useSettings((s) => s.setShowPhotos);
@@ -221,6 +230,18 @@ export function SettingsPage({
       {page === "chats" ? (
         <>
           {nativeApp ? <ListeningSetting /> : null}
+          <SwitchRow
+            label="Voice note transcripts"
+            hint="Written out on this phone, so the audio stays private. The first one needs a one-time download (about 100 MB), on Wi-Fi."
+            on={voiceTranscripts}
+            onToggle={() => setVoiceTranscripts(!voiceTranscripts)}
+          />
+          <SwitchRow
+            label="Living sky"
+            hint="Behind chats without a wallpaper: the real time of day, weather and moon where you are (and where they are, when they share their location)."
+            on={livingSky}
+            onToggle={() => setLivingSky(!livingSky)}
+          />
           <ReactionRow />
           <ChatLooks meId={meId} />
           <ChatBackups meId={meId} meName={profile.name} />
@@ -287,6 +308,7 @@ export function SettingsPage({
         ) : null}
         {syncNote ? <p className="mt-2 text-sm text-muted">{syncNote}</p> : null}
       </section>
+      <AccountBackupSection meId={meId} />
 
       <section className="mt-8">
         <h2 className="font-serif text-2xl">Profile</h2>
@@ -678,6 +700,13 @@ export function SettingsPage({
       </section>
 
       <section className="mt-8">
+        <h2 className="font-serif text-2xl">Map controls</h2>
+        <p className="mt-1 text-sm text-muted">The card and filters at the top left of the map. The arrow on the card tucks them away any time.</p>
+        <SwitchRow label="Tuck away while I move the map" on={tuckOnMove} onToggle={() => setTuckOnMove(!tuckOnMove)} />
+        <SwitchRow label="Tuck away while a place card is open" on={tuckWithCard} onToggle={() => setTuckWithCard(!tuckWithCard)} />
+      </section>
+
+      <section className="mt-8">
         <h2 className="font-serif text-2xl">Moving between states</h2>
         <p className="mt-1 text-sm text-muted">
           Moving the map into another state switches to it.
@@ -899,7 +928,7 @@ function OfflineMapsSection() {
           {maps.regions.map((region) => (
             <li key={region.abbr} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
               <span className="min-w-0 flex-1">
-                <span className="block text-sm">{name(region.abbr)}</span>
+                <span className="block text-sm">{region.label ? `Around ${region.label}` : name(region.abbr)}</span>
                 <span className="block text-xs text-faint">
                   {formatBytes(region.bytes)} · {region.auto ? "saved ahead" : "saved"} {new Date(region.savedAt).toLocaleDateString()}
                 </span>

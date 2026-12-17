@@ -62,7 +62,7 @@ async function openSql() {
 }
 
 /** A catch's photo (cs-) or a staged one (hx-, a hoax). */
-const SPEC_RE = /^(cs|hx)-[0-9a-f-]{36}$/;
+const SPEC_RE = /^(cs|hx|tc)-[0-9a-f-]{36}$/;
 const STATE_RE = /^[A-Z]{2}$/;
 const ledgerId = () => `hl-${crypto.randomUUID()}`;
 const ms = (v: unknown) => (v == null ? null : v instanceof Date ? v.getTime() : new Date(String(v)).getTime());
@@ -116,6 +116,7 @@ const LIMITS: Record<string, [number, number]> = {
   trade: [80, 600],
   shot: [40, 60],
   hoax: [10, 3600],
+  cam: [30, 3600],
   file: [60, 600],
   offers: [150, 600],
   sell: [30, 600],
@@ -531,6 +532,7 @@ type SpecRow = { user_id: string; kind: string; state: string; lat: number; caug
  */
 async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   if (id.startsWith("hx-")) return fileHoax(sql, userId, id, shot);
+  if (id.startsWith("tc-")) return fileCam(sql, userId, id);
   const rows = await sql<SpecRow>`
     select user_id, kind, state, lat, lon, caught_at, traits, notable, coalesce(test, false) as test
     from cryptid_specimens where id = ${id}
@@ -564,6 +566,77 @@ async function file(sql: Sql, userId: string, id: string, shot: ShotFacts) {
   if (filed[0] && fresh && facts.clear) await (await import("@/lib/pets")).petXp(sql, userId, (await import("@/lib/station")).PET_XP.clear).catch(() => null);
   return { row, creature };
 }
+
+/** Trail cam footage's price against a camera photo of the same creature (blurry, grainy, a date stamp). */
+export const TRAIL_CAM_X = 0.4;
+/** Trail cam photos you can keep a day (each one's on the phone already; this keeps it honest). */
+const CAM_SHOTS_A_DAY = 12;
+
+/** A trail cam photo you kept: filed once, always blurry (it's trail cam footage). */
+async function fileCam(sql: Sql, userId: string, id: string) {
+  const rows = await sql<{ user_id: string; kind: string; taken_at: unknown; lat: number; lon: number }>`select user_id, kind, taken_at, lat, lon from cam_shots where id = ${id}`;
+  const c = rows[0];
+  if (!c) throw new Error("Unknown photo");
+  const creature = creatureById.get(c.kind);
+  if (!creature) throw new Error("Unknown creature");
+  const row: SpecRow = { user_id: c.user_id, kind: c.kind, state: "", lat: Number(c.lat), lon: Number(c.lon), caught_at: c.taken_at, traits: { size: "Average" }, notable: null, test: false };
+  const kept = await sql<{ user_id: string }>`select user_id from cryptid_photos where specimen_id = ${id}`;
+  if (kept[0]) {
+    if (kept[0].user_id !== userId) throw new Error("That photo isn't yours.");
+    return { row, creature };
+  }
+  if (c.user_id !== userId) throw new Error("That photo isn't yours.");
+  const quality = photoQuality(creature, { clear: false, clarity: null, framing: null, lens: false }, ms(c.taken_at) ?? Date.now(), Number(c.lon), Math.random);
+  await sql`
+    insert into cryptid_photos (specimen_id, user_id, kind, quality, clear)
+    values (${id}, ${userId}, ${c.kind}, ${quality}, false)
+    on conflict (specimen_id) do nothing
+  `;
+  return { row, creature };
+}
+
+/**
+ * Keep a trail cam photo (from the trail cam's screen): filed like any photo, so it can be sold to
+ * the Bureau (for less than a camera photo) or listed on Squatchslist. The same shot twice gives the
+ * same photo. The phone picks what its trail cams catch (trail-cams.ts); here it has to be a real
+ * creature that's out at that hour, a shot from the last two weeks, and a dozen a day at most.
+ */
+export const fileCamShot = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const camId = String(row.camId ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(camId)) throw new Error("Unknown trail cam");
+    const at = Math.round(Number(row.at));
+    const lat = Number(row.lat);
+    const lon = Number(row.lon);
+    if (!Number.isFinite(at) || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) throw new Error("That photo isn't right.");
+    return { camId, at, lat, lon, kind: String(row.kind ?? "") };
+  })
+  .handler(async ({ context, data }): Promise<{ id: string }> => {
+    const sql = await openSql();
+    const creature = creatureById.get(data.kind);
+    if (!creature) throw new Error("Unknown creature");
+    if (creature.sacred) throw new Error("Photos of sacred figures aren't for sale.");
+    if (data.at > Date.now() + 60_000 || data.at < Date.now() - 14 * 86_400_000) throw new Error("That photo's too old to sell.");
+    const { sunHour, whenOk } = await import("@/lib/cryptids");
+    if (!whenOk(creature.when, sunHour(data.at, data.lon))) throw new Error("That photo isn't right.");
+    const had = await sql<{ id: string }>`select id from cam_shots where user_id = ${context.userId} and cam_id = ${data.camId} and taken_at = ${new Date(data.at)}`;
+    if (had[0]) return { id: had[0].id };
+    await guard(sql, context.userId, "cam");
+    const today = await sql<{ n: number }>`select count(*)::int as n from cam_shots where user_id = ${context.userId} and created_at > now() - interval '1 day'`;
+    if (Number(today[0]?.n ?? 0) >= CAM_SHOTS_A_DAY) throw new Error(`That's ${CAM_SHOTS_A_DAY} trail cam photos today. Keep the rest tomorrow.`);
+    const id = `tc-${crypto.randomUUID()}`;
+    const made = await sql<{ id: string }>`
+      insert into cam_shots (id, user_id, kind, cam_id, taken_at, lat, lon)
+      values (${id}, ${context.userId}, ${creature.id}, ${data.camId}, ${new Date(data.at)}, ${data.lat}, ${data.lon})
+      on conflict (user_id, cam_id, taken_at) do nothing returning id
+    `;
+    const kept = made[0]?.id ?? (await sql<{ id: string }>`select id from cam_shots where user_id = ${context.userId} and cam_id = ${data.camId} and taken_at = ${new Date(data.at)}`)[0]?.id;
+    if (!kept) throw new Error("That didn't keep. Try again.");
+    await file(sql, context.userId, kept, { clear: false, clarity: null, framing: null, lens: false });
+    return { id: kept };
+  });
 
 /** A staged photo: its owner has it (whoever staged it, or bought it); filed once, looking about as good as a real one. */
 async function fileHoax(sql: Sql, userId: string, id: string, shot: ShotFacts) {
@@ -633,6 +706,37 @@ export const createHoax = createServerFn({ method: "POST" })
     return { id, wallet: await walletFor(sql, context.userId) };
   });
 
+/**
+ * Hoaxes you've staged but haven't photographed yet (the camera closed, the app went away): the
+ * costume's already spent on them, so they wait a week for their picture.
+ */
+export const pendingHoaxes = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ id: string; kind: string; at: number }[]> => {
+    const sql = await openSql();
+    const rows = await sql<{ id: string; kind: string; created_at: unknown }>`
+      select h.id, h.kind, h.created_at from hoax_photos h
+      where h.user_id = ${context.userId} and h.created_at > now() - interval '7 days'
+        and not exists (select 1 from cryptid_photos c where c.specimen_id = h.id)
+      order by h.created_at desc limit 5
+    `;
+    return rows.map((r) => ({ id: r.id, kind: r.kind, at: ms(r.created_at) ?? 0 }));
+  });
+
+/** A staged hoax that went wrong in front of the camera (it got away): gone, costume and all. */
+export const ruinHoax = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String(typeof input === "string" ? input : ((input as { id?: unknown } | null)?.id ?? ""));
+    if (!/^hx-[0-9a-f-]{36}$/.test(id)) throw new Error("Unknown photo");
+    return id;
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await openSql();
+    await sql`delete from hoax_photos where id = ${data} and user_id = ${context.userId} and not exists (select 1 from cryptid_photos c where c.specimen_id = ${data})`;
+    return { ok: true as const };
+  });
+
 /** Right after a catch: file its photo (with what the camera knew). */
 export const filePhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -684,7 +788,9 @@ async function offersFor(sql: Sql, userId: string, id: string, clear: boolean, s
   const glut = await sql<{ n: number }>`
     select count(*)::int as n from cryptid_photos where kind = ${row.kind} and sold_at > ${week} and sold_to = 'The Bureau'
   `;
-  const raw = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
+  const camera = bureauPrice({ creature, clear: photo.clear, size: traits.size ?? "Average", notable: row.notable != null, grade, enhanced: Number(photo.enhanced) > 0 }, state, Number(glut[0]?.n ?? 0));
+  // Trail cam footage: grainy, a date stamp, nobody holding the camera. Worth less.
+  const raw = id.startsWith("tc-") ? { amount: Math.max(1, Math.round(camera.amount * TRAIL_CAM_X)), parts: [...camera.parts, `Trail cam footage ×${TRAIL_CAM_X}`] } : camera;
   // Your credibility: what buyers think of your photos (and a ferret along, fed, charms them a little).
   const pet = await (await import("@/lib/pets")).petBoost(sql, userId).catch(() => ({ species: null, strength: 0 }));
   const charm = (await import("@/lib/station")).ferretX((await import("@/lib/station")).boostOf(pet, "ferret"));
@@ -1281,7 +1387,8 @@ export const cancelListing = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: id }): Promise<Wallet> => {
     const sql = await openSql();
-    await closeMarket(sql, context.userId, id);
+    // Sold before you got to it (a townsperson, a friend): say so, rather than "taken down" with the photo gone.
+    if (!(await closeMarket(sql, context.userId, id))) throw new Error(await listingGone(sql, context.userId, id));
     return walletFor(sql, context.userId);
   });
 
@@ -1460,6 +1567,53 @@ export const closeMarket = createServerOnlyFn(async (sql: Sql, me: string, id: s
   return Boolean(rows[0]);
 });
 
+/** Change a listing's price while it's up (the seller): no taking it down. Offers already made stay as they were. */
+export const repriceMarket = createServerOnlyFn(async (sql: Sql, me: string, id: string, price: number): Promise<boolean> => {
+  const rows = await sql<{ id: string }>`
+    update market_listings set price = ${price}
+    where id = ${id} and seller_id = ${me} and sold_at is null and closed_at is null
+    returning id
+  `;
+  return Boolean(rows[0]);
+});
+
+/** Why a listing of yours can't be changed or taken down: it sold (to whom, for what), or it's already down. */
+export const listingGone = createServerOnlyFn(async (sql: Sql, me: string, id: string): Promise<string> => {
+  const l = (await sql<{ sold_at: unknown; closed_at: unknown; buyer_npc: string | null; buyer_id: string | null; price: number; seller_id: string }>`
+    select sold_at, closed_at, buyer_npc, buyer_id, price, seller_id from market_listings where id = ${id}
+  `)[0];
+  if (!l || l.seller_id !== me) return "That listing isn't yours.";
+  if (l.sold_at) return `It already sold, to ${l.buyer_npc ? npcName(l.buyer_npc) : "a hunter"} for $${Number(l.price).toLocaleString("en-US")} (after Squatchslist's 5%, the money's yours).`;
+  if (l.closed_at) return "It's already been taken down.";
+  return "That didn't work.";
+});
+
+/** Where a listing's thing went when it came down: a photo back with your catch, its trail cam or your collection; film and goods in your bag; a pet home. */
+export const backFrom = createServerOnlyFn(async (sql: Sql, me: string, what: string, specimenId: string | null): Promise<string> => {
+  if (what === "film" || what === "item") return "It's back in your bag.";
+  if (what === "pet") return "They're back home at your station.";
+  if (!specimenId) return "It's yours again.";
+  if (specimenId.startsWith("tc-")) return "The photo's yours again: it's with its trail cam, and in Money › Your collection. List it again from there.";
+  if (specimenId.startsWith("hx-")) return "The photo's yours again, in Money › Your collection. List it again from there.";
+  const own = (await sql<{ user_id: string }>`select user_id from cryptid_specimens where id = ${specimenId}`)[0]?.user_id === me;
+  return own ? "The photo's yours again, with your catch. List it again from there." : "The photo's yours again, in Money › Your collection. List it again from there.";
+});
+
+/** A new price for one of your listings (the photo's List panel). */
+export const repriceListing = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!LISTING_RE.test(id)) throw new Error("Unknown listing");
+    return { id, price: parsePrice(row.price) };
+  })
+  .handler(async ({ context, data }): Promise<{ price: number }> => {
+    const sql = await openSql();
+    if (!(await repriceMarket(sql, context.userId, data.id, data.price))) throw new Error(await listingGone(sql, context.userId, data.id));
+    return { price: data.price };
+  });
+
 /** Buy a listing (Money's old friends market; Squatchslist uses buyMarket). */
 export const buyListing = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -1485,7 +1639,7 @@ export const myCollection = createServerFn({ method: "GET" })
       select c.specimen_id, c.kind, c.clear, c.grade, c.grading_until, c.listed, c.exposed, c.hoaxer, s.traits, s.notable
       from cryptid_photos c left join cryptid_specimens s on s.id = c.specimen_id
       where c.user_id = ${context.userId} and c.sold_at is null
-        and ((s.id is not null and s.user_id <> ${context.userId}) or c.specimen_id like 'hx-%')
+        and ((s.id is not null and s.user_id <> ${context.userId}) or c.specimen_id like 'hx-%' or c.specimen_id like 'tc-%')
       order by c.filed_at desc limit 200
     `;
     const json = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
@@ -2072,16 +2226,42 @@ export const buyInsurance = createServerFn({ method: "POST" })
   });
 
 /** Hoaxes you've sold in the last couple of hours that nobody caught (Critter argues about them). */
+/** Where a hoax of yours surfaced: who bought it, or that it's listed on Squatchslist. */
+export type HoaxOut = { id: string; kind: string; at: number; where: "bureau" | "paper" | "poster" | "squatchslist" | "sold"; clear: boolean; caught: number | null };
+
+/**
+ * Your staged photos out in the world in the last day (Critter argues about each one, critter.ts
+ * hoaxDebate): from when it first went public (sold to a buyer, or listed on Squatchslist), and when
+ * somebody caught it, if they did.
+ */
 export const myHoaxBuzz = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .handler(async ({ context }): Promise<HoaxOut[]> => {
     const sql = await openSql();
-    const rows = await sql<{ specimen_id: string; kind: string; sold_at: unknown; sold_to: string | null }>`
-      select specimen_id, kind, sold_at, sold_to from cryptid_photos
-      where user_id = ${context.userId} and hoax and not exposed and sold_for > 0 and sold_at > now() - interval '2 hours'
-      order by sold_at desc limit 3
+    const rows = await sql<{ specimen_id: string; kind: string; clear: boolean; sold_at: unknown; sold_to: string | null; sold_for: number | null; listed_at: unknown; caught_at: unknown }>`
+      select c.specimen_id, c.kind, c.clear, c.sold_at, c.sold_to, c.sold_for,
+        (select min(l.created_at) from market_listings l where l.specimen_id = c.specimen_id) as listed_at,
+        (select max(g.at) from hunt_ledger g where g.reason = 'hoax-caught' and g.ref = c.specimen_id) as caught_at
+      from cryptid_photos c
+      where c.hoax and c.hoaxer = ${context.userId}
+        and (c.sold_at > now() - interval '1 day'
+          or exists (select 1 from market_listings l where l.specimen_id = c.specimen_id and l.created_at > now() - interval '1 day'))
+      order by coalesce(c.sold_at, now()) desc limit 20
     `;
-    return rows.map((r) => ({ id: r.specimen_id, kind: r.kind, at: ms(r.sold_at) ?? 0, to: r.sold_to ?? "" }));
+    const out: HoaxOut[] = [];
+    for (const r of rows) {
+      const listed = ms(r.listed_at);
+      const sold = ms(r.sold_at);
+      const caught = ms(r.caught_at);
+      // Caught at the counter before it ever went out: nothing to argue about (it never went public).
+      if (!listed && caught && sold && Math.abs(caught - sold) < 60_000) continue;
+      const to = (r.sold_to ?? "").toLowerCase();
+      const where: HoaxOut["where"] = listed && (!sold || listed <= sold) ? "squatchslist" : to.includes("poster") ? "poster" : to.includes("bureau") ? "bureau" : to ? "paper" : "sold";
+      const at = Math.min(...[listed, sold].filter((x): x is number => x != null));
+      if (!Number.isFinite(at)) continue;
+      out.push({ id: r.specimen_id, kind: r.kind, at, where, clear: Boolean(r.clear), caught: caught ?? null });
+    }
+    return out.slice(0, 5);
   });
 
 /** Your latest staged photo (your parrot won't stop repeating it). */

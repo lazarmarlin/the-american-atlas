@@ -1,0 +1,186 @@
+// SIGHTINGS on this device: a game against the computer, or Your first game (the guided one). Both
+// use the same table as games in a chat; the rules run here instead of on the server.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { aiMove } from "@/lib/sightings/ai";
+import { applySightings, RuleError, viewSightings, type Move, type Sightings } from "@/lib/sightings/rules";
+import { aiName, markTutorialDone, newSolo, recordResult, saveSolo, SOLO_YOU, type SoloSave } from "@/lib/sightings/solo";
+import { STEPS, TUTORIAL_DONE_TEXT, TUTORIAL_RIVAL_NAME, TUTORIAL_YOU, matches, moveOf, rivalKeeps, tutorialGame } from "@/lib/sightings/tutorial";
+import { SightingsTable } from "@/components/sightings/sightings-table";
+import { GuideSheet } from "@/components/sightings/sightings-guide";
+
+/** How long the computer takes over each move, so you can follow it (each move's animation is about
+ * a second and a half), and a breath before the first move of its turn. */
+const PACE = 1700;
+const FIRST_MOVE = 1300;
+
+export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => void }) {
+  const [save, setSave] = useState(start);
+  const [note, setNote] = useState<string | null>(null);
+  const [guide, setGuide] = useState(false);
+  const g = save.game;
+  const recorded = useRef(g.phase === "over");
+  /** The turn the computer's already started moving in. */
+  const turnStart = useRef(-1);
+
+  const update = useCallback((game: Sightings) => {
+    setSave((s) => {
+      const next = { ...s, game };
+      saveSolo(next);
+      return next;
+    });
+  }, []);
+
+  // The computer: settles its hand, then plays its turns a move at a time.
+  useEffect(() => {
+    if (g.phase === "over") return;
+    const theirs = g.phase === "opening" ? !g.players[1].ready : g.active === 1;
+    if (!theirs) return;
+    const t = window.setTimeout(() => {
+      try {
+        update(applySightings(g, 1, aiMove(g, 1, save.level)));
+      } catch (err) {
+        // Shouldn't happen (it only picks legal moves); end its turn rather than stall.
+        if (err instanceof RuleError && g.phase === "play") update(applySightings(g, 1, { t: "end" }));
+        else throw err;
+      }
+    }, g.phase === "opening" ? 200 : turnStart.current === g.turn ? PACE : ((turnStart.current = g.turn), FIRST_MOVE));
+    return () => window.clearTimeout(t);
+  }, [g, save.level, update]);
+
+  // The result, once. A first win against this opponent earns a pack.
+  const [reward, setReward] = useState<string | null>(null);
+  useEffect(() => {
+    if (g.phase !== "over" || recorded.current) return;
+    recorded.current = true;
+    recordResult(save.level, g.winner === 0);
+    saveSolo(null);
+    if (g.winner === 0)
+      void import("@/lib/sightings/market")
+        .then((m) => m.claimSoloWin({ data: { level: save.level } }))
+        .then((r) => r.pack && setReward(`Your first win against ${aiName(save.level)}: a pack for you, on the Packs tab.`))
+        .catch(() => {});
+  }, [g.phase, g.winner, save.level]);
+
+  const send = (m: Move) => {
+    try {
+      setNote(null);
+      update(applySightings(g, 0, m));
+    } catch (err) {
+      if (err instanceof RuleError) setNote(err.message);
+      else throw err;
+    }
+  };
+  const view = useMemo(() => viewSightings(g, SOLO_YOU), [g]);
+  const rival = aiName(save.level);
+  const again = () => {
+    recorded.current = false;
+    setReward(null);
+    const next = newSolo(save);
+    saveSolo(next);
+    setSave(next);
+  };
+
+  return (
+    <>
+      <SightingsTable
+        view={view}
+        send={send}
+        busy={false}
+        name={(id) => (id === SOLO_YOU ? "You" : rival)}
+        note={note}
+        onClose={onClose}
+        onHelp={() => setGuide(true)}
+        exitLabel="Done"
+        overActions={
+          <>
+            {reward ? (
+              <p className="mx-auto mt-2 max-w-xs text-sm font-medium" data-testid="sg-reward">
+                {reward}
+              </p>
+            ) : null}
+            <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
+              Play again
+            </button>
+          </>
+        }
+      />
+      {guide ? <GuideSheet onClose={() => setGuide(false)} /> : null}
+    </>
+  );
+}
+
+/** Your first game: the scripted, guided one. */
+export function TutorialMatch({ onClose, onNext }: { onClose: () => void; onNext?: () => void }) {
+  const [game, setGame] = useState(() => rivalKeeps(tutorialGame()));
+  const [at, setAt] = useState(0);
+  const step = STEPS[at] ?? null;
+  const advance = () => setAt((i) => i + 1);
+
+  // Ranger Moss's turns, a move at a time.
+  const [rivalMove, setRivalMove] = useState(0);
+  useEffect(() => {
+    if (step?.kind !== "rival") return;
+    if (rivalMove >= step.plans.length) {
+      setRivalMove(0);
+      advance();
+      return;
+    }
+    const t = window.setTimeout(() => {
+      setGame((g) => applySightings(g, 1, moveOf(g, 1, step.plans[rivalMove]!)));
+      setRivalMove((n) => n + 1);
+    }, rivalMove === 0 ? 1300 : 1700);
+    return () => window.clearTimeout(t);
+  }, [step, rivalMove]);
+
+  useEffect(() => {
+    if (game.phase === "over") markTutorialDone();
+  }, [game.phase]);
+
+  const allow = (m: Move): string | null => {
+    if (!step) return null;
+    if (step.kind === "say") return "Tap Continue first.";
+    if (step.kind === "rival") return "Wait for Ranger Moss to finish their turn.";
+    return matches(game, 0, m, step.plan) ? null : `Not that one, not yet. ${step.text}`;
+  };
+  const send = (m: Move) => {
+    setGame((g) => applySightings(g, 0, m));
+    advance();
+  };
+  const coach =
+    game.phase === "over"
+      ? null
+      : step?.kind === "say"
+        ? { text: step.text, title: step.title, onContinue: advance }
+        : step?.kind === "do"
+          ? { text: step.text, glow: step.glow }
+          : step?.kind === "rival"
+            ? { text: `${TUTORIAL_RIVAL_NAME} is taking their turn…` }
+            : null;
+  const view = useMemo(() => viewSightings(game, TUTORIAL_YOU), [game]);
+
+  return (
+    <SightingsTable
+      view={view}
+      send={send}
+      busy={false}
+      name={(id) => (id === TUTORIAL_YOU ? "You" : TUTORIAL_RIVAL_NAME)}
+      note={null}
+      onClose={onClose}
+      coach={coach}
+      allow={allow}
+      exitLabel="Done"
+      overActions={
+        <>
+          <p className="mx-auto mt-2 max-w-xs text-sm" data-testid="sg-tutorial-done">
+            {TUTORIAL_DONE_TEXT}
+          </p>
+          {onNext ? (
+            <button type="button" onClick={onNext} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6">
+              Play the computer
+            </button>
+          ) : null}
+        </>
+      }
+    />
+  );
+}

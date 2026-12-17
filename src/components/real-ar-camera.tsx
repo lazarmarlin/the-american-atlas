@@ -54,7 +54,7 @@ const LOOK_TINT: Record<FilterId, string> = {
   infrared: "rgba(200,0,110,0.3)",
 };
 
-export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }: CameraProps & { onTilt: (failed: boolean) => void }) {
+export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt, gearClear = 1 }: CameraProps & { onTilt: (failed: boolean) => void }) {
   useBackClose(onClose);
   const gadgets = useGadgets();
   const [stage, setStage] = useState<"starting" | "looking" | "tracking" | "placed">("starting");
@@ -424,7 +424,7 @@ export function RealArCamera({ creature, seed, onSnap, onFled, onClose, onTilt }
     // How well framed: close is best (about 2 m), far off is worst.
     const framing = Math.max(0, Math.min(1, 1 - (shot.dist - 2) / 8));
     const lens = await fitLens().catch(() => false);
-    const { odds, clear } = rollOdds(creature, lens, clarity.current);
+    const { odds, clear } = rollOdds(creature, lens, clarity.current * gearClear);
     const shotFacts = { clarity: clarity.current, framing, lens, tripod: hasKit("tripod") };
     setDeveloping(true);
     setNote(null);

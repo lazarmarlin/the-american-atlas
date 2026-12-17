@@ -1,11 +1,13 @@
+import { renameWaters } from "@/lib/water-names";
 import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
 import { loadAtlasResource, offlineReadyStyle, styleFor } from "@/lib/offline-maps";
 import { currentTheme, PALETTES, useTheme } from "@/lib/theme";
+import { applyHazards, applyMapBase, applyRadar, BASE_CREDITS, OVERLAY_CREDITS, RADAR_FRAMES, radarBucket, useMapBase, useRadarLoop, type HazardData } from "@/lib/map-layers";
 import { tintStyle } from "@/lib/map-tint";
-import type { ExpressionSpecification, GeoJSONSource, Map as MlMap } from "maplibre-gl";
+import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, MapMouseEvent } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { StateInfo } from "@/lib/atlas-model";
@@ -21,13 +23,15 @@ import { heading, speedMph, turnBetween, zoomForSpeed } from "@/lib/motion";
 import { drawCardToken, drawSpotIcon, SPOT_LOOKS } from "@/lib/spot-icons";
 import { SQUARE_CARDS } from "@/lib/square-cards";
 
+const NO_PINS: { id: string; name: string; color: string; lat: number; lon: number }[] = [];
+
 /** Layers only the game map shows. */
 const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-grid", "game-next", "game-target-ring", "game-spots", "game-target-icon"];
 /** The atlas's layers the game map hides (the squares' own atlas look too: the game draws its own). */
 const ATLAS_LAYERS = [
   "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
-  "offer-halo", "offer-line", "offer-dots", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
-  "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops",
+  "offer-halo", "offer-line", "offer-dots", "offer-rings", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
+  "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops", "my-pins-dot", "my-pins-label", "geo-drop-haze", "geo-drop-icon",
 ];
 
 import { seenAgo } from "@/lib/live-share";
@@ -117,6 +121,15 @@ type Props = {
   /** Friends sharing their location with you. `live: false`: where they were last seen (`seenAt`), drawn faded. */
   friendPins: { id: string; name: string; lat: number; lon: number; icon: string; color: string; live?: boolean; seenAt?: number }[];
   photoPins: { id: string; poiId: string; lat: number; lon: number; thumb: string; friendId?: string }[];
+  /** Your own pins (my-pins.ts): a dot in its color, the name once you're in close. */
+  myPins?: { id: string; name: string; color: string; lat: number; lon: number }[];
+  /** A tap on one of your pins. */
+  onMyPin?: (id: string) => void;
+  /** Geo-drops left for you (unopened): sealed envelopes on the map. */
+  drops?: { id: string; lat: number; lon: number; radius: number; from: string; thread: { kind: "friend" | "group"; id: string } }[];
+  onDrop?: (thread: { kind: "friend" | "group"; id: string }) => void;
+  /** Holding a finger on the map (or a right-click): drop a pin there. */
+  onHold?: (lat: number, lon: number) => void;
   you: Fix | null;
   dot: Fix | null;
   /** While driving, keep the camera at this zoom on your location. */
@@ -160,6 +173,10 @@ type Props = {
   fitTo?: { tick: number; points: [number, number][]; maxZoom: number } | null;
   /** Whether the map is zoomed in past the whole-country view. */
   onAway?: (away: boolean) => void;
+  /** The view after each move: [south, west, north, east] and the zoom. */
+  onBox?: (box: [number, number, number, number], zoom: number) => void;
+  /** You're moving the map by hand (dragging, pinching, wheeling), and when you stop. */
+  onHandMove?: (moving: boolean) => void;
   /** Trip routes drawn on the map (a recap, or everyone on a shared trip), each in its own color. */
   tripRoutes?: { color: string; lines: [number, number][][]; dots?: [number, number][] }[];
   /**
@@ -220,8 +237,8 @@ function roundPhoto(url: string, ring: string) {
 const SPOT_HIDE = [
   "states-fill", "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
   "offer-halo", "offer-line", "route-halo", "route-line", "trip-line", "ghost-saved-haze", "ghost-saved-line", "ghost-haze", "ghost-line",
-  "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "offer-dots", "offer-icons", "place-dots", "place-icons",
-  "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots",
+  "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "offer-dots", "offer-rings", "offer-icons", "place-dots", "place-icons",
+  "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots", "my-pins-dot", "my-pins-label", "geo-drop-haze", "geo-drop-icon",
 ];
 
 /**
@@ -321,7 +338,8 @@ function lineFeatures(items: Mark[]) {
     }));
 }
 
-type Shown = Mark & { tier?: number };
+/** `acc`: an explorer place's access (explorer.ts), drawn as a colored ring. */
+type Shown = Mark & { tier?: number; acc?: string };
 
 function offerLineFeatures(items: Shown[]) {
   return items
@@ -340,7 +358,7 @@ function offerDotFeatures(items: Shown[]) {
     .map((item) => ({
       type: "Feature" as const,
       id: item.id,
-      properties: { id: item.id, pts: item.points, tier: item.tier ?? 0, kind: kindFor(item.category, item.name, item.points, item.sys) },
+      properties: { id: item.id, pts: item.points, tier: item.tier ?? 0, kind: kindFor(item.category, item.name, item.points, item.sys), ...(item.acc ? { acc: item.acc } : {}) },
       geometry: { type: "Point" as const, coordinates: [item.lon as number, item.lat as number] },
     }));
 }
@@ -402,7 +420,12 @@ export function AtlasMap({
   friendLook,
   friendLive,
   friendPins,
+  drops,
+  onDrop,
   photoPins,
+  myPins = NO_PINS,
+  onMyPin,
+  onHold,
   you,
   dot,
   followZoom,
@@ -428,6 +451,8 @@ export function AtlasMap({
   focusTick = 0,
   fitTo = null,
   onAway,
+  onBox,
+  onHandMove,
   spotlight = null,
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
@@ -446,8 +471,8 @@ export function AtlasMap({
   const navPick = useRef<string | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
-  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop });
-  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onGroupStop };
+  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold, onDrop });
+  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold, onDrop };
   const statesRef = useRef(states);
   statesRef.current = states;
   const viewRef = useRef({ stateAbbr, showCounties, followState });
@@ -455,6 +480,11 @@ export function AtlasMap({
   /** Set when the map picks a state itself (following the view), so the camera stays put. */
   const keepView = useRef(false);
   const [ready, setReady] = useState(false);
+  const baseCredit = BASE_CREDITS[useMapBase((s) => s.base)];
+  const radarOn = useMapBase((s) => s.radar);
+  const firesOn = useMapBase((s) => s.fires);
+  const smokeOn = useMapBase((s) => s.smoke);
+  const overlayCredits = [radarOn && OVERLAY_CREDITS.radar, firesOn && OVERLAY_CREDITS.fires, smokeOn && OVERLAY_CREDITS.smoke].filter(Boolean) as string[];
   const overlaysLoaded = useRef(new Set<string>());
   // Places, roads, a state's catalog, town outlines and squares go to the map whole: MapLibre
   // already skips drawing what's off screen.
@@ -498,6 +528,7 @@ export function AtlasMap({
     map.setFilter("offer-line", offerFilter);
     map.setFilter("offer-halo", offerFilter);
     map.setFilter("offer-dots", offerFilter);
+    if (map.getLayer("offer-rings")) map.setFilter("offer-rings", ["all", offerFilter, ["has", "acc"]]);
     if (map.getLayer("offer-icons")) map.setFilter("offer-icons", offerFilter);
     const savedFilter = (hidden.length ? ["!", ["in", ["get", "kind"], ["literal", hidden]]] : null) as ExpressionSpecification | null;
     map.setFilter("place-dots", savedFilter);
@@ -597,12 +628,17 @@ export function AtlasMap({
       live.on("dragend", () => (handBusy.current = false));
       // Pinching or wheeling to zoom: don't fight it with a follow move.
       live.on("zoomstart", (event) => byHand(event) && (handBusy.current = true));
+      // Telling the app you're moving the map yourself (it can tuck its controls away meanwhile).
+      live.on("movestart", (event) => byHand(event) && propsRef.current.onHandMove?.(true));
+      live.on("moveend", () => propsRef.current.onHandMove?.(false));
       live.on("zoomend", () => (handBusy.current = false));
       // For browser tests in development only.
       if (import.meta.env.DEV) (window as Window & { __atlasMap?: unknown }).__atlasMap = map;
 
       map.on("load", () => {
         if (!map) return;
+        // The Gulf of America and Lake America, not OpenStreetMap's old names.
+        renameWaters(map as never);
         const empty = { type: "FeatureCollection" as const, features: [] };
         // Cities and towns draw a bit larger than other pins so they stand out.
         const townBoost = (base: number) =>
@@ -1122,6 +1158,19 @@ export function AtlasMap({
             "circle-opacity": 0.8,
           },
         });
+        // Explorer mode: a ring around each place in the color of whether you can go (explorer.ts ACCESS).
+        map.addLayer({
+          id: "offer-rings",
+          type: "circle",
+          source: "offer-places",
+          filter: ["all", offerFilter, ["has", "acc"]],
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 6, 8, 9, 12, 13, 16, 16],
+            "circle-color": "rgba(0,0,0,0)",
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1.6, 10, 2.4],
+            "circle-stroke-color": ["match", ["get", "acc"], "public", "#4fae7a", "tours", "#3d8fd4", "road", "#e0a640", "private", "#e8705f", "gone", "#9b8fb0", "#a8a29a"],
+          },
+        });
         map.addLayer({
           id: "offer-icons",
           type: "symbol",
@@ -1170,6 +1219,45 @@ export function AtlasMap({
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
           },
+        });
+        // Geo-drops left for you: a soft circle the size of where it opens, and a sealed envelope.
+        map.addSource("geo-drops", { type: "geojson", data: empty });
+        if (!map.hasImage("geo-drop")) map.addImage("geo-drop", envelopeImage(), { pixelRatio: 2 });
+        map.addLayer({
+          id: "geo-drop-haze",
+          type: "circle",
+          source: "geo-drops",
+          paint: {
+            // Meters to pixels at this zoom (about right across the country), never smaller than a tap.
+            "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], ...[4, 7, 10, 13, 16, 19, 22].flatMap((z) => [z, ["max", 14, ["*", ["get", "radius"], 2 ** z / 60000]]])] as unknown as ExpressionSpecification,
+            "circle-color": "#9b2f2f",
+            "circle-opacity": 0.12,
+            "circle-stroke-color": "#9b2f2f",
+            "circle-stroke-opacity": 0.45,
+            "circle-stroke-width": 1.5,
+          },
+        });
+        map.addLayer({
+          id: "geo-drop-icon",
+          type: "symbol",
+          source: "geo-drops",
+          layout: { "icon-image": "geo-drop", "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.7, 12, 1], "icon-allow-overlap": true, "icon-ignore-placement": true },
+        });
+        // Your own pins: a dot in its color with a light ring, and its name from street level in.
+        map.addSource("my-pins", { type: "geojson", data: empty });
+        map.addLayer({
+          id: "my-pins-dot",
+          type: "circle",
+          source: "my-pins",
+          paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7], "circle-color": ["get", "color"], "circle-stroke-color": "#fbf8f0", "circle-stroke-width": 2 },
+        });
+        map.addLayer({
+          id: "my-pins-label",
+          type: "symbol",
+          source: "my-pins",
+          minzoom: 9,
+          layout: { "text-field": ["get", "name"], "text-size": 12, "text-font": ["Noto Sans Regular"], "text-offset": [0, 1.1], "text-anchor": "top", "text-max-width": 9, "text-optional": true },
+          paint: { "text-color": ink, "text-halo-color": elevated, "text-halo-width": 1.4 },
         });
         // The hunt: a soft beam from your marker the way the phone is pointing (heading.ts).
         map.addImage("you-beam", beamImage(), { pixelRatio: 2 });
@@ -1236,12 +1324,15 @@ export function AtlasMap({
           if (hover) map.setFeatureState({ source: "states", id: hover }, { hover: false });
           hover = null;
         });
-        for (const layer of ["route-line", "place-dots", "place-icons", "offer-line", "offer-dots", "offer-icons", "park-fill", "reservation-fill", "county-fill", "friend-people", "photo-pins", "hunt-supplies", "hunt-supply-icons"]) {
+        for (const layer of ["route-line", "place-dots", "place-icons", "offer-line", "offer-dots", "offer-icons", "park-fill", "reservation-fill", "county-fill", "friend-people", "photo-pins", "hunt-supplies", "hunt-supply-icons", "my-pins-dot"]) {
           map.on("mouseenter", layer, () => map?.getCanvas().style.setProperty("cursor", "pointer"));
           map.on("mouseleave", layer, () => map?.getCanvas().style.setProperty("cursor", ""));
         }
         map.on("click", (event) => {
           if (!map) return;
+          // A fire tapped: its own card (MapOverlays), nothing else.
+          const fireLayers = ["atlas-fire-dot", "atlas-fire-area"].filter((l) => map?.getLayer(l));
+          if (fireLayers.length && map.queryRenderedFeatures(event.point, { layers: fireLayers }).length) return;
           const pad = bigRef.current ? 34 : 18;
           const area: [[number, number], [number, number]] = [
             [event.point.x - pad, event.point.y - pad],
@@ -1308,6 +1399,16 @@ export function AtlasMap({
             propsRef.current.onFriend(personId);
             return;
           }
+          const pinned = map.getLayer("my-pins-dot") ? map.queryRenderedFeatures(area, { layers: ["my-pins-dot", "my-pins-label"] })[0]?.properties?.id : null;
+          if (typeof pinned === "string" && propsRef.current.onMyPin) {
+            propsRef.current.onMyPin(pinned);
+            return;
+          }
+          const drop = map.getLayer("geo-drop-icon") ? map.queryRenderedFeatures(area, { layers: ["geo-drop-icon", "geo-drop-haze"] })[0]?.properties : null;
+          if (drop && typeof drop.tk === "string" && typeof drop.ti === "string" && propsRef.current.onDrop) {
+            propsRef.current.onDrop({ kind: drop.tk === "group" ? "group" : "friend", id: drop.ti });
+            return;
+          }
           const shot = map.queryRenderedFeatures(area, { layers: ["photo-pins"] });
           const shotFriend = shot[0]?.properties?.friendId;
           const shotPlace = shot[0]?.properties?.poiId;
@@ -1325,7 +1426,7 @@ export function AtlasMap({
             propsRef.current.onSelect(savedId);
             return;
           }
-          const offer = map.queryRenderedFeatures(area, { layers: ["offer-icons", "offer-dots", "offer-line", "offer-halo"] });
+          const offer = map.queryRenderedFeatures(area, { layers: ["offer-icons", "offer-dots", "offer-rings", "offer-line", "offer-halo"].filter((l) => map?.getLayer(l)) });
           const offerId = offer[0]?.properties?.id;
           if (typeof offerId === "string") {
             propsRef.current.onOffer(offerId);
@@ -1399,6 +1500,8 @@ export function AtlasMap({
           if (!map) return;
           const home = map.cameraForBounds(USA, { padding: 28 })?.zoom ?? 3;
           propsRef.current.onAway?.(map.getZoom() > home + 0.4);
+          const b = map.getBounds();
+          propsRef.current.onBox?.([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], map.getZoom());
           // Follow the view into another state, once zoomed in past a state's
           // whole-state view (not while flying between states or out to the country).
           followView(true);
@@ -2663,6 +2766,19 @@ export function AtlasMap({
     };
   }, [ready, huntMode, placeDot]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !map.getSource("geo-drops")) return;
+    (map.getSource("geo-drops") as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: (drops ?? []).map((d) => ({
+        type: "Feature" as const,
+        properties: { id: d.id, radius: d.radius, from: d.from, tk: d.thread.kind, ti: d.thread.id },
+        geometry: { type: "Point" as const, coordinates: [d.lon, d.lat] },
+      })),
+    });
+  }, [drops, ready]);
+
   const friendIcons = useRef(new Map<string, string>());
   useEffect(() => {
     const map = mapRef.current;
@@ -2802,6 +2918,92 @@ export function AtlasMap({
   }, [ready]);
 
   const photoKeys = useRef(new Map<string, string>());
+  // Your own pins.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource("my-pins") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: myPins.map((pin) => ({ type: "Feature" as const, properties: { id: pin.id, name: pin.name, color: pin.color }, geometry: { type: "Point" as const, coordinates: [pin.lon, pin.lat] } })),
+    });
+  }, [ready, myPins]);
+
+  // Holding a finger still on the map (or a right-click): onHold, to drop a pin there. The hold
+  // buzzes once it's long enough, and the pin's sheet opens when the finger lifts: opened under a
+  // finger that's still down, Android would take the press as selecting text in it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const box = map.getCanvasContainer();
+    let timer = 0;
+    let start: { x: number; y: number } | null = null;
+    let held: { lat: number; lon: number } | null = null;
+    let touching = false;
+    const cancel = () => {
+      window.clearTimeout(timer);
+      start = null;
+      held = null;
+    };
+    const at = (touch: Touch) => {
+      const r = box.getBoundingClientRect();
+      return { x: touch.clientX - r.left, y: touch.clientY - r.top };
+    };
+    const down = (event: TouchEvent) => {
+      cancel();
+      touching = true;
+      if (event.touches.length !== 1 || !propsRef.current.onHold) return;
+      start = at(event.touches[0]!);
+      timer = window.setTimeout(() => {
+        if (!start) return;
+        const spot = map.unproject([start.x, start.y]);
+        held = { lat: spot.lat, lon: spot.lng };
+        void import("@/lib/haptic").then((h) => h.haptic("press")).catch(() => undefined);
+      }, 550);
+    };
+    const move = (event: TouchEvent) => {
+      if (!start || event.touches.length !== 1) return cancel();
+      const p = at(event.touches[0]!);
+      if (Math.hypot(p.x - start.x, p.y - start.y) > 10) cancel();
+    };
+    const up = (event: TouchEvent) => {
+      touching = event.touches.length > 0;
+      const spot = held;
+      cancel();
+      if (!spot) return;
+      // The lift after a hold isn't a tap on the map (or on whatever opens under it).
+      if (event.cancelable) event.preventDefault();
+      propsRef.current.onHold?.(spot.lat, spot.lon);
+    };
+    const lift = () => {
+      touching = false;
+      cancel();
+    };
+    const menu = (event: MapMouseEvent) => {
+      event.preventDefault();
+      // Android's own long-press menu while a finger's down: the touch handles it.
+      if (touching || !propsRef.current.onHold) return;
+      propsRef.current.onHold(event.lngLat.lat, event.lngLat.lng);
+    };
+    const noMenu = (event: Event) => event.preventDefault();
+    box.addEventListener("touchstart", down, { passive: true });
+    box.addEventListener("touchmove", move, { passive: true });
+    box.addEventListener("touchend", up, { passive: false });
+    box.addEventListener("touchcancel", lift);
+    box.addEventListener("contextmenu", noMenu);
+    map.on("movestart", cancel);
+    map.on("contextmenu", menu);
+    return () => {
+      cancel();
+      box.removeEventListener("touchstart", down);
+      box.removeEventListener("touchmove", move);
+      box.removeEventListener("touchend", up);
+      box.removeEventListener("touchcancel", lift);
+      box.removeEventListener("contextmenu", noMenu);
+      map.off("movestart", cancel);
+      map.off("contextmenu", menu);
+    };
+  }, [ready]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
@@ -2893,12 +3095,129 @@ export function AtlasMap({
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
+      {ready && mapRef.current ? <MapBaseLayers map={mapRef.current} /> : null}
+      {ready && mapRef.current ? <MapOverlays map={mapRef.current} /> : null}
       {huntMode && ready && mapRef.current ? <HuntCompass map={mapRef.current} /> : null}
       <p className="pointer-events-none absolute right-1.5 bottom-0.5 z-[1] text-[8px] leading-none text-faint/70 select-none">
-        © OpenStreetMap · OpenFreeMap
+        © OpenStreetMap · OpenFreeMap{baseCredit ? ` · ${baseCredit}` : ""}
+        {overlayCredits.map((c) => ` · ${c}`).join("")}
       </p>
     </div>
   );
+}
+
+/** Satellite or terrain under the map (map-layers.ts), kept in step with the Layers picker. */
+function MapBaseLayers({ map }: { map: MlMap }) {
+  const base = useMapBase((s) => s.base);
+  const three = useMapBase((s) => s.three);
+  useEffect(() => {
+    const apply = () => applyMapBase(map, base, three, currentTheme() === "light");
+    apply();
+    // A style that's still settling (fonts, a theme swap): once it has.
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [map, base, three]);
+  return null;
+}
+
+/**
+ * What's on top of the map (map-layers.ts): weather radar (fresh every 5 minutes, and a loop of the
+ * last 50 to play), fires and smoke (hazards.ts, every 15 minutes while they're on). A tapped fire
+ * opens a little card: its name, size, how contained, when it started.
+ */
+function MapOverlays({ map }: { map: MlMap }) {
+  const radar = useMapBase((s) => s.radar);
+  const fires = useMapBase((s) => s.fires);
+  const smoke = useMapBase((s) => s.smoke);
+  const playing = useRadarLoop((s) => s.playing);
+  const frame = useRadarLoop((s) => s.frame);
+  const [bucket, setBucket] = useState(() => radarBucket());
+  const [hazards, setHazards] = useState<HazardData | null>(null);
+  // The radar's 5 minutes moving on.
+  useEffect(() => {
+    if (!radar) return;
+    const t = window.setInterval(() => setBucket(radarBucket()), 60_000);
+    return () => window.clearInterval(t);
+  }, [radar]);
+  // Playing: a frame every 0.7 s, a pause on "now", three times round.
+  useEffect(() => {
+    if (!radar || !playing) return;
+    let laps = 0;
+    const t = window.setInterval(() => {
+      const { frame: at, set } = useRadarLoop.getState();
+      const last = RADAR_FRAMES.length - 1;
+      if (at === last) {
+        if (++laps >= 3) return set({ playing: false });
+        set({ frame: 0 });
+      } else set({ frame: at + 1 });
+    }, 700);
+    return () => window.clearInterval(t);
+  }, [radar, playing]);
+  useEffect(() => {
+    if (!radar) useRadarLoop.getState().set({ playing: false, frame: RADAR_FRAMES.length - 1 });
+  }, [radar]);
+  // Fires and smoke: fetched while either's on.
+  useEffect(() => {
+    if (!fires && !smoke) return;
+    let live = true;
+    const load = () =>
+      void import("@/lib/hazards")
+        .then(({ hazardMap }) => hazardMap())
+        .then((d) => live && setHazards(d))
+        .catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 15 * 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [fires, smoke]);
+  useEffect(() => {
+    const apply = () => {
+      applyRadar(map, radar, frame, bucket);
+      applyHazards(map, fires, smoke, hazards);
+    };
+    apply();
+    map.once("idle", apply);
+    return () => {
+      map.off("idle", apply);
+    };
+  }, [map, radar, frame, bucket, fires, smoke, hazards]);
+  // A fire tapped: a card where it is.
+  useEffect(() => {
+    if (!fires) return;
+    let popup: import("maplibre-gl").Popup | null = null;
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+    const onTap = async (event: MapMouseEvent) => {
+      const layers = ["atlas-fire-dot", "atlas-fire-area"].filter((l) => map.getLayer(l));
+      const hit = layers.length ? map.queryRenderedFeatures(event.point, { layers })[0] : undefined;
+      if (!hit) return;
+      const p = hit.properties as Record<string, unknown>;
+      const acres = typeof p.acres === "number" ? `${Math.round(p.acres).toLocaleString()} acres` : null;
+      const contained = typeof p.contained === "number" ? `${Math.round(p.contained)}% contained` : null;
+      const found = typeof p.found === "number" ? `Started ${new Date(p.found).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : null;
+      const kind = p.kind === "planned" ? "Planned burn" : hit.layer.id === "atlas-fire-area" ? "Fire area" : "Wildfire";
+      popup?.remove();
+      const { Popup } = await import("maplibre-gl");
+      popup = new Popup({ closeButton: true, maxWidth: "240px", className: "atlas-fire-popup" })
+        .setLngLat(event.lngLat)
+        .setHTML(
+          `<p style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6;margin:0">${esc(kind)}${p.state ? ` · ${esc(String(p.state))}` : ""}</p>` +
+            `<p style="font-size:15px;font-weight:600;margin:2px 0 4px">${esc(String(p.name ?? "Fire"))}</p>` +
+            `<p style="font-size:12px;margin:0;opacity:.8">${[acres, contained, found].filter(Boolean).map((t) => esc(t!)).join(" · ") || "No details yet"}</p>`,
+        )
+        .addTo(map);
+    };
+    const tap = (event: MapMouseEvent) => void onTap(event);
+    map.on("click", tap);
+    return () => {
+      map.off("click", tap);
+      popup?.remove();
+    };
+  }, [map, fires]);
+  return null;
 }
 
 /** A naturalist glyph (public/hunt-glyphs) as a picture to draw, or null if there isn't one. */
@@ -3041,4 +3360,39 @@ function HuntCompass({ map }: { map: MlMap }) {
       {facing ? <span className="rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-semibold shadow">Facing {facing} · {Math.round(heading!)}°</span> : null}
     </button>
   );
+}
+
+/** A sealed envelope with a red wax seal, for geo-drops on the map. */
+function envelopeImage() {
+  const w = 56;
+  const h = 44;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d")!;
+  g.shadowColor = "rgba(0,0,0,0.35)";
+  g.shadowBlur = 4;
+  g.shadowOffsetY = 1;
+  g.fillStyle = "#f4e3c8";
+  g.beginPath();
+  g.roundRect(5, 6, w - 10, h - 12, 4);
+  g.fill();
+  g.shadowColor = "transparent";
+  g.strokeStyle = "#8a6a43";
+  g.lineWidth = 2;
+  g.stroke();
+  g.beginPath();
+  g.moveTo(6, 8);
+  g.lineTo(w / 2, h / 2 + 2);
+  g.lineTo(w - 6, 8);
+  g.stroke();
+  g.fillStyle = "#9b2f2f";
+  g.beginPath();
+  g.arc(w / 2, h / 2 + 2, 7, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "rgba(255,255,255,0.25)";
+  g.beginPath();
+  g.arc(w / 2 - 2, h / 2, 2.5, 0, Math.PI * 2);
+  g.fill();
+  return g.getImageData(0, 0, w, h);
 }

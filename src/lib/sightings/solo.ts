@@ -1,0 +1,86 @@
+// SIGHTINGS against the computer: the game runs on this device (rules.ts and ai.ts), kept in
+// localStorage so it can be picked up later, with a win record per opponent.
+import { STARTERS } from "@/lib/sightings/cards";
+import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
+import { newSightings, type Sightings } from "@/lib/sightings/rules";
+
+export const SOLO_YOU = "you";
+export const SOLO_AI = "computer";
+
+export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string };
+export type SoloSave = SoloSetup & { v: 1; game: Sightings; started: number };
+
+const SAVE = "sightings-solo";
+const RECORD = "sightings-solo-record";
+const TUTORIAL = "sightings-tutorial-done";
+
+export const aiName = (level: AiLevel) => AI_LEVELS.find((l) => l.id === level)?.name ?? "The computer";
+
+/** The computer's deck: the starter you're not using, unless you asked for one. */
+export function pickAiDeck(myDeckName: string, choice: string): { cards: string[]; name: string } {
+  if (choice !== "any") {
+    const s = STARTERS.find((x) => x.id === choice);
+    if (s) return { cards: s.cards, name: s.name };
+  }
+  const notMine = STARTERS.filter((x) => x.name !== myDeckName);
+  const s = notMine[Math.floor(Math.random() * notMine.length)] ?? STARTERS[0]!;
+  return { cards: s.cards, name: s.name };
+}
+
+export function newSolo(setup: SoloSetup): SoloSave {
+  const game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0);
+  return { ...setup, v: 1, game, started: Date.now() };
+}
+
+export function loadSolo(): SoloSave | null {
+  try {
+    const raw = localStorage.getItem(SAVE);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as SoloSave;
+    return s?.v === 1 && s.game?.k === "sightings" ? s : null;
+  } catch {
+    return null;
+  }
+}
+export function saveSolo(s: SoloSave | null) {
+  try {
+    if (s) localStorage.setItem(SAVE, JSON.stringify(s));
+    else localStorage.removeItem(SAVE);
+  } catch {
+    /* fine: it just won't resume */
+  }
+}
+
+export type SoloRecord = Partial<Record<AiLevel, { won: number; lost: number }>>;
+export function soloRecord(): SoloRecord {
+  try {
+    return JSON.parse(localStorage.getItem(RECORD) || "{}") as SoloRecord;
+  } catch {
+    return {};
+  }
+}
+export function recordResult(level: AiLevel, won: boolean) {
+  const r = soloRecord();
+  const cur = r[level] ?? { won: 0, lost: 0 };
+  r[level] = won ? { ...cur, won: cur.won + 1 } : { ...cur, lost: cur.lost + 1 };
+  try {
+    localStorage.setItem(RECORD, JSON.stringify(r));
+  } catch {
+    /* fine */
+  }
+}
+
+export function tutorialDone(): boolean {
+  try {
+    return localStorage.getItem(TUTORIAL) === "1";
+  } catch {
+    return false;
+  }
+}
+export function markTutorialDone() {
+  try {
+    localStorage.setItem(TUTORIAL, "1");
+  } catch {
+    /* fine */
+  }
+}

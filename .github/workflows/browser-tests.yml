@@ -47,6 +47,22 @@ jobs:
         run: npx --yes tsx --tsconfig tsconfig.json tests/link-preview-test.mts
       - name: Phone app quiet in the background
         run: npx --yes tsx --tsconfig tsconfig.json tests/background-quiet-test.mts
+      - name: Hunt balance (group legendaries, gear brands)
+        run: npx --yes tsx --tsconfig tsconfig.json tests/balance-test.mts
+      - name: Song links (tap what a friend is listening to)
+        run: npx --yes tsx --tsconfig tsconfig.json tests/song-link-test.mts
+      - name: City squares chain race rules
+        run: npx --yes tsx --tsconfig tsconfig.json tests/square-chain-test.mts
+      - name: Mad Libs templates and rules
+        run: npx --yes tsx --tsconfig tsconfig.json tests/madlibs-test.mts
+      - name: General trivia questions and rules
+        run: npx --yes tsx --tsconfig tsconfig.json tests/quiz-test.mts
+      - name: Placing photos from your trail by time
+        run: npx --yes tsx --tsconfig tsconfig.json tests/photo-trail-test.mts
+      - name: City squares legs
+        run: npx --yes tsx --tsconfig tsconfig.json tests/square-legs-test.mts
+      - name: Camera roll scan (the whole roll, in pages)
+        run: npx --yes tsx --tsconfig tsconfig.json tests/photo-roll-test.mts
       - name: Start the stand-ins and the dev server
         run: bash tests/browser/start.sh
       - name: Run the tests

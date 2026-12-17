@@ -2,13 +2,14 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
+import { brandById, gearClearX } from "@/lib/brands";
 import { nativeApp } from "@/lib/native";
 import { TownTab } from "@/components/hunt-town";
 import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Cctv, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
+import { Backpack, BookOpen, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -25,6 +26,7 @@ import {
   huntTilesNear,
   specimenRank,
   spawnsFor,
+  sunHour,
   tracksArea,
   windowOf,
   catchSeed,
@@ -54,7 +56,7 @@ import { EverythingOwned } from "@/components/hunt-owned";
 import { pushBack } from "@/lib/sheet-back";
 import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssues } from "@/lib/newspapers";
 import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
-import { BUILD_MS, isHardware, placeCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
+import { BUILD_MS, camRoomLeft, isHardware, placeCam, returnReadyCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
@@ -101,6 +103,8 @@ import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
 import { STATE_NAMES } from "@/lib/state-names";
+import { isHaunt, hauntedHour, withHaunts } from "@/lib/haunted";
+import { HAUNT_RANGE_FEET, HauntedMeter } from "@/components/haunted-meter";
 
 export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string };
 
@@ -113,6 +117,8 @@ type KeptTile = { at: number; tile: HuntTile };
 const SUPPLY_MILES = 0.5;
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
+const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
+
 export function CryptidHunt({
   onMarks,
   onFirstFix,
@@ -242,6 +248,20 @@ export function CryptidHunt({
   const [eventOpen, setEventOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [cardsOpen, setCardsOpen] = useState(false);
+  // Sightings packs waiting to be opened: a number on the Cards button (earned by travel, wins, or bought).
+  const [cardPacks, setCardPacks] = useState(0);
+  useEffect(() => {
+    if (cardsOpen) return;
+    let live = true;
+    import("@/lib/sightings/collection")
+      .then((m) => m.myCollection())
+      .then((c) => live && setCardPacks(c.packs.left))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [cardsOpen]);
   // The field manual, and a one-time nudge to read it.
   const [manualOpen, setManualOpen] = useState(false);
   const [manualHint, setManualHint] = useState(() => {
@@ -384,7 +404,8 @@ export function CryptidHunt({
     let tries = 0;
     let timer = 0;
     const missing = new Set<string>();
-    const got = (tile: string, data: HuntTile, keep: boolean) => {
+    const got = (tile: string, raw: HuntTile, keep: boolean) => {
+      const data = withHaunts(tile, raw);
       spotCache.set(tile, data);
       if (keep) void tileStore.put(tile, { at: Date.now(), tile: data } satisfies KeptTile).catch(() => undefined);
       setTiles((cur) => ({ ...cur, [tile]: data }));
@@ -564,6 +585,18 @@ export function CryptidHunt({
   }
   async function putCam(photo: string): Promise<string | null> {
     if (!fix) return "Waiting for your location.";
+    // None built: unpack a trail camera from the bag first (only once there's room for it to go out).
+    if ((cams?.ready ?? 0) <= 0 && bagCams > 0) {
+      const full = await camRoomLeft();
+      if (full) return full;
+      try {
+        const { unpackTrailCam } = await import("@/lib/hunt");
+        setBag(await unpackTrailCam());
+      } catch (err) {
+        return err instanceof Error ? err.message : "Couldn't unpack the trail camera.";
+      }
+      await returnReadyCam();
+    }
     const spots = Object.values(tiles).flatMap((t) => t?.spots ?? []);
     const cam = await placeCam({ lat: fix.lat, lon: fix.lon, photo, spots, preview: TEST_APP });
     if (typeof cam === "string") return cam;
@@ -649,6 +682,8 @@ export function CryptidHunt({
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
+  /** Trail cameras in your bag (bought, or picked up at an outdoor store): each can go out as a trail cam too. */
+  const bagCams = bag?.gear["trail-cam"] ?? 0;
   const [bagOpen, setBagOpen] = useState(false);
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
   const [bagTab, setBagTab] = useState<"town" | "money" | null>(null);
@@ -941,6 +976,23 @@ export function CryptidHunt({
   const baitNeed = baitCreature ? gearFor(baitCreature) : [];
   const baitMissing = bag && baitCreature ? baitNeed.filter((k) => !(bag.gear[k] ?? 0)) : [];
   const closest = near[0];
+  // A ghost town after dark nearby: the EMF meter, toward whatever haunts it tonight.
+  const hauntRange = HAUNT_RANGE_FEET * (kitQ("emf-meter") ? 2 : 1);
+  const haunt = useMemo(() => {
+    if (!fix) return null;
+    let best: { town: HuntSpot; feet: number } | null = null;
+    for (const data of Object.values(tiles)) {
+      for (const spot of data?.spots ?? []) {
+        if (!isHaunt(spot) || !hauntedHour(sunHour(Date.now(), spot[4]))) continue;
+        const feet = feetBetween(fix.lat, fix.lon, spot[3], spot[4]);
+        if (feet <= hauntRange && (!best || feet < best.feet)) best = { town: spot, feet };
+      }
+    }
+    if (!best) return null;
+    const ghost = near.find((s) => s.spot[0] === best.town[0]) ?? null;
+    return { town: best.town, ghostFeet: ghost?.feet ?? null, ghost: ghost?.creature ?? null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fix, tiles, near, hauntRange, tick]);
   // Can't get to it (the end of a fenced dock, across the water)? Within FAR_FEET, binoculars reach it.
   const farOne = !here && closest && closest.feet <= FAR_FEET + slack ? closest : null;
   const farNeed: GearKind[] = farOne ? [...new Set<GearKind>([...gearFor(farOne.creature), "binoculars"])] : [];
@@ -1014,7 +1066,10 @@ export function CryptidHunt({
       }
       return true;
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "It got away.");
+      const msg = err instanceof Error ? err.message : "It got away.";
+      setNote(msg);
+      // Cheap gear let you down: it's gone from here for this window, like one that bolts.
+      if (/let you down/.test(msg)) setFled((cur) => new Set(cur).add(fledKey(target)));
       return false;
     } finally {
       setBusy(false);
@@ -1073,12 +1128,16 @@ export function CryptidHunt({
               {status}
             </p>
           )}
+          {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="flex h-9 items-center rounded-full border border-accent px-3 text-sm font-bold whitespace-nowrap text-accent">
               Lv {level.level}
             </button>
             <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
               <FlaskRound className="size-4" /> Shelf
+            </BadgeButton>
+            <BadgeButton label="Sightings cards" count={cardPacks} onClick={() => setCardsOpen(true)}>
+              <GalleryHorizontalEnd className="size-4" /> Cards
             </BadgeButton>
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Papers
@@ -1194,9 +1253,9 @@ export function CryptidHunt({
               <Hammer className="size-4" /> Build a trail cam here
             </button>
           ) : null}
-          {fix && !tooFast && (cams?.ready ?? 0) > 0 ? (
+          {fix && !tooFast && ((cams?.ready ?? 0) > 0 || bagCams > 0) ? (
             <button type="button" onClick={() => setPlacing(true)} className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[15px] font-medium">
-              <Cctv className="size-4" /> Place a trail cam here ({cams?.ready} ready)
+              <Cctv className="size-4" /> Place a trail cam here ({(cams?.ready ?? 0) > 0 ? `${cams?.ready} ready` : `${bagCams} in your bag`})
             </button>
           ) : null}
           {paperPin && fix ? (
@@ -1289,6 +1348,7 @@ export function CryptidHunt({
           creature={camera.creature}
           seed={"spawn" in camera.target ? catchSeed(camera.target.spawn.spot[0], windowOf(Date.now()), camera.creature.id) : `bait:${camera.target.bait}`}
           binoculars={"spawn" in camera.target && camera.target.far === true}
+          gearClear={gearClearFor(bag, [...gearFor(camera.creature), ...("spawn" in camera.target && camera.target.far ? (["binoculars"] as GearKind[]) : [])])}
           onClose={() => setCamera(null)}
           onFled={() => {
             const target = camera.target;
@@ -1343,6 +1403,11 @@ export function CryptidHunt({
       ) : null}
       {manualOpen ? <HuntManual onClose={() => setManualOpen(false)} /> : null}
       {shelfOpen ? <ShelfScreen onClose={() => setShelfOpen(false)} /> : null}
+      {cardsOpen ? (
+        <Suspense fallback={null}>
+          <SightingsScreen onClose={() => setCardsOpen(false)} />
+        </Suspense>
+      ) : null}
       {levelOpen ? <LevelSheet info={level} onManual={() => setManualOpen(true)} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (
@@ -1988,6 +2053,13 @@ function tracksAway(fix: { lat: number; lon: number }, s: Parameters<typeof trac
   const edge = feetBetween(fix.lat, fix.lon, m.lat, m.lon) - m.feet;
   if (edge > 0) return `${distanceText(edge)} ${bearing(fix, [m.id, "", "", m.lat, m.lon] as unknown as HuntSpot)}`;
   return `${distanceText(s.feet)} ${bearing(fix, s.spot)}`;
+}
+
+/** How the gear a catch uses (its brands; plain: 1) changes the chance of a clear photo. */
+function gearClearFor(bag: HuntBag | null, kinds: GearKind[]) {
+  if (!kinds.length) return 1;
+  const q = kinds.map((k) => (bag?.using?.[k] ? (brandById.get(bag.using[k]!)?.quality ?? 1) : 1));
+  return gearClearX(q.reduce((a, b) => a + b, 0) / q.length);
 }
 
 function bearing(from: { lat: number; lon: number }, spot: HuntSpot) {

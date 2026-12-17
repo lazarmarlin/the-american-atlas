@@ -9,6 +9,13 @@
  * people can work on one board without undoing each other.
  */
 import { useKeyboardArea } from "@/lib/keyboard-area";
+import { FinderBoard } from "@/components/board-finder";
+import { ExploreBoard } from "@/components/board-explore";
+import { LyricsBoard } from "@/components/board-lyrics";
+import { CollectBoard } from "@/components/board-collect";
+import { AlongBoard } from "@/components/board-along";
+import { ReachBoard } from "@/components/board-reach";
+import { TodayBoard } from "@/components/board-today";
 import { DateField } from "@/components/date-field";
 import { GAME_KINDS, isGameKind } from "@/lib/game-rules";
 import { GameBoard } from "@/components/chat-games";
@@ -16,13 +23,16 @@ import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, Gauge, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Gauge, Pin, PinOff, Plus, Search, Send, Trash2, Users, X } from "lucide-react";
 import {
   BOARD_CATEGORIES,
   BOARD_KINDS,
   PLAYER_KINDS,
   createBoard,
   deleteBoard,
+  setBoardArchived,
+  setBoardPinned,
+  dropIfUntouched,
   listBoards,
   openBoard,
   saveBoard,
@@ -62,7 +72,7 @@ const IDEAS: Partial<Record<BoardKind, string[]>> = {
 };
 
 /** Boards with their own screen (no plain list, no progress bar). */
-const OWN_SCREEN = new Set<BoardKind>(["budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS]);
+const OWN_SCREEN = new Set<BoardKind>(["finder", "explore", "lyrics", "collect", "along", "reach", "today", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS]);
 
 /** Which state you're in now, for the state line guess. */
 async function stateHere() {
@@ -106,17 +116,46 @@ export function BoardsPage({
 
   // From a chat, back returns to that chat. From the boards list, back returns
   // to the list. The swipe and the chevron use the same step.
+  // A board made here this time: leaving it with nothing done drops it again (looking at a kind
+  // of board shouldn't keep one).
+  const madeHere = useRef<string | null>(null);
+  function leaveMade() {
+    const id = madeHere.current;
+    madeHere.current = null;
+    if (!id) return Promise.resolve(false);
+    return dropIfUntouched({ data: { id } })
+      .then((res) => res.dropped)
+      .catch(() => false);
+  }
+  useEffect(
+    () => () => {
+      void leaveMade();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   function back() {
+    // Picking boards: back stops picking first.
+    if (picked && !open) {
+      setPicked(null);
+      setConfirmDelete(false);
+      return;
+    }
     if (open && !focusId) {
       setOpen(null);
       setNote(null);
-      void refresh();
-    } else onClose();
+      void leaveMade().then(() => refresh());
+    } else {
+      void leaveMade();
+      onClose();
+    }
   }
   useBackClose(back);
 
   function show(id: string) {
     setNote(null);
+    if (madeHere.current && madeHere.current !== id) void leaveMade();
     return openBoard({ data: { id } })
       .then(setOpen)
       .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't open that board."));
@@ -145,8 +184,8 @@ export function BoardsPage({
         setNote(`${BOARD_KINDS.find((k) => k.id === kind)?.name ?? "That board"} needs the latest version of the app's server. Publish the update, then try again.`);
         return;
       }
+      madeHere.current = made.id;
       setOpen(made);
-      void refresh();
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't make that.");
     } finally {
@@ -156,8 +195,110 @@ export function BoardsPage({
 
   const [category, setCategory] = useState<string>(startCategory);
   const inCategory = (row: BoardInfo) => category === "all" || !!BOARD_KINDS.find((kind) => kind.id === row.kind)?.cats.includes(category as never);
-  const mine = (rows ?? []).filter((row) => row.role === "owner");
-  const shared = (rows ?? []).filter((row) => row.role !== "owner");
+  const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sort, setSortState] = useState<BoardSort>(() => {
+    try {
+      const saved = localStorage.getItem("atlas-board-sort");
+      return saved === "name" || saved === "kind" ? saved : "recent";
+    } catch {
+      return "recent";
+    }
+  });
+  const setSort = (next: BoardSort) => {
+    setSortState(next);
+    try {
+      localStorage.setItem("atlas-board-sort", next);
+    } catch {
+      /* not kept */
+    }
+  };
+  // Starting a board: open when there are none yet, a button otherwise.
+  const [starting, setStarting] = useState(false);
+  const matches = (row: BoardInfo) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return row.title.toLowerCase().includes(q) || (KIND_LOOK[row.kind]?.label ?? "").toLowerCase().includes(q) || (row.summary ?? "").toLowerCase().includes(q);
+  };
+  const sorted = (list: BoardInfo[]) =>
+    [...list].sort((a, b) =>
+      sort === "name"
+        ? a.title.localeCompare(b.title)
+        : sort === "kind"
+          ? (KIND_LOOK[a.kind]?.label ?? "").localeCompare(KIND_LOOK[b.kind]?.label ?? "") || b.updatedAt - a.updatedAt
+          : b.updatedAt - a.updatedAt,
+    );
+  const live = sorted((rows ?? []).filter((row) => !row.archived && matches(row)));
+  const pinned = live.filter((row) => row.pinned);
+  const mine = live.filter((row) => row.role === "owner" && !row.pinned);
+  const shared = live.filter((row) => row.role !== "owner" && !row.pinned);
+  const archived = sorted((rows ?? []).filter((row) => row.archived && matches(row)));
+  const openArchived = open ? Boolean(rows?.find((row) => row.id === open.id)?.archived) : false;
+  const openPinned = open ? Boolean(rows?.find((row) => row.id === open.id)?.pinned) : false;
+
+  // Picking boards (a long press on one): archive or delete several at once.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const togglePick = (id: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur ?? []);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size ? next : null;
+    });
+  const pickedRows = (rows ?? []).filter((row) => picked?.has(row.id));
+  const pickedAllArchived = pickedRows.length > 0 && pickedRows.every((row) => row.archived);
+  const pickedMine = pickedRows.filter((row) => row.role === "owner");
+  async function archivePicked() {
+    const on = !pickedAllArchived;
+    const ids = pickedRows.map((row) => row.id);
+    setPicked(null);
+    setRows((now) => now?.map((row) => (ids.includes(row.id) ? { ...row, archived: on } : row)) ?? now);
+    const res = await Promise.allSettled(ids.map((id) => setBoardArchived({ data: { id, on } })));
+    const failed = res.filter((r) => r.status === "rejected").length;
+    if (failed) void refresh();
+    const n = ids.length - failed;
+    setNote(failed ? `${n} of ${ids.length} ${on ? "archived" : "brought back"}; try the rest again.` : on ? `Archived ${n} ${n === 1 ? "board" : "boards"}. Find ${n === 1 ? "it" : "them"} under Archived at the bottom.` : `${n} ${n === 1 ? "board" : "boards"} back in your boards.`);
+  }
+  async function deletePicked() {
+    const ids = pickedMine.map((row) => row.id);
+    const skipped = pickedRows.length - ids.length;
+    setConfirmDelete(false);
+    setPicked(null);
+    setRows((now) => now?.filter((row) => !ids.includes(row.id)) ?? now);
+    const res = await Promise.allSettled(ids.map((id) => deleteBoard({ data: { id } })));
+    const failed = res.filter((r) => r.status === "rejected").length;
+    if (failed) void refresh();
+    const n = ids.length - failed;
+    setNote(
+      `Deleted ${n} ${n === 1 ? "board" : "boards"}.` +
+        (failed ? ` ${failed} didn't go: try again.` : "") +
+        (skipped ? ` ${skipped} shared with you ${skipped === 1 ? "wasn't" : "weren't"} deleted (only whoever made a board can); archive ${skipped === 1 ? "it" : "them"} instead.` : ""),
+    );
+  }
+
+  /** Put a board away (just for you) or bring it back; the list updates straight away. */
+  async function archive(id: string, on: boolean) {
+    setRows((now) => now?.map((row) => (row.id === id ? { ...row, archived: on } : row)) ?? now);
+    try {
+      await setBoardArchived({ data: { id, on } });
+      setNote(on ? "Archived. Find it under Archived at the bottom of Boards." : "Back in your boards.");
+    } catch (err) {
+      setRows((now) => now?.map((row) => (row.id === id ? { ...row, archived: !on } : row)) ?? now);
+      setNote(err instanceof Error ? err.message : "Couldn't do that.");
+    }
+  }
+
+  /** Pin a board to the top of your list (just for you), or unpin it. */
+  async function pin(ids: string[], on: boolean) {
+    setRows((now) => now?.map((row) => (ids.includes(row.id) ? { ...row, pinned: on } : row)) ?? now);
+    const res = await Promise.allSettled(ids.map((id) => setBoardPinned({ data: { id, on } })));
+    if (res.some((r) => r.status === "rejected")) {
+      setNote("Couldn't pin that. Try again.");
+      void refresh();
+    } else setNote(on ? (ids.length === 1 ? "Pinned to the top." : `Pinned ${ids.length} boards to the top.`) : "Unpinned.");
+  }
+  const pickedAllPinned = pickedRows.length > 0 && pickedRows.every((row) => row.pinned);
 
   return createPortal(
     <div
@@ -171,8 +312,89 @@ export function BoardsPage({
       <ScreenHeader
         title="Boards"
         onBack={back}
+        right={
+          open ? (
+            <span className="flex items-center">
+            {rows?.some((row) => row.id === open.id) ? (
+              <button
+                type="button"
+                aria-label={openPinned ? "Unpin this board" : "Pin this board"}
+                onClick={() => void pin([open.id], !openPinned)}
+                className="grid size-10 place-items-center rounded-full text-muted active:bg-elevated"
+              >
+                {openPinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label={openArchived ? "Unarchive this board" : "Archive this board"}
+              onClick={() => {
+                const id = open.id;
+                void archive(id, !openArchived).then(() => {
+                  // Archived: back to the list (unless it was opened from a chat).
+                  if (!openArchived && !focusId) {
+                    setOpen(null);
+                  }
+                });
+              }}
+              className="flex h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted active:bg-elevated"
+            >
+              {openArchived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+              {openArchived ? "Unarchive" : "Archive"}
+            </button>
+            </span>
+          ) : null
+        }
       />
       {note ? <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-muted">{note}</p> : null}
+      {picked && !open ? (
+        <div role="toolbar" aria-label="Picked boards" className="shrink-0 border-b border-line bg-surface px-3 py-2">
+          {confirmDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 flex-1 text-sm">
+                Delete {pickedMine.length} {pickedMine.length === 1 ? "board" : "boards"} for everyone? This can't be undone.
+              </p>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="h-9 rounded-full border border-line px-3 text-sm">
+                Keep
+              </button>
+              <button type="button" onClick={() => void deletePicked()} className="h-9 rounded-full bg-[#c4473a] px-3 text-sm font-medium text-white">
+                Delete
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button type="button" aria-label="Stop picking" onClick={() => setPicked(null)} className="grid size-9 place-items-center rounded-full active:bg-elevated">
+                <X className="size-5" />
+              </button>
+              <p className="min-w-0 flex-1 text-sm font-medium">{picked.size} picked</p>
+              <button
+                type="button"
+                aria-label={pickedAllPinned ? "Unpin" : "Pin"}
+                onClick={() => {
+                  const ids = pickedRows.map((row) => row.id);
+                  setPicked(null);
+                  void pin(ids, !pickedAllPinned);
+                }}
+                className="grid size-9 place-items-center rounded-full border border-line"
+              >
+                {pickedAllPinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+              </button>
+              <button type="button" onClick={() => void archivePicked()} className="flex h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm">
+                {pickedAllArchived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+                {pickedAllArchived ? "Unarchive" : "Archive"}
+              </button>
+              <button
+                type="button"
+                disabled={!pickedMine.length}
+                onClick={() => setConfirmDelete(true)}
+                className="flex h-9 items-center gap-1.5 rounded-full border border-[#c4473a] px-3 text-sm text-[#c4473a] disabled:opacity-40"
+              >
+                <Trash2 className="size-4" /> Delete
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
       {open ? (
         <BoardEditor
           key={open.id}
@@ -195,7 +417,36 @@ export function BoardsPage({
         />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-10">
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          {(rows?.length ?? 0) > 0 ? (
+            <div className="flex items-center gap-2">
+              <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-surface px-3">
+                <Search className="size-4 shrink-0 text-faint" aria-hidden />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search your boards"
+                  aria-label="Search your boards"
+                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+                />
+                {query ? (
+                  <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="-mr-1 grid size-7 place-items-center rounded-full text-faint">
+                    <X className="size-4" />
+                  </button>
+                ) : null}
+              </label>
+              <button
+                type="button"
+                aria-expanded={starting}
+                onClick={() => setStarting((v) => !v)}
+                className={"flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm " + (starting ? "border border-line text-muted" : "bg-ink text-bg")}
+              >
+                {starting ? <X className="size-4" /> : <Plus className="size-4" />}
+                {starting ? "Close" : "New board"}
+              </button>
+            </div>
+          ) : null}
+          <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
             {[{ id: "all", name: "All" }, ...BOARD_CATEGORIES].map((cat) => (
               <button
                 key={cat.id}
@@ -208,9 +459,13 @@ export function BoardsPage({
               </button>
             ))}
           </div>
+          {starting || (rows !== null && !rows.length) ? (
+            <div className="mt-2 rounded-2xl border border-line bg-bg px-3 pt-1 pb-3" data-testid="board-starters">
+              <p className="mt-2 font-serif text-xl">Start a new board</p>
+              <p className="text-xs text-muted">Tap one to try it. If you don't put anything in it, it isn't kept.</p>
           {(category === "all" ? BOARD_CATEGORIES : BOARD_CATEGORIES.filter((cat) => cat.id === category)).map((cat) => (
           <section key={cat.id} className="mt-5">
-          <Label>{category === "all" ? cat.name : `Start a ${cat.name.toLowerCase()} board`}</Label>
+          <Label>{cat.name}</Label>
           <div className="mt-2 grid grid-cols-3 gap-2">
             {BOARD_KINDS.filter((kind) => kind.cats.includes(cat.id) && (category !== "all" || kind.cats[0] === cat.id)).map((kind) => (
               <button
@@ -230,16 +485,49 @@ export function BoardsPage({
           </div>
           </section>
           ))}
-
-          {rows === null ? <p className="mt-6 text-sm text-faint">Loading…</p> : null}
-          {rows && !rows.length ? (
-            <div className="mt-6 rounded-2xl border border-dashed border-line px-4 py-6 text-center">
-              <p className="font-serif text-lg">No boards yet</p>
-              <p className="mt-1 text-sm text-muted">Start one above, then send it to whoever's coming.</p>
             </div>
           ) : null}
-          {mine.filter(inCategory).length ? <BoardList title="Yours" rows={mine.filter(inCategory)} onOpen={(id) => void show(id)} /> : null}
-          {shared.filter(inCategory).length ? <BoardList title="Shared with you" rows={shared.filter(inCategory)} onOpen={(id) => void show(id)} /> : null}
+
+          {rows === null ? <p className="mt-6 text-sm text-faint">Loading…</p> : null}
+          {rows && !rows.length ? <p className="mt-4 text-center text-sm text-muted">No boards yet. Start one above, then send it to whoever's coming.</p> : null}
+          {rows?.length ? (
+            <div className="mt-4 flex items-center gap-1 text-xs text-muted" role="group" aria-label="Sort boards">
+              <span className="mr-1">Sort</span>
+              {(
+                [
+                  ["recent", "Recent"],
+                  ["name", "Name"],
+                  ["kind", "Kind"],
+                ] as const
+              ).map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={sort === id} onClick={() => setSort(id)} className={"h-8 rounded-full px-3 " + (sort === id ? "bg-elevated text-ink" : "")}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {rows?.length && query && !live.filter(inCategory).length && !archived.length ? <p className="mt-4 text-sm text-muted">No boards match “{query}”.</p> : null}
+          {pinned.filter(inCategory).length ? <BoardList title="Pinned" rows={pinned.filter(inCategory)} onOpen={(id) => void show(id)} picked={picked} onPick={togglePick} /> : null}
+          {mine.filter(inCategory).length ? <BoardList title={pinned.length ? "Yours" : "Your boards"} rows={mine.filter(inCategory)} onOpen={(id) => void show(id)} picked={picked} onPick={togglePick} /> : null}
+          {shared.filter(inCategory).length ? <BoardList title="Shared with you" rows={shared.filter(inCategory)} onOpen={(id) => void show(id)} picked={picked} onPick={togglePick} /> : null}
+          {rows?.length && !picked ? <p className="mt-3 text-center text-xs text-faint">Hold a board to pin, archive or delete several at once.</p> : null}
+          {archived.length ? (
+            <section className="mt-6">
+              <button
+                type="button"
+                aria-expanded={showArchived}
+                onClick={() => setShowArchived((v) => !v)}
+                className="flex h-10 w-full items-center gap-2 text-left text-sm text-muted"
+              >
+                <Archive className="size-4" />
+                <span className="flex-1">Archived ({archived.length})</span>
+                <ChevronDown className={"size-4 transition-transform " + (showArchived ? "rotate-180" : "")} />
+              </button>
+              {showArchived ? (
+                <BoardList title="" rows={archived} onOpen={(id) => void show(id)} onRestore={(id) => void archive(id, false)} picked={picked} onPick={togglePick} />
+              ) : null}
+            </section>
+          ) : null}
         </div>
       )}
     </div>,
@@ -247,10 +535,31 @@ export function BoardsPage({
   );
 }
 
-function BoardList({ title, rows, onOpen }: { title: string; rows: BoardInfo[]; onOpen: (id: string) => void }) {
+type BoardSort = "recent" | "name" | "kind";
+
+function BoardList({
+  title,
+  rows,
+  onOpen,
+  onRestore,
+  picked,
+  onPick,
+}: {
+  title: string;
+  rows: BoardInfo[];
+  onOpen: (id: string) => void;
+  onRestore?: (id: string) => void;
+  /** Boards picked (a long press starts picking); a tap then picks or unpicks instead of opening. */
+  picked?: Set<string> | null;
+  onPick?: (id: string) => void;
+}) {
+  const press = useRef<{ id: string; timer: number; x: number; y: number; fired: boolean } | null>(null);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+  };
   return (
-    <section className="mt-6">
-      <Label>{title}</Label>
+    <section className={title ? "mt-6" : "mt-1"}>
+      {title ? <Label>{title}</Label> : null}
       <ul className="mt-2 grid gap-2">
         {rows.map((row) => {
           const days = row.kind === "trip" ? dayCount(row.start, row.end) : null;
@@ -258,9 +567,49 @@ function BoardList({ title, rows, onOpen }: { title: string; rows: BoardInfo[]; 
             <li key={row.id}>
               <button
                 type="button"
-                onClick={() => onOpen(row.id)}
-                className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-3 text-left active:bg-elevated"
+                aria-pressed={picked ? picked.has(row.id) : undefined}
+                onPointerDown={(event) => {
+                  if (!onPick) return;
+                  cancelPress();
+                  const id = row.id;
+                  press.current = {
+                    id,
+                    x: event.clientX,
+                    y: event.clientY,
+                    fired: false,
+                    timer: window.setTimeout(() => {
+                      if (press.current?.id !== id) return;
+                      press.current.fired = true;
+                      try {
+                        navigator.vibrate?.(15);
+                      } catch {
+                        /* no buzz */
+                      }
+                      onPick(id);
+                    }, 450),
+                  };
+                }}
+                onPointerMove={(event) => {
+                  const p = press.current;
+                  if (p && !p.fired && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) cancelPress();
+                }}
+                onPointerUp={cancelPress}
+                onPointerCancel={cancelPress}
+                onContextMenu={(event) => {
+                  if (onPick) event.preventDefault();
+                }}
+                onClick={() => {
+                  // The long press already picked it.
+                  if (press.current?.id === row.id && press.current.fired) {
+                    press.current = null;
+                    return;
+                  }
+                  if (picked && onPick) onPick(row.id);
+                  else onOpen(row.id);
+                }}
+                className={"flex w-full select-none items-center gap-3 rounded-2xl border px-3 py-3 text-left [-webkit-touch-callout:none] active:bg-elevated " + (picked?.has(row.id) ? "border-accent bg-accent/10" : "border-line bg-surface")}
               >
+                {picked ? picked.has(row.id) ? <CheckCircle2 className="size-6 shrink-0 text-accent" aria-hidden /> : <Circle className="size-6 shrink-0 text-faint" aria-hidden /> : null}
                 <BoardKindIcon kind={row.kind} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
@@ -284,8 +633,14 @@ function BoardList({ title, rows, onOpen }: { title: string; rows: BoardInfo[]; 
                     </span>
                   ) : null}
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-faint" />
+                {onRestore || picked ? null : <ChevronRight className="size-4 shrink-0 text-faint" />}
               </button>
+              {onRestore && !picked ? (
+                <button type="button" onClick={() => onRestore(row.id)} className="mt-1 flex h-9 items-center gap-1.5 px-2 text-xs text-muted">
+                  <ArchiveRestore className="size-3.5" />
+                  Unarchive {row.title}
+                </button>
+              ) : null}
             </li>
           );
         })}
@@ -512,7 +867,21 @@ function BoardEditor({
 
       {/* The list. */}
       {!items.length && !ownScreen ? <p className="mx-4 mt-5 text-sm text-muted">{look.empty}</p> : null}
-      {board.kind === "budget" ? (
+      {board.kind === "finder" ? (
+        <FinderBoard api={api} />
+      ) : board.kind === "explore" ? (
+        <ExploreBoard api={api} />
+      ) : board.kind === "lyrics" ? (
+        <LyricsBoard api={api} />
+      ) : board.kind === "collect" ? (
+        <CollectBoard api={api} />
+      ) : board.kind === "along" ? (
+        <AlongBoard api={api} />
+      ) : board.kind === "reach" ? (
+        <ReachBoard api={api} />
+      ) : board.kind === "today" ? (
+        <TodayBoard api={api} />
+      ) : board.kind === "budget" ? (
         <BudgetBoard api={api} />
       ) : board.kind === "fuel" ? (
         <FuelBoard api={api} />
@@ -831,8 +1200,12 @@ function ShareCard({ board, thread, onNote, onSent }: { board: BoardOpen; thread
     <section className="mx-4 mt-6 rounded-2xl border border-line bg-surface p-4">
       <div className="flex items-center gap-2">
         <Users className="size-4 text-muted" />
-        <p className="text-sm">Share this board</p>
+        <p className="text-sm">{isGameKind(board.kind) ? "Invite someone to play" : "Share this board"}</p>
       </div>
+      {isGameKind(board.kind) ? (
+        <p className="mt-2 text-xs text-faint">They play their own side; the game is the same for both of you.</p>
+      ) : (
+      <>
       <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-bg/60 p-1" role="radiogroup" aria-label="What they can do">
         {(
           [
@@ -857,6 +1230,8 @@ function ShareCard({ board, thread, onNote, onSent }: { board: BoardOpen; thread
             ? "They play with their own moves; only you change the board itself."
             : "They can tick things off; only you change the list."
           : "They can add, rename, move and remove things."}</p>
+      </>
+      )}
       {thread ? (
         <button
           type="button"

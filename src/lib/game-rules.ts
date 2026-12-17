@@ -6,9 +6,27 @@
  * board plays inside the chat it was sent to (chat-games.tsx).
  */
 import { DRAW_WORDS, WYR_ANY, WYR_ROAD } from "@/lib/game-decks";
+import { TALES, taleBlanks } from "@/lib/madlibs";
+import {
+  CLASSIC_KINDS,
+  CLASSIC_NAMES,
+  classicLine,
+  classicMove,
+  classicMyTurn,
+  classicNudges,
+  classicView,
+  classicWaiting,
+  isClassicKind,
+  newClassic,
+  type ClassicKind,
+  type ClassicMove,
+  type ClassicState,
+} from "@/lib/classic-games";
 
-export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships";
-export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships"];
+import { newSightingsBoard, sightingsLine, sightingsMove, sightingsMyTurn, sightingsNudges, sightingsView, sightingsWaiting, type SightingsBoard, type SightingsMove } from "@/lib/sightings/game";
+
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs" | "quiz" | "sightings" | ClassicKind;
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs", "quiz", "sightings", ...CLASSIC_KINDS];
 export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
 
 /** A tally of wins by person, kept across rematches. */
@@ -93,8 +111,15 @@ export type WyrGame = {
  * (drawn as names on each phone). `a`: the right choice (hidden till you've answered).
  */
 export type TriviaQ = { q: string; choices: string[]; a: number; about?: "you" | "road" };
+/** General trivia's topics (QUIZ_TOPICS) and how hard. */
+export type QuizLevel = "any" | "easy" | "medium" | "hard";
 export type TriviaGame = {
-  k: "roadtrivia";
+  /** roadtrivia: about the road and your own trips. quiz: general trivia, from a big bank of questions (quiz.server.ts). */
+  k: "roadtrivia" | "quiz";
+  /** General trivia: the topic picked (null: still picking), how hard, and the questions it's had (so they don't come round again). */
+  topic?: string | null;
+  level?: QuizLevel;
+  seen?: number[];
   /** This round's questions (made by the server from where everyone's been: road-trivia.server.ts). */
   qs: TriviaQ[];
   n: number;
@@ -113,7 +138,7 @@ export type TriviaGame = {
  */
 export type DrawStroke = { c: number; w: number; d: string };
 export const DRAW_COLORS = ["#1d1d1f", "#e8705f", "#3d8fd4", "#4fae7a", "#e0a640", "#8b7ad6", "#8a5a3c", "#ffffff"];
-/** How long the others get to guess, from when the drawing's sent. */
+/** How long the others get to guess, from when one of them taps Start (not when it's sent: they may not be looking). */
 export const DRAW_SECONDS = 60;
 export type DrawGame = {
   k: "draw";
@@ -124,8 +149,14 @@ export type DrawGame = {
   /** The one picked (only the drawer sees it, until the round's over; the others see its shape: "_____ ___"). */
   word: string | null;
   strokes: DrawStroke[] | null;
-  /** When the drawing was sent (server time): the minute runs from here. */
+  /** When the drawing was sent (server time). */
   sentAt: number | null;
+  /**
+   * When a guesser tapped Start (server time): the minute runs from here, and until then the
+   * guessers don't get the drawing at all. Missing on rounds from before Start was a thing: those
+   * ran from sentAt.
+   */
+  startedAt?: number | null;
   guesses: { by: string; text: string; right: boolean }[];
   end: { by: string | null } | null;
   /** Everyone who's drawn, in turn, so the next round goes to someone new. */
@@ -153,9 +184,39 @@ export type ShipsGame = {
   wins: Wins;
 };
 
-export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame;
+/** A finished Mad Libs story: which tale, the words in order, and who put each in. */
+export type MadStory = { tale: number; words: string[]; by: string[] };
+export type MadlibsGame = {
+  k: "madlibs";
+  /** Who picked this story (in "solo" they fill it all in). */
+  teller: string;
+  /** Three tales to pick from (indexes into TALES): a new three each shuffle. */
+  choices: number[];
+  seed: number;
+  round: number;
+  tale: number | null;
+  /** solo: the teller fills every blank. turns: the blanks go back and forth, nobody filling two in a row. */
+  mode: "solo" | "turns";
+  /** The words so far, in order (others' are hidden until the story's done) and who put each in. */
+  words: string[];
+  by: string[];
+  done: boolean;
+  /** Earlier stories, newest first (to read again and share). */
+  past: MadStory[];
+  /** A story sent on from another chat (shareStory): shown as a story card till someone starts their own. */
+  shared?: boolean;
+  /** On a shared story: the names of who put the words in (they mightn't be in the chat it went to). */
+  names?: Record<string, string>;
+};
+/** How many earlier stories a game keeps. */
+export const MAD_PAST = 30;
+
+export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame | MadlibsGame | ClassicState | SightingsBoard;
+const isClassic = (state: GameState): state is ClassicState => isClassicKind(state.k);
+const isSightings = (state: GameState): state is SightingsBoard => state.k === "sightings";
 
 export type GameMove =
+  | SightingsMove
   | { t: "cell"; i: number }
   | { t: "duel"; pick: DuelPick }
   | { t: "hide"; spot: MapSpot }
@@ -171,12 +232,38 @@ export type GameMove =
   | { t: "draw"; strokes: DrawStroke[] }
   | { t: "guess"; text: string }
   | { t: "timeup" }
+  | { t: "start" }
   | { t: "fleet"; ships: { at: number; down: boolean }[] }
   | { t: "shot"; i: number }
-  | { t: "again" };
+  | { t: "tale"; i: number; mode: "solo" | "turns" }
+  | { t: "fill"; text: string }
+  | { t: "shuffle" }
+  | { t: "topic"; topic: string | null; level?: QuizLevel }
+  | { t: "again" }
+  | ClassicMove;
+
+/** General trivia's topics: Open Trivia DB's categories (ids), gathered up a little. */
+export const QUIZ_TOPICS: { id: string; name: string; cats: number[] }[] = [
+  { id: "any", name: "Anything", cats: [] },
+  { id: "general", name: "General knowledge", cats: [9] },
+  { id: "geography", name: "Geography", cats: [22] },
+  { id: "history", name: "History & politics", cats: [23, 24] },
+  { id: "science", name: "Science & nature", cats: [17, 18, 19, 30] },
+  { id: "animals", name: "Animals", cats: [27] },
+  { id: "sports", name: "Sports", cats: [21] },
+  { id: "film", name: "Movies", cats: [11] },
+  { id: "tv", name: "TV", cats: [14] },
+  { id: "music", name: "Music & musicals", cats: [12, 13] },
+  { id: "books", name: "Books & myths", cats: [10, 20] },
+  { id: "games", name: "Video & board games", cats: [15, 16] },
+  { id: "toons", name: "Cartoons, comics & anime", cats: [29, 31, 32] },
+  { id: "art", name: "Art & celebrities", cats: [25, 26] },
+  { id: "vehicles", name: "Vehicles", cats: [28] },
+];
 
 /** A move that can't be played, in words for the person who tried. */
-export class GameError extends Error {}
+export { GameError } from "@/lib/game-error";
+import { GameError } from "@/lib/game-error";
 
 export const DUEL_PICKS: { id: DuelPick; name: string; beats: DuelPick; how: string }[] = [
   { id: "bigfoot", name: "Bigfoot", beats: "jackalope", how: "Bigfoot stomps the jackalope" },
@@ -203,13 +290,39 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
       return { k: kind, n: 0, seed: now % 100000, picks: {}, past: [] };
     case "roadtrivia":
       return { k: "roadtrivia", qs: [], n: 0, picks: {}, score: {}, end: false, wins: {}, round: 1 };
+    case "quiz":
+      return { k: "quiz", topic: null, level: "any", seen: [], qs: [], n: 0, picks: {}, score: {}, end: false, wins: {}, round: 1 };
     case "draw": {
       const seed = now % 100000;
-      return { k: "draw", drawer: owner, choices: drawChoices(seed, 0), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: [owner], seed, round: 0, wins: {} };
+      return { k: "draw", drawer: owner, choices: drawChoices(seed, 0), word: null, strokes: null, sentAt: null, startedAt: null, guesses: [], end: null, turns: [owner], seed, round: 0, wins: {} };
     }
     case "ships":
       return { k: "ships", seats: [owner], fleets: [null, null], shots: [[], []], turn: 0, starter: 0, end: null, wins: {} };
+    case "madlibs": {
+      const seed = now % 100000;
+      return { k: "madlibs", teller: owner, choices: taleChoices(seed, 0), seed, round: 0, tale: null, mode: "solo", words: [], by: [], done: false, past: [] };
+    }
+    case "sightings":
+      return newSightingsBoard(owner);
+    default:
+      return newClassic(kind, owner, now);
   }
+}
+
+/** Shuffle n's three tales to pick from (a new shuffle each time round the whole list). */
+export function taleChoices(seed: number, n: number) {
+  const per = 3;
+  const laps = Math.floor((n * per) / TALES.length);
+  const order = shuffled(TALES.length, seed + laps * 7919);
+  return Array.from({ length: per }, (_, j) => order[(n * per + j) % TALES.length]!);
+}
+
+/** Who can put in the next word: in solo the teller; taking turns, anyone but whoever put in the last one (the teller goes second). */
+export function madCanFill(game: MadlibsGame, me: string, people: string[]) {
+  if (game.done || game.tale === null) return false;
+  if (game.mode === "solo") return me === game.teller;
+  const last = game.by.at(-1) ?? game.teller;
+  return me !== last || people.filter((p) => p !== me).length === 0;
 }
 
 /** Round n's three things to draw, from the shuffled list (a new shuffle each time round). */
@@ -409,6 +522,8 @@ function shuffled(length: number, seed: number) {
  */
 export function applyMove(state: GameState, move: GameMove, me: string, people: string[], now = Date.now()): GameState {
   if (!people.includes(me)) throw new GameError("You're not in this game.");
+  if (isClassic(state)) return classicMove(state, move as ClassicMove, me, people);
+  if (isSightings(state)) return sightingsMove(state, move as SightingsMove, me);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -423,16 +538,57 @@ export function applyMove(state: GameState, move: GameMove, me: string, people: 
     case "wyr":
       return wyrMove(state, move, me, people);
     case "roadtrivia":
+    case "quiz":
       return triviaMove(state, move, me, people);
     case "draw":
       return drawMove(state, move, me, people, now);
     case "ships":
       return shipsMove(state, move, me);
+    case "madlibs":
+      return madMove(state, move, me, people);
   }
 }
 
+function madMove(game: MadlibsGame, move: GameMove, me: string, people: string[]): MadlibsGame {
+  if (move.t === "again") {
+    if (!game.done) throw new GameError("Finish this story first.");
+    const round = game.round + 1;
+    const story: MadStory = { tale: game.tale!, words: game.words, by: game.by };
+    return { ...game, teller: me, round, choices: taleChoices(game.seed, round), tale: null, words: [], by: [], done: false, past: [story, ...game.past].slice(0, MAD_PAST), shared: false };
+  }
+  if (move.t === "shuffle") {
+    if (game.tale !== null) throw new GameError("There's a story going already.");
+    const round = game.round + 1;
+    return { ...game, round, choices: taleChoices(game.seed, round) };
+  }
+  if (move.t === "tale") {
+    if (game.tale !== null) throw new GameError("There's a story going already.");
+    const i = Math.round(Number(move.i));
+    if (!TALES[i]) throw new GameError("Pick one of the stories.");
+    const mode = move.mode === "turns" ? "turns" : "solo";
+    if (mode === "turns" && people.filter((p) => p !== me).length === 0) throw new GameError("Send it to a chat to take turns.");
+    return { ...game, teller: me, tale: i, mode, words: [], by: [], done: false };
+  }
+  if (move.t === "fill") {
+    if (game.tale === null) throw new GameError("Pick a story first.");
+    if (game.done) throw new GameError("This story's done. Start another one!");
+    if (!madCanFill(game, me, people)) throw new GameError(game.mode === "solo" ? "This one's theirs to fill in." : "Let someone else put in this one.");
+    const text = clip(String(move.text ?? ""), 40);
+    if (!text) throw new GameError("Type a word.");
+    const words = [...game.words, text];
+    const by = [...game.by, me];
+    return { ...game, words, by, done: words.length >= taleBlanks(TALES[game.tale]!.s).length };
+  }
+  throw new GameError("That's not a Mad Libs move.");
+}
+
+/** When the minute started: a guesser's Start (or, on older rounds, when it was sent). null: not yet. */
+export const drawClock = (game: DrawGame): number | null => (game.startedAt === undefined ? game.sentAt : game.startedAt);
 /** The minute's up (a little grace for a guess sent on the last second). */
-export const drawOver = (game: DrawGame, now: number, grace = 0) => game.sentAt !== null && now > game.sentAt + DRAW_SECONDS * 1000 + grace;
+export const drawOver = (game: DrawGame, now: number, grace = 0) => {
+  const from = drawClock(game);
+  return from !== null && now > from + DRAW_SECONDS * 1000 + grace;
+};
 
 function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], now: number): DrawGame {
   if (move.t === "again") {
@@ -442,7 +598,7 @@ function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], 
     const at = people.indexOf(game.drawer);
     const drawer = fresh ?? people[(at + 1) % people.length] ?? me;
     const round = game.round + 1;
-    return { ...game, drawer, choices: drawChoices(game.seed, round), word: null, strokes: null, sentAt: null, guesses: [], end: null, turns: fresh ? [...game.turns, fresh] : [drawer], round };
+    return { ...game, drawer, choices: drawChoices(game.seed, round), word: null, strokes: null, sentAt: null, startedAt: null, guesses: [], end: null, turns: fresh ? [...game.turns, fresh] : [drawer], round };
   }
   if (game.end) throw new GameError("This round's over. Play again!");
   if (move.t === "word") {
@@ -456,15 +612,22 @@ function drawMove(game: DrawGame, move: GameMove, me: string, people: string[], 
     if (me !== game.drawer) throw new GameError("It's their turn to draw.");
     if (!game.word) throw new GameError("Pick what to draw first.");
     if (game.strokes) throw new GameError("You've already sent it.");
-    return { ...game, strokes: cleanStrokes(move.strokes), sentAt: now };
+    return { ...game, strokes: cleanStrokes(move.strokes), sentAt: now, startedAt: null };
+  }
+  if (move.t === "start") {
+    // A guesser's ready: the drawing shows up and the minute starts (for everyone guessing).
+    if (me === game.drawer) throw new GameError("They start it when they're ready to guess.");
+    if (!game.strokes) throw new GameError("They're still drawing.");
+    return drawClock(game) !== null ? game : { ...game, startedAt: now };
   }
   if (move.t === "timeup") {
-    if (!game.strokes || !drawOver(game, now, -1500)) throw new GameError("There's still time!");
+    if (!game.strokes || drawClock(game) === null || !drawOver(game, now, -1500)) throw new GameError("There's still time!");
     return { ...game, end: { by: null } };
   }
   if (move.t === "guess") {
     if (me === game.drawer) throw new GameError("You drew it!");
     if (!game.strokes || !game.word) throw new GameError("They're still drawing.");
+    if (drawClock(game) === null) throw new GameError("Tap Start to see the drawing first.");
     if (drawOver(game, now, 3000)) return { ...game, end: { by: null } };
     const text = String(move.text ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
     if (!text) throw new GameError("Type a guess.");
@@ -523,6 +686,16 @@ export const triviaReady = (game: TriviaGame, me: string, people: string[]) => {
 };
 
 function triviaMove(game: TriviaGame, move: GameMove, me: string, people: string[]): TriviaGame {
+  // General trivia: pick a topic (before a round, or after one to change it); null goes back to picking.
+  if (move.t === "topic") {
+    if (game.k !== "quiz") throw new GameError("That's not a move in this game.");
+    if (game.qs.length && !game.end) throw new GameError("Finish this round first.");
+    const topic = move.topic === null ? null : QUIZ_TOPICS.some((t) => t.id === move.topic) ? move.topic : null;
+    if (move.topic !== null && !topic) throw new GameError("Pick a topic.");
+    const level: QuizLevel = (["any", "easy", "medium", "hard"] as const).includes(move.level as QuizLevel) ? (move.level as QuizLevel) : game.level ?? "any";
+    // New questions come from the server once there's a topic (board-play.ts fills qs).
+    return { ...game, topic, level, qs: [], n: 0, picks: {}, score: {}, end: false, round: game.end ? game.round + 1 : game.round };
+  }
   if (move.t === "again") {
     if (!game.end) throw new GameError("Finish this round first.");
     // New questions come from the server (board-play.ts fills qs when it's empty).
@@ -719,6 +892,8 @@ function wyrMove(game: WyrGame, move: GameMove, me: string, people: string[]): W
 
 /** The game as this person may see it: someone else's secrets left out. */
 export function viewFor(state: GameState, me: string): GameState {
+  if (isClassic(state)) return classicView(state, me);
+  if (isSightings(state)) return sightingsView(state, me);
   switch (state.k) {
     case "duel": {
       const seat = state.seats.indexOf(me);
@@ -733,7 +908,8 @@ export function viewFor(state: GameState, me: string): GameState {
     case "wyrroad":
     case "wyr":
       return me in state.picks ? state : { ...state, picks: Object.fromEntries(Object.keys(state.picks).map((who) => [who, -1 as unknown as 0])) };
-    case "roadtrivia": {
+    case "roadtrivia":
+    case "quiz": {
       // Questions still to come: not yet. This one: its answer and the others' picks once you've answered.
       const qs = state.qs.map((q, i) => (i < state.n || state.end ? q : i === state.n ? (me in state.picks ? q : { ...q, a: -1 }) : { q: "", choices: [], a: -1 }));
       const picks = me in state.picks ? state.picks : Object.fromEntries(Object.keys(state.picks).map((who) => [who, -1]));
@@ -741,8 +917,13 @@ export function viewFor(state: GameState, me: string): GameState {
     }
     case "draw": {
       if (state.end || state.drawer === me) return state;
-      return { ...state, choices: [], word: state.word ? state.word.replace(/[^ -]/g, "_") : null };
+      // Sent but not started: that there's a drawing, not the drawing itself (no peeking before the clock).
+      const hidden = state.strokes && drawClock(state) === null;
+      return { ...state, choices: [], word: state.word ? state.word.replace(/[^ -]/g, "_") : null, strokes: hidden ? [] : state.strokes };
     }
+    case "madlibs":
+      // Others' words stay hidden till the story's read out.
+      return state.done ? state : { ...state, words: state.words.map((w, i) => (state.by[i] === me ? w : "")) };
     case "ships": {
       if (state.end) return state;
       const seat = state.seats.indexOf(me);
@@ -763,6 +944,8 @@ export function viewFor(state: GameState, me: string): GameState {
 
 /** Whose move it is, if it's one person's (to say "Your turn" and to nudge). */
 export function waitingOn(state: GameState): string[] {
+  if (isClassic(state)) return classicWaiting(state);
+  if (isSightings(state)) return sightingsWaiting(state);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -776,7 +959,13 @@ export function waitingOn(state: GameState): string[] {
       if (state.end) return [];
       return !state.secret || state.qs.some((q) => q.a === null) ? [state.picker] : [];
     case "roadtrivia":
+    case "quiz":
       return [];
+    case "madlibs":
+      if (state.done || state.tale === null) return [];
+      if (state.mode === "solo") return [state.teller];
+      // Two of you: the one who didn't put in the last word.
+      return state.by.length ? [...new Set([state.teller, ...state.by])].filter((w) => w !== state.by.at(-1)).slice(0, 1) : [];
     case "draw":
       return state.end || state.strokes ? [] : [state.drawer];
     case "ships":
@@ -793,6 +982,8 @@ export function waitingOn(state: GameState): string[] {
  * Wider than waitingOn: a drawing to guess, a question the others have answered.
  */
 export function myTurnIn(state: GameState, me: string): string | null {
+  if (isClassic(state)) return classicMyTurn(state, me);
+  if (isSightings(state)) return sightingsMyTurn(state, me);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -810,12 +1001,19 @@ export function myTurnIn(state: GameState, me: string): string | null {
     case "wyr":
       return !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to pick" : null;
     case "roadtrivia":
+    case "quiz":
       return !state.end && state.qs.length > 0 && !(me in state.picks) && Object.keys(state.picks).length > 0 ? "Your turn to answer" : null;
+    case "madlibs":
+      if (state.done || state.tale === null) return null;
+      if (state.mode === "solo") return state.teller === me ? "Finish your story" : null;
+      return (state.by.at(-1) ?? state.teller) !== me ? "Your word" : null;
   }
 }
 
 /** One line for the boards list and the chat list. */
 export function gameLine(state: GameState, name: (id: string) => string): string {
+  if (isClassic(state)) return classicLine(state, name);
+  if (isSightings(state)) return sightingsLine(state, name);
   switch (state.k) {
     case "ttt":
     case "four": {
@@ -837,7 +1035,9 @@ export function gameLine(state: GameState, name: (id: string) => string): string
     case "wyrroad":
     case "wyr":
       return `${state.n + 1} ${state.n ? "questions" : "question"} in`;
-    case "roadtrivia": {
+    case "roadtrivia":
+    case "quiz": {
+      if (state.k === "quiz" && !state.topic && !state.qs.length) return "Picking a topic";
       if (!state.end) return state.qs.length ? `Question ${state.n + 1} of ${state.qs.length}` : "Making up questions";
       const best = Math.max(0, ...Object.values(state.score));
       const top = Object.entries(state.score).filter(([, p]) => p === best && best > 0).map(([who]) => name(who));
@@ -846,6 +1046,12 @@ export function gameLine(state: GameState, name: (id: string) => string): string
     case "draw":
       if (state.end) return state.end.by ? `${name(state.end.by)} got it` : "Nobody got it";
       return state.strokes ? "Guess the drawing" : name(state.drawer) === "You" ? "Your turn to draw" : `${name(state.drawer)} is drawing`;
+    case "madlibs": {
+      if (state.tale === null) return state.past.length ? `${state.past.length} ${state.past.length === 1 ? "story" : "stories"} so far` : "Picking a story";
+      const title = TALES[state.tale]?.t ?? "A story";
+      if (state.done) return state.shared ? `A Mad Libs story: “${title}”` : `“${title}” is done`;
+      return `${title}: ${state.words.length} of ${taleBlanks(TALES[state.tale]!.s).length} words`;
+    }
     case "ships": {
       if (state.end) return `${name(state.seats[state.end.seat] ?? "")} won`;
       if (!state.fleets[0] || !state.fleets[1]) return "Placing ships";
@@ -856,6 +1062,7 @@ export function gameLine(state: GameState, name: (id: string) => string): string
 }
 
 const GAME_NAMES: Record<GameKind, string> = {
+  sightings: "Sightings",
   ttt: "tic-tac-toe",
   four: "four in a row",
   duel: "the cryptid duel",
@@ -866,6 +1073,9 @@ const GAME_NAMES: Record<GameKind, string> = {
   roadtrivia: "road trip trivia",
   draw: "draw it",
   ships: "battleship",
+  madlibs: "Mad Libs",
+  quiz: "trivia",
+  ...CLASSIC_NAMES,
 };
 
 /**
@@ -873,6 +1083,8 @@ const GAME_NAMES: Record<GameKind, string> = {
  * question to answer. `key` makes each one once only (the phone shows an id one time).
  */
 export function nudgesFor(before: GameState, after: GameState, mover: string, name: (id: string) => string, people: string[]): { to: string; body: string; key: string }[] {
+  if (isClassic(after)) return classicNudges(before as ClassicState, after, mover, name, people);
+  if (isSightings(after)) return sightingsNudges(before as SightingsBoard, after, mover, name, people);
   const moverName = name(mover);
   const others = people.filter((p) => p !== mover);
   const label = GAME_NAMES[after.k];
@@ -932,13 +1144,16 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
       }
       break;
     }
-    case "roadtrivia": {
+    case "roadtrivia":
+    case "quiz": {
       const b = before as TriviaGame;
+      const what = after.k === "quiz" ? "trivia" : "road trip trivia";
       if (after.end && !b.end) {
         const best = Math.max(0, ...Object.values(after.score));
         const top = Object.entries(after.score).filter(([, p]) => p === best && best > 0).map(([who]) => who);
-        everyone(top.length ? `${top.map((w) => (w === mover ? moverName : name(w))).join(" and ")} won road trip trivia, ${best} of ${after.qs.length}.` : "Road trip trivia's over. Nobody scored!", `end:${after.round}`);
-      } else if (!after.end && b.end) everyone(`${moverName} started another round of road trip trivia.`, `again:${after.round}`);
+        everyone(top.length ? `${top.map((w) => (w === mover ? moverName : name(w))).join(" and ")} won ${what}, ${best} of ${after.qs.length}.` : `${what.charAt(0).toUpperCase()}${what.slice(1)}'s over. Nobody scored!`, `end:${after.round}`);
+      } else if (!after.end && b.end) everyone(`${moverName} started another round of ${what}.`, `again:${after.round}`);
+      else if (after.k === "quiz" && after.topic && !b.topic) everyone(`${moverName} started a round of trivia: ${QUIZ_TOPICS.find((t) => t.id === after.topic)?.name ?? "anything"}. Answer away!`, `topic:${after.round}`);
       else if (Object.keys(b.picks).length === 0 && Object.keys(after.picks).length === 1 && after.n === b.n) {
         others.filter((o) => !(o in after.picks)).forEach((o) => tell(o, `${moverName} answered trivia question ${after.n + 1}. Your turn!`, `q:${after.round}:${after.n}`));
       }
@@ -947,7 +1162,7 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
     case "draw": {
       const b = before as DrawGame;
       const r = after.round;
-      if (after.strokes && !b.strokes) everyone(`${moverName} drew something. You've got ${DRAW_SECONDS} seconds to guess!`, `drew:${r}`);
+      if (after.strokes && !b.strokes) everyone(`${moverName} drew something for you to guess. Tap Start when you're ready: you get ${DRAW_SECONDS} seconds.`, `drew:${r}`);
       else if (after.end && !b.end) {
         if (after.end.by) {
           tell(after.drawer, `${moverName} guessed your drawing: ${after.word}.`, `end:${r}`);
@@ -971,6 +1186,18 @@ export function nudgesFor(before: GameState, after: GameState, mover: string, na
         const shot = after.shots[seat]?.at(-1);
         const n = after.shots.reduce((t, l) => t + l.length, 0);
         if (shot) tell(after.seats[after.turn], shot.sunk ? `${moverName} sank one of your ships. Your shot!` : shot.hit ? `${moverName} hit a ship. Your shot!` : `${moverName} missed. Your shot!`, `shot:${round}:${n}`);
+      }
+      break;
+    }
+    case "madlibs": {
+      const b = before as MadlibsGame;
+      const r = after.round;
+      const title = after.tale !== null ? TALES[after.tale]?.t ?? "a story" : "a story";
+      if (after.tale !== null && b.tale === null && after.mode === "turns") everyone(`${moverName} started a Mad Libs. Give them a word!`, `start:${r}`);
+      else if (after.done && !b.done) everyone(after.mode === "solo" ? `${moverName} finished a Mad Libs: “${title}.” Read it!` : `Your Mad Libs is done: “${title}.” Read it!`, `done:${r}`);
+      else if (after.mode === "turns" && after.words.length > b.words.length && !after.done) {
+        const next = taleBlanks(TALES[after.tale!]!.s)[after.words.length] ?? "word";
+        everyone(`Your turn in Mad Libs: ${next}.`, `fill:${r}:${after.words.length}`);
       }
       break;
     }

@@ -196,7 +196,8 @@ export async function offlineReadyStyle(theme: "light" | "dark" = "dark"): Promi
 // ---------------------------------------------------------------- saving a state
 
 /** `auto`: saved ahead by the app (not picked by hand), so it can make room for newer ones. */
-type SavedRegion = { abbr: string; zoom: number; tiles: number; bytes: number; savedAt: number; keys?: string[]; auto?: boolean };
+type SavedRegion = { abbr: string; zoom: number; tiles: number; bytes: number; savedAt: number; keys?: string[]; auto?: boolean; label?: string };
+type Box = { w: number; s: number; e: number; n: number };
 
 function lon2x(lon: number, z: number) {
   return Math.floor(((lon + 180) / 360) * 2 ** z);
@@ -207,10 +208,10 @@ function lat2y(lat: number, z: number) {
 }
 
 /** Every tile covering a box, from zoom 0 down to the deepest zoom within the budget. */
-function tilesFor(box: { w: number; s: number; e: number; n: number }, budget = TILE_BUDGET) {
+function tilesFor(box: Box, budget = TILE_BUDGET, maxZoom = MAX_SAVE_ZOOM) {
   const list: [number, number, number][] = [];
   let zoom = 0;
-  for (let z = 0; z <= MAX_SAVE_ZOOM; z += 1) {
+  for (let z = 0; z <= maxZoom; z += 1) {
     const x0 = lon2x(box.w, z);
     const x1 = lon2x(box.e, z);
     const y0 = lat2y(box.n, z);
@@ -231,6 +232,11 @@ type OfflineMaps = {
   load: () => Promise<void>;
   /** `auto`: saved ahead by the app. Returns whether it saved. */
   save: (state: StateInfo, auto?: boolean) => Promise<boolean>;
+  /**
+   * The map around one place, close in (to street level): for an explorer place before you lose
+   * signal. Kept under `key` ("area:<place id>"), listed by `label`.
+   */
+  saveArea: (key: string, label: string, box: Box) => Promise<boolean>;
   cancel: () => void;
   remove: (abbr: string) => Promise<void>;
 };
@@ -245,7 +251,28 @@ export const useOfflineMaps = create<OfflineMaps>((set, getState) => ({
     const regions = await all<SavedRegion>("regions");
     set({ regions: regions.sort((a, b) => a.abbr.localeCompare(b.abbr)) });
   },
-  save: async (state, auto = false) => {
+  save: (state, auto = false) => saveBox(state.abbr, state, { auto }),
+  saveArea: (key, label, box) => saveBox(key, box, { label, budget: 1600, maxZoom: 15 }),
+  cancel: () => {
+    control?.abort();
+  },
+  remove: async (abbr) => {
+    const regions = await all<SavedRegion>("regions");
+    const gone = regions.find((r) => r.abbr === abbr);
+    if (!gone) return;
+    // Keep tiles another saved state also uses (neighbors share their edges).
+    const kept = new Set(regions.filter((r) => r.abbr !== abbr).flatMap((r) => r.keys ?? []));
+    await del("tiles", (gone.keys ?? []).filter((key) => !kept.has(key)));
+    await del("regions", [abbr]);
+    await getState().load();
+  },
+}));
+
+/** Save the tiles covering a box (a state, or the area around a place). */
+async function saveBox(abbr: string, state: Box, opts: { auto?: boolean; label?: string; budget?: number; maxZoom?: number }): Promise<boolean> {
+    const set = useOfflineMaps.setState;
+    const getState = useOfflineMaps.getState;
+    const auto = opts.auto ?? false;
     if (getState().saving) return false;
     set({ error: null });
     // The style first: it says where tiles come from, and saves fonts and icons' addresses.
@@ -255,10 +282,10 @@ export const useOfflineMaps = create<OfflineMaps>((set, getState) => ({
       if (!auto) set({ error: "Couldn't reach the map server. Try again with a signal." });
       return false;
     }
-    const { zoom, list } = tilesFor(state);
+    const { zoom, list } = tilesFor(state, opts.budget, opts.maxZoom);
     control = new AbortController();
     const signal = control.signal;
-    set({ saving: { abbr: state.abbr, done: 0, total: list.length } });
+    set({ saving: { abbr, done: 0, total: list.length } });
     let bytes = 0;
     let failed = 0;
     const keys: string[] = [];
@@ -281,7 +308,7 @@ export const useOfflineMaps = create<OfflineMaps>((set, getState) => ({
           failed += 1;
         }
         done += 1;
-        if (done % 10 === 0 || done === list.length) set({ saving: { abbr: state.abbr, done, total: list.length } });
+        if (done % 10 === 0 || done === list.length) set({ saving: { abbr, done, total: list.length } });
       }
     }
     await Promise.all(Array.from({ length: 6 }, worker));
@@ -295,27 +322,13 @@ export const useOfflineMaps = create<OfflineMaps>((set, getState) => ({
       return false;
     }
     // Picked by hand once: it stays, even if it was saved ahead before.
-    const before = await get<SavedRegion>("regions", state.abbr);
-    const region: SavedRegion = { abbr: state.abbr, zoom, tiles: keys.length, bytes, savedAt: Date.now(), keys, auto: auto && (before?.auto ?? true) };
-    await put("regions", state.abbr, region);
+    const before = await get<SavedRegion>("regions", abbr);
+    const region: SavedRegion = { abbr, zoom, tiles: keys.length, bytes, savedAt: Date.now(), keys, auto: auto && (before?.auto ?? true), ...(opts.label ? { label: opts.label } : {}) };
+    await put("regions", abbr, region);
     set({ saving: null });
     await getState().load();
     return true;
-  },
-  cancel: () => {
-    control?.abort();
-  },
-  remove: async (abbr) => {
-    const regions = await all<SavedRegion>("regions");
-    const gone = regions.find((r) => r.abbr === abbr);
-    if (!gone) return;
-    // Keep tiles another saved state also uses (neighbors share their edges).
-    const kept = new Set(regions.filter((r) => r.abbr !== abbr).flatMap((r) => r.keys ?? []));
-    await del("tiles", (gone.keys ?? []).filter((key) => !kept.has(key)));
-    await del("regions", [abbr]);
-    await getState().load();
-  },
-}));
+}
 
 export function formatBytes(bytes: number) {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;

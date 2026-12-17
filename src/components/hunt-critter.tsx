@@ -118,13 +118,14 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
   const [sym, setSym] = useState<string | null>(null);
   const holdings = useHoldings(bag, now);
   // Your hoaxes, argued over (and your parrot's two cents).
-  const [buzz, setBuzz] = useState<{ id: string; kind: string; at: number }[]>([]);
+  const [buzz, setBuzz] = useState<import("@/lib/bounty").HoaxOut[]>([]);
   const tick = Math.floor(now / 120_000);
   useEffect(() => {
     let live = true;
     void import("@/lib/bounty")
       .then(({ myHoaxBuzz }) => myHoaxBuzz())
-      .then((r) => live && setBuzz(r.filter((b) => now - b.at < (DEBATE_MIN + 5) * 60_000)))
+      // Argued over for DEBATE_MIN, and a little after if it's caught.
+      .then((r) => live && setBuzz(r.filter((b) => now - b.at < (DEBATE_MIN + 60) * 60_000 || (b.caught != null && now - b.caught < 60 * 60_000))))
       .catch(() => {});
     return () => {
       live = false;

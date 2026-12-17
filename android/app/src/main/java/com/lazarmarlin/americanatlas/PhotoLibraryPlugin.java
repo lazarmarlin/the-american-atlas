@@ -87,7 +87,9 @@ public class PhotoLibraryPlugin extends Plugin {
 
     private void runScan(PluginCall call) {
         final long since = call.getLong("since", 0L);
-        final int limit = Math.max(1, Math.min(call.getInt("limit", 300), 1000));
+        // Paging back through the whole roll: only photos added before this (seconds; 0: no bound).
+        final long before = call.getLong("before", 0L);
+        final int limit = Math.max(1, Math.min(call.getInt("limit", 300), 2000));
         new Thread(() -> {
             JSArray found = new JSArray();
             int checked = 0;
@@ -95,16 +97,27 @@ public class PhotoLibraryPlugin extends Plugin {
             ContentResolver resolver = getContext().getContentResolver();
             Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             String[] columns = { MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED };
-            String where = MediaStore.Images.Media.DATE_ADDED + " >= ?";
-            String[] args = { String.valueOf(since / 1000L) };
+            String where = MediaStore.Images.Media.DATE_ADDED + " >= ?" + (before > 0 ? " AND " + MediaStore.Images.Media.DATE_ADDED + " < ?" : "");
+            String[] args = before > 0 ? new String[] { String.valueOf(since / 1000L), String.valueOf(before) } : new String[] { String.valueOf(since / 1000L) };
+            long oldest = 0;
+            long newest = 0;
+            boolean done = true;
             String order = MediaStore.Images.Media.DATE_ADDED + " DESC";
             try (Cursor cursor = resolver.query(collection, columns, where, args, order)) {
                 if (cursor != null) {
                     int idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
                     int takenCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN);
                     int addedCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED);
-                    while (cursor.moveToNext() && checked < limit) {
+                    while (cursor.moveToNext()) {
+                        long addedAt = cursor.getLong(addedCol);
+                        // A page ends on a new second, so the next page (before that second) misses nothing.
+                        if (checked >= limit && addedAt != oldest) {
+                            done = false;
+                            break;
+                        }
                         checked++;
+                        if (newest == 0) newest = addedAt;
+                        oldest = addedAt;
                         long id = cursor.getLong(idCol);
                         Uri uri = ContentUris.withAppendedId(collection, id);
                         double[] latLon = location(resolver, uri);
@@ -130,6 +143,10 @@ public class PhotoLibraryPlugin extends Plugin {
             out.put("photos", found);
             out.put("checked", checked);
             out.put("noLocation", noLocation);
+            // Where this page went to (seconds the photos were added), and whether that's all of them.
+            out.put("oldest", oldest);
+            out.put("newest", newest);
+            out.put("done", done);
             call.resolve(out);
         }).start();
     }

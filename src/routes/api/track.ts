@@ -46,6 +46,8 @@ export const Route = createFileRoute("/api/track")({
         `;
         const who = owner[0];
         if (!who) return new Response(null, { status: 401 });
+        // Checked in somewhere (explorer-checkin.ts): this is now where your phone was last.
+        await sql`update explorer_checkins set last_lat = ${lat}, last_lon = ${lon}, last_at = now() where user_id = ${who.user_id} and done_at is null`.catch(() => undefined);
         const viewers = await sql<{ ok: boolean }>`select true as ok from live_viewers where user_id = ${who.user_id} limit 1`;
         if (!viewers[0]?.ok) return new Response(null, QUIET);
         // Append to the live trail, at most every 10 seconds per person.

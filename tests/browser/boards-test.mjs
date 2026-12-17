@@ -30,7 +30,7 @@ check("board list has progress", merge.row?.done === 1 && merge.row?.total === 2
 await page.getByRole("button", { name: "Boards", exact: true }).first().click(); await page.waitForTimeout(1200);
 const dlg = page.getByRole("dialog", { name: "Boards" });
 await page.screenshot({ path: "tests/browser/.run/sc/bd-1-list.png" });
-await dlg.getByRole("button", { name: /^To-do/ }).first().click(); await page.waitForTimeout(1200);
+if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^To-do/ }).first().click(); await page.waitForTimeout(1200);
 const add = async (t) => { await dlg.getByPlaceholder(/Add/).fill(t); await dlg.getByRole("button", { name: "Add", exact: true }).click(); await page.waitForTimeout(500); };
 for (const t of ["Oil change", "Book the motel", "Call Grandma", "Download offline maps"]) await add(t);
 await dlg.getByRole("button", { name: "Mark done" }).first().click(); await page.waitForTimeout(400);
@@ -49,7 +49,7 @@ await title.press("Enter"); await page.waitForTimeout(1200);
 await dlg.getByRole("button", { name: "Back" }).click(); await page.waitForTimeout(1200);
 check("list shows the new name", await dlg.getByText("Before the drive").count() >= 1);
 // Pack with quick add
-await dlg.getByRole("button", { name: /^Packing list/ }).first().click(); await page.waitForTimeout(1200);
+if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^Packing list/ }).first().click(); await page.waitForTimeout(1200);
 for (const t of ["Phone charger", "Snacks", "Sunglasses"]) { await dlg.getByRole("button", { name: t, exact: true }).click(); await page.waitForTimeout(400); }
 await add("Hiking boots");
 await dlg.getByRole("button", { name: "Mark packed" }).first().click(); await page.waitForTimeout(1500);
@@ -57,9 +57,13 @@ check("pack: quick add + progress", await dlg.getByText("1 of 4 packed").count()
 await page.screenshot({ path: "tests/browser/.run/sc/bd-3-pack.png" });
 await dlg.getByRole("button", { name: "Back" }).click(); await page.waitForTimeout(1000);
 // Trip
-await dlg.getByRole("button", { name: /^Trip plan/ }).first().click(); await page.waitForTimeout(1200);
-await dlg.getByLabel("Leave").fill("2026-12-12"); await page.waitForTimeout(500);
-await dlg.getByLabel("Return", { exact: true }).fill("2026-12-14"); await page.waitForTimeout(800);
+if (!(await dlg.getByTestId("board-starters").count())) { await dlg.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await dlg.getByTestId("board-starters").getByRole("button", { name: /^Trip plan/ }).first().click(); await page.waitForTimeout(1200);
+const pickDay = async (label, day) => {
+  await dlg.getByRole("button", { name: new RegExp(`^${label}:`) }).click(); await page.waitForTimeout(400);
+  await page.getByRole("dialog", { name: label }).getByRole("button", { name: day }).click(); await page.waitForTimeout(600);
+};
+await pickDay("Leave", "Sat, Dec 12, 2026");
+await pickDay("Return", "Mon, Dec 14, 2026");
 for (const t of ["Tulsa", "Route 66 Museum, Clinton", "Cadillac Ranch", "Santa Fe"]) await add(t);
 await dlg.getByRole("button", { name: "Mark been" }).first().click(); await page.waitForTimeout(1500);
 check("trip: 3 days", await dlg.getByText("3 days").count() >= 1);

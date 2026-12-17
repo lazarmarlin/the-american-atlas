@@ -8,7 +8,7 @@
  *          a game starts, the places of each kind inside it are listed (the
  *          deck); only cards with somewhere to go are dealt, the card shows
  *          the nearest. It's done when you stop there, open the card and tap
- *          "I'm here": the phone checks you're within 100 feet of one (a place
+ *          "I'm here": the phone checks you're within 300 feet of one (a place
  *          you've been before counts; in one game each place does one card)
  *   photo: add a photo
  *   county: get a county (a new one)
@@ -132,9 +132,24 @@ export const SQUARE_CARDS: SquareCard[] = [
  * About one new square in this many deals a card, by square size: bigger squares take longer to
  * cross, so they deal more often (about one card per mile or so of new ground, whatever the size).
  */
-const CARD_EVERY_BY_ZOOM: Record<number, number> = { 18: 8, 17: 5, 16: 3 };
-export function cardEvery(zoom: number) {
-  return CARD_EVERY_BY_ZOOM[zoom] ?? 5;
+const CARD_EVERY_BY_ZOOM: Record<number, number> = { 18: 8, 17: 5, 16: 3, 15: 2, 14: 1.5 };
+/** rate: the game's card density (CARD_RATES): 2 deals twice as often, 0.5 half as often. */
+export function cardEvery(zoom: number, rate = 1) {
+  return Math.max(1, (CARD_EVERY_BY_ZOOM[zoom] ?? 5) / (rate > 0 ? rate : 1));
+}
+/** The card density slider's stops, rarest first. */
+export const CARD_RATES = [
+  { rate: 0.4, name: "Rare" },
+  { rate: 0.7, name: "Fewer" },
+  { rate: 1, name: "Normal" },
+  { rate: 1.5, name: "More" },
+  { rate: 2.5, name: "Lots" },
+] as const;
+/** The nearest stop to a stored rate (anything odd: Normal). */
+export function cardRateOf(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  return CARD_RATES.reduce((best, s) => (Math.abs(s.rate - n) < Math.abs(best - n) ? s.rate : best), 1 as number);
 }
 /** No card for this many times the usual number of new squares: the next new square deals one. */
 export const CARD_SURE_AFTER = 2.5;
@@ -145,8 +160,9 @@ export function cardById(id: string) {
   return SQUARE_CARDS.find((card) => card.id === id) ?? null;
 }
 
-/** How close you have to be to a card's place when you tap "I'm here": 100 feet, in miles. */
-export const CARD_REACH_MILES = 100 / 5280;
+/** How close you have to be to a card's place when you tap "I'm here" (a parking lot or a park's edge counts). */
+export const CARD_REACH_FEET = 300;
+export const CARD_REACH_MILES = CARD_REACH_FEET / 5280;
 /** Places listed per card in a game's deck (spread out if there are more). */
 export const DECK_MAX = 300;
 

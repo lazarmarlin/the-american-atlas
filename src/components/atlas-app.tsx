@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { tagsFor } from "@/lib/place-tags";
+import { PlaceOpenContext, type OpenablePlace } from "@/lib/place-open";
 // First: the phone app goes quiet in the background (repeating timers pause).
-import { quietNow } from "@/lib/background-quiet";
+import { keepTicking, quietNow } from "@/lib/background-quiet";
 import { sendSealed } from "@/lib/chat-outbox";
 import { useTheme } from "@/lib/theme";
 import { DateField, todayIso } from "@/components/date-field";
@@ -8,6 +10,7 @@ import { Picker } from "@/components/picker";
 import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
+import { Ghost } from "lucide-react";
 import { Award, Car, ChartColumn, Check, ChevronDown, SlidersHorizontal, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCurrentUser, useCurrentUserState } from "@/lib/auth/use-current-user";
 import {
@@ -31,12 +34,19 @@ import type { Thread } from "@/lib/messages";
 import { sendToThread } from "@/lib/messages";
 import { type Trip, type TripStop } from "@/lib/trips";
 import { fallbackBlurb, lookupPlace, mapsUrl, type PlaceBlurb } from "@/lib/place-info";
+import type { WriteUpSource } from "@/lib/write-up";
 import { categoryName, kindFor, kindVisible, placeKinds, tierForKind, tierForPlace } from "@/lib/place-kinds";
+import { ACCESS, ACCESS_ORDER, EXPLORER_KINDS, isExplorerKind, type Access } from "@/lib/explorer";
+
+/** Zoomed in this far, explorer mode looks up abandoned buildings around you. */
+const DERELICT_MIN_ZOOM = 9;
+import { ExplorerPeek, ExplorerSection } from "@/components/explorer-section";
+import { CheckinBanner } from "@/components/explorer-checkin";
 import { placeToMark, placesNear, readDeviceLocation, roadToMark, stateToMark, stopsAlong, milesBetween, type Fix, type NearMark } from "@/lib/nearby";
 import { collectPassed, takeNativeFixes } from "@/lib/travel";
 import { missedFixes, nativeDelivery, noteHandledFix } from "@/lib/native-tracking";
 import { startChatChecks, useChat } from "@/lib/chat-store";
-import { onNotificationOpen } from "@/lib/message-watch";
+import { onMessagePush, onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
 import type { HuntMark } from "@/components/cryptid-hunt";
 const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
@@ -46,7 +56,7 @@ import { WikiCard, type WikiPlace } from "@/components/wiki-card";
 import { wikiWorthy } from "@/lib/wiki";
 import { ChatCamera } from "@/components/chat-camera";
 import { chatPhotoData } from "@/lib/chat-photo";
-import { MessageBoard } from "@/components/friend-chat";
+import { MessageBoard, primeChats } from "@/components/friend-chat";
 import { BoardsPage } from "@/components/boards-page";
 import { ImportLogButton } from "@/components/import-log-button";
 import { StopsLog, type GroupSpot } from "@/components/stops-log";
@@ -90,20 +100,30 @@ import { Tour } from "@/components/tour";
 import { BadgeIcon } from "@/components/badge-icon";
 import { resetAccountChoices, setSettingsOwner, settingsOwner, useSettings } from "@/lib/atlas-settings";
 import { fitTrail, freshPoints, GHOST_KEEP_HOURS, loadGhost, mergeLiveCache, syncGhost, thinTrail, trailLines, useGhost, type GhostLines, type GhostPoint } from "@/lib/ghost-trail";
-import { feedSquares, flushSquares, localSquares, refreshSquareGames, withLocalSquares } from "@/lib/squares-tracker";
+import { feedSquares, flushSquares, localSquares, recentFix, refreshSquareGames, withLocalSquares } from "@/lib/squares-tracker";
 import { useSquaresOnMap } from "@/lib/squares-map";
 import { squaresState, type SquaresState } from "@/lib/city-squares";
 import { DealtCard, GameHud, GamePaused } from "@/components/city-squares";
 import { squareFeatures } from "@/components/city-squares";
 import { latOf, lonOf } from "@/lib/city-grid";
-import { BookOpen, Grid3x3, MapPin, Pause, Send } from "lucide-react";
+import { BookOpen, Grid3x3, Info, Layers, MapPin, Pause, Play, Send, Sparkles } from "lucide-react";
+import { MapKey } from "@/components/map-key";
+import { MapLayersPicker } from "@/components/map-layers-picker";
+import { NearbyParkAlerts, ParkAlertsSection } from "@/components/park-alerts";
+
+/** Kinds of place the Park Service looks after (its alerts show on their cards). */
+const NPS_KINDS = new Set(["park", "seashore", "lakeshore", "monument", "nps", "battlefield", "historic_park"]);
+import { radarLabel, useMapBase, useRadarLoop } from "@/lib/map-layers";
+import { MyPinSheet } from "@/components/my-pin-sheet";
+import { listMyPins, type MyPin } from "@/lib/my-pins";
 import { spotLookOf } from "@/lib/spot-icons";
 import { cardSeen, setSquaresOnMap, squaresChanged } from "@/lib/squares-map";
 import { clearLiveTrail, incomingLive, LIVE_SHARE_HOURS, pingLive, pullLiveTrail, pushLiveTrail, seenAgo, useLiveShare, type LiveFriend } from "@/lib/live-share";
 import { loadAccountSettings, saveAccountSettings, type AccountSettings } from "@/lib/account-settings";
 import { clearGhostCache, pullGhostCache, pushGhostCache } from "@/lib/ghost-cache";
 import { setTripRecording } from "@/lib/trips";
-import { friendPhotoPins, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
+import type { DropPin } from "@/lib/capsules";
+import { friendPhotoPinsSince, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
 import { deleteLocalPhoto } from "@/lib/photo-local";
 import { readPhotoFile } from "@/lib/photo-file";
 import { listLocalPhotos, setLocalPhotoOwner } from "@/lib/photo-local";
@@ -182,17 +202,17 @@ function useLiveTrailOnScreen() {
   return live;
 }
 
-// Your places, then your journeys, then your progress, then friends. All
-// eight fit in one row (icon over a short label), so nothing scrolls sideways.
+// Your places and friends up front, then your journeys and progress. One row
+// that scrolls sideways (the edge fades while there's more), so the labels can be read.
 const TABS = [
   ["yours", "Yours"],
   ["near", "Near"],
   ["add", "Add"],
+  ["friends", "Friends"],
   ["trips", "Trips"],
   ["photos", "Photos"],
   ["badges", "Badges"],
   ["recap", "Recap"],
-  ["friends", "Friends"],
 ] as const;
 
 const TAB_ICONS: Record<(typeof TABS)[number][0], typeof Users> = {
@@ -339,6 +359,35 @@ function AtlasShell() {
   /** Hardly any map at all: not even room for the Filters button. */
   const [mapTiny, setMapTiny] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // The map's top-left card and filters tucked into one small button, for more map (kept on the phone).
+  const [controlsTucked, setControlsTucked] = useState(() => {
+    try {
+      return localStorage.getItem("atlas.controls-tucked") === "1";
+    } catch {
+      return false;
+    }
+  });
+  // Settings: tuck them away while you move the map, or while a place card is open.
+  const tuckOnMove = useSettings((s) => s.tuckOnMove);
+  const tuckWithCard = useSettings((s) => s.tuckWithCard);
+  const [handMoving, setHandMoving] = useState(false);
+  const handTimer = useRef(0);
+  const onHandMove = (moving: boolean) => {
+    window.clearTimeout(handTimer.current);
+    // Back a moment after you stop, so a quick nudge doesn't flicker them.
+    if (moving) setHandMoving(true);
+    else handTimer.current = window.setTimeout(() => setHandMoving(false), 1200);
+  };
+  /** Tucked for a card, then shown again by tapping the button: until that card closes. */
+  const [peekForCard, setPeekForCard] = useState(false);
+  const tuckControls = (on: boolean) => {
+    setControlsTucked(on);
+    try {
+      localStorage.setItem("atlas.controls-tucked", on ? "1" : "0");
+    } catch {
+      /* not kept */
+    }
+  };
   useEffect(() => {
     const check = () => {
       const card = tallyCard.current?.getBoundingClientRect();
@@ -396,7 +445,7 @@ function AtlasShell() {
     let live = true;
     const load = () =>
       document.visibilityState === "visible" &&
-      void squaresState({ data: { id: squaresOnMap } })
+      void squaresState({ data: { id: squaresOnMap, ...recentFix() } })
         .then((state) => live && setSquaresView(state))
         .catch((err: unknown) => {
           if (!live) return;
@@ -447,6 +496,33 @@ function AtlasShell() {
     setPickingHome(true);
     setSheet(8);
   };
+  // Chats opened by name (a notification) draw straight away from the saved list.
+  useEffect(() => {
+    if (user?.id) primeChats(user.id);
+  }, [user?.id]);
+  // Typing on a phone: the tab bar steps aside the moment a text box gets focus, before the keyboard
+  // moves (styles.css .typing). Waiting for the page to shrink left a frame or two where the bar sat
+  // above the keyboard, over the chat.
+  useEffect(() => {
+    const root = document.documentElement;
+    const isText = (node: Element | null) => {
+      if (!node) return false;
+      if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return true;
+      if (node instanceof HTMLInputElement) return !/^(checkbox|radio|range|button|submit|reset|file|color|image|hidden)$/i.test(node.type);
+      return (node as HTMLElement).isContentEditable === true;
+    };
+    const sync = () => root.classList.toggle("typing", isText(document.activeElement));
+    const onIn = () => sync();
+    // Focus moving between two text boxes passes through the page: look once it's landed.
+    const onOut = () => window.setTimeout(sync, 0);
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    return () => {
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+      root.classList.remove("typing");
+    };
+  }, []);
   // Shared from Android's share menu (a link, text, photos): which chat should it go to?
   const [shared, setShared] = useState<import("@/lib/share-in").Shared | null>(null);
   useEffect(() => {
@@ -541,6 +617,7 @@ function AtlasShell() {
     return trip ? { id: trip.id, places: trip.stops.map((stop) => stop.poiId) } : null;
   }, [trips, recordingId]);
   const [sharedShots, setSharedShots] = useState<FriendPhotoPin[]>([]);
+  const [drops, setDrops] = useState<DropPin[]>([]);
   const [roads, setRoads] = useState<RoadRec[]>([]);
   const [catalog, setCatalog] = useState<CatalogPlace[]>([]);
   const [stateRoads, setStateRoads] = useState<RoadRec[]>([]);
@@ -552,7 +629,6 @@ function AtlasShell() {
   /** While tracking: the closest county you haven't been to. */
   const [nextUp, setNextUp] = useState<NextCounty | null>(null);
   /** The friend's live-trail chip: name for a few seconds, then just a dot and first name. */
-  const [liveWide, setLiveWide] = useState(true);
   const nextAt = useRef<{ lat: number; lon: number; t: number } | null>(null);
   const nextAsk = useRef(0);
   const [near, setNear] = useState<NearMark[]>([]);
@@ -580,6 +656,90 @@ function AtlasShell() {
   const [viewZoom, setViewZoom] = useState(3);
   const [viewBase, setViewBase] = useState<number | null>(null);
   const [hiddenKinds, setHiddenKinds] = useState<string[]>([]);
+  // Explorer mode: ghost towns, ruins, lost landmarks and old rail lines across the country, ringed in
+  // the color of whether you can go; everything else steps back. Private places only when asked.
+  const [explorerOn, setExplorerOnRaw] = useState(() => {
+    try {
+      return localStorage.getItem("atlas.explorer") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setExplorerOn = (on: boolean) => {
+    setExplorerOnRaw(on);
+    try {
+      localStorage.setItem("atlas.explorer", on ? "1" : "0");
+    } catch {
+      /* fine */
+    }
+  };
+  const [explorerPool, setExplorerPool] = useState<{ id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; acc: Access }[] | null>(null);
+  const [explorerPrivate, setExplorerPrivate] = useState(false);
+  useEffect(() => {
+    if (!explorerOn || explorerPool) return;
+    let live = true;
+    void Promise.all([import("@/lib/board-places").then(({ loadKinds }) => loadKinds([...EXPLORER_KINDS])), import("@/lib/explorer").then(({ accessIndex }) => accessIndex())])
+      .then(([places, access]) => live && setExplorerPool(places.map((p) => ({ ...p, acc: access[p.id] ?? "check" }))))
+      .catch(() => live && setExplorerPool([]));
+    return () => {
+      live = false;
+    };
+  }, [explorerOn, explorerPool]);
+  // Abandoned buildings (OpenStreetMap, explorer-osm.ts): looked up for the areas you look at, zoomed in.
+  type PoolPlace = NonNullable<typeof explorerPool>[number];
+  const [derelict, setDerelict] = useState<Record<string, PoolPlace>>({});
+  const [explorerBox, setExplorerBox] = useState<{ box: [number, number, number, number]; zoom: number } | null>(null);
+  const derelictDone = useRef(new Set<string>());
+  const lastBox = useRef<{ box: [number, number, number, number]; zoom: number } | null>(null);
+  // Turned on where you already are: look there.
+  useEffect(() => {
+    if (explorerOn && lastBox.current) setExplorerBox(lastBox.current);
+  }, [explorerOn]);
+  const [derelictTry, setDerelictTry] = useState(0);
+  useEffect(() => {
+    if (!explorerOn || !explorerBox || explorerBox.zoom < DERELICT_MIN_ZOOM) return;
+    let live = true;
+    let timer = 0;
+    void (async () => {
+      const m = await import("@/lib/explorer-osm");
+      const want = m.derelictTilesIn(explorerBox.box).filter((t) => !derelictDone.current.has(t));
+      if (!want.length) return;
+      try {
+        const { tiles } = await m.derelictTiles({ data: { tiles: want } });
+        if (!live) return;
+        const { rememberDerelict } = await import("@/lib/explorer");
+        const add: Record<string, PoolPlace> = {};
+        let waiting = false;
+        for (const t of want) {
+          const list = tiles[t];
+          if (!list) {
+            waiting = true;
+            continue;
+          }
+          derelictDone.current.add(t);
+          for (const [id, name, lat, lon, what, acc] of list) {
+            rememberDerelict(id, what, acc, m.derelictWhy(acc));
+            add[id] = { id, name, category: "derelict", state: id.split(":")[2] ?? "", lat, lon, pts: m.DERELICT_POINTS, acc };
+          }
+        }
+        if (Object.keys(add).length) setDerelict((cur) => ({ ...cur, ...add }));
+        // Areas still being looked up: ask again in a bit (a few times).
+        if (waiting && derelictTry < 12) timer = window.setTimeout(() => setDerelictTry((n) => n + 1), 1500);
+      } catch {
+        /* the map just won't have them this time */
+      }
+    })();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [explorerOn, explorerBox, derelictTry]);
+  // The shipped list, plus abandoned buildings found live that it doesn't have yet.
+  const explorerAll = useMemo(() => {
+    if (!explorerPool) return null;
+    const have = new Set(explorerPool.map((p) => p.id));
+    return [...explorerPool, ...Object.values(derelict).filter((p) => !have.has(p.id))];
+  }, [explorerPool, derelict]);
   const [visitedOnly, setVisitedOnly] = useState(false);
   /** How far down the map the card and chips at the top reach, so the whole-country view fits below them. */
   const topOverlay = useRef<HTMLDivElement>(null);
@@ -595,7 +755,27 @@ function AtlasShell() {
   }, []);
   // Closed when the atlas opens: the list covers the map.
   const [typesOpen, setTypesOpen] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const mapBase = useMapBase((s) => s.base);
+  const radarOn = useMapBase((s) => s.radar);
+  // Your own pins (my-pins.ts), and the pin sheet: a new one where you held the map, or one you tapped.
+  const [myPins, setMyPins] = useState<MyPin[]>([]);
+  const [pinSheet, setPinSheet] = useState<{ pin: MyPin | null; at: { lat: number; lon: number } | null } | null>(null);
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const pinsFor = user?.id;
+  useEffect(() => {
+    if (!pinsFor) return;
+    let live = true;
+    void listMyPins()
+      .then((rows) => live && setMyPins(rows))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [pinsFor]);
   const [headerOpen, setHeaderOpen] = useState(true);
+
   const settingsRoute = useSettingsRoute();
   const settingsOpen = settingsRoute.page !== null;
   const [roadBack, setRoadBack] = useState<Mark | null>(null);
@@ -614,7 +794,7 @@ function AtlasShell() {
         .then((snap) => setPendingSync(snap.pending))
         .catch(() => {});
     };
-    const timer = window.setInterval(retry, 30_000);
+    const timer = keepTicking(retry, 30_000);
     document.addEventListener("visibilitychange", retry);
     return () => {
       window.clearInterval(timer);
@@ -715,7 +895,7 @@ function AtlasShell() {
       .then(({ listBoards }) => listBoards())
       .then((rows) => {
         if (!live) return;
-        const due = rows.filter((row) => row.kind === "car" && row.role !== "check" && row.due);
+        const due = rows.filter((row) => row.kind === "car" && row.role !== "check" && row.due && !row.archived);
         setCarDue(due.reduce((sum, row) => sum + (row.due ?? 0), 0));
         const day = localDay(Date.now());
         const key = `atlas.car-reminded.${user.id}`;
@@ -748,13 +928,6 @@ function AtlasShell() {
   const [friendFix, setFriendFix] = useState<{ id: string; lat: number; lon: number } | null>(null);
   const [friendLook, setFriendLook] = useState(0);
   const [friendLive, setFriendLive] = useState<{ id: string; name: string } | null>(null);
-  const liveKey = friendLive?.id ?? (friendLines.length ? "trail" : "");
-  useEffect(() => setLiveWide(true), [liveKey]);
-  useEffect(() => {
-    if (!liveKey || !liveWide) return;
-    const timer = window.setTimeout(() => setLiveWide(false), 10_000);
-    return () => window.clearTimeout(timer);
-  }, [liveKey, liveWide]);
   /** Live trails you've hidden: they stay hidden until that friend stops and starts sharing again. */
   const liveHidden = useRef(new Set<string>());
   /** A friend's saved trail is on the map: don't swap it for a live one. */
@@ -775,11 +948,26 @@ function AtlasShell() {
   const setQuery = useAtlas((s) => s.setQuery);
   const setSelected = useAtlas((s) => s.setSelected);
   const setTab = useAtlas((s) => s.setTab);
+  // The tab row scrolls sideways: whether there's more to the right (its edge fades), and the picked tab kept in view.
+  const tabRow = useRef<HTMLDivElement | null>(null);
+  const [tabsMore, setTabsMore] = useState(true);
+  /** Scrolled along: the left edge fades too (there's more back that way). */
+  const [tabsBack, setTabsBack] = useState(false);
+  useEffect(() => {
+    const row = tabRow.current;
+    if (!row) return;
+    const on = row.querySelector<HTMLElement>(`[data-tab="${tab}"]`);
+    if (on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = Math.max(0, on.offsetLeft - 8);
+    setTabsMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
+    setTabsBack(row.scrollLeft > 4);
+  }, [tab]);
   const toggleRoads = useAtlas((s) => s.toggleRoads);
   const toggleCounties = useAtlas((s) => s.toggleCounties);
   const friendCode = (useSearch({ strict: false }) as { friend?: string }).friend;
   const navigate = useNavigate();
 
+  /** When the account copy last came down (see onOnline). */
+  const lastRefresh = useRef(Date.now());
   /** Saved places and trips have loaded (from the account, or the device when offline). */
   const loadedRef = useRef(false);
   useEffect(() => {
@@ -824,6 +1012,14 @@ function AtlasShell() {
       });
     const onOnline = () => {
       setOffline(false);
+      // Back in signal: your changes go up straight away. The whole account copy comes down again
+      // at most every ten minutes (on the road the signal comes and goes all the time, and each
+      // download is every place and road you have).
+      if (Date.now() - lastRefresh.current < 10 * 60_000) {
+        void flushVault();
+        return;
+      }
+      lastRefresh.current = Date.now();
       void flushVault().then(() => refreshVault()).then((snap) => {
         if (!dead && snap) apply(snap, false);
       });
@@ -941,6 +1137,9 @@ function AtlasShell() {
       "college",
       "ferry",
       "tunnel",
+      "ruins",
+      "lost",
+      "railtrail",
     ];
     loadRoads(stateAbbr).then((rows) => {
       if (!dead) setStateRoads(rows);
@@ -1127,7 +1326,7 @@ function AtlasShell() {
       if (clean.category !== "county") void addCountyFor(clean, visitedOn);
       // Got somewhere new (not a road, county, town or store): its Wikipedia card, unless you're driving.
       if (wikiWorthy(clean.category) && clean.lat != null && !driving && document.visibilityState === "visible")
-        setWikiCard((cur) => cur ?? { place: { id: clean.id, name: clean.name, lat: clean.lat, lon: clean.lon, state: clean.state }, quiet: true });
+        setWikiCard((cur) => cur ?? { place: { id: clean.id, name: clean.name, lat: clean.lat, lon: clean.lon, state: clean.state, category: clean.category, pts: clean.points }, quiet: true });
       return true;
     } catch {
       setMarks((prev) => prev.filter((item) => item.id !== clean.id));
@@ -1226,7 +1425,7 @@ function AtlasShell() {
         });
     void flushStops().finally(load);
     const retry = () => void flushStops();
-    const timer = window.setInterval(retry, 60_000);
+    const timer = keepTicking(retry, 60_000);
     window.addEventListener("online", retry);
     return () => {
       dead = true;
@@ -1277,6 +1476,11 @@ function AtlasShell() {
       setMailOpen(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+  // A message push with the app open: the unread counts (and any notification) right away.
+  useEffect(() => {
+    if (!user?.id) return;
+    return onMessagePush(() => void useChat.getState().refresh());
   }, [user?.id]);
   // The home-screen widget (Android): today's new places, this month's points, tracking.
   useEffect(() => {
@@ -2037,7 +2241,7 @@ function AtlasShell() {
     if (known) paintTracker(known, true);
     push(takeNativeFixes());
     refreshDot();
-    const beat = window.setInterval(() => {
+    const beat = keepTicking(() => {
       shareLive();
       // Friend distances (only if you've switched them on), every 10 minutes at most.
       void import("@/lib/friend-distance-spot").then(({ keepDistanceSpot }) => keepDistanceSpot());
@@ -2477,6 +2681,20 @@ function AtlasShell() {
     return [...routes, ...places];
   }, [loadedPlaces, savedIds, stateAbbr, stateRoads]);
 
+  // Explorer mode's places on the map (not ones you've been to: those are your own pins), and the kinds it hides.
+  const explorerOffers = useMemo(() => {
+    if (!explorerOn || !explorerAll) return [];
+    return explorerAll
+      .filter((p) => !savedIds.has(p.id) && (explorerPrivate || p.acc !== "private"))
+      .map((p) => ({ ...placeToMark(p, p.category, p.state), tier: p.acc === "public" ? 0 : 1, acc: p.acc }));
+  }, [explorerOn, explorerAll, explorerPrivate, savedIds]);
+  const explorerHidden = useMemo(() => placeKinds.map((k) => k.id).filter((id) => !isExplorerKind(id)), []);
+  const explorerCounts = useMemo(() => {
+    const out: Partial<Record<Access, number>> = {};
+    for (const p of explorerAll ?? []) out[p.acc] = (out[p.acc] ?? 0) + 1;
+    return out;
+  }, [explorerAll]);
+
   const badgeGroups = useMemo(() => {
     const q = badgeQuery.trim().toLowerCase();
     const filtered = q
@@ -2509,6 +2727,11 @@ function AtlasShell() {
   }, [marks, offers, stateAbbr, viewBase, viewZoom]);
 
   const cardOnly = mapCard && focus != null;
+  // The map's controls tucked away: by the arrow, while moving the map, or for a place card (settings).
+  const tucked = controlsTucked || (tuckOnMove && handMoving) || (tuckWithCard && cardOnly && !peekForCard);
+  useEffect(() => {
+    if (!cardOnly) setPeekForCard(false);
+  }, [cardOnly]);
 
   // The tab bar: Map (the menu tucked away), Chats, Boards, and You (the menu up).
   // The hunt has its own map: no tab bar, no atlas buttons (its card has the way out).
@@ -2518,6 +2741,8 @@ function AtlasShell() {
     if (sheet > 12) lastSheetUp.current = sheet;
   }, [sheet]);
   const activeTab: AppTab = mailOpen ? "chats" : boardsOpen && boardsTabbed ? "boards" : sheet > 12 && !cardOnly ? "you" : "map";
+  // You is open: the map's controls (top and bottom) step aside.
+  const youOpen = activeTab === "you";
   function pickTab(next: AppTab) {
     setGhostOpen(false);
     if (next !== "chats") {
@@ -2869,17 +3094,51 @@ function AtlasShell() {
     };
   }, [user?.id]);
 
+  // Geo-drops left for you: when the app opens, when you come back to it, and every 10 minutes.
+  useEffect(() => {
+    if (!user?.id) return;
+    let dead = false;
+    const pull = () => {
+      if (document.visibilityState === "hidden") return;
+      void import("@/lib/capsules")
+        .then(({ myDrops }) => myDrops())
+        .then((rows) => {
+          if (!dead) setDrops((cur) => (JSON.stringify(cur) === JSON.stringify(rows) ? cur : rows));
+        })
+        .catch(() => {});
+    };
+    pull();
+    const timer = window.setInterval(pull, 600_000);
+    const onShow = () => {
+      if (document.visibilityState === "visible") pull();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("atlas-capsule-opened", pull);
+    return () => {
+      dead = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("atlas-capsule-opened", pull);
+    };
+  }, [user?.id]);
+
   // Friends' shared photos on the map: fetched when the app opens, every two
   // minutes while it's on screen, and whenever you come back to it, so a photo
   // a friend shares (or stops sharing) shows up without restarting.
   useEffect(() => {
     if (!user?.id) return;
     let dead = false;
+    // Previews already here aren't sent again: they come back empty and keep the one we have.
+    const thumbs = new Map<string, string>();
     const pull = () => {
       if (document.visibilityState === "hidden") return;
-      friendPhotoPins()
+      friendPhotoPinsSince({ data: { have: [...thumbs.keys()] } })
         .then((rows) => {
-          if (!dead) setSharedShots(rows);
+          if (dead) return;
+          const next = rows.map((row) => (row.thumb ? row : { ...row, thumb: thumbs.get(row.id) ?? "" }));
+          thumbs.clear();
+          for (const row of next) if (row.thumb) thumbs.set(row.id, row.thumb);
+          setSharedShots(next);
         })
         .catch(() => {});
     };
@@ -3026,6 +3285,48 @@ function AtlasShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [livePins, friendFix, user?.id, lookVersion]);
 
+  useEffect(() => {
+    void import("@/lib/friend-spots").then(({ setFriendSpots }) => setFriendSpots(shownPins));
+  }, [shownPins]);
+
+  // A board (the Place finder) showing a place on the map, and which places you've been to.
+  const boardPlaces = useMemo(
+    () => ({
+      visited: new Set(marks.filter((m) => m.visitedOn || m.visits?.length).map((m) => m.id)),
+      open: (place: OpenablePlace) => {
+        setBoardsOpen(false);
+        setBoardsTabbed(false);
+        setBoardFocus(null);
+        const mark: Mark = marks.find((item) => item.id === place.id) ?? {
+          id: place.id,
+          name: place.name,
+          category: place.category,
+          state: place.state,
+          lat: place.lat,
+          lon: place.lon,
+          points: place.points,
+          sys: "",
+          paths: [],
+          visitedOn: null,
+          note: "",
+          photo: "",
+          visits: [],
+        };
+        const lat = place.lat ?? mark.lat;
+        const lon = place.lon ?? mark.lon;
+        setSpot(lat != null && lon != null ? { id: mark.id, lat, lon, from: null, sheet, viaMail: false } : null);
+        chooseState(place.state);
+        openFromMap(mark);
+        setSheetInstant(true);
+        setSheet(8);
+        window.setTimeout(() => setSheetInstant(false), 80);
+      },
+    }),
+    // settingsOpen: made again after Settings closes, so it never keeps a version from that early return.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [marks, sheet, settingsOpen],
+  );
+
   if (settingsOpen) {
     return (
       <SettingsPage
@@ -3065,6 +3366,10 @@ function AtlasShell() {
       style={cardOnly ? undefined : { ["--sheet" as string]: hunting ? "0px" : sheet <= 12 ? "var(--sheet-peek)" : `${sheet}dvh` }}
     >
       {popped ? null : <UpdatePrompt hold={driving} />}
+      {/* Checked in somewhere (explorer mode's safety check-in): time left, I'm out, more time. */}
+      <div className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[60] mx-auto max-w-md">
+        <CheckinBanner />
+      </div>
       {viewing ? (
         <PhotoViewer
           photos={viewing.list}
@@ -3108,7 +3413,7 @@ function AtlasShell() {
               selected={selected}
               showRoads={showRoads}
               showCounties={showCounties}
-              hiddenKinds={hiddenKinds}
+              hiddenKinds={explorerOn ? explorerHidden : hiddenKinds}
               useIcons={useIcons}
               visitedOnly={visitedOnly}
               stateBorder={theme === "light" && stateBorder.toLowerCase() === "#f3f0e6" ? "#2b2e26" : stateBorder}
@@ -3122,7 +3427,7 @@ function AtlasShell() {
               reservationColor={reservationColor}
               markerIcon={markerIcon}
               markerColor={markerColor}
-              offers={offers}
+              offers={explorerOn ? explorerOffers : offers}
               tripLine={tripLine}
               ghostLive={ghostLiveLines}
               ghostSaved={ghostSavedLines}
@@ -3133,12 +3438,32 @@ function AtlasShell() {
               friendLook={friendLook}
               friendLive={friendLive != null}
               friendPins={shownPins}
+              drops={drops}
+              onDrop={(thread) => {
+                setMailThread(thread);
+                setMailOpen(true);
+              }}
               onLook={setLookAt}
               squares={squaresShapes}
               gameMode={gameOn}
               huntMode={hunting}
               spots={gameOn && spotFeatures?.board === squaresOnMap ? spotFeatures.features : null}
               photoPins={photoPins}
+              myPins={myPins}
+              onMyPin={(id) => {
+                const pin = myPins.find((p) => p.id === id);
+                if (pin) setPinSheet({ pin, at: null });
+              }}
+              onHold={
+                user?.id && !gameOn && !hunting && !driving
+                  ? (lat, lon) => {
+                      // The menu goes down, so the map (and where the pin goes) shows.
+                      setSheet(8);
+                      setGhostOpen(false);
+                      setPinSheet({ pin: null, at: { lat, lon } });
+                    }
+                  : undefined
+              }
               you={you}
               dot={hunting && huntDot && (huntDot.t ?? 0) >= ((tracker ?? you)?.t ?? 0) ? huntDot : locating ? (tracker ?? you) : (you ?? (hunting ? huntDot : null))}
               followZoom={driving && !cardOnly ? driveZoom : undefined}
@@ -3158,7 +3483,8 @@ function AtlasShell() {
                 if (pin) setFriendNote(null);
               }}
               onOffer={(id) => {
-                const mark = offers.find((item) => item.id === id);
+                // Explorer mode's places are their own list.
+                const mark = (explorerOn ? explorerOffers : offers).find((item) => item.id === id);
                 if (!mark) return;
                 if (fastAdd) quickAdd(mark);
                 else openFromMap(mark);
@@ -3209,6 +3535,14 @@ function AtlasShell() {
               centerOut={mapCenter}
               onGroupStop={(id) => setGroupPick(group?.spots.find((s) => s.id === id) ?? null)}
               onAway={setMapAway}
+              onHandMove={onHandMove}
+              onBox={(box, zoom) => {
+                lastBox.current = { box, zoom };
+                if (explorerOn) {
+                  setExplorerBox({ box, zoom });
+                  setDerelictTry(0);
+                }
+              }}
               onView={(zoom, base) => {
                 setViewZoom(zoom);
                 setViewBase(base);
@@ -3451,52 +3785,12 @@ function AtlasShell() {
             · Hide
           </button>
         ) : null}
-        {!driving ? (
-          <>
-        {/* A friend's live trail: it shrinks after a few seconds, and a tap shows it in full again.
-            (The next new county isn't a chip any more: it took too much room. Drive mode still shows it.) */}
-        {/* Not over the hunt: it has its own card at the bottom and needs the map. */}
-        {(friendLive || friendLines.length) && !hunting ? (
-          <div className="flex max-w-full items-center gap-1.5">
-            {friendLive || friendLines.length ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!liveWide) {
-                    setLiveWide(true);
-                    return;
-                  }
-                  if (friendLive) liveHidden.current.add(friendLive.id);
-                  trailShown.current = false;
-                  setFriendLines([]);
-                  setFriendLive(null);
-                  setFriendFix(null);
-                }}
-                aria-label={friendLive ? `${friendLive.name}'s live trail${liveWide ? ": hide" : ""}` : `Friend's trail${liveWide ? ": hide" : ""}`}
-                className={
-                  "flex h-10 min-w-0 shrink items-center gap-1.5 rounded-full border border-line bg-surface/95 text-sm whitespace-nowrap shadow-sm backdrop-blur-sm " +
-                  (liveWide ? "px-3" : "shrink-0 px-2.5")
-                }
-              >
-                <span className={"size-2 shrink-0 rounded-full bg-accent " + (friendLive && liveNowOf(friendLive.id) ? "animate-pulse" : "opacity-70")} aria-hidden />
-                {liveWide ? (
-                  <>
-                    <span className="min-w-0 truncate">{friendLive ? friendLive.name : "Friend's trail"}</span>
-                    <span className="shrink-0 text-xs text-muted">{friendLive ? (liveNowOf(friendLive.id) ? "live · Hide" : `seen ${seenAgo(livePins.find((pin) => pin.id === friendLive.id)?.seenAt ?? Date.now())} · Hide`) : "Hide"}</span>
-                  </>
-                ) : (
-                  <span className="max-w-24 truncate text-xs text-muted">{friendLive ? friendLive.name.split(" ")[0] : "Trail"}</span>
-                )}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-          </>
-        ) : null}
+        {/* A friend's live trail has no chip on the map any more: stop showing it from their page in Friends. */}
           </div>
           {tabsOn && user?.id ? (
             // One row along the bottom: Ghost trail and Drive, then friends' faces (the zoom buttons sit beside it).
-            <div className="pointer-events-auto max-w-[calc(100%-3.25rem)]">
+            // Tucked away with the top controls, and out of the way while You is open.
+            <div className={"pointer-events-auto max-w-[calc(100%-3.25rem)]" + (tucked || youOpen ? " hidden" : "")} data-testid="map-bottom-row">
             <FriendFaces
               meId={user.id}
               onCount={setFacesCount}
@@ -3716,6 +4010,7 @@ function AtlasShell() {
           />
         ) : null}
         {boardsOpen && user?.id ? (
+          <PlaceOpenContext.Provider value={boardPlaces}>
           <BoardsPage
             focusId={boardFocus}
             tabbed={boardsTabbed && tabsOn}
@@ -3726,6 +4021,7 @@ function AtlasShell() {
               setBoardFocus(null);
             }}
           />
+          </PlaceOpenContext.Provider>
         ) : null}
         <div ref={topOverlay} className={"pointer-events-none absolute top-safe left-safe z-10 flex flex-col items-start gap-2 " + (driving ? "hidden" : "")}>
           {sendPlace ? <SendPlaceSheet mark={sendPlace} onClose={() => setSendPlace(null)} /> : null}
@@ -3860,7 +4156,30 @@ function AtlasShell() {
               }}
             />
           ) : null}
-          <div ref={tallyCard} className={"pointer-events-auto rounded-card border border-line bg-surface/95 px-3 py-2 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting ? "hidden" : "")}>
+          {tucked && !youOpen && !group && !spot?.label && !gameOn && !hunting ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (controlsTucked) tuckControls(false);
+                if (tuckWithCard && cardOnly) setPeekForCard(true);
+              }}
+              aria-label="Show the map controls"
+              className="pointer-events-auto flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 text-xs shadow-sm backdrop-blur-sm"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              {stats.places.toLocaleString()}
+              <ChevronDown className="size-3.5 text-muted" aria-hidden />
+            </button>
+          ) : null}
+          <div ref={tallyCard} className={"pointer-events-auto relative rounded-card border border-line bg-surface/95 py-2 pr-9 pl-3 backdrop-blur-sm " + (group || spot?.label || gameOn || hunting || tucked || youOpen ? "hidden" : "")}>
+            <button
+              type="button"
+              onClick={() => tuckControls(true)}
+              aria-label="Tuck the map controls away"
+              className="absolute top-1 right-1 grid size-8 place-items-center rounded-full text-muted active:bg-elevated"
+            >
+              <ChevronUp className="size-4" />
+            </button>
             <div className="font-serif text-lg leading-none">{stats.places.toLocaleString()} on the map</div>
             <div className="mt-1 text-xs text-muted">
               {stateAbbr
@@ -3888,7 +4207,7 @@ function AtlasShell() {
             </div>
           ) : null}
           {/* Not much map showing (a short phone, the sheet pulled up): the filters fold into one button. */}
-          {mapTight && !mapTiny && !gameOn && !hunting ? (
+          {mapTight && !mapTiny && !gameOn && !hunting && !tucked && !youOpen ? (
             <button
               type="button"
               aria-expanded={filtersOpen}
@@ -3899,7 +4218,7 @@ function AtlasShell() {
               {filtersOpen ? "Hide filters" : "Filters"}
             </button>
           ) : null}
-          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny ? " hidden" : "")}>
+          <div className={"pointer-events-auto flex max-w-[14.5rem] flex-wrap gap-1" + (gameOn || hunting || (mapTight && !filtersOpen) || mapTiny || tucked || youOpen ? " hidden" : "")}>
             <div className="flex h-8 overflow-hidden rounded-full border border-line bg-surface text-[11px]">
               <button
                 type="button"
@@ -3936,6 +4255,82 @@ function AtlasShell() {
               <span className="size-2 rounded-full" style={{ background: countyColor }} />
               Counties
             </button>
+            <button
+              type="button"
+              aria-expanded={keyOpen}
+              onClick={() => setKeyOpen((open) => !open)}
+              className="flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink"
+            >
+              <Info className="size-3.5" aria-hidden />
+              Key
+            </button>
+            <button
+              type="button"
+              aria-expanded={layersOpen}
+              onClick={() => {
+                setLayersOpen((open) => !open);
+                setKeyOpen(false);
+              }}
+              className={"flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] " + (mapBase !== "map" ? "border-accent/60 bg-surface text-ink" : "border-line bg-surface text-ink")}
+            >
+              <Layers className="size-3.5" aria-hidden />
+              {mapBase === "satellite" ? "Satellite" : mapBase === "terrain" ? "Terrain" : "Layers"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={explorerOn}
+              onClick={() => setExplorerOn(!explorerOn)}
+              className={"flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] " + (explorerOn ? "border-[#9b8fb0] bg-[#9b8fb0]/15 text-ink" : "border-line bg-surface text-ink")}
+            >
+              <Ghost className="size-3.5" aria-hidden />
+              Explorer
+            </button>
+            {explorerOn ? (
+              <details className="group basis-full rounded-2xl border border-line bg-surface/95 px-2.5 py-1.5 text-[11px] shadow-sm" role="group" aria-label="Explorer key">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate text-muted">{explorerAll ? `${explorerAll.length.toLocaleString()} places to explore` : "Finding places to explore…"}</span>
+                  {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (
+                    <span key={a} className="size-2.5 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS[a].color }} title={ACCESS[a].label} />
+                  ))}
+                  <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-1 leading-snug text-muted">
+                  {explorerPool ? `${explorerPool.filter((p) => p.category !== "derelict").length.toLocaleString()} ghost towns, ruins, lost landmarks and old rail lines, and ${explorerPool.filter((p) => p.category === "derelict").length.toLocaleString()} abandoned buildings.` : ""}{" "}
+                  {explorerAll && explorerPool && explorerAll.length > explorerPool.length ? `Plus ${(explorerAll.length - explorerPool.length).toLocaleString()} more found around here.` : ""} The ring says whether you can go.
+                </p>
+                <ul className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1">
+                  {ACCESS_ORDER.filter((a) => a !== "private").map((a) => (
+                    <li key={a} className="flex items-center gap-1.5">
+                      <span className="size-3 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS[a].color }} />
+                      {ACCESS[a].label}
+                      {explorerCounts[a] ? <span className="text-faint tabular-nums">{explorerCounts[a]!.toLocaleString()}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+                <label className="mt-1.5 flex items-center gap-1.5">
+                  <input type="checkbox" checked={explorerPrivate} onChange={(e) => setExplorerPrivate(e.target.checked)} className="size-3.5 accent-[#e8705f]" />
+                  <span className="size-3 shrink-0 rounded-full border-2" style={{ borderColor: ACCESS.private.color }} />
+                  Show private places{explorerCounts.private ? ` (${explorerCounts.private})` : ""}: look from the road only
+                </label>
+              </details>
+            ) : null}
+            {radarOn ? <RadarChip /> : null}
+            <NearbyParkAlerts you={you} />
+            <button
+              type="button"
+              onClick={() => {
+                // What's around you: the Near list, half up, with the map still showing.
+                setTab("near");
+                setSheet(50);
+                void locate();
+              }}
+              className="flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink"
+            >
+              <Navigation className="size-3.5" aria-hidden />
+              Near me
+            </button>
+            {keyOpen ? <MapKey countyColor={countyColor} ghostColor={ghostColor} onClose={() => setKeyOpen(false)} /> : null}
+            {layersOpen ? <MapLayersPicker onClose={() => setLayersOpen(false)} /> : null}
             {legend.length ? (
               <div className="flex basis-full items-center gap-1">
                 <button
@@ -4037,7 +4432,7 @@ function AtlasShell() {
             onOpenPhoto={(id) => setViewing({ list: photos.filter((photo) => photo.poiId === focus.id), id })}
             onDeletePhoto={(id) => void removePlacePhoto(id)}
             onAddPhoto={(file) => addPlacePhoto(focus, file)}
-            onWiki={() => setWikiCard({ place: { id: focus.id, name: focus.name, lat: focus.lat, lon: focus.lon, state: focus.state }, quiet: false })}
+            onWiki={() => setWikiCard({ place: { id: focus.id, name: focus.name, lat: focus.lat, lon: focus.lon, state: focus.state, category: focus.category, pts: focus.points }, quiet: false })}
           />
         ) : null}
         {wikiCard ? <WikiCard place={wikiCard.place} quiet={wikiCard.quiet} onClose={() => setWikiCard(null)} /> : null}
@@ -4106,7 +4501,21 @@ function AtlasShell() {
             </>
           ) : null}
           <div className={"grid grid-cols-[1fr_auto] items-center gap-1.5 " + (headerOpen ? "mt-4" : "")}>
-            <div className="-mx-1 grid min-w-0 grid-cols-8 rounded-xl bg-bg/60 p-0.5">
+            <div
+              ref={tabRow}
+              onScroll={(event) => {
+                const row = event.currentTarget;
+                setTabsMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
+                setTabsBack(row.scrollLeft > 4);
+              }}
+              className="-mx-1 flex min-w-0 snap-x gap-0.5 overflow-x-auto rounded-xl bg-bg/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              style={(() => {
+                // Fade whichever edge has more past it.
+                if (!tabsMore && !tabsBack) return undefined;
+                const mask = `linear-gradient(to right, ${tabsBack ? "transparent, #000 18%" : "#000"}, ${tabsMore ? "#000 82%, transparent" : "#000"})`;
+                return { maskImage: mask, WebkitMaskImage: mask };
+              })()}
+            >
               {TABS.map(([id, label]) => {
                 const Icon = TAB_ICONS[id];
                 const on = tab === id;
@@ -4115,18 +4524,20 @@ function AtlasShell() {
                     key={id}
                     type="button"
                     aria-pressed={on}
-                    onClick={() => {
+                    data-tab={id}
+                    onClick={(event) => {
+                      event.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
                       setTab(id);
                       // With the menu lowered only the tabs show; a tab opens it so you see what you picked.
                       if (sheet < 40) setSheet(50);
                     }}
                     className={
-                      "relative flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] transition-colors " +
+                      "relative flex h-12 w-[4.1rem] shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-[10px] transition-colors " +
                       (on ? "bg-elevated text-ink shadow-sm" : "text-faint active:bg-elevated/50")
                     }
                   >
                     <Icon className={"size-[18px] " + (on ? "text-accent" : "")} strokeWidth={on ? 2.2 : 1.8} aria-hidden />
-                    <span className="max-w-full truncate text-[9.5px] leading-none tracking-[-0.02em]">{label}</span>
+                    <span className="max-w-full truncate text-[11px] leading-none">{label}</span>
                     {id === "friends" && unreadTotal ? (
                       <span
                         aria-label={`${unreadTotal} new`}
@@ -4168,6 +4579,53 @@ function AtlasShell() {
 
         <div ref={listScroller} data-scroller className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {error ? <p className="px-2 pb-2 text-sm text-accent">{error}</p> : null}
+          {pinSheet ? (
+            <MyPinSheet
+              pin={pinSheet.pin}
+              at={pinSheet.at}
+              onClose={() => setPinSheet(null)}
+              onSaved={(saved) => {
+                setMyPins((cur) => [saved, ...cur.filter((p) => p.id !== saved.id)]);
+                setPinSheet(null);
+              }}
+              onRemoved={(id) => {
+                setMyPins((cur) => cur.filter((p) => p.id !== id));
+                setPinSheet(null);
+              }}
+            />
+          ) : null}
+          {tab === "yours" && myPins.length ? (
+            <div className="mx-2 mb-2 rounded-xl border border-line">
+              <button type="button" aria-expanded={pinsOpen} onClick={() => setPinsOpen((o) => !o)} className="flex h-11 w-full items-center gap-2 px-3 text-sm">
+                <MapPin className="size-4 text-muted" aria-hidden />
+                <span className="min-w-0 flex-1 text-left">
+                  Your pins <span className="text-faint">· {myPins.length}</span>
+                </span>
+                <ChevronDown className={"size-4 text-muted transition-transform " + (pinsOpen ? "rotate-180" : "")} aria-hidden />
+              </button>
+              {pinsOpen ? (
+                <ul className="border-t border-line">
+                  {myPins.map((pin) => (
+                    <li key={pin.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSheet(30);
+                          setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: [[pin.lon, pin.lat]], maxZoom: 14 }));
+                          setPinSheet({ pin, at: null });
+                        }}
+                        className="flex h-11 w-full items-center gap-2.5 px-3 text-left text-sm"
+                      >
+                        <span className="size-3 shrink-0 rounded-full ring-2 ring-surface" style={{ background: pin.color }} aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">{pin.name}</span>
+                        {pin.note ? <span className="max-w-[40%] truncate text-xs text-faint">{pin.note}</span> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           {tab === "yours" ? (
             <Yours
               onPickHome={pickHomeOnMap}
@@ -4285,6 +4743,13 @@ function AtlasShell() {
               note={friendNote}
               liveNow={livePins}
               watchingLive={friendLive?.id ?? null}
+              onUnwatch={(id) => {
+                liveHidden.current.add(id);
+                trailShown.current = false;
+                setFriendLines([]);
+                setFriendLive(null);
+                setFriendFix(null);
+              }}
               onOpen={(id) => {
                 setFriendId(id);
                 setFriendLines([]);
@@ -4326,6 +4791,10 @@ function AtlasShell() {
                 visitedOn: [...mark.visits].map((visit) => visit.visitedOn).filter(Boolean).sort().at(-1) ?? null,
               }))}
               you={tracker ?? you}
+              onOpenBoard={(id) => {
+                setBoardFocus(id);
+                setBoardsOpen(true);
+              }}
               onOpenHere={(lat, lon, label, from) => {
                 setFriendId(null);
                 setSpot({ id: `here:${lat.toFixed(3)},${lon.toFixed(3)}`, lat, lon, from: from ?? null, sheet, label: label ?? "Here" });
@@ -4465,6 +4934,11 @@ function AtlasShell() {
             setSnap({ ...picture, lat: withPlace && fix ? fix.lat : null, lon: withPlace && fix ? fix.lon : null, takenAt: Date.now() });
           }}
           onSendVideo={(file) => setSnapVideo(file)}
+          onSendMany={(files) => {
+            // Several photos from the phone: the same send sheet as photos shared into the app.
+            setSnapOpen(false);
+            setShared({ images: files.map((f) => URL.createObjectURL(f)) });
+          }}
         />
       ) : null}
       {snapVideo ? <SendVideoSheet file={snapVideo} onClose={() => setSnapVideo(null)} /> : null}
@@ -5593,9 +6067,30 @@ function Detail({
 }) {
   // Swipe the card up for the details, down for the short card.
   const swipe = useRef<{ y: number; at: number } | null>(null);
+  // A tall card scrolls: fades at the top (once scrolled) and the bottom (while there's more).
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ top: false, bottom: false });
+  const measureEdges = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const top = el.scrollTop > 4;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 4;
+    setEdges((cur) => (cur.top === top && cur.bottom === bottom ? cur : { top, bottom }));
+  };
+  useEffect(() => {
+    if (!solo) return;
+    measureEdges();
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measureEdges);
+    ro.observe(el);
+    for (const child of [...el.children]) ro.observe(child);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solo, small, mark.id]);
   const road = mark.category === "route" || mark.category === "drive";
   const line = road ? (mark.paths.length ? "Drawn as a thin line along the road." : "This road's line isn't in the atlas yet.") : null;
-  const [blurb, setBlurb] = useState<PlaceBlurb | null | undefined>(undefined);
+  const [blurb, setBlurb] = useState<(PlaceBlurb & { source?: WriteUpSource }) | null | undefined>(undefined);
   const [along, setAlong] = useState<Mark[]>([]);
   const [draft, setDraft] = useState<Visit[]>(mark.visits.length ? mark.visits : [freshVisit()]);
   const [which, setWhich] = useState(0);
@@ -5632,8 +6127,13 @@ function Detail({
   useEffect(() => {
     let dead = false;
     setBlurb(undefined);
-    lookupPlace(mark, stateName).then((next) => {
-      if (!dead) setBlurb(next);
+    lookupPlace(mark, stateName).then(async (next) => {
+      if (dead) return;
+      if (next || !wikiWorthy(mark.category) || mark.lat == null) return setBlurb(next);
+      // No Wikipedia article by its name: the other write-ups (Wikidata, the Park Service, an AI search).
+      const { writeUpFor } = await import("@/lib/write-up");
+      const w = await writeUpFor({ id: mark.id, name: mark.name, lat: mark.lat, lon: mark.lon, state: mark.state, category: mark.category, pts: mark.points }).catch(() => null);
+      if (!dead) setBlurb(w && w.source !== "facts" ? { extract: w.text, url: w.url ?? "", source: w.source } : null);
     });
     return () => {
       dead = true;
@@ -5771,7 +6271,10 @@ function Detail({
   );
   return (
     <div
-      className={(solo ? "safe-bottom bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}
+      ref={scroller}
+      onScroll={solo ? measureEdges : undefined}
+      data-testid={solo ? "place-card" : undefined}
+      className={(solo ? "safe-bottom min-h-0 overflow-y-auto overscroll-contain bg-surface px-4 pb-3" + (onShrink ? "" : " pt-3") : "safe-bottom max-h-[58%] shrink-0 overflow-y-auto border-t border-line bg-elevated px-4 py-3")}
       onPointerDown={
         onShrink
           ? (event) => {
@@ -5796,7 +6299,9 @@ function Detail({
     >
       {onShrink ? (
         // Like the main menu: down tucks the card away to the short card, up brings back the details.
-        <div className={"relative " + (onBack ? "min-h-11" : "")}>
+        // The arrows stay put at the top while the card scrolls under them.
+        <div className={"sticky top-0 z-[2] -mx-4 bg-surface px-4 " + (onBack ? "min-h-11" : "")} data-testid="card-arrows">
+        {edges.top ? <div aria-hidden="true" data-testid="card-fade-top" className="card-fade card-fade-top" /> : null}
         {onBack ? (
           <button type="button" onClick={onBack} className="absolute top-0 left-0 z-[1] flex h-11 items-center gap-0.5 pr-2 text-sm text-muted">
             <ChevronLeft className="size-4" aria-hidden />
@@ -5832,6 +6337,15 @@ function Detail({
             {categoryName(mark.category, mark.name)} · {stateName}
           </p>
           <h2 className="truncate font-serif text-xl leading-tight">{mark.name}</h2>
+          {tagsFor(mark).length ? (
+            <p className="mt-1 flex flex-wrap gap-1" aria-label="Tags">
+              {tagsFor(mark).map((t) => (
+                <span key={t.id} className={"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] " + (t.id === "largest" ? "bg-[#e2a04a]/20 font-semibold text-[#b9782a]" : "border border-line text-muted")}>
+                  <span aria-hidden="true">{t.emoji}</span> {t.label}
+                </span>
+              ))}
+            </p>
+          ) : null}
           {onRegister && mark.category !== "register" ? (
             <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">
               <span aria-hidden="true">🏛</span> Also on the National Register of Historic Places
@@ -5844,6 +6358,7 @@ function Detail({
           </button>
         )}
       </div>
+      {small && isExplorerKind(mark.category) ? <ExplorerPeek mark={mark} /> : null}
       {small ? (
         // The short card: points and Add; swipe up (or the up arrow) for the details.
         <div className="mt-2 flex items-center gap-3">
@@ -5857,12 +6372,14 @@ function Detail({
         </div>
       ) : null}
       <div className={small ? "hidden" : ""}>
+      {/* A national park (or monument, seashore…): the Park Service's alerts, if it has any. */}
+      {NPS_KINDS.has(mark.category) || /\bNational\b/.test(mark.name) ? <ParkAlertsSection name={mark.name} lat={mark.lat} lon={mark.lon} /> : null}
       {/* Wikipedia, Google Maps and Send: one row of buttons. */}
-      <div className={"mt-3 grid gap-2 " + ([blurb?.url, true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url, true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
-        {blurb?.url && onWiki ? (
-          <button type="button" onClick={onWiki} aria-label="Wikipedia" className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm">
-            <BookOpen className="size-4 shrink-0" aria-hidden />
-            Wikipedia
+      <div className={"mt-3 grid gap-2 " + ([blurb?.url || (blurb?.source && onWiki), true, onSend].filter(Boolean).length === 3 ? "grid-cols-3" : [blurb?.url || (blurb?.source && onWiki), true, onSend].filter(Boolean).length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+        {(blurb?.url || blurb?.source) && onWiki ? (
+          <button type="button" onClick={onWiki} aria-label={!blurb.source || blurb.source === "wikipedia" ? "Wikipedia" : "Read more"} className="flex h-11 items-center justify-center gap-1.5 rounded-card border border-line bg-bg px-2 text-sm">
+            {blurb.source === "ai" ? <Sparkles className="size-4 shrink-0" aria-hidden /> : <BookOpen className="size-4 shrink-0" aria-hidden />}
+            {!blurb.source || blurb.source === "wikipedia" ? "Wikipedia" : "Read more"}
           </button>
         ) : blurb?.url ? (
           <a
@@ -5894,12 +6411,18 @@ function Detail({
         ) : null}
       </div>
       <p className="mt-2 line-clamp-3 text-sm leading-snug text-muted">{about}</p>
+      {blurb?.source === "ai" ? (
+        <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink" data-testid="ai-badge">
+          <Sparkles className="size-3.5" aria-hidden /> This is being generated by AI
+        </p>
+      ) : null}
       <p className="mt-1 text-xs text-faint">
         {score}
         {saved ? (nextPoints > 0 ? ` · next visit ${nextPoints} pts` : " · later visits are tracked, worth 0 pts") : ""}
         {line ? ` · ${line}` : !saved && mark.lat == null ? " · Counted on your list, not pinned." : ""}
       </p>
       {small ? null : addButton}
+      {!small && isExplorerKind(mark.category) ? <ExplorerSection mark={mark} /> : null}
       {saved ? (
         <button
           type="button"
@@ -5975,24 +6498,39 @@ function Detail({
               (addingPhoto ? "text-faint" : "text-muted")
             }
           >
-            {addingPhoto ? "Adding the photo…" : "Add a photo of this place"}
+            {addingPhoto ? "Adding photos…" : "Add photos of this place"}
             <input
               type="file"
               accept="image/*"
+              multiple
               disabled={addingPhoto}
               className="sr-only"
+              data-testid="place-photo-input"
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []).slice(0, 20);
                 event.target.value = "";
-                if (!file) return;
+                if (!files.length) return;
                 setAddingPhoto(true);
                 setDetailNote(null);
-                void onAddPhoto(file)
-                  .then(() => setDetailNote("Added to your photos. It stays private until you share it."))
-                  .catch((err: unknown) => {
-                    setDetailNote(err instanceof Error ? err.message : "Couldn't add that photo");
-                  })
-                  .finally(() => setAddingPhoto(false));
+                void (async () => {
+                  // One at a time (each is shrunk and uploaded); keep going past one that fails.
+                  let ok = 0;
+                  let problem: string | null = null;
+                  for (const file of files) {
+                    try {
+                      await onAddPhoto(file);
+                      ok++;
+                    } catch (err) {
+                      problem = err instanceof Error ? err.message : "Couldn't add that photo";
+                    }
+                  }
+                  setDetailNote(
+                    ok
+                      ? `Added ${ok === 1 ? "the photo" : `${ok} photos`} to your photos${problem ? ` (${files.length - ok} didn't go: ${problem})` : ""}. ${ok === 1 ? "It stays" : "They stay"} private until you share ${ok === 1 ? "it" : "them"}.`
+                      : (problem ?? "Couldn't add those photos"),
+                  );
+                  setAddingPhoto(false);
+                })();
               }}
             />
           </label>
@@ -6031,6 +6569,7 @@ function Detail({
         </div>
       ) : null}
       </div>
+      {solo && edges.bottom ? <div aria-hidden="true" data-testid="card-fade-bottom" className="card-fade card-fade-bottom" /> : null}
     </div>
   );
 }
@@ -6050,4 +6589,22 @@ function keepShownBadges(ids: Set<string>) {
   } catch {
     // Not kept.
   }
+}
+
+/** The radar's on: when it's from, and play (or stop) the last 50 minutes. */
+function RadarChip() {
+  const playing = useRadarLoop((s) => s.playing);
+  const frame = useRadarLoop((s) => s.frame);
+  const set = useRadarLoop((s) => s.set);
+  return (
+    <button
+      type="button"
+      aria-label={playing ? "Stop the radar loop" : "Play the last hour of radar"}
+      onClick={() => set(playing ? { playing: false, frame: 5 } : { playing: true, frame: 0 })}
+      className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] text-ink tabular-nums"
+    >
+      {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
+      Radar · {radarLabel(frame)}
+    </button>
+  );
 }

@@ -61,6 +61,8 @@
 
         <!-- The every-minute message check while tracking (MessageAlarm.java). -->
         <receiver android:name=".MessageAlarm" android:exported="false" />
+        <!-- Reply from a chat notification. -->
+        <receiver android:name=".ReplyReceiver" android:exported="false" />
         <!-- Self-updates: the installer's answer, and the app reopening after. -->
         <receiver android:name=".UpdateStatusReceiver" android:exported="false" />
         <receiver android:name=".UpdateDoneReceiver" android:exported="false">

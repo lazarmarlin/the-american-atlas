@@ -52,6 +52,7 @@ export function ChatCamera({
   onClose,
   onSend,
   onSendVideo,
+  onSendMany,
 }: {
   /** Your map avatar, for the "you" stickers. */
   icon: string;
@@ -64,6 +65,8 @@ export function ChatCamera({
   onSend: (file: File, withPlace: boolean) => Promise<void> | void;
   /** With this, the camera records videos too (a Photo / Video switch). */
   onSendVideo?: (file: File) => Promise<void> | void;
+  /** With this, several photos can be picked from the phone at once and sent together (no editing). */
+  onSendMany?: (files: File[]) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -902,11 +905,16 @@ export function ChatCamera({
         ref={pick}
         type="file"
         accept="image/*"
+        multiple={Boolean(onSendMany)}
         className="sr-only"
+        data-testid="camera-pick"
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          // Copy the list first: clearing the input empties it.
+          const files = Array.from(event.target.files ?? []).filter((f) => f.type.startsWith("image/") || !f.type);
           event.target.value = "";
-          if (file) picked(file);
+          // Several: straight to sending them together. One: into the editor as before.
+          if (files.length > 1 && onSendMany) onSendMany(files.slice(0, 10));
+          else if (files[0]) picked(files[0]);
         }}
       />
       {tray ? (

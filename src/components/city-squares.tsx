@@ -32,14 +32,16 @@ import {
   unpackSquares,
   type Grid,
 } from "@/lib/city-grid";
-import { loadSpots, pauseSquares, playCard, setupSquares, skipSquare, squaresState, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
+import { cancelCapture, finishCapture, loadSpots, pauseSquares, playCard, setCardRate as setCardRateFn, setupSquares, skipSquare, squaresState, startCapture, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
+import { CAPTURE_MS, startSquares, type ChainLayout } from "@/lib/square-chain";
+import { headingTo, nearestGap } from "@/lib/square-legs";
 import { cardFinished, setSquaresOnMap, squaresChanged, useSquaresOnMap } from "@/lib/squares-map";
 import { refreshSquareGames } from "@/lib/squares-tracker";
 import { Label } from "@/components/board-ui";
 import { KIND_LOOK } from "@/lib/board-look";
 import { SquareCardArt } from "@/components/square-card-art";
 import { CardGallery } from "@/components/card-gallery";
-import { cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
+import { CARD_RATES, CARD_REACH_FEET, cardEvery, DECK_MAX, SQUARE_CARDS, cardById, dealable, type Deck } from "@/lib/square-cards";
 import { lastSquaresFix } from "@/lib/squares-tracker";
 import { Card, Pill, type BoardApi } from "@/components/board-kinds";
 
@@ -91,7 +93,9 @@ export function readSquares(state: SquaresState) {
   const visited = new Set(owner.keys());
   // Hard: only tiny pockets fill themselves.
   const pocketMax = game.hard ? POCKET_MAX_HARD : POCKET_MAX;
-  if (game.mode === "together") {
+  if (game.mode === "chain") {
+    // A chain race: nothing fills itself (every square of a chain is driven or taken).
+  } else if (game.mode === "together") {
     for (const n of pockets(grid, visited, visited, pocketMax)) if (!skips.has(n)) walled.set(n, "");
   } else {
     // Each player's own walls close their own pockets.
@@ -115,11 +119,21 @@ export function readSquares(state: SquaresState) {
     patch.set(player.id, biggestPatch(grid, theirs));
   }
   const today = (state.today ?? []).filter((n) => inGrid(grid, n));
+  // A chain race: the goal, squares cut off from their owner's chain, and your start edge.
+  const chain = state.chain
+    ? {
+        goal: state.chain.goal,
+        cut: new Set(Object.values(state.chain.cut).flatMap((packed) => unpackSquares(packed))),
+        safe: new Set(unpackSquares(state.chain.safe)),
+        myStart: state.chain.sides[state.me] ? startSquares(grid, state.chain.sides[state.me]!) : new Set<number>(),
+      }
+    : null;
   // Hard: the empty squares you're allowed to take next (touching yours; in Together, anyone's).
   const ours = game.mode === "together" ? filled : new Set([...owner, ...walled].filter(([, id]) => id === state.me).map(([n]) => n));
   const next = new Set<number>();
   if (game.hard) for (const n of ours) for (const m of neighbors(grid, n)) if (!filled.has(m) && !skips.has(m)) next.add(m);
   return {
+    chain,
     patch,
     today,
     next,
@@ -135,6 +149,88 @@ export function readSquares(state: SquaresState) {
     score,
   };
 }
+
+/**
+ * Where to head next: your leg's X (Legs on), or, after a card in a game without legs, the
+ * nearest patch of empty squares (until you're filling squares again, for up to an hour).
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function aimOf(state: SquaresState, view: NonNullable<ReturnType<typeof readSquares>>, fix: { lat: number; lon: number } | null) {
+  if (view.chain) return null;
+  if (state.legs) return state.legs.mine ? { kind: "leg" as const, square: state.legs.mine.target, n: state.legs.mine.n } : null;
+  const last = state.played?.[0];
+  if (!view.game.cards || state.holding[state.me] || !last || !fix || last.at <= (state.lastSquareAt ?? 0) || Date.now() - last.at > 3_600_000) return null;
+  const here = squareAt(view.grid, fix.lat, fix.lon);
+  if (here < 0) return null;
+  const gap = nearestGap(view.grid, here, new Set([...view.filled, ...view.skips]));
+  return gap == null ? null : { kind: "gap" as const, square: gap, n: 0 };
+}
+
+/**
+ * The one thing to do next, for the top of the board and the game panel on the map: the card you're
+ * holding (with how far to the nearest place that does it), a chain race's next move, your leg's X
+ * or the nearest gap, or today's squares. Null when there's nothing in particular.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function nextStep(state: SquaresState, view: NonNullable<ReturnType<typeof readSquares>>): { mark: string; title: string; text: string } | null {
+  if (!view.game || state.paused) return null;
+  const fix = lastSquaresFix();
+  const at = fix && Date.now() - fix.t < 10 * 60_000 ? fix : null;
+  const way = (lat: number, lon: number) => {
+    if (!at) return null;
+    const dy = (lat - at.lat) * 69;
+    const dx = (lon - at.lon) * 69 * Math.cos((at.lat * Math.PI) / 180);
+    const miles = Math.hypot(dx, dy);
+    const dir = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) / 45) % 8];
+    return { miles, text: `${miles < 0.1 ? `${Math.max(50, Math.round((miles * 5280) / 50) * 50)} ft` : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`} ${dir}` };
+  };
+  const held = state.holding[state.me];
+  const card = held ? cardById(held.card) : null;
+  if (held && card && !card.wild) {
+    if (card.wait) {
+      const left = Math.max(0, Math.ceil((held.since + card.wait * 60_000 - Date.now()) / 60_000));
+      return { mark: "⏳", title: card.name, text: left ? `${left} min left. Squares don't fill till then.` : "Done any moment now." };
+    }
+    if (held.targets?.length) {
+      const near = at ? [...held.targets].map((t) => ({ t, w: way(t[2], t[3])! })).sort((a, b) => a.w.miles - b.w.miles)[0] : null;
+      return { mark: "🃏", title: card.name, text: near ? `${near.t[1]}, ${near.w.text}. Stop there and tap I'm here.` : `${card.task} The places are on the map.` };
+    }
+    if (held.grid?.squares.length) {
+      const near = at ? [...held.grid.squares].map((n) => ({ n, w: way(...squareCenter(view.grid, n))! })).sort((a, b) => a.w.miles - b.w.miles)[0] : null;
+      return { mark: "🃏", title: card.name, text: near && held.grid.squares.length <= 40 ? `${card.task} Nearest: ${near.w.text}.` : card.task };
+    }
+    return { mark: "🃏", title: card.name, text: card.task };
+  }
+  if (view.chain) {
+    const c = state.chain!;
+    if (c.winner) return null;
+    if (c.capture) return { mark: "⏱", title: "Capturing", text: "Stay parked in the square till the timer's done." };
+    const steps = c.steps[state.me];
+    if (steps == null) return { mark: "🚩", title: "Start your chain", text: "Drive in from your edge (the shaded squares)." };
+    const goal = way(...squareCenter(view.grid, c.goal));
+    const cut = unpackSquares(c.cut[state.me] ?? "").length;
+    return { mark: "🏁", title: `${steps} to go`, text: cut ? `${cut} of your squares are cut off: join them up again.` : goal ? `The goal is ${goal.text}.` : "Keep your chain growing toward the goal." };
+  }
+  const aim = aimOf(state, view, at);
+  if (aim) {
+    const w = way(...squareCenter(view.grid, aim.square));
+    return aim.kind === "leg"
+      ? { mark: "✕", title: `Leg ${aim.n}`, text: `Head for the X${w ? `, ${w.text}` : " on the map"}.` }
+      : { mark: "◌", title: "Where next?", text: `The nearest gap is ${w ? w.text : "ringed on the map"}.` };
+  }
+  const todayLeft = view.today.filter((n) => !view.filled.has(n));
+  if (todayLeft.length) {
+    const near = at ? todayLeft.map((n) => way(...squareCenter(view.grid, n))!).sort((a, b) => a.miles - b.miles)[0] : null;
+    return { mark: "✨", title: `${todayLeft.length} of today's squares`, text: `They count double till midnight${near ? `. Nearest: ${near.text}` : ""}.` };
+  }
+  return null;
+}
+
+/** The game's over (a chain race won, or every square filled). */
+function complete0(state: SquaresState, view: NonNullable<ReturnType<typeof readSquares>>) {
+  return state.chain ? Boolean(state.chain.winner) : view.done >= view.game.total;
+}
+
 
 /**
  * The game's squares for the main map: each a little square with how it's
@@ -157,6 +253,17 @@ export function squareFeatures(state: SquaresState): GeoJSON.Feature[] | null {
     const t = s === "empty" && view.today.includes(i) ? 1 : 0;
     const x = s === "empty" && view.next.has(i) ? 1 : 0;
     out.push({ type: "Feature", id: i, properties: { s, c, t, x, n: i }, geometry: { type: "Polygon", coordinates: [squareRing(grid, i)] } });
+  }
+  // Where to head next: your leg's X, or the nearest gap after a card.
+  const aim = aimOf(state, view, lastSquaresFix());
+  if (aim) {
+    const [lat, lon] = squareCenter(grid, aim.square);
+    out.push({ type: "Feature", properties: { s: "target", c: MINE, card: "", name: aim.kind === "leg" ? `Leg ${aim.n}` : "Nearest gap" }, geometry: { type: "Point", coordinates: [lon, lat] } });
+  }
+  // A chain race's goal.
+  if (view.chain) {
+    const [lat, lon] = squareCenter(grid, view.chain.goal);
+    out.push({ type: "Feature", properties: { s: "target", c: MINE, card: "", name: "The goal" }, geometry: { type: "Point", coordinates: [lon, lat] } });
   }
   // A grid card's square(s) (the corner, the far side…), as targets.
   const held = state.holding[state.me]?.grid;
@@ -204,9 +311,12 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   const [town, setTown] = useState<TownHit | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [mode, setMode] = useState<SquaresMode>("together");
+  const [layout, setLayout] = useState<ChainLayout>("far");
   const [travel, setTravel] = useState<TravelMode>("car");
   const [cards, setCards] = useState(true);
+  const [cardRate, setCardRate] = useState(1);
   const [hard, setHard] = useState(false);
+  const [legs, setLegs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const owner = api.board.role === "owner";
@@ -251,6 +361,20 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   }, [sizes]);
 
   const chosen = sizes.find((s) => s.zoom === zoom);
+  /** The smallest squares that keep the count under most (the biggest size if none does). */
+  const sizeUnder = (most: number) => (sizes.find((s) => s.grid.count >= 1 && s.grid.count <= most) ?? [...sizes].reverse().find((s) => s.grid.count >= 1))?.zoom ?? null;
+  const presetOn = (p: Preset) =>
+    mode === p.mode && travel === p.travel && cards === p.cards && (!p.cards || cardRate === p.rate) && hard === p.hard && (p.mode === "chain" || legs === p.legs) && (p.mode !== "chain" || layout === "far") && zoom === sizeUnder(p.most);
+  function applyPreset(p: Preset) {
+    setMode(p.mode);
+    setTravel(p.travel);
+    setCards(p.cards);
+    setCardRate(p.rate);
+    setHard(p.hard);
+    setLegs(p.legs);
+    if (p.mode === "chain") setLayout("far");
+    setZoom(sizeUnder(p.most));
+  }
   // Where the cards can send you: the state's places of each card's kinds inside the area.
   const [deck, setDeck] = useState<Deck | null>(null);
   const [gallery, setGallery] = useState(false);
@@ -285,7 +409,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
     try {
       const g = chosen.grid;
       const d = cards ? (deck ?? (await buildDeck(town.st, g).catch(() => ({})))) : null;
-      await setupSquares({ data: { id: api.board.id, geoid: town.geoid, city: town.name, place: kind, travel, cards, hard, deck: d, state: town.st, zoom: g.zoom, mode, x0: g.x0, y0: g.y0, w: g.w, h: g.h, mask: maskToText(g.mask) } });
+      await setupSquares({ data: { id: api.board.id, geoid: town.geoid, city: town.name, place: kind, travel, cards, cardRate, hard, legs: legs && mode !== "chain", deck: d, state: town.st, zoom: g.zoom, mode, layout, x0: g.x0, y0: g.y0, w: g.w, h: g.h, mask: maskToText(g.mask) } });
       // Look up the everyday places (libraries, water towers…) for the game map and the cards.
       void loadSpots({ data: { id: api.board.id } }).catch(() => undefined);
       onStarted();
@@ -343,6 +467,30 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
       {town ? (
         <>
           <Card>
+            <Label>Quick start</Label>
+            <p className="mt-1 text-xs text-faint">One tap sets everything below. Change anything after.</p>
+            <div className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1" role="radiogroup" aria-label="Quick start">
+              {PRESETS.map((p) => {
+                const on = presetOn(p);
+                const size = sizes.find((s) => s.zoom === sizeUnder(p.most));
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => applyPreset(p)}
+                    className={"w-36 shrink-0 rounded-xl border p-2.5 text-left " + (on ? "border-ink bg-elevated" : "border-line")}
+                  >
+                    <span className="block text-sm font-medium">{p.name}</span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-faint">{p.line}</span>
+                    {size ? <span className="mt-1 block text-[11px] text-muted">{size.name} squares · {size.grid.count.toLocaleString()}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+          <Card>
             <Label>Square size</Label>
             <div className="mt-2 grid gap-1.5">
               {sizes.map((size) => {
@@ -361,7 +509,10 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                       <span className="block text-[15px]">
                         {size.name} <span className="text-muted">· {size.line}</span>
                       </span>
-                      <span className="block text-xs text-faint">{squareMiles(size.zoom, lat).toFixed(2)} mi across</span>
+                      <span className="block text-xs text-faint">
+                        {squareMiles(size.zoom, lat).toFixed(2)} mi across
+                        {mode === "chain" && size.zoom <= 15 ? " · good for chain races" : ""}
+                      </span>
                     </span>
                     <span className="shrink-0 text-right text-sm tabular-nums">{tooMany ? "Too many" : none ? "None" : `${size.grid.count.toLocaleString()} squares`}</span>
                   </button>
@@ -403,6 +554,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                 <span className={"absolute top-1 size-5 rounded-full bg-bg transition-all " + (cards ? "left-6" : "left-1")} />
               </button>
             </div>
+            {cards ? <CardDensity rate={cardRate} zoom={chosen?.zoom} onChange={setCardRate} /> : null}
             {cards ? (
               deck ? (
                 <>
@@ -414,7 +566,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                   <button type="button" onClick={() => setGallery(true)} className="mt-2 h-8 rounded-full border border-line px-3 text-xs">
                     What each card does
                   </button>
-                  {gallery ? <CardGallery deck={deck} zoom={chosen?.zoom} onClose={() => setGallery(false)} /> : null}
+                  {gallery ? <CardGallery deck={deck} zoom={chosen?.zoom} rate={cardRate} onClose={() => setGallery(false)} /> : null}
                   <p className="mt-2 text-xs text-faint">
                     {dealable(deck).length} cards can come up here. "Go to" cards only if there's somewhere to go inside {town.name}
                     {SQUARE_CARDS.some((c) => c.cats && !deck[c.id]?.length) ? ` (no ${SQUARE_CARDS.filter((c) => c.cats && !deck[c.id]?.length).map((c) => c.name.toLowerCase()).slice(0, 3).join(", ")}…)` : ""}.
@@ -425,6 +577,28 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
               )
             ) : null}
           </Card>
+          {mode !== "chain" ? (
+            <Card>
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <Label>Legs</Label>
+                  <p className="mt-1 text-xs text-faint">
+                    Always somewhere to head: an X a mile or two off, in the emptiest patch around. Get there and the squares around it are yours, then the next leg. Cards still turn up on the way. With friends, everyone gets their own legs.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={legs}
+                  aria-label="Legs"
+                  onClick={() => setLegs(!legs)}
+                  className={"relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors " + (legs ? "bg-ink" : "bg-line")}
+                >
+                  <span className={"absolute top-1 size-5 rounded-full bg-bg transition-all " + (legs ? "left-6" : "left-1")} />
+                </button>
+              </div>
+            </Card>
+          ) : null}
           <Card>
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
@@ -448,11 +622,12 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
           </Card>
           <Card>
             <Label>With friends</Label>
-            <div className="mt-2 grid grid-cols-2 rounded-xl bg-bg/60 p-1">
+            <div className="mt-2 grid grid-cols-3 rounded-xl bg-bg/60 p-1">
               {(
                 [
                   ["together", "Together"],
                   ["race", "Race"],
+                  ["chain", "Chain race"],
                 ] as const
               ).map(([id, label]) => (
                 <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={"h-10 rounded-lg text-sm " + (mode === id ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
@@ -460,11 +635,35 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                 </button>
               ))}
             </div>
+            {mode === "chain" ? (
+              <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Where you start">
+                {(
+                  [
+                    ["far", "Same edge", "Everyone starts on one edge; the goal's on the far side."],
+                    ["middle", "Opposite edges", "Start on opposite edges; the goal's in the middle."],
+                  ] as const
+                ).map(([id, label, line]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={layout === id}
+                    onClick={() => setLayout(id)}
+                    className={"rounded-xl border p-2.5 text-left " + (layout === id ? "border-ink bg-elevated" : "border-line")}
+                  >
+                    <span className="block text-sm font-medium">{label}</span>
+                    <span className="mt-0.5 block text-xs text-faint">{line}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <p className="mt-2 text-xs text-faint">
               {mode === "together"
                 ? "One card. Everyone's squares fill it in, and a few skips for places nobody can get into."
-                : "Each square goes to whoever gets there first. Most squares when the city's done wins."}{" "}
-              Share the board to play with friends. Only trips from now on count.
+                : mode === "race"
+                  ? "Each square goes to whoever gets there first. Most squares when the city's done wins."
+                  : "Build a chain of squares from your edge to the goal; first one there wins. New squares only count touching your chain (corners too), a card takes you off it, and you have to get back to it. Park 2 minutes in someone's square to take it and cut their chain; their squares past the cut come back when they join up again."}{" "}
+              Share the board to play with friends{mode === "chain" ? " (two or more)" : ""}. Only trips from now on count.
             </p>
           </Card>
           <div className="mx-4 mt-4">
@@ -481,6 +680,19 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
   );
 }
 
+/**
+ * One-tap setups: everything on the setup page at once. most: the square count to stay under, so
+ * the squares come out the right size for the kind of game (a chain race wants big ones).
+ */
+type Preset = { id: string; name: string; line: string; mode: SquaresMode; travel: TravelMode; cards: boolean; rate: number; hard: boolean; legs: boolean; most: number };
+const PRESETS: Preset[] = [
+  { id: "explore", name: "Explore", line: "Fill in the city together, with an X to head for", mode: "together", travel: "car", cards: true, rate: 1, hard: false, legs: true, most: 3000 },
+  { id: "walk", name: "On foot", line: "Walk or run it, fewer cards, small squares", mode: "together", travel: "foot", cards: true, rate: 0.7, hard: false, legs: false, most: 1500 },
+  { id: "race", name: "Race", line: "Each square to whoever gets there first", mode: "race", travel: "car", cards: true, rate: 1, hard: false, legs: false, most: 1200 },
+  { id: "chain", name: "Chain race", line: "Edge to goal, big squares, an afternoon's race", mode: "chain", travel: "car", cards: true, rate: 0.7, hard: false, legs: false, most: 400 },
+  { id: "hard", name: "Hard mode", line: "Squares count slowly, lots of cards", mode: "together", travel: "car", cards: true, rate: 1.5, hard: true, legs: false, most: 2000 },
+];
+
 /* ------------------------------------------------------------------- card */
 
 function colorFor(state: SquaresState, id: string) {
@@ -490,7 +702,7 @@ function colorFor(state: SquaresState, id: string) {
 }
 
 /** The city's squares, drawn small. Tap one for what's there. */
-function SquaresCanvas({ state, view, picked, onPick }: { state: SquaresState; view: NonNullable<ReturnType<typeof readSquares>>; picked: number | null; onPick: (square: number | null) => void }) {
+function SquaresCanvas({ state, view, picked, onPick, aim }: { state: SquaresState; view: NonNullable<ReturnType<typeof readSquares>>; picked: number | null; onPick: (square: number | null) => void; aim?: { kind: "leg" | "gap"; square: number } | null }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const wrap = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(320);
@@ -529,8 +741,15 @@ function SquaresCanvas({ state, view, picked, onPick }: { state: SquaresState; v
       const who = view.owner.get(i);
       const wall = view.walled.get(i);
       g.globalAlpha = 1;
-      if (who != null) g.fillStyle = colorFor(state, who);
-      else if (wall != null) {
+      if (who != null) {
+        g.fillStyle = colorFor(state, who);
+        // Cut off from its owner's start edge: faint until it joins up again.
+        if (view.chain?.cut.has(i)) g.globalAlpha = 0.3;
+      } else if (view.chain?.myStart.has(i)) {
+        // Your start edge: where your chain can begin.
+        g.fillStyle = MINE;
+        g.globalAlpha = 0.22;
+      } else if (wall != null) {
         g.fillStyle = colorFor(state, wall || state.me);
         g.globalAlpha = 0.55;
       } else if (view.skips.has(i)) {
@@ -539,13 +758,62 @@ function SquaresCanvas({ state, view, picked, onPick }: { state: SquaresState; v
       } else g.fillStyle = empty;
       g.fillRect(x + gap / 2, y + gap / 2, cell - gap, cell - gap);
     }
+    if (view.chain) {
+      // The goal: ringed, with a dot in the middle.
+      const n = view.chain.goal;
+      const gx = (n % grid.w) * cell;
+      const gy = Math.floor(n / grid.w) * cell;
+      // Big enough to spot however small the squares are drawn.
+      const r = Math.max(7, cell * 0.9);
+      const ink = styles.getPropertyValue("--color-ink").trim() || "#f3f0e6";
+      g.globalAlpha = 1;
+      g.strokeStyle = ink;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(gx + cell / 2, gy + cell / 2, r, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = ink;
+      g.beginPath();
+      g.arc(gx + cell / 2, gy + cell / 2, Math.max(2, r * 0.35), 0, Math.PI * 2);
+      g.fill();
+    }
+    // Where to head: an X for your leg (friends' faintly), a dashed ring for the nearest gap.
+    const drawX = (n: number, color: string, alpha: number) => {
+      const cx = (n % grid.w) * cell + cell / 2;
+      const cy = Math.floor(n / grid.w) * cell + cell / 2;
+      const r = Math.max(6, cell * 0.8);
+      g.globalAlpha = alpha;
+      g.strokeStyle = color;
+      g.lineWidth = 3;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(cx - r, cy - r);
+      g.lineTo(cx + r, cy + r);
+      g.moveTo(cx + r, cy - r);
+      g.lineTo(cx - r, cy + r);
+      g.stroke();
+    };
+    for (const [pid, n] of Object.entries(state.legs?.others ?? {})) drawX(n, colorFor(state, pid), 0.45);
+    if (aim?.kind === "leg") drawX(aim.square, MINE, 1);
+    if (aim?.kind === "gap") {
+      const cx = (aim.square % grid.w) * cell + cell / 2;
+      const cy = Math.floor(aim.square / grid.w) * cell + cell / 2;
+      g.globalAlpha = 1;
+      g.strokeStyle = MINE;
+      g.lineWidth = 2;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.arc(cx, cy, Math.max(7, cell * 1.2), 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+    }
     if (picked != null && inGrid(grid, picked)) {
       g.globalAlpha = 1;
       g.strokeStyle = styles.getPropertyValue("--color-ink").trim() || "#f3f0e6";
       g.lineWidth = 2;
       g.strokeRect((picked % grid.w) * cell - 1, Math.floor(picked / grid.w) * cell - 1, cell + 2, cell + 2);
     }
-  }, [state, view, grid, cell, cw, ch, picked]);
+  }, [state, view, grid, cell, cw, ch, picked, aim]);
 
   return (
     <div ref={wrap} className="mt-3 flex justify-center">
@@ -575,7 +843,10 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
   const load = useRef<() => Promise<void>>(async () => undefined);
   load.current = async () => {
     try {
-      setState(await squaresState({ data: { id } }));
+      // Where you are (if tracking's heard lately): a first leg starts from there.
+      const fix = lastSquaresFix();
+      const at = fix && Date.now() - fix.t < 10 * 60_000 ? { lat: fix.lat, lon: fix.lon } : {};
+      setState(await squaresState({ data: { id, ...at } }));
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't load the game.");
     }
@@ -605,12 +876,18 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
     );
 
   const { game } = view;
+  const aim = aimOf(state, view, lastSquaresFix());
+  const next = complete0(state, view) ? null : nextStep(state, view);
   const race = game.mode === "race";
+  const chainRace = game.mode === "chain" ? state.chain : undefined;
   const skipsLeft = state.skipsAllowed - view.skips.size;
   // A Hard race is won on the biggest connected patch; otherwise squares (today's count double).
   const byPatch = race && game.hard;
   const ranked = [...state.players].map((p) => ({ ...p, score: byPatch ? view.patch.get(p.id) ?? 0 : view.score.get(p.id) ?? 0, squares: view.score.get(p.id) ?? 0 })).sort((a, b) => b.score - a.score);
-  const complete = view.done >= game.total;
+  // A chain race: closest to the goal first (not started yet: last).
+  const stepsOf = (pid: string) => chainRace?.steps[pid] ?? Infinity;
+  if (chainRace) ranked.sort((a, b) => (chainRace.winner?.id === b.id ? 1 : 0) - (chainRace.winner?.id === a.id ? 1 : 0) || stepsOf(a.id) - stepsOf(b.id));
+  const complete = chainRace ? Boolean(chainRace.winner) : view.done >= game.total;
   const pickedOwner = picked != null ? view.owner.get(picked) : undefined;
   const pickedWall = picked != null ? view.walled.get(picked) : undefined;
   const nameOf = (pid: string) => (pid === state.me ? "You" : state.players.find((p) => p.id === pid)?.name ?? "Friend");
@@ -650,7 +927,15 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
 
   return (
     <>
-      {complete ? (
+      {chainRace?.winner ? (
+        <div className="mx-4 mt-4 rounded-2xl p-4 text-center text-bg" style={{ background: colorFor(state, chainRace.winner.id) }}>
+          <p className="font-serif text-3xl leading-tight">{chainRace.winner.id === state.me ? "You win!" : `${nameOf(chainRace.winner.id)} wins`}</p>
+          <p className="text-sm">
+            {chainRace.winner.id === state.me ? "Your chain" : "Their chain"} reached the goal{" "}
+            {new Date(chainRace.winner.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}.
+          </p>
+        </div>
+      ) : complete ? (
         <div className="mx-4 mt-4 rounded-2xl p-4 text-center text-bg" style={{ background: MINE }}>
           <p className="font-serif text-3xl leading-tight">{game.place === "city" ? "City" : game.place === "county" ? "County" : "Park"} complete!</p>
           <p className="text-sm">
@@ -668,18 +953,43 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
           </p>
         </div>
       ) : null}
+      {next ? (
+        <div className="mx-4 mt-4 flex items-center gap-3 rounded-2xl border border-ink/30 bg-elevated px-3 py-2.5" role="status" aria-label="What's next">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full text-base font-semibold text-bg" style={{ background: MINE }} aria-hidden>
+            {next.mark}
+          </span>
+          <p className="min-w-0 flex-1 text-sm leading-snug">
+            <span className="font-semibold">{next.title}:</span> {next.text}
+          </p>
+        </div>
+      ) : null}
       <Card>
         <div className="flex items-baseline justify-between gap-2">
-          <p className="font-serif text-3xl leading-tight tabular-nums">{view.percent < 10 && view.percent > 0 ? view.percent.toFixed(1) : Math.floor(view.percent)}%</p>
+          {chainRace ? (
+            <p className="font-serif text-3xl leading-tight tabular-nums">
+              {chainRace.steps[state.me] == null ? "Start your chain" : chainRace.steps[state.me] === 0 ? "At the goal" : `${chainRace.steps[state.me]} to go`}
+            </p>
+          ) : (
+            <p className="font-serif text-3xl leading-tight tabular-nums">{view.percent < 10 && view.percent > 0 ? view.percent.toFixed(1) : Math.floor(view.percent)}%</p>
+          )}
           <span className="text-xs text-faint">
-            {game.city}, {game.state} · {TRAVEL_MODES.find((t) => t.id === game.travel)?.name.toLowerCase()} · {race ? "race" : "together"}
+            {game.city}, {game.state} · {TRAVEL_MODES.find((t) => t.id === game.travel)?.name.toLowerCase()} · {chainRace ? (chainRace.layout === "middle" ? "chain race to the middle" : "chain race") : race ? "race" : "together"}
             {game.hard ? " · hard" : ""}
+            {game.legs ? " · legs" : ""}
           </span>
         </div>
-        <p className="text-sm text-muted">
-          {view.done.toLocaleString()} of {game.total.toLocaleString()} squares
-          {view.block >= 2 ? ` · biggest block ${view.block}×${view.block}` : ""}
-        </p>
+        {chainRace ? (
+          <p className="text-sm text-muted">
+            {chainRace.steps[state.me] == null
+              ? "Drive in from your edge (the shaded squares): a chain starts there."
+              : `Squares between your chain and the goal (the ringed one). ${unpackSquares(chainRace.cut[state.me] ?? "").length ? `${unpackSquares(chainRace.cut[state.me] ?? "").length} of yours are cut off: join them up again and they're back.` : ""}`}
+          </p>
+        ) : (
+          <p className="text-sm text-muted">
+            {view.done.toLocaleString()} of {game.total.toLocaleString()} squares
+            {view.block >= 2 ? ` · biggest block ${view.block}×${view.block}` : ""}
+          </p>
+        )}
         {view.today.length ? (
           <p className="mt-1 text-sm">
             <span aria-hidden>✨ </span>
@@ -688,12 +998,17 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
               : "You got all of today's squares."}
           </p>
         ) : null}
-        <SquaresCanvas state={state} view={view} picked={picked} onPick={setPicked} />
+        <SquaresCanvas state={state} view={view} picked={picked} onPick={setPicked} aim={aim} />
+        {chainRace && !chainRace.winner ? <CaptureBox board={id} state={state} view={view} nameOf={nameOf} onChange={() => void load.current().then(() => squaresChanged())} /> : null}
         {picked != null ? (
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-bg/60 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1">
-              {pickedOwner != null
-                ? race
+              {picked === chainRace?.goal && pickedOwner == null
+                ? "The goal: first chain to reach it wins."
+                : pickedOwner != null
+                ? chainRace
+                  ? `${pickedOwner === state.me ? "Yours" : `${nameOf(pickedOwner)}'s`}${view.chain?.cut.has(picked) ? ", cut off from the start edge" : ""}${view.chain?.safe.has(picked) ? " · safe" : ""}.`
+                  : race
                   ? `${nameOf(pickedOwner)} got here first.`
                   : `${nameOf(pickedOwner)} got here.`
                 : pickedWall != null
@@ -734,30 +1049,183 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
       </Card>
       {game.cards ? <CardsSection board={id} state={state} nameOf={nameOf} onSwap={() => void swap()} onDone={() => void load.current().then(() => refreshSquareGames(true))} /> : null}
       <Card>
-        <Label>{race ? "The race" : "Who's filled what"}</Label>
+        <Label>{race || chainRace ? "The race" : "Who's filled what"}</Label>
         <ul className="mt-2 grid gap-1.5">
           {ranked.map((p, i) => (
             <li key={p.id} className="flex items-center gap-2 text-sm">
               <span className="size-3 shrink-0 rounded-sm" style={{ background: colorFor(state, p.id) }} aria-hidden />
               <span className={"min-w-0 flex-1 truncate " + (p.id === state.me ? "font-medium" : "")}>{nameOf(p.id)}</span>
-              {race && i === 0 && p.score > 0 ? <Trophy className="size-4" style={{ color: MINE }} aria-label="In the lead" /> : null}
-              <span className="tabular-nums">
-                {p.score.toLocaleString()} <span className="text-xs text-faint">{byPatch ? "in the biggest patch" : "squares"}</span>
-                {state.bonus?.[p.id] ? <span className="ml-1 text-xs text-faint">(+{state.bonus[p.id]} today)</span> : null}
-              </span>
+              {(race && i === 0 && p.score > 0) || chainRace?.winner?.id === p.id || (chainRace && !chainRace.winner && i === 0 && stepsOf(p.id) < Infinity) ? (
+                <Trophy className="size-4" style={{ color: MINE }} aria-label={chainRace?.winner?.id === p.id ? "Won" : "In the lead"} />
+              ) : null}
+              {chainRace ? (
+                <span className="tabular-nums">
+                  {chainRace.winner?.id === p.id ? "at the goal" : chainRace.steps[p.id] == null ? <span className="text-xs text-faint">not started</span> : `${chainRace.steps[p.id]} to go`}
+                  <span className="ml-1 text-xs text-faint">· {(state.visits[p.id] ?? 0).toLocaleString()} held</span>
+                </span>
+              ) : (
+                <span className="tabular-nums">
+                  {p.score.toLocaleString()} <span className="text-xs text-faint">{byPatch ? "in the biggest patch" : "squares"}</span>
+                  {state.bonus?.[p.id] ? <span className="ml-1 text-xs text-faint">(+{state.bonus[p.id]} today)</span> : null}
+                  {state.legs ? <span className="ml-1 text-xs text-faint">· {state.legs.done[p.id] ?? 0} legs</span> : null}
+                </span>
+              )}
             </li>
           ))}
         </ul>
+        {chainRace ? (
+          <p className="mt-3 text-xs text-faint">
+            A square fills in when tracking takes you through it, if it's on your start edge or touches your chain (corners count). Holding a card, nothing fills, and a card that takes you away means getting back to your chain. Park {CAPTURE_MS / 60_000} minutes in someone's square to take it (a minute to take back one of yours); their chain's cut there until they join up again. Start edges, the goal, and a square you've just taken back (for 10 minutes) are safe.
+          </p>
+        ) : (
         <p className="mt-3 text-xs text-faint">
           Squares fill in when tracking takes you through them{game.travel === "foot" ? " on foot (up to 12 mph)" : game.travel === "bike" ? " by bike (up to 25 mph)" : ""}, from {new Date(game.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} on. Wall in a pocket of up to {game.hard ? POCKET_MAX_HARD : POCKET_MAX} squares (a big property, say) and it fills in too; circling a bigger area doesn't count.
           {game.hard ? " Hard: stay about 20 seconds in a square for it to count, and new squares have to touch yours." : ""}
         </p>
+        )}
       </Card>
     </>
   );
 }
 
+/**
+ * Chain race captures: parked in someone's square, take it (CAPTURE_MS, less to take one back);
+ * the countdown, finished by itself while you're still there; and a warning when someone's
+ * parked in one of yours.
+ */
+function CaptureBox({ board, state, view, nameOf, onChange }: { board: string; state: SquaresState; view: NonNullable<ReturnType<typeof readSquares>>; nameOf: (id: string) => string; onChange: () => void }) {
+  const chain = state.chain!;
+  const cap = chain.capture;
+  const [fix, setFix] = useState(() => lastSquaresFix());
+  const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setFix(lastSquaresFix());
+      setNow(Date.now());
+    }, cap ? 1000 : 3000);
+    return () => window.clearInterval(timer);
+  }, [cap]);
+  const fresh = fix && Date.now() - fix.t < 3 * 60_000 ? fix : null;
+  const here = fresh ? squareAt(view.grid, fresh.lat, fresh.lon) : -1;
+  const hereOwner = here >= 0 ? view.owner.get(here) : undefined;
+  const canTake = !cap && hereOwner != null && hereOwner !== state.me && !view.chain?.safe.has(here) && !state.holding[state.me] && !state.paused;
+  const left = cap ? Math.max(0, cap.since + cap.needs - now) : 0;
+
+  async function where() {
+    const { readExactLocation } = await import("@/lib/nearby");
+    return readExactLocation();
+  }
+  async function start() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const at = await where();
+      await startCapture({ data: { id: board, square: squareAt(view.grid, at.lat, at.lon), lat: at.lat, lon: at.lon } });
+      onChange();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Couldn't start it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  // Time's up: take it (the server checks you're still there).
+  const finishing = useRef(false);
+  useEffect(() => {
+    if (!cap || left > 0 || finishing.current) return;
+    finishing.current = true;
+    void (async () => {
+      try {
+        const at = await where();
+        const res = await finishCapture({ data: { id: board, square: cap.square, lat: at.lat, lon: at.lon } });
+        if (res.done) setMsg(`Taken from ${nameOf(res.from)}: their chain's cut there.`);
+        onChange();
+      } catch (err) {
+        setMsg(err instanceof Error ? err.message : "Couldn't take it.");
+        onChange();
+      } finally {
+        finishing.current = false;
+      }
+    })();
+  }, [cap, left, board, nameOf, onChange]);
+  async function stop() {
+    await cancelCapture({ data: { id: board } }).catch(() => undefined);
+    onChange();
+  }
+  const raids = Object.entries(chain.capturing).filter(([, c]) => view.owner.get(c.square) === state.me);
+  const clock = (ms: number) => {
+    const secs = Math.ceil(ms / 1000);
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  };
+  if (!cap && !canTake && !raids.length && !msg) return null;
+  return (
+    <div className="mt-3 grid gap-2">
+      {raids.map(([pid]) => (
+        <p key={pid} className="rounded-xl bg-bg/60 px-3 py-2 text-sm" role="status">
+          <span aria-hidden>⚠️ </span>
+          {nameOf(pid)} is parked in one of your squares, taking it.
+        </p>
+      ))}
+      {cap ? (
+        <div className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
+          <p className="min-w-0 flex-1 text-sm" role="timer" aria-live="polite">
+            Taking {nameOf(view.owner.get(cap.square) ?? "")}'s square: <span className="tabular-nums font-medium">{left > 0 ? clock(left) : "now…"}</span> left. Stay parked in it.
+            {here >= 0 && here !== cap.square ? " You've left it: get back in or it won't count." : ""}
+          </p>
+          <button type="button" onClick={() => void stop()} className="h-8 shrink-0 rounded-full border border-line px-3 text-xs">
+            Call it off
+          </button>
+        </div>
+      ) : canTake ? (
+        <div className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
+          <p className="min-w-0 flex-1 text-sm">
+            You're in {nameOf(hereOwner!)}'s square. Park here {Math.round(CAPTURE_MS / 60_000)} minutes to take it and cut their chain.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void start()} className="h-9 shrink-0 rounded-full bg-ink px-4 text-sm text-bg disabled:opacity-50">
+            {busy ? "…" : "Capture"}
+          </button>
+        </div>
+      ) : null}
+      {msg ? <p className="text-sm text-muted">{msg}</p> : null}
+    </div>
+  );
+}
+
 /** Your card (if you're holding one), friends' cards, and the ones you've played. */
+/** How often cards come up: a five-stop slider (rare … lots), with about how many new squares per card. */
+function CardDensity({ rate, zoom, onChange, note }: { rate: number; zoom?: number; onChange: (rate: number) => void; note?: string }) {
+  const at = Math.max(0, CARD_RATES.findIndex((s) => s.rate === rate));
+  const every = zoom ? Math.round(cardEvery(zoom, rate)) : null;
+  return (
+    <div className="mt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs text-muted">How many cards</span>
+        <span className="text-xs font-medium">
+          {CARD_RATES[at]!.name}
+          {every ? <span className="font-normal text-faint"> · about 1 in {every} new squares</span> : null}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={CARD_RATES.length - 1}
+        step={1}
+        value={at}
+        aria-label="How many cards"
+        aria-valuetext={CARD_RATES[at]!.name}
+        onChange={(event) => onChange(CARD_RATES[Number(event.target.value)]!.rate)}
+        className="mt-1 w-full accent-ink"
+      />
+      <div className="flex justify-between text-[10px] text-faint">
+        <span>Rare</span>
+        <span>Lots</span>
+      </div>
+      {note ? <p className="mt-1 text-[11px] text-faint">{note}</p> : null}
+    </div>
+  );
+}
+
 function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string; state: SquaresState; nameOf: (id: string) => string; onSwap: () => void; onDone: () => void }) {
   const mine = state.holding[state.me];
   const card = mine ? cardById(mine.card) : null;
@@ -775,6 +1243,9 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
   const gridCard = mine?.grid ?? null;
   const view = useMemo(() => readSquares(state), [state]);
   const [gallery, setGallery] = useState(false);
+  // Card density: anyone can change it mid-game, for everyone (shown right away, saved in the background).
+  const [rate, setRate] = useState(state.game?.cardRate ?? 1);
+  useEffect(() => setRate(state.game?.cardRate ?? 1), [state.game?.cardRate]);
   /** Where a grid card points, in words. */
   const gridWhere = (() => {
     if (!gridCard || !view) return null;
@@ -795,7 +1266,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
     return null;
   })();
 
-  /** "I'm here": a location read right now, and the card's nearest place has to be within 100 feet. */
+  /** "I'm here": a location read right now, and the card's nearest place has to be within CARD_REACH_FEET. */
   async function imHere() {
     if (!card || !targets.length || checking) return;
     setChecking(true);
@@ -807,8 +1278,8 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
       const feetTo = (t: [string, string, number, number]) => Math.hypot((t[2] - fix.lat) * 69, (t[3] - fix.lon) * 69 * Math.cos((fix.lat * Math.PI) / 180)) * 5280;
       const nearest = [...targets].sort((a, b) => feetTo(a) - feetTo(b))[0];
       const feet = feetTo(nearest);
-      if (feet > 100) {
-        setMsg(`Not quite: ${nearest[1]} is ${feet < 1000 ? `${Math.round(feet)} ft` : `${(feet / 5280).toFixed(1)} mi`} away. Get within 100 ft.${fix.feet > 100 ? " (Your phone's location is fuzzy right now; try again in a moment.)" : ""}`);
+      if (feet > CARD_REACH_FEET) {
+        setMsg(`Not quite: ${nearest[1]} is ${feet < 1000 ? `${Math.round(feet)} ft` : `${(feet / 5280).toFixed(1)} mi`} away. Get within ${CARD_REACH_FEET} ft.${fix.feet > CARD_REACH_FEET ? " (Your phone's location is fuzzy right now; try again in a moment.)" : ""}`);
         return;
       }
       const res = await playCard({ data: { id: board, place: nearest[0], lat: fix.lat, lon: fix.lon } });
@@ -833,7 +1304,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
           All cards
         </button>
       </div>
-      {gallery ? <CardGallery zoom={view?.grid.zoom} onClose={() => setGallery(false)} /> : null}
+      {gallery ? <CardGallery zoom={view?.grid.zoom} rate={rate} onClose={() => setGallery(false)} /> : null}
       {card && mine ? (
         <div className="mt-3 flex gap-4">
           {targets.length ? (
@@ -857,7 +1328,7 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
             <p className="mt-2 text-xs text-faint">
               {left != null ? `${left} min to go. ` : ""}No squares count for you until it's done
               {targets.length
-                ? ". Stop at one of these, then tap the card: you need to be within 100 ft (somewhere you've been before counts)."
+                ? `. Stop at one of these, then tap the card: you need to be within ${CARD_REACH_FEET} ft (somewhere you've been before counts).`
                 : gridCard
                   ? ". The app checks as you go: get there with tracking on."
                   : "; it checks itself off."}
@@ -870,8 +1341,19 @@ function CardsSection({ board, state, nameOf, onSwap, onDone }: { board: string;
           </div>
         </div>
       ) : (
-        <p className="mt-1 text-sm text-muted">No card. About 1 in {cardEvery(view?.grid.zoom ?? 17)} new squares deals one, and a long stretch without one always ends with one.</p>
+        <p className="mt-1 text-sm text-muted">No card. About 1 in {Math.round(cardEvery(view?.grid.zoom ?? 17, rate))} new squares deals one, and a long stretch without one always ends with one.</p>
       )}
+      <CardDensity
+        rate={rate}
+        zoom={view?.grid.zoom}
+        onChange={(next) => {
+          setRate(next);
+          void setCardRateFn({ data: { id: board, rate: next } })
+            .then(() => onDone())
+            .catch((err: unknown) => setMsg(err instanceof Error ? err.message : "Couldn't change that."));
+        }}
+        note="Changes it for everyone in the game."
+      />
       {friends.length ? (
         <div className="mt-4">
           <p className="text-[11px] tracking-[0.14em] text-faint uppercase">Friends holding</p>
@@ -1005,6 +1487,7 @@ export function GamePaused({ state, onCarryOn, onAtlas }: { state: SquaresState;
 export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: number; onOpen: () => void }) {
   const view = useMemo(() => readSquares(state), [state]);
   if (!view) return null;
+  const next = complete0(state, view) ? null : nextStep(state, view);
   const left = view.today.filter((n) => !view.filled.has(n)).length;
   const held = state.holding[state.me];
   const card = held ? cardById(held.card) : null;
@@ -1015,10 +1498,17 @@ export function GameHud({ state, spots, onOpen }: { state: SquaresState; spots: 
           {view.game.city} squares{view.game.hard ? " · hard" : ""}
         </span>
         <span className="mt-0.5 block font-serif text-2xl leading-none tabular-nums">{view.percent < 10 && view.percent > 0 ? view.percent.toFixed(1) : Math.floor(view.percent)}%</span>
-        <span className="mt-1 block truncate text-xs text-muted">
-          {left ? `✨ ${left} of today's left` : view.today.length ? "✨ Today's done" : `${view.done.toLocaleString()} of ${view.game.total.toLocaleString()}`}
-          {spots ? ` · ${spots} places` : ""}
-        </span>
+        {next ? (
+          // What to do next: the card and how far to where it's done, your X, the goal…
+          <span className="mt-1 line-clamp-2 block text-xs leading-snug text-ink">
+            <span className="font-semibold">{next.title}:</span> <span className="text-muted">{next.text.replace(/ Stop there and tap I'm here\.$/, "")}</span>
+          </span>
+        ) : (
+          <span className="mt-1 block truncate text-xs text-muted">
+            {left ? `✨ ${left} of today's left` : view.today.length ? "✨ Today's done" : `${view.done.toLocaleString()} of ${view.game.total.toLocaleString()}`}
+            {spots ? ` · ${spots} places` : ""}
+          </span>
+        )}
       </span>
       {card ? (
         <span className="flex shrink-0 flex-col items-center">

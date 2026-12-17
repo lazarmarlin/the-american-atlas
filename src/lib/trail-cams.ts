@@ -39,7 +39,15 @@ export const CAM_FEET = 700;
 const GAP_MS = 6 * 3_600_000;
 
 export type Build = { id: string; at: number; store: string; storeName: string };
-export type Sighting = { at: number; kind: string; spot: string; seen?: boolean; shot?: string };
+export type Sighting = {
+  at: number;
+  kind: string;
+  spot: string;
+  seen?: boolean;
+  shot?: string;
+  /** Kept as a photo you can sell (bounty.ts fileCamShot): its id in your collection. */
+  kept?: string;
+};
 export type TrailCam = {
   id: string;
   n: number;
@@ -106,7 +114,7 @@ export function useTrailCams(): CamState | null {
     pull();
     listeners.add(setState);
     // A build finishing.
-    const timer = window.setInterval(pull, 15_000);
+    const timer = window.setInterval(pull, 45_000);
     return () => {
       live = false;
       listeners.delete(setState);
@@ -239,6 +247,15 @@ export async function markSeen(camId: string, at: number, shot?: string) {
   });
 }
 
+/** Kept: the photo's in your collection now (to sell or list), under this id. */
+export async function markKept(camId: string, at: number, id: string) {
+  const state = await loadCams();
+  await saveCams({
+    ...state,
+    cams: state.cams.map((c) => (c.id !== camId ? c : { ...c, sightings: c.sightings.map((s) => (s.at !== at ? s : { ...s, kept: id })) })),
+  });
+}
+
 /** Night at the cam, when the shot was taken? */
 export const nightAt = (ms: number, lon: number) => {
   const h = sunHour(ms, lon);
@@ -334,6 +351,13 @@ export async function drawSighting(cam: TrailCam, s: Sighting): Promise<string> 
   const stamp = stampText(new Date(s.at));
   ctx.fillText(stamp, W - ctx.measureText(stamp).width - W * 0.03, H - W * 0.025);
   return out.toDataURL("image/jpeg", 0.8);
+}
+
+/** Why another trail cam can't go out right now (too many out already), or null if it can. */
+export async function camRoomLeft(): Promise<string | null> {
+  const state = await loadCams();
+  const most = maxCamsOut(savedLevel());
+  return state.cams.filter((c) => camLive(c)).length >= most ? `You already have ${most} trail cams out (more as you level up).` : null;
 }
 
 /** Take a ready trail cam rig (built, not out) to sell it; false if there's none. */

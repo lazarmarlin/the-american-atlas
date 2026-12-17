@@ -35,7 +35,10 @@ const GROUPS: { id: StopGroup; label: string; icon: typeof Calendar }[] = [
   { id: "month", label: "Month", icon: Calendar },
   { id: "state", label: "State", icon: MapIcon },
 ];
-const kindColor = new Map(placeKinds.map((kind) => [kind.id, kind.color]));
+// Made on first use, not when this file loads: on the server the place kinds can still be loading
+// then (the bundles import each other), and reading them at load crashed the page render.
+let kindColors: Map<string, string> | null = null;
+const kindColor = { get: (kind: string) => (kindColors ??= new Map(placeKinds.map((k) => [k.id, k.color]))).get(kind) };
 const STOP_COLOR = "#9aa7ff";
 
 /** Noon on that day, local time (so date maths never slips a day). */

@@ -1,0 +1,54 @@
+{
+  "spot": [
+    "binoculars",
+    "cheese-curds",
+    "clear-skies",
+    "decoy-call",
+    "doctored-photo",
+    "fake-footprints",
+    "fog-rolls-in",
+    "full-moon",
+    "guy-in-a-suit",
+    "high-wind",
+    "hushpuppies",
+    "lantern",
+    "night-vision",
+    "old-newspaper",
+    "pepperoni-roll",
+    "plaster-cast-kit",
+    "pork-roll",
+    "rain",
+    "salt-line",
+    "smoked-salmon",
+    "snowfall",
+    "thermal-camera",
+    "thunderstorm",
+    "trail-camera",
+    "weather-balloon"
+  ],
+  "scene": [
+    "bigfoot-bluff-creek",
+    "black-dog-of-the-hanging-hills",
+    "flatwoods-monster",
+    "hodag",
+    "jackalope",
+    "jersey-devil",
+    "kelly-hopkinsville-goblins",
+    "loveland-frog",
+    "mesa-thunder-lizard",
+    "mothman"
+  ],
+  "haunt": [
+    "bridge",
+    "graves",
+    "high",
+    "library",
+    "park",
+    "ruins",
+    "water",
+    "woods"
+  ],
+  "lobby": [
+    "lobby"
+  ]
+}

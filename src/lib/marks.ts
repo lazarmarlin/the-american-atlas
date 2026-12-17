@@ -18,7 +18,11 @@ export type Mark = {
   visits: Visit[];
   /** When it was added to the map (ms), for visits saved before they carried a date. */
   addedAt?: number;
+  /** The server's fingerprint of this place as last downloaded (syncMarks): gone once it's changed on the phone. */
+  sig?: string;
 };
+
+type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
 const SYSTEMS = new Set(["", "I", "US", "SR", "PK"]);
 
@@ -115,59 +119,122 @@ async function foldMergedRegister(sql: Awaited<ReturnType<typeof import("@/lib/d
   }
 }
 
+type MarkRow = {
+  poi_id: string;
+  name: string;
+  category: string;
+  state: string;
+  lat: number | null;
+  lon: number | null;
+  points: number;
+  sys: string;
+  geom: string | null;
+  visited_on: string | null;
+  note: string | null;
+  photo: string | null;
+  visits: string | null;
+  added_at: number | string | null;
+};
+
+/**
+ * Your places, in full, newest first; `only`: just these. The photo column is only read when a
+ * place has no visit list (old rows): otherwise its latest visit holds the same photo, and reading
+ * both sent every photo twice.
+ */
+async function markRows(sql: Sql, userId: string, only: string[] | null) {
+  return only
+    ? sql<MarkRow>`
+        select poi_id, name, category, state, lat, lon, points, sys, geom, visited_on::text as visited_on, note,
+          case when coalesce(visits, '') in ('', '[]') then photo else '' end as photo, visits,
+          (extract(epoch from created_at) * 1000)::bigint as added_at
+        from marks
+        where user_id = ${userId} and poi_id = any(${only}::text[])
+        order by created_at desc
+      `
+    : sql<MarkRow>`
+        select poi_id, name, category, state, lat, lon, points, sys, geom, visited_on::text as visited_on, note,
+          case when coalesce(visits, '') in ('', '[]') then photo else '' end as photo, visits,
+          (extract(epoch from created_at) * 1000)::bigint as added_at
+        from marks
+        where user_id = ${userId}
+        order by created_at desc
+      `;
+}
+
+async function markOf(row: MarkRow): Promise<Mark> {
+  const { canonicalPlace } = await import("@/lib/catalog.server");
+  const visits = readVisits(row.visits, { visitedOn: row.visited_on || null, note: row.note || "", photo: row.photo || "" });
+  const latest = visits[visits.length - 1];
+  // Name, category, state, system and points come from the atlas, not the
+  // stored row, so rows saved with tampered values are corrected on read.
+  // A place no longer in the atlas keeps its row but is worth nothing.
+  const real = await canonicalPlace(row.poi_id, row.state);
+  return {
+    id: row.poi_id,
+    name: real?.name ?? row.name,
+    category: real?.category ?? row.category,
+    state: real?.state ?? row.state,
+    lat: row.lat,
+    lon: row.lon,
+    points: real?.points ?? 0,
+    sys: real?.sys ?? (row.sys || ""),
+    paths: pathsFrom(row.geom),
+    visitedOn: latest?.visitedOn ?? null,
+    note: latest?.note ?? "",
+    photo: latest?.photo ?? "",
+    visits,
+    addedAt: Number(row.added_at) || undefined,
+  };
+}
+
+/** Every place, in full (the phone app before syncMarks; syncMarks is the one to use). */
 export const listMarks = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await foldMergedRegister(sql, context.userId);
-    const rows = await sql<{
-      poi_id: string;
-      name: string;
-      category: string;
-      state: string;
-      lat: number | null;
-      lon: number | null;
-      points: number;
-      sys: string;
-      geom: string | null;
-      visited_on: string | null;
-      note: string | null;
-      photo: string | null;
-      visits: string | null;
-      added_at: number | string | null;
-    }>`
-      select poi_id, name, category, state, lat, lon, points, sys, geom, visited_on::text as visited_on, note, photo, visits,
-        (extract(epoch from created_at) * 1000)::bigint as added_at
+    return Promise.all((await markRows(sql, context.userId, null)).map(markOf));
+  });
+
+/** Bump when what markOf makes of a row changes, so every phone downloads its places afresh once. */
+const SYNC_FORMAT = 1;
+
+/**
+ * Your places, sending only what the phone doesn't already have. The phone says which places it
+ * has and each one's fingerprint (from the last sync); the database fingerprints every place
+ * itself (nothing big leaves it), and only new or changed places come back in full. `order`: every
+ * place's id, newest first, so the phone keeps the rest from its own copy and drops what's gone.
+ * The fingerprints include the catalog's, so a catalog change (a name, points) sends everything once.
+ */
+export const syncMarks = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const raw = (input as { have?: unknown } | null)?.have;
+    const have = new Map<string, string>();
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [id, sig] of Object.entries(raw as Record<string, unknown>).slice(0, 50_000)) if (typeof sig === "string" && sig.length <= 80) have.set(id, sig);
+    }
+    return { have };
+  })
+  .handler(async ({ context, data }): Promise<{ order: string[]; marks: Mark[] }> => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await foldMergedRegister(sql, context.userId);
+    const { CATALOG_STAMP } = await import("@/lib/catalog-stamp");
+    const prints = await sql<{ poi_id: string; v: string }>`
+      select poi_id, md5(concat_ws('|', name, category, state, lat::text, lon::text, points::text, sys, coalesce(geom, ''),
+        coalesce(visited_on::text, ''), coalesce(note, ''), coalesce(photo, ''), coalesce(visits, ''), created_at::text)) as v
       from marks
       where user_id = ${context.userId}
       order by created_at desc
     `;
-    const { canonicalPlace } = await import("@/lib/catalog.server");
-    return Promise.all(rows.map(async (row) => {
-      const visits = readVisits(row.visits, { visitedOn: row.visited_on || null, note: row.note || "", photo: row.photo || "" });
-      const latest = visits[visits.length - 1];
-      // Name, category, state, system and points come from the atlas, not the
-      // stored row, so rows saved with tampered values are corrected on read.
-      // A place no longer in the atlas keeps its row but is worth nothing.
-      const real = await canonicalPlace(row.poi_id, row.state);
-      return {
-        id: row.poi_id,
-        name: real?.name ?? row.name,
-        category: real?.category ?? row.category,
-        state: real?.state ?? row.state,
-        lat: row.lat,
-        lon: row.lon,
-        points: real?.points ?? 0,
-        sys: real?.sys ?? (row.sys || ""),
-        paths: pathsFrom(row.geom),
-        visitedOn: latest?.visitedOn ?? null,
-        note: latest?.note ?? "",
-        photo: latest?.photo ?? "",
-        visits,
-        addedAt: Number(row.added_at) || undefined,
-      };
-    }));
+    const sigOf = (v: string) => `${v}.${CATALOG_STAMP}.${SYNC_FORMAT}`;
+    const want = prints.filter((p) => data.have.get(p.poi_id) !== sigOf(p.v)).map((p) => p.poi_id);
+    const sigs = new Map(prints.map((p) => [p.poi_id, sigOf(p.v)]));
+    const rows = want.length ? await markRows(sql, context.userId, want) : [];
+    const marks = await Promise.all(rows.map(async (row) => ({ ...(await markOf(row)), sig: sigs.get(row.poi_id) })));
+    return { order: prints.map((p) => p.poi_id), marks };
   });
 
 export const saveMark = createServerFn({ method: "POST" })

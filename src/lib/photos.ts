@@ -286,11 +286,14 @@ export const loadFriendPhoto = createServerFn({ method: "POST" })
     return { image: await (await import("@/lib/files.server")).serveFile(stored, data.link) };
   });
 
-export const friendPhotoPins = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<FriendPhotoPin[]> => {
+/**
+ * Friends' shared photos for the map. `skip`: ones whose preview the phone already has (the map
+ * checks every two minutes): the database leaves those previews out, and they come back empty.
+ */
+async function photoPins(userId: string, skip: string[]): Promise<FriendPhotoPin[]> {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    const context = { userId };
     const rows = await sql<{
       id: string;
       poi_id: string;
@@ -306,7 +309,8 @@ export const friendPhotoPins = createServerFn({ method: "GET" })
     }>`
       select * from (
         select distinct on (p.user_id, p.poi_id)
-          p.id, p.poi_id, p.trip_id, p.caption, p.taken_at, p.lat, p.lon, p.shared, p.thumb, p.created_at,
+          p.id, p.poi_id, p.trip_id, p.caption, p.taken_at, p.lat, p.lon, p.shared,
+          case when p.id = any(${skip}::text[]) then '' else p.thumb end as thumb, p.created_at,
           p.user_id as friend_id,
           coalesce(nullif(pr.name, ''), nullif(u.name, ''), 'Friend') as friend_name
         from photos p
@@ -322,4 +326,17 @@ export const friendPhotoPins = createServerFn({ method: "GET" })
       limit ${MAX_PINS}
     `;
     return rows.map((row) => ({ ...asInfo(row), friendId: row.friend_id, friendName: row.friend_name || "Friend" }));
-  });
+}
+
+export const friendPhotoPins = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<FriendPhotoPin[]> => photoPins(context.userId, []));
+
+/** The same, leaving out previews the phone has (`have`: their photo ids). */
+export const friendPhotoPinsSince = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const have = (input as { have?: unknown } | null)?.have;
+    return { have: Array.isArray(have) ? have.filter((id): id is string => typeof id === "string" && id.length <= 80).slice(0, 600) : [] };
+  })
+  .handler(async ({ context, data }): Promise<FriendPhotoPin[]> => photoPins(context.userId, data.have));

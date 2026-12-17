@@ -5,6 +5,7 @@
  * so the app can suggest the place.
  */
 import { isEmoji, markOf } from "@/lib/reaction-emoji";
+import { shownText } from "@/lib/chat-tags";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { TripCard } from "@/lib/trips";
@@ -43,6 +44,7 @@ export type ChatReaction = {
 function readSticker(body: string): ChatSticker | null {
   try {
     const row = JSON.parse(body) as Partial<ChatSticker>;
+    if (row?.id === "custom") return { id: "custom", icon: "", color: "" };
     if (!row || !isStickerId(row.id)) return null;
     return {
       id: row.id,
@@ -99,6 +101,8 @@ export type ChatPoll = {
  * "Where am I?": a spot friends guess by picking a state. The spot stays
  * hidden from each of them until they've guessed.
  */
+export type ChatAi = { q: string; a: string; s: { title: string; url: string }[] };
+
 export type ChatWhere = {
   /** Shown to the sender, and to anyone who has guessed. */
   spot: { label: string; state: string; lat: number; lon: number } | null;
@@ -111,7 +115,7 @@ export type ChatMessage = {
   id: string;
   fromId: string;
   fromName: string;
-  kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker" | "video" | "file";
+  kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker" | "video" | "file" | "ai";
   body: string;
   thumb: string;
   at: number;
@@ -126,6 +130,8 @@ export type ChatMessage = {
   board?: BoardCard | null;
   poll?: ChatPoll | null;
   where?: ChatWhere | null;
+  /** An AI answer sent to the chat (chat-ai.ts): the question, the answer, and its sources. */
+  ai?: ChatAi | null;
   sticker?: ChatSticker | null;
   /** A video or a file: its name, type and size (and a video's length and shape). */
   media?: ChatMedia | null;
@@ -152,7 +158,10 @@ export type ChatMessage = {
 export type Thread = { kind: "friend" | "group"; id: string };
 
 /** A sticker; the "you" ones carry the sender's map avatar as it was when sent. */
+/** A built-in sticker (stickers.ts), or "custom": a picture of your own, carried in the message's thumb. */
 export type ChatSticker = { id: string; icon: string; color: string };
+/** A custom sticker's picture: PNG (cut-outs stay cut out), WebP or JPEG, up to about 150 KB. */
+const STICKER_IMAGE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
 
 /**
  * A video or a file sent in a chat. The phone shrinks a video (720p MP4) and
@@ -297,7 +306,7 @@ export async function namesFor(sql: Sql, ids: string[]) {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-const KINDS = ["link", "photo", "place", "trip", "trail", "here", "day", "voice", "board", "poll", "where", "sticker", "video", "file"] as const;
+const KINDS = ["link", "photo", "place", "trip", "trail", "here", "day", "voice", "board", "poll", "where", "sticker", "video", "file", "ai"] as const;
 function kindOf(value: unknown): ChatMessage["kind"] {
   return (KINDS as readonly unknown[]).includes(value) ? (value as ChatMessage["kind"]) : "text";
 }
@@ -403,8 +412,8 @@ type Mark = (typeof MARKS)[number];
 const isSealedBody = (body: string) => body.startsWith('{"e":1,"s":');
 
 function quoteOf(kind: ChatMessage["kind"], body: string) {
-  if (isSealedBody(body)) return kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
-  if (kind === "photo") return body.trim().slice(0, 80) || "Photo";
+  if (isSealedBody(body)) return kind === "sticker" ? "Sticker" : kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
+  if (kind === "photo") return shownText(body).trim().slice(0, 80) || "Photo";
   if (kind === "voice") return "Voice note";
   if (kind === "video") return "Video";
   if (kind === "file") return readMedia(body)?.name || "A file";
@@ -417,6 +426,7 @@ function quoteOf(kind: ChatMessage["kind"], body: string) {
   if (kind === "board") return readBoard(body)?.title || "A board";
   if (kind === "poll") return readPollCard(body)?.q || "A poll";
   if (kind === "where") return "Where am I?";
+  if (kind === "ai") return readAi(body) ? `AI: ${readAi(body)!.q}` : "An AI answer";
   if (kind === "sticker") return stickerText(readSticker(body)?.id ?? "");
   return (body || "").slice(0, 80);
 }
@@ -436,6 +446,16 @@ function readHere(body: string): ChatHere | null {
     const row = JSON.parse(body) as ChatHere;
     if (!row || typeof row.label !== "string" || !Number.isFinite(row.lat) || !Number.isFinite(row.lon)) return null;
     return row;
+  } catch {
+    return null;
+  }
+}
+
+function readAi(body: string): ChatAi | null {
+  try {
+    const row = JSON.parse(body) as ChatAi;
+    if (!row || typeof row.q !== "string" || typeof row.a !== "string") return null;
+    return { q: row.q, a: row.a, s: Array.isArray(row.s) ? row.s.filter((x) => x && typeof x.url === "string" && /^https?:\/\//.test(x.url)).slice(0, 5) : [] };
   } catch {
     return null;
   }
@@ -570,15 +590,21 @@ const SHARED_TABS: Record<string, SharedOnly> = {
   places: { kinds: ["place", "here"], links: false },
   trails: { kinds: ["trail", "day"], links: false },
   trips: { kinds: ["trip"], links: false },
+  // Search this chat: every message, plain texts too.
+  messages: { kinds: ["text", "photo", "video", "file", "link", "place", "here", "trail", "day", "trip", "board", "poll", "voice"], links: false },
 };
-async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null): Promise<Row[]> {
+/**
+ * A page of the chat, newest first. `skip`: messages whose preview the phone already has: the
+ * database leaves those previews out (they're most of the bytes, and a chat checks every few seconds).
+ */
+async function listRows(sql: Sql, userId: string, thread: Thread, before: string | null, only: SharedOnly | null = null, skip: string[] = []): Promise<Row[]> {
   if (only) return listShared(sql, userId, thread, before, only);
   if (thread.kind === "group") {
     const anchor = before ? (await sql<{ created_at: unknown }>`select created_at from group_messages where id = ${before} and group_id = ${thread.id}`)[0] : null;
     if (before && !anchor) return [];
     return anchor
       ? sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
+          select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
           from group_messages m
           where group_id = ${thread.id}
             and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -587,7 +613,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
           limit ${PAGE_SIZE}
         `
       : sql<Row>`
-          select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
+          select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, false as enc, imported_by
           from group_messages m
           where group_id = ${thread.id}
             and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -606,7 +632,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
   if (before && !anchor) return [];
   return anchor
     ? sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
+        select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and (created_at < ${anchor.created_at} or (created_at = ${anchor.created_at} and id < ${before}))
@@ -615,7 +641,7 @@ async function listRows(sql: Sql, userId: string, thread: Thread, before: string
         limit ${PAGE_SIZE}
       `
     : sql<Row>`
-        select id, from_id, kind, body, thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
+        select id, from_id, kind, body, case when id = any(${skip}::text[]) then '' else thumb end as thumb, lat, lon, taken_at, reply_to, created_at, album, enc, imported_by
         from messages m
         where ((from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId}))
           and not exists (select 1 from message_hidden h where h.user_id = ${userId} and h.message_id = m.id)
@@ -722,7 +748,7 @@ export const listThread = createServerFn({ method: "POST" })
     const sql = await openThread(context.userId, thread);
     const rows = around
       ? [...(await listFrom(sql, context.userId, thread, around)).reverse(), ...(await listRows(sql, context.userId, thread, around))].reverse()
-      : (await listRows(sql, context.userId, thread, before, only)).reverse();
+      : (await listRows(sql, context.userId, thread, before, only, [...have])).reverse();
     const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
@@ -794,6 +820,15 @@ export const listThread = createServerFn({ method: "POST" })
       }
       return { ...card, votes, voters, mine };
     };
+    // Boards in the chat: when each last changed (a move, a tick, an edit), so the chat can bring a
+    // board that's changed since it was sent down to the bottom.
+    const boardIds = [...new Set(rows.filter((row) => row.kind === "board").map((row) => readBoard(row.body)?.id).filter((id): id is string => Boolean(id)))];
+    const boardTimes = new Map(
+      (boardIds.length
+        ? await sql<{ id: string; at: number }>`select id, (extract(epoch from updated_at) * 1000)::float8 as at from boards where id = any(${boardIds}::text[])`.catch(() => [])
+        : []
+      ).map((b) => [b.id, Number(b.at)]),
+    );
     const textIds = rows.filter((row) => row.kind === "text").map((row) => row.id);
     const editedRows = textIds.length
       ? thread.kind === "group"
@@ -839,7 +874,7 @@ export const listThread = createServerFn({ method: "POST" })
         fromId: row.from_id,
         fromName: names.get(row.from_id) ?? "Friend",
         kind,
-        body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" ? "" : row.body || "",
+        body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" || kind === "ai" ? "" : row.body || "",
         sealed: Boolean(row.enc),
         thumb: have.has(row.id) ? "" : thumbLinks.get(row.id) ?? row.thumb ?? "",
         at,
@@ -852,9 +887,13 @@ export const listThread = createServerFn({ method: "POST" })
         trail: kind === "trail" ? readTrail(row.body) : null,
         here: kind === "here" ? readHere(row.body) : null,
         day: kind === "day" ? readDay(row.body) : null,
-        board: kind === "board" ? readBoard(row.body) : null,
+        board: kind === "board" ? (() => {
+          const b = readBoard(row.body);
+          return b ? { ...b, ...(boardTimes.has(b.id) ? { updatedAt: boardTimes.get(b.id) } : {}) } : null;
+        })() : null,
         poll: kind === "poll" ? pollOf(row) : null,
         where: kind === "where" ? whereOf(row) : null,
+        ai: kind === "ai" ? readAi(row.body) : null,
         sticker: kind === "sticker" ? readSticker(row.body) : null,
         media: (kind === "video" || kind === "file") && !row.enc ? readMedia(row.body) : null,
         reply,
@@ -879,6 +918,8 @@ function parseSend(input: unknown) {
     thread,
     id,
     kind,
+    // Ink drawn on the chat: no notification (it shows when they look).
+    quiet: row.quiet === true,
     body: "",
     thumb: "",
     image: "",
@@ -894,7 +935,8 @@ function parseSend(input: unknown) {
   // End-to-end encrypted (e2e.ts): what's locked can't be checked here, only its shape and size.
   if (row.enc === true) {
     if (thread.kind !== "friend") throw new Error("Only chats between two people can be encrypted.");
-    if (!SEALABLE.includes(kind)) throw new Error("That can't be sent encrypted.");
+    // A custom sticker's picture is locked like a photo's preview.
+    if (!SEALABLE.includes(kind) && kind !== "sticker") throw new Error("That can't be sent encrypted.");
     const body = String(row.body ?? "");
     if (!SEALED_BODY.test(body) || body.length > 20000) throw new Error("That encrypted message isn't right.");
     const blob = (v: unknown, max: number) => {
@@ -910,7 +952,7 @@ function parseSend(input: unknown) {
       ...base,
       enc: true,
       body,
-      thumb: kind === "photo" || kind === "video" ? blob(row.thumb, 170000) : "",
+      thumb: kind === "photo" || kind === "video" || kind === "sticker" ? blob(row.thumb, kind === "sticker" ? 240000 : 170000) : "",
       image: kind === "photo" ? blob(row.image, 960000) : kind === "voice" ? blob(row.image, 560000) : "",
       ref: kind === "video" || kind === "file" ? ref : "",
       album: kind === "photo" && /^al-[a-z0-9]{6,32}$/.test(album) ? album : "",
@@ -927,7 +969,7 @@ function parseSend(input: unknown) {
       lat: num(row.lat, 90),
       lon: num(row.lon, 180),
       takenAt: taken && taken > 0 ? Math.round(taken) : null,
-      body: String(row.body ?? "").trim().slice(0, 140),
+      body: photoCaption(row.body),
     };
   }
   if (kind === "video" || kind === "file") {
@@ -974,6 +1016,12 @@ function parseSend(input: unknown) {
     // The app sends the sticker as its own field, and a readable body ("🌮 Hangry")
     // that a server from before stickers keeps as a plain text message.
     const card = (row.sticker ?? {}) as Record<string, unknown>;
+    if (card.id === "custom") {
+      // One of your own: its picture rides in the thumb (kept like a photo's preview).
+      const image = String(row.thumb ?? "");
+      if (!STICKER_IMAGE.test(image) || image.length > 220000) throw new Error("That sticker's picture isn't right (PNG or WebP, up to about 150 KB).");
+      return { ...base, thumb: image, body: JSON.stringify({ id: "custom", icon: "", color: "" }) };
+    }
     if (!isStickerId(card.id)) throw new Error("Unknown sticker");
     const sticker: ChatSticker = {
       id: card.id,
@@ -981,6 +1029,12 @@ function parseSend(input: unknown) {
       color: isMarkerColor(card.color) ? String(card.color).toLowerCase() : DEFAULT_MARKER_COLOR,
     };
     return { ...base, body: JSON.stringify(sticker) };
+  }
+  if (kind === "ai") {
+    // Just which answer: the handler puts the kept answer in (so it's really the AI's).
+    const ask = String(row.ask ?? "");
+    if (!/^ai-[a-z0-9]{8,24}$/.test(ask)) throw new Error("That answer's gone. Ask again.");
+    return { ...base, body: JSON.stringify({ ask }) };
   }
   if (kind === "where") {
     // Not on the message's own lat/lon, so it stays hidden until guessed.
@@ -996,7 +1050,7 @@ function parseSend(input: unknown) {
     const card: ChatPlace = { id: poiId, name: "", category: "", state, lat: num(place.lat, 90), lon: num(place.lon, 180), points: 0, visitedOn, visited: false };
     return { ...base, body: JSON.stringify(card), lat: card.lat, lon: card.lon };
   }
-  const body = String(row.body ?? "").trim().slice(0, 500);
+  const body = textBody(row.body);
   if (!body) throw new Error("Write something first.");
   if (kind === "link" && !PHOTO_LINK.test(body)) throw new Error("That isn't a Google Photos link.");
   return { ...base, body };
@@ -1005,118 +1059,140 @@ function parseSend(input: unknown) {
 export const sendToThread = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(parseSend)
-  .handler(async ({ context, data }) => {
-    const sql = await openThread(context.userId, data.thread);
-    // An encrypted chat takes only locked messages of the kinds it locks (an older app can't send plain ones in).
-    if (data.thread.kind === "friend" && !data.enc && SEALABLE.includes(data.kind)) {
-      const { chatIsSealed } = await import("@/lib/e2e");
-      if (await chatIsSealed(sql, context.userId, data.thread.id)) throw new Error("This chat is encrypted. Update the app to send messages in it.");
-    }
-    if (data.kind === "place") {
-      // The atlas's own name, kind and points, not what the phone says.
-      const card = JSON.parse(data.body) as ChatPlace;
+  .handler(({ context, data }) => deliverMessage(context.userId, data));
+
+type SendInput = ReturnType<typeof parseSend>;
+
+/**
+ * A reply typed into a message notification (the Android app, /api/notify/reply): checked and sent
+ * like any message. `input` is what the app would send (id, thread, kind "text", body, enc).
+ */
+export async function sendReply(userId: string, input: unknown) {
+  const data = parseSend(input);
+  if (data.kind !== "text") throw new Error("Only texts can be sent from a notification.");
+  return deliverMessage(userId, data);
+}
+
+async function deliverMessage(userId: string, data: SendInput) {
+  const sql = await openThread(userId, data.thread);
+  // An encrypted chat takes only locked messages of the kinds it locks (an older app can't send plain ones in).
+  if (data.thread.kind === "friend" && !data.enc && SEALABLE.includes(data.kind)) {
+    const { chatIsSealed } = await import("@/lib/e2e");
+    if (await chatIsSealed(sql, userId, data.thread.id)) throw new Error("This chat is encrypted. Update the app to send messages in it.");
+  }
+  if (data.kind === "place") {
+    // The atlas's own name, kind and points, not what the phone says.
+    const card = JSON.parse(data.body) as ChatPlace;
+    const { canonicalPlace } = await import("@/lib/catalog.server");
+    const real = await canonicalPlace(card.id, card.state);
+    if (!real) throw new Error("Unknown place");
+    // "I was here" only if it's on the sender's own map.
+    const onMap = await sql<{ ok: boolean }>`select true as ok from marks where user_id = ${userId} and poi_id = ${card.id} limit 1`;
+    const visited = Boolean(onMap[0]?.ok);
+    data = {
+      ...data,
+      body: JSON.stringify({ ...card, name: real.name, category: real.category, points: real.points, visited, visitedOn: visited ? card.visitedOn : null }),
+    };
+  }
+  if (data.kind === "here") {
+    const card = JSON.parse(data.body) as ChatHere;
+    if (card.placeId) {
       const { canonicalPlace } = await import("@/lib/catalog.server");
-      const real = await canonicalPlace(card.id, card.state);
-      if (!real) throw new Error("Unknown place");
-      // "I was here" only if it's on the sender's own map.
-      const onMap = await sql<{ ok: boolean }>`select true as ok from marks where user_id = ${context.userId} and poi_id = ${card.id} limit 1`;
-      const visited = Boolean(onMap[0]?.ok);
-      data = {
-        ...data,
-        body: JSON.stringify({ ...card, name: real.name, category: real.category, points: real.points, visited, visitedOn: visited ? card.visitedOn : null }),
-      };
+      const real = await canonicalPlace(card.placeId, card.state || undefined);
+      if (real) data = { ...data, body: JSON.stringify({ ...card, label: real.name, state: real.state }) };
     }
-    if (data.kind === "here") {
-      const card = JSON.parse(data.body) as ChatHere;
-      if (card.placeId) {
-        const { canonicalPlace } = await import("@/lib/catalog.server");
-        const real = await canonicalPlace(card.placeId, card.state || undefined);
-        if (real) data = { ...data, body: JSON.stringify({ ...card, label: real.name, state: real.state }) };
-      }
+  }
+  if (data.kind === "ai") {
+    const { ask } = JSON.parse(data.body) as { ask: string };
+    const { keptAnswer } = await import("@/lib/chat-ai");
+    const card = await keptAnswer(sql, userId, ask);
+    if (!card) throw new Error("That answer's gone. Ask again.");
+    data = { ...data, body: JSON.stringify(card) };
+  }
+  if (data.kind === "board") {
+    const card = JSON.parse(data.body) as { id: string; role: "check" | "edit" };
+    const { grantBoard } = await import("@/lib/boards");
+    const real = await grantBoard(sql, userId, card.id, data.thread, card.role === "edit" ? "edit" : "check");
+    data = { ...data, body: JSON.stringify(real) };
+  }
+  if (data.replyTo) {
+    const found =
+      data.thread.kind === "group"
+        ? await sql<{ id: string }>`select id from group_messages where id = ${data.replyTo} and group_id = ${data.thread.id}`
+        : await sql<{ id: string }>`
+            select id from messages
+            where id = ${data.replyTo}
+              and ((from_id = ${userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${userId}))
+          `;
+    if (!found.length) data = { ...data, replyTo: "" };
+  }
+  // The full photo or voice note goes to R2 when it's set up (the small preview stays here).
+  const files = data.image || data.ref ? await import("@/lib/files.server") : null;
+  let image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
+  if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
+  // The preview goes to R2 too (the row keeps just where it is); inline if R2's down.
+  if (data.thumb && data.thumb.startsWith("data:")) {
+    const f = files ?? (await import("@/lib/files.server"));
+    if (f.filesOn()) {
+      const kept = await f.keepFile("thumb", data.thumb);
+      if (f.isRef(kept)) data = { ...data, thumb: kept };
     }
-    if (data.kind === "board") {
-      const card = JSON.parse(data.body) as { id: string; role: "check" | "edit" };
-      const { grantBoard } = await import("@/lib/boards");
-      const real = await grantBoard(sql, context.userId, card.id, data.thread, card.role === "edit" ? "edit" : "check");
-      data = { ...data, body: JSON.stringify(real) };
+  }
+  // Made just now for this message (so a repeat send drops it); a video's or file's upload is the phone's.
+  const fresh = Boolean(image && files?.isRef(image));
+  if (files && data.ref && (data.kind === "video" || data.kind === "file")) {
+    const head = await files.headFile(data.ref);
+    if (!head || !head.size) throw new Error("The upload didn't finish. Try again.");
+    if (head.size > MEDIA_LIMIT[data.kind]) {
+      await files.dropFiles([files.REF + data.ref]);
+      throw new Error(data.kind === "video" ? "That video is too big." : "That file is too big.");
     }
-    if (data.replyTo) {
-      const found =
-        data.thread.kind === "group"
-          ? await sql<{ id: string }>`select id from group_messages where id = ${data.replyTo} and group_id = ${data.thread.id}`
-          : await sql<{ id: string }>`
-              select id from messages
-              where id = ${data.replyTo}
-                and ((from_id = ${context.userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${context.userId}))
-            `;
-      if (!found.length) data = { ...data, replyTo: "" };
-    }
-    // The full photo or voice note goes to R2 when it's set up (the small preview stays here).
-    const files = data.image || data.ref ? await import("@/lib/files.server") : null;
-    let image = files && data.image ? await files.keepFile(data.kind === "voice" ? "voice" : "chat", data.image) : null;
-    if (image) await (await import("@/lib/file-chores.server")).noteInline(sql, image);
-    // The preview goes to R2 too (the row keeps just where it is); inline if R2's down.
-    if (data.thumb && data.thumb.startsWith("data:")) {
-      const f = files ?? (await import("@/lib/files.server"));
-      if (f.filesOn()) {
-        const kept = await f.keepFile("thumb", data.thumb);
-        if (f.isRef(kept)) data = { ...data, thumb: kept };
-      }
-    }
-    // Made just now for this message (so a repeat send drops it); a video's or file's upload is the phone's.
-    const fresh = Boolean(image && files?.isRef(image));
-    if (files && data.ref && (data.kind === "video" || data.kind === "file")) {
-      const head = await files.headFile(data.ref);
-      if (!head || !head.size) throw new Error("The upload didn't finish. Try again.");
-      if (head.size > MEDIA_LIMIT[data.kind]) {
-        await files.dropFiles([files.REF + data.ref]);
-        throw new Error(data.kind === "video" ? "That video is too big." : "That file is too big.");
-      }
-      image = files.REF + data.ref;
-      // Each upload goes with one message (deleting it deletes the file).
-      const taken = await sql<{ id: string }>`select id from messages where image = ${image} union select id from group_messages where image = ${image}`;
-      if (taken.some((row) => row.id !== data.id)) throw new Error("That was sent already.");
-      // (Locked: what it is, its name and size are inside the lock, so nothing to note here.)
-      if (!data.enc) data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
-    }
-    if (data.thread.kind === "group") {
-      const made = await sql<{ id: string }>`
-        insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
-        values (${data.id}, ${data.thread.id}, ${context.userId}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
-        on conflict (id) do nothing
-        returning id
-      `;
-      // Sent twice (the phone retried): the first one's file is the one kept.
-      if (!made.length && files && image && fresh) await files.dropFiles([image]);
-      if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
-    } else {
-      const made = await sql<{ id: string }>`
-        insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album, enc)
-        values (${data.id}, ${context.userId}, ${data.thread.id}, ${data.kind}, ${data.body},
-          ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null}, ${data.enc})
-        on conflict (id) do nothing
-        returning id
-      `;
-      if (!made.length && files && image && fresh) await files.dropFiles([image]);
-      if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
-    }
-    // Sending counts as reading what came before.
-    await sql`
-      insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(data.thread)}, now())
-      on conflict (user_id, thread) do update set read_at = now()
+    image = files.REF + data.ref;
+    // Each upload goes with one message (deleting it deletes the file).
+    const taken = await sql<{ id: string }>`select id from messages where image = ${image} union select id from group_messages where image = ${image}`;
+    if (taken.some((row) => row.id !== data.id)) throw new Error("That was sent already.");
+    // (Locked: what it is, its name and size are inside the lock, so nothing to note here.)
+    if (!data.enc) data = { ...data, body: JSON.stringify({ ...(readMedia(data.body) ?? {}), bytes: head.size }) };
+  }
+  if (data.thread.kind === "group") {
+    const made = await sql<{ id: string }>`
+      insert into group_messages (id, group_id, from_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album)
+      values (${data.id}, ${data.thread.id}, ${userId}, ${data.kind}, ${data.body},
+        ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null})
+      on conflict (id) do nothing
+      returning id
     `;
-    // Wake the other phones (push); they fetch and show the notification themselves.
-    const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
-    if (pushConfigured()) {
-      const to =
-        data.thread.kind === "group"
-          ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((r) => r.user_id)
-          : [data.thread.id];
-      await pokeUsers(to, "message");
-    }
-    return { id: data.id };
-  });
+    // Sent twice (the phone retried): the first one's file is the one kept.
+    if (!made.length && files && image && fresh) await files.dropFiles([image]);
+    if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
+  } else {
+    const made = await sql<{ id: string }>`
+      insert into messages (id, from_id, to_id, kind, body, thumb, image, lat, lon, taken_at, reply_to, album, enc)
+      values (${data.id}, ${userId}, ${data.thread.id}, ${data.kind}, ${data.body},
+        ${data.thumb || null}, ${image}, ${data.lat}, ${data.lon}, ${data.takenAt}, ${data.replyTo || null}, ${data.album || null}, ${data.enc})
+      on conflict (id) do nothing
+      returning id
+    `;
+    if (!made.length && files && image && fresh) await files.dropFiles([image]);
+    if (!made.length && data.thumb.startsWith("r2:")) await (await import("@/lib/files.server")).dropFiles([data.thumb]);
+  }
+  // Sending counts as reading what came before.
+  await sql`
+    insert into message_reads (user_id, thread, read_at) values (${userId}, ${readKey(data.thread)}, now())
+    on conflict (user_id, thread) do update set read_at = now()
+  `;
+  // Wake the other phones (push); they fetch and show the notification themselves.
+  const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
+  if (pushConfigured() && !data.quiet) {
+    const to =
+      data.thread.kind === "group"
+        ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${userId}`).map((r) => r.user_id)
+        : [data.thread.id];
+    // Which chat, as the people getting it see it: an open app pulls it straight away.
+    await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${userId}` });
+  }
+  return { id: data.id };
+}
 
 /**
  * A chat photo's full picture, or a voice note. As a data: URL (what every app
@@ -1206,7 +1282,7 @@ export const editMessage = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
     const enc = row.enc === true;
-    const body = enc ? String(row.body ?? "") : String(row.body ?? "").trim().slice(0, 500);
+    const body = enc ? String(row.body ?? "") : textBody(row.body);
     if (!body) throw new Error("Write something first.");
     if (enc && (!SEALED_BODY.test(body) || body.length > 20000)) throw new Error("That encrypted message isn't right.");
     return { thread: parseThread(row.thread), id: parseMessageId(row.id), body, enc };
@@ -1381,14 +1457,30 @@ export type UnreadSummary = {
   groups: Record<string, number>;
   likes: number;
   /** The newest unread messages, for phone notifications. */
-  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string }[];
+  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string; picture?: boolean }[];
 };
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
-export const withoutShareTag = (body: string) => {
-  const at = body.lastIndexOf("\ncritter:{");
-  return at >= 0 ? body.slice(0, at) : body;
+/** A text's words: up to 500 letters; a time capsule, letter or margin doodle carries more (locked words, a drawing). */
+const textBody = (raw: unknown) => {
+  const body = String(raw ?? "").trim();
+  const big = Math.max(body.lastIndexOf("\ncapsule:{"), body.lastIndexOf("\ndoodle:{"), body.lastIndexOf("\nink:{"));
+  if (big >= 0 && big < 120 && body.length <= 8000) return body;
+  // An effect on the last line survives a long text.
+  const fx = /\nfx:[a-z]+$/.exec(body);
+  if (fx) return body.slice(0, fx.index).slice(0, 500) + fx[0];
+  return body.slice(0, 500);
 };
+
+/** A photo's caption, keeping a "scratch to reveal" mark on its last line (chat-reveal.tsx). */
+const photoCaption = (raw: unknown) => {
+  const text = String(raw ?? "");
+  const reveal = /(^|\n)reveal:scratch\s*$/.test(text);
+  const words = text.replace(/(^|\n)reveal:scratch\s*$/, "").trim().slice(0, 140);
+  return reveal ? `${words}\nreveal:scratch` : words;
+};
+
+export const withoutShareTag = (body: string) => shownText(body);
 
 const preview = (kind: string, body: string) =>
   isSealedBody(body) ? quoteOf(kindOf(kind), body) :
@@ -1417,8 +1509,12 @@ const preview = (kind: string, body: string) =>
               ? `Poll: ${readPollCard(body)?.q ?? ""}`.trim()
             : kind === "where"
               ? "Where am I? Guess the state"
+            : kind === "ai"
+              ? `Asked AI: ${readAi(body)?.q ?? ""}`.trim()
             : kind === "sticker"
-              ? `Sent a sticker: ${stickerText(readSticker(body)?.id ?? "")}`
+              ? readSticker(body)?.id === "custom" || !readSticker(body)
+                ? "Sent a sticker"
+                : `Sent a sticker: ${stickerText(readSticker(body)?.id ?? "")}`
             : kind === "place"
               ? `Shared ${readPlace(body)?.name ?? "a place"}`
               : kind === "link"
@@ -1462,10 +1558,48 @@ export async function reactionNotices(me: string): Promise<{ id: string; title: 
   }
 }
 
+/** One chat read up to now (leaving it: what came in since its last check counts too). */
+export const markThreadRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: unknown) => parseThread((data as { thread?: unknown })?.thread))
+  .handler(async ({ context, data: thread }) => {
+    const sql = await openThread(context.userId, thread);
+    await sql`
+      insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
+      on conflict (user_id, thread) do update set read_at = now()
+    `;
+    return { ok: true };
+  });
+
+/** Every chat and the thumbs-up read up to now ("Mark all as read"). */
+export const markAllRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const me = context.userId;
+    await sql`
+      insert into message_reads (user_id, thread, read_at)
+      select ${me}, key, now() from (
+        select f.friend_id as key from friendships f where f.user_id = ${me}
+        union select 'g:' || g.group_id from chat_group_members g where g.user_id = ${me}
+        union select 'likes'
+      ) k
+      on conflict (user_id, thread) do update set read_at = now()
+    `;
+    return { ok: true };
+  });
+
 /** What's new since you last looked: messages per friend and group, and likes. */
 export const unreadSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<UnreadSummary> => unreadFor(context.userId));
+  .handler(async ({ context }): Promise<UnreadSummary> => {
+    // The open app asks this often: a good moment to notice anyone overdue on a safety check-in.
+    const { getSql } = await import("@/lib/db");
+    const { sweepCheckins } = await import("@/lib/explorer-checkin");
+    await sweepCheckins(await getSql()).catch(() => 0);
+    return unreadFor(context.userId);
+  });
 
 /**
  * The work behind unreadSummary, also used by /api/notify (where the phone's
@@ -1524,6 +1658,8 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
       from: names.get(row.from_id) ?? "A friend",
       preview: preview(row.kind, row.body),
       at: toMs(row.created_at),
+      // A photo or a video: its preview can go in the notification (/api/notify-photo).
+      ...(row.kind === "photo" || row.kind === "video" ? { picture: true } : {}),
       // Encrypted: the locked body, for the phone to open (the server can't).
       ...(row.thread.kind === "friend" && isSealedBody(row.body) ? { sealed: row.body, kind: row.kind } : {}),
     })),
@@ -1739,3 +1875,12 @@ export const guessWhere = createServerFn({ method: "POST" })
     const mine = await sql<{ state: string; miles: number }>`select state, miles from where_guesses where message_id = ${data.id} and user_id = ${context.userId}`;
     return { state: mine[0]?.state ?? data.state, miles: mine[0]?.miles ?? miles, spot };
   });
+
+/** A line in a group chat from one of its people (someone added someone): an ordinary text, and a poke so it shows up. */
+export async function noteInGroup(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, group: string, from: string, body: string) {
+  const id = `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  await sql`insert into group_messages (id, group_id, from_id, kind, body) values (${id}, ${group}, ${from}, 'text', ${body.slice(0, 4000)}) on conflict (id) do nothing`;
+  const to = (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${group} and user_id <> ${from}`).map((r) => r.user_id);
+  const { pokeUsers } = await import("@/lib/push.server");
+  await pokeUsers(to, "message", { thread: `group:${group}` }).catch(() => undefined);
+}

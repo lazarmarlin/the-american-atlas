@@ -1,5 +1,5 @@
 /** Each board kind's look (icon, colour, words), and board dates and money in words. */
-import { Brush, Ship, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
+import { Eye, CaseSensitive, CircleDot, Crown, Dices, Ellipsis, KeyRound, Layers, LayoutGrid, Link2, ListChecks, SquareDashed, Ghost, Music, Brush, CloudSun, Compass, Medal, Route, Target, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
 import type { BoardKind } from "@/lib/boards";
 
 type Look = { icon: typeof ListTodo; tint: string; label: string; done: string; doneSection: string; empty: string; add: string };
@@ -10,6 +10,13 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   pack: { icon: Luggage, tint: "#e0a640", label: "Packing list", done: "packed", doneSection: "In the bag", empty: "Nothing to pack yet.", add: "Add something to pack" },
   trip: { icon: MapIcon, tint: "#e8705f", label: "Trip plan", done: "been", doneSection: "Been", empty: "No stops yet. Add the first one.", add: "Add a stop" },
   wish: { icon: Star, tint: "#c39be6", label: "Wish list", done: "been", doneSection: "Been there", empty: "No places yet. Find one below; it ticks itself off when you get there.", add: "Search for a place" },
+  finder: { icon: Compass, tint: "#e2a04a", label: "Place finder", done: "been", doneSection: "Been there", empty: "Search above; anything you keep goes on the list here.", add: "Search for places" },
+  lyrics: { icon: Music, tint: "#c96b9a", label: "Lyrics", done: "", doneSection: "", empty: "", add: "" },
+  explore: { icon: Ghost, tint: "#a3876e", label: "Explorer", done: "been", doneSection: "Been there", empty: "", add: "" },
+  collect: { icon: Medal, tint: "#e0c050", label: "Collections", done: "been", doneSection: "Been there", empty: "Pick a collection above.", add: "" },
+  along: { icon: Route, tint: "#e8705f", label: "Along my route", done: "been", doneSection: "Been there", empty: "Pick where you're starting and going above.", add: "" },
+  reach: { icon: Target, tint: "#6fc3ad", label: "Within reach", done: "been", doneSection: "Been there", empty: "Pick how much driving you've got above.", add: "" },
+  today: { icon: CloudSun, tint: "#74aee0", label: "Today's picks", done: "been", doneSection: "Been there", empty: "", add: "" },
   car: { icon: Wrench, tint: "#74aee0", label: "Car care", done: "done", doneSection: "Done", empty: "Nothing to keep track of yet. Pick a few below.", add: "Add a job" },
   split: { icon: Receipt, tint: "#6fc3ad", label: "Split costs", done: "settled", doneSection: "Settled", empty: "No costs yet. Add the first one below.", add: "What was it for?" },
   meals: { icon: UtensilsCrossed, tint: "#e39a6b", label: "Camp meals", done: "got", doneSection: "Got it", empty: "Nothing on the list yet.", add: "Add a meal or something to buy" },
@@ -36,8 +43,22 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   roadtrivia: { icon: Milestone, tint: "#e0a640", label: "Road trip trivia", done: "answered", doneSection: "Answered", empty: "", add: "" },
   draw: { icon: Brush, tint: "#e36a9a", label: "Draw it", done: "drawn", doneSection: "Drawn", empty: "", add: "" },
   ships: { icon: Ship, tint: "#3d8fd4", label: "Battleship", done: "played", doneSection: "Played", empty: "", add: "" },
+  quiz: { icon: Lightbulb, tint: "#7c6fd6", label: "Trivia", done: "answered", doneSection: "Answered", empty: "", add: "" },
+  madlibs: { icon: ScrollText, tint: "#c98a3e", label: "Mad Libs", done: "told", doneSection: "Stories", empty: "", add: "" },
   wyr: { icon: Scale, tint: "#d98fb0", label: "Would you rather", done: "picked", doneSection: "Picked", empty: "", add: "" },
   squares: { icon: Grid2x2Check, tint: "#4fae7a", label: "City squares", done: "filled", doneSection: "Filled", empty: "", add: "" },
+  hangman: { icon: CaseSensitive, tint: "#e36a4f", label: "Hangman", done: "played", doneSection: "Played", empty: "", add: "" },
+  dots: { icon: SquareDashed, tint: "#3d8fd4", label: "Dots and boxes", done: "played", doneSection: "Played", empty: "", add: "" },
+  checkers: { icon: Crown, tint: "#c4473a", label: "Checkers", done: "played", doneSection: "Played", empty: "", add: "" },
+  reversi: { icon: CircleDot, tint: "#4fae7a", label: "Reversi", done: "played", doneSection: "Played", empty: "", add: "" },
+  mancala: { icon: Ellipsis, tint: "#c98a3e", label: "Mancala", done: "played", doneSection: "Played", empty: "", add: "" },
+  memory: { icon: Layers, tint: "#8b7ad6", label: "Memory match", done: "played", doneSection: "Played", empty: "", add: "" },
+  codes: { icon: KeyRound, tint: "#e0a640", label: "Code breaker", done: "played", doneSection: "Played", empty: "", add: "" },
+  wordchain: { icon: Link2, tint: "#6fc3ad", label: "Word chain", done: "played", doneSection: "Played", empty: "", add: "" },
+  categories: { icon: ListChecks, tint: "#d98fb0", label: "Categories", done: "played", doneSection: "Played", empty: "", add: "" },
+  wordgrid: { icon: LayoutGrid, tint: "#74aee0", label: "Word grid", done: "played", doneSection: "Played", empty: "", add: "" },
+  dice: { icon: Dices, tint: "#e8705f", label: "Road dice", done: "played", doneSection: "Played", empty: "", add: "" },
+  sightings: { icon: Eye, tint: "#2d4b37", label: "Sightings", done: "played", doneSection: "Played", empty: "", add: "" },
 };
 
 export function itemId() {

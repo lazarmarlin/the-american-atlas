@@ -164,3 +164,30 @@ export const removeImported = createServerFn({ method: "POST" })
     }
     return { removed: gone.length };
   });
+
+/**
+ * Which of these are already in the chat (an earlier import of the same history): the phone asks
+ * before getting anything ready, so bringing in a newer backup only does the work for what's new.
+ */
+export const importedAlready = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const ids = Array.isArray(row.ids) ? row.ids.map(String) : [];
+    if (!ids.length || ids.length > 5000 || ids.some((id) => !ID_RE.test(id))) throw new Error("Ask about 1 to 5,000 messages at a time.");
+    return { thread: parseThread(row.thread), ids };
+  })
+  .handler(async ({ context, data }) => {
+    const me = context.userId;
+    const { thread, ids } = data;
+    const sql = await openThread(me, thread);
+    // Only this chat's own messages count (and nothing's told about any other).
+    const rows =
+      thread.kind === "group"
+        ? await sql<{ id: string }>`select id from group_messages where group_id = ${thread.id} and id = any(${ids}::text[])`
+        : await sql<{ id: string }>`
+            select id from messages
+            where id = any(${ids}::text[]) and ((from_id = ${me} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${me}))
+          `;
+    return { have: rows.map((r) => r.id) };
+  });

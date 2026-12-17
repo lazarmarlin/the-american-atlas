@@ -44,7 +44,8 @@ check("the furniture is cut out of its paper, 224 px", pic.w === 224 && pic.corn
 // That week, the new things are listed (and the new seller's).
 await call(S, "devSquatchClock", { at });
 const fur = await call(S, "sqBoard", { section: "furniture" });
-const lamp = fur.ok?.posts?.find((p) => /Moose antler/.test(p.title));
+// This week's (an earlier run's weeks are live too, and their things come round in turn).
+const lamp = fur.ok?.posts?.find((p) => /Moose antler/.test(p.title) && p.who === `UncleRays${week}`);
 check("this week's furniture is up, from the new seller", lamp && lamp.who === `UncleRays${week}`, fur.ok?.posts?.map((p) => `${p.title} (${p.who})`));
 const pets = await call(S, "sqBoard", { section: "pets" });
 check("and this week's pet", pets.ok?.posts?.some((p) => /Waffles/.test(p.title)), pets.ok?.posts?.map((p) => p.title));
@@ -59,7 +60,7 @@ await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitFor
 await page.getByRole("tab", { name: "Town" }).click(); await page.waitForTimeout(400);
 await page.getByRole("tab", { name: /Squatchslist/ }).click(); await page.waitForTimeout(1500);
 await page.getByRole("button", { name: /^furniture/ }).click(); await page.waitForTimeout(2500);
-const row = page.getByRole("list", { name: "furniture & decor listings" }).getByRole("button", { name: /Moose antler/ });
+const row = page.getByRole("list", { name: "furniture & decor listings" }).getByRole("button", { name: new RegExp(`Moose antler.*${week}`) });
 check("the list shows the lamp's picture", (await row.locator("img").count()) === 1, await row.innerHTML().catch(() => "no row"));
 await row.click(); await page.waitForTimeout(1500);
 await page.screenshot({ path: "tests/browser/.run/sc/squatch-week-post.png" });

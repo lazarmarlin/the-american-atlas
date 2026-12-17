@@ -5,7 +5,11 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat-store";
-import { PAGE_SIZE, deleteMessage, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
+import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
+import { songLink } from "@/lib/song-link";
+import { cachedGame, freshGame } from "@/lib/game-cache";
+import { allowTranscriptDownload, dropTranscript, retryTranscript, useTranscripts, wantTranscript } from "@/lib/transcribe";
+import { PAGE_SIZE, deleteMessage, markAllRead, markThreadRead, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
 import { TILE_NAMES } from "@/lib/state-tiles";
@@ -15,6 +19,14 @@ import { readGps } from "@/lib/photo-file";
 import { categoryName } from "@/lib/place-kinds";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 import { nameHere } from "@/lib/here";
+import { FxPicker, FxText } from "@/components/chat-fx";
+import { ChatWeatherChip } from "@/components/chat-weather";
+import { ChatSky } from "@/components/chat-sky";
+import { ChatInk, InkToolbar, inkBody, markUp, useInk, type InkTag } from "@/components/chat-ink";
+import { isRevealed, revealLine, ScratchCover, useReveals } from "@/components/chat-reveal";
+import { guessSpot } from "@/lib/sky";
+import { friendSpot } from "@/lib/friend-spots";
+import { fxOf, isOverlayBody, isInkBody, isRevealBody, shownText, splitTag } from "@/lib/chat-tags";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
 import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread, forgetPhoto } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
@@ -24,12 +36,12 @@ import { trailCard } from "@/lib/trail-card";
 import { Clock, Copy, Download, Lock, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
 import { TripSketch } from "@/components/trip-recap";
 import { tripDates } from "@/lib/trips";
-import { Images, ImageIcon, Settings } from "lucide-react";
+import { Images, ImageIcon, Search, Settings } from "lucide-react";
 import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, PenLine, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -38,7 +50,6 @@ import { BoardsPage } from "@/components/boards-page";
 import { BoardKindIcon } from "@/components/board-ui";
 import { GameBoard } from "@/components/chat-games";
 import { isGameKind, myTurnIn } from "@/lib/game-rules";
-import { openGame } from "@/lib/board-play";
 import { KIND_LOOK } from "@/lib/board-look";
 import { tickerIn } from "@/lib/exchange-tickers";
 import { OPEN_TICKER, openTicker } from "@/components/chat-ticker-event";
@@ -46,14 +57,21 @@ import { ChatLookScreen } from "@/components/chat-look";
 import { applyShared } from "@/lib/chat-look";
 import { LOOK_DEFAULT, nickOf, readLook, useLookVersion, wallVeil, withAlpha, type ChatLook } from "@/lib/chat-look";
 import { loadTheme } from "@/lib/chat-theme";
-import { SharedInChat } from "@/components/chat-shared";
+import { SharedInChat, type SharedTab } from "@/components/chat-shared";
 import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
 import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
-import { useChatPulse, usePulseFor } from "@/lib/chat-pulse-live";
-import { STREAK_HURRY_MS, STREAK_SHOWS, myStreaks, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
-import { History, Sticker } from "lucide-react";
+import { loadStreaks, useChatPulse, usePulseFor, streakMayHaveChanged } from "@/lib/chat-pulse-live";
+import { STREAK_HURRY_MS, STREAK_SHOWS, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
+import { History, Sparkles, Sticker, UserPlus } from "lucide-react";
+import { AddPeopleSheet } from "@/components/chat-add-people";
+import { MyStickersSheet } from "@/components/my-stickers";
+import { AiCard, AskAiSheet } from "@/components/chat-ai";
+import type { AiAnswer } from "@/lib/chat-ai";
+
+/** My stickers in the chat's menu, sending into the open chat (heard by its thread). */
+const SEND_STICKER_EVENT = "atlas:send-sticker";
 import { chatPhotoData } from "@/lib/chat-photo";
 import { nativeApp } from "@/lib/native";
 import { arrangeChats, useChatPins } from "@/lib/chat-pins";
@@ -90,10 +108,9 @@ function blurb(row: ChatMessage) {
   if (row.kind === "board") return row.board?.title || "A board";
   if (row.kind === "poll") return row.poll ? `Poll: ${row.poll.q}` : "A poll";
   if (row.kind === "where") return "Where am I?";
+  if (row.kind === "ai") return row.ai ? `AI: ${row.ai.q}` : "An AI answer";
   if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
-  // A shared Critter post: its words, not the card's details on the last line.
-  const tag = row.body.lastIndexOf("\ncritter:{");
-  return tag >= 0 ? row.body.slice(0, tag) : row.body;
+  return shownText(row.body);
 }
 
 /** The reactions on a message, built-ins first: [stored mark, emoji, count]. */
@@ -192,8 +209,14 @@ function linkParts(text: string) {
 
 const ChatTicker = lazy(() => import("@/components/chat-ticker"));
 const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
+const ChatLyricCard = lazy(() => import("@/components/chat-lyric-card"));
+const ChatCapsuleCard = lazy(() => import("@/components/chat-capsule"));
+const LetterMaker = lazy(() => import("@/components/chat-letter").then((m) => ({ default: m.LetterMaker })));
+const CapsuleMaker = lazy(() => import("@/components/chat-capsule").then((m) => ({ default: m.CapsuleMaker })));
 /** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
 const isCritterShare = (body: string) => body.includes("\ncritter:{");
+const isLyricShare = (body: string) => body.includes("\nlyrics:{");
+const isCapsuleBody = (body: string) => body.includes("\ncapsule:{");
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -348,10 +371,20 @@ export function ChatThread({
   const [sharing, setSharing] = useState(false);
   /** Photos picked to send (several go as one album), waiting for a caption. */
   const [captionFor, setCaptionFor] = useState<File[] | null>(null);
+  // Photos sent covered (scratch to reveal): chosen in the caption sheet, cleared after sending.
+  const [scratchNext, setScratchNext] = useState(false);
+  const scratchRef = useRef(false);
+  scratchRef.current = scratchNext;
+  const [uncovered, setUncovered] = useState(0);
   const [caption, setCaption] = useState("");
   const [trailsOpen, setTrailsOpen] = useState(false);
   const [boardsOpen, setBoardsOpen] = useState<boolean | "games">(false);
   const [pollOpen, setPollOpen] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
+  const [fxOpen, setFxOpen] = useState(false);
+  const [letterOpen, setLetterOpen] = useState<{ miles: number | null; from: string | null } | null>(null);
+  const fxTimer = useRef<number | undefined>(undefined);
+  const fxHeld = useRef(false);
   const [stickersOpen, setStickersOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const markerIcon = useSettings((state) => state.markerIcon);
@@ -370,9 +403,41 @@ export function ChatThread({
   const allUploads = useUploads((state) => state.list);
   const uploadsHere = allUploads.filter((u) => u.thread.kind === thread.kind && u.thread.id === thread.id);
   const draftBox = useRef<HTMLTextAreaElement>(null);
+  // The keyboard's word in progress (the underlined one it suggests for). Android keyboards put it
+  // back after the box is emptied on send, so sending ends it first, and a word put back just after a
+  // send is cleared again (sentWord).
+  const composing = useRef(false);
+  const sentWord = useRef<{ word: string; until: number } | null>(null);
   // Who else has this chat open (their avatar peeks in the corner), and the streak.
   const noteDraft = useChatPulse(thread);
   /** What's in the message box, set (typed, cleared after sending, an edit's words put in). */
+  /** Empties the box after sending, without the keyboard putting its last word back. */
+  function clearAfterSend(body: string) {
+    const box = draftBox.current;
+    sentWord.current = { word: body.split(/\s+/).pop() ?? "", until: Date.now() + 1500 };
+    // Moving focus off and back makes the keyboard finish its word now, before the box is emptied.
+    if (box && composing.current && document.activeElement === box) {
+      box.blur();
+      composing.current = false;
+    }
+    setDraft("");
+    box?.focus();
+  }
+
+  /** The keyboard put the sent message's last word back into the emptied box: take it out again. */
+  function leftover(value: string) {
+    const sent = sentWord.current;
+    // Only a word that appears all at once in the emptied box (typing it letter by letter is yours).
+    if (!sent || Date.now() > sent.until || !sent.word || draftText.current) return value;
+    const trimmed = value.trimStart();
+    if (trimmed === sent.word || trimmed === `${sent.word} `) return "";
+    if (trimmed.startsWith(sent.word) && trimmed.length > sent.word.length) {
+      // The next word typed straight onto it: keep only what's new.
+      return trimmed.slice(sent.word.length).trimStart();
+    }
+    return value;
+  }
+
   function setDraft(text: string) {
     draftText.current = text;
     const box = draftBox.current;
@@ -603,7 +668,8 @@ export function ChatThread({
           if (!filling) void fillHistory();
           if (offline) setNote(null);
           offline = false;
-          void useChat.getState().refresh();
+          // The other chats' unread counts: at most every 30 s from here (this chat checks every few seconds).
+          void useChat.getState().refreshSome();
         })
         .catch((err) => {
           if (dead) return;
@@ -679,22 +745,36 @@ export function ChatThread({
       if (document.visibilityState === "visible") pull();
     };
     // Every few seconds; quicker while someone else has the chat open (a reply's likely soon).
+    // Once pushes are reaching this phone they say the moment a message lands, so the checks
+    // only need to catch who's here and typing: a slower pace saves battery and data.
     let loopTimer = 0;
     const loop = () => {
       tick();
+      const pushed = pushWorking();
       // Their dots showing: it's coming any second, so look often until it does.
-      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? 1500 : 4000);
+      loopTimer = window.setTimeout(loop, typingRef.current ? 700 : othersHere.current ? (pushed ? 3000 : 1500) : pushed ? 12000 : 4000);
     };
     loopTimer = window.setTimeout(loop, 4000);
+    // A push for this chat: pull it now.
+    const threadKey = `${thread.kind}:${thread.id}`;
+    const onPush = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === threadKey) pull();
+    };
+    window.addEventListener(PUSH_EVENT, onPush);
     // Back in the app (a notification tapped, the screen turned on): check right away.
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("focus", tick);
     return () => {
       dead = true;
       window.clearTimeout(loopTimer);
+      window.removeEventListener(PUSH_EVENT, onPush);
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("focus", tick);
       useChat.getState().setOpen(null);
+      // Leaving: anything that came in since the last check was on screen too, so it's read.
+      void markThreadRead({ data: { thread } })
+        .catch(() => undefined)
+        .finally(() => void useChat.getState().refresh());
       unwatchE2e.current();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -702,10 +782,24 @@ export function ChatThread({
 
   // A new message at the bottom (yours, or theirs while you're at the bottom): scroll to it.
   // Theirs while you're reading further up: a "New message" button instead.
-  const lastId = rows?.at(-1)?.id ?? null;
-  const lastFrom = rows?.at(-1)?.fromId ?? null;
+  // The newest thing in the chat: a message, or a board just brought down (a move in a game).
+  const bottomRow = useMemo(() => withBoardsBumped(rows ? rows.slice(-30) : null, rows ?? [])?.at(-1) ?? null, [rows]);
+  const lastId = bottomRow ? `${bottomRow.id}|${bottomRow.at}` : null;
+  // A board brought down by a change isn't "yours just sent": it only scrolls you if you're near the bottom.
+  const lastFrom = bottomRow && !(bottomRow.kind === "board" && bottomRow.board?.updatedAt === bottomRow.at) ? bottomRow.fromId : null;
   const shownLast = useRef<string | null>(null);
   const nearBottom = useRef(true);
+  // A move you just made in a game in this chat: when its card comes down to the bottom, the chat
+  // goes with it, so you don't have to scroll to find it again.
+  const followBoard = useRef<{ id: string; until: number } | null>(null);
+  useEffect(() => {
+    const onMoved = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (id) followBoard.current = { id, until: Date.now() + 10_000 };
+    };
+    window.addEventListener("atlas-board-moved", onMoved);
+    return () => window.removeEventListener("atlas-board-moved", onMoved);
+  }, []);
   // A $TICKER tapped in this chat: the stock's sheet, over the chat.
   const [ticker, setTicker] = useState<string | null>(null);
   useEffect(() => {
@@ -750,7 +844,9 @@ export function ChatThread({
     const look = async () => {
       if (document.visibilityState !== "visible") return;
       for (const g of recentGames) {
-        const play = await openGame({ data: { id: g.boardId } }).catch(() => null);
+        // The card on screen keeps its game fresh: use that copy; otherwise ask whether it changed.
+        const kept = cachedGame(g.boardId);
+        const play = kept && Date.now() - kept.at < 6000 ? kept.play : await freshGame(g.boardId).catch(() => null);
         if (dead) return;
         const label = play ? myTurnIn(play.state, play.me) : null;
         if (label) {
@@ -775,7 +871,12 @@ export function ChatThread({
     const first = shownLast.current == null;
     if (shownLast.current === lastId) return;
     shownLast.current = lastId;
-    if (first || lastFrom === meId || atBottom.current || (nearBottom.current && !history)) {
+    // A new message: it may have kept the streak going, so it's worked out again on the next check.
+    if (!first) streakMayHaveChanged();
+    const follow = followBoard.current;
+    const mineMoved = Boolean(follow && follow.until > Date.now() && bottomRow?.kind === "board" && bottomRow.board?.id === follow.id);
+    if (mineMoved) followBoard.current = null;
+    if (first || mineMoved || lastFrom === meId || atBottom.current || (nearBottom.current && !history)) {
       node.scrollTo({ top: node.scrollHeight, behavior: first ? "auto" : "smooth" });
       setUnseen(false);
     } else setUnseen(true);
@@ -890,7 +991,7 @@ export function ChatThread({
 
   // Back closes whatever is on top: the photo, a picker, the menu.
   useEffect(() => {
-    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !stickersOpen) return;
+    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !capsuleOpen && !letterOpen && !stickersOpen) return;
     return pushBack(() => {
       if (viewing) setViewing(null);
       else if (stickersOpen) setStickersOpen(false);
@@ -899,12 +1000,14 @@ export function ChatThread({
       else if (trailsOpen) setTrailsOpen(false);
       else if (boardsOpen) setBoardsOpen(false);
       else if (pollOpen) setPollOpen(false);
+      else if (capsuleOpen) setCapsuleOpen(false);
+      else if (letterOpen) setLetterOpen(null);
       else if (captionFor) setCaptionFor(null);
       else if (attach) setAttach(false);
       else setMenu(null);
       return true;
     });
-  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, stickersOpen]);
+  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, capsuleOpen, letterOpen, stickersOpen]);
 
   const sendChain = useRef<Promise<unknown>>(Promise.resolve());
   function optimistic(row: Omit<ChatMessage, "fromId" | "fromName" | "at">) {
@@ -933,7 +1036,44 @@ export function ChatThread({
   // Messages still waiting to go out: shown in the chat (also after the app was closed).
   const waiting = useOutbox((state) => state.entries);
   const loaded = rows !== null;
-  const shownRows = history ?? (rows ? rows.slice(-shownCount) : null);
+  // Boards that changed since they were sent come down to where that change was (usually the bottom).
+  // Margin doodles are messages too, but drawn in the margin, never as messages.
+  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows))?.filter((row) => !isOverlayBody(row.body)) ?? null, [history, rows, shownCount]);
+  // Drawing on the chat: messages too, drawn over the others instead of as messages.
+  const inkRows = useMemo(() => (history ?? rows ?? []).filter((row) => row.kind === "text" && isInkBody(row.body)), [history, rows]);
+  const inkDrawing = useInk((s) => s.drawing);
+  // Leaving this chat: stop drawing.
+  useEffect(() => () => useInk.setState({ drawing: false }), [thread.kind, thread.id]);
+  // Someone else drawing right now (their live pointer, opened in a friend chat).
+  const [pointers, setPointers] = useState<{ id: string; name: string; text: string }[]>([]);
+  const pointerKey = (pulse?.here ?? []).map((p) => p.pointer ?? "").join("|");
+  useEffect(() => {
+    let dead = false;
+    const drawing = (pulse?.here ?? []).filter((p) => p.pointer);
+    if (!drawing.length) {
+      setPointers((cur) => (cur.length ? [] : cur));
+      return;
+    }
+    void Promise.all(
+      drawing.map(async (p) => {
+        // Sealed (an encrypted chat): opened here; plain otherwise.
+        const sealed = p.pointer!.startsWith('{"e":1');
+        const text = sealed ? await import("@/lib/e2e-client").then(({ openPreview }) => openPreview(meId, thread.id, p.pointer!, "text")).catch(() => null) : p.pointer!;
+        return text ? { id: p.id, name: p.name, text } : null;
+      }),
+    ).then((got) => {
+      if (!dead) setPointers(got.filter((x): x is { id: string; name: string; text: string } => x !== null));
+    });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointerKey]);
+  // Where the chat's tools go in the header (the full-screen chat has one).
+  const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (fill) setToolSlot(document.querySelector<HTMLElement>("[data-chat-tools]"));
+  }, [fill]);
   const viewRows = history ?? rows;
   const lastMineId = useMemo(() => (rows ? [...rows].reverse().find((item) => item.fromId === meId)?.id : undefined), [rows, meId]);
   const waitingHere = useMemo(() => new Map(waiting.filter((e) => e.thread.kind === thread.kind && e.thread.id === thread.id).map((e) => [e.id, e])), [waiting, thread.kind, thread.id]);
@@ -963,7 +1103,7 @@ export function ChatThread({
     setMenu(null);
     setReplyTo(null);
     setEditing({ row, before: draftText.current });
-    setDraft(row.body);
+    setDraft(shownText(row.body));
     window.setTimeout(() => {
       const box = draftBox.current;
       if (!box) return;
@@ -977,8 +1117,11 @@ export function ChatThread({
   }
   async function saveEdit() {
     const target = editing;
-    const body = draftText.current.trim();
-    if (!target || !body || busy) return;
+    const words = draftText.current.trim();
+    if (!target || !words || busy) return;
+    // An effect stays with the message (it already played).
+    const keptFx = fxOf(target.row.body);
+    const body = keptFx ? `${words}\nfx:${keptFx}` : words;
     setEditing(null);
     setDraft(target.before);
     if (body === target.row.body) return;
@@ -996,19 +1139,19 @@ export function ChatThread({
     }
   }
 
-  async function sendText() {
+  async function sendText(fx: import("@/lib/chat-tags").Fx | null = null) {
     if (historyRef.current) backToNewest();
     if (editing) return saveEdit();
-    const body = draftText.current.trim();
+    const words = draftText.current.trim();
     // Not waiting for the last one to go: you can send the next straight away.
-    if (!body) return;
-    const kind = PHOTO_LINK.test(body) ? "link" : "text";
+    if (!words) return;
+    const kind = PHOTO_LINK.test(words) ? "link" : "text";
+    const body = fx && kind === "text" ? `${words.slice(0, 490)}\nfx:${fx}` : words;
     const id = newId();
     const quoting = replyTo;
     setNote(null);
-    setDraft("");
+    clearAfterSend(words);
     setReplyTo(null);
-    draftBox.current?.focus();
     const message = optimistic({
       id,
       kind,
@@ -1022,7 +1165,7 @@ export function ChatThread({
     });
     try {
       await deliver(message, { thread, id, kind, body, replyTo: quoting?.id }, (reason) => {
-        setDraft(body);
+        setDraft(words);
         setNote(reason);
       });
     } finally {
@@ -1048,7 +1191,7 @@ export function ChatThread({
       const { image, thumb } = await chatPhotoData(file);
       const id = newId();
       const extra = { lat: gps?.lat ?? null, lon: gps?.lon ?? null, takenAt: gps?.takenAt ?? file.lastModified ?? null };
-      const words = text.slice(0, 140);
+      const words = text.slice(0, 140) + (scratchRef.current ? "\nreveal:scratch" : "");
       const message = optimistic({ id, kind: "photo", body: words, thumb, place: null, album: album || null, ...extra });
       await deliver(message, { thread, id, kind: "photo", body: words, thumb, image, ...(album ? { album } : {}), ...extra }, setNote);
     } catch (err) {
@@ -1107,6 +1250,89 @@ export function ChatThread({
     // The body is what a server from before stickers keeps instead: "🌮 Hangry".
     await deliver(message, { thread, id, kind: "sticker", body: stickerText(sticker.id), sticker: card, replyTo: quoting?.id }, setNote);
   }
+
+  /** One of your own stickers (its picture), sent as a sticker: locked like a photo in an encrypted chat. */
+  /**
+   * A picture pasted into the message box: a cut-out (a sticker copied from Google Photos) goes as a
+   * sticker and is kept in My stickers; anything else goes the way a picked photo does (with a caption).
+   */
+  /**
+   * Pictures pasted into the message box or dropped on the chat (a screenshot, say): one goes the
+   * usual way (a sticker if it looks like one, else a photo with a caption first); several, an album.
+   */
+  function takePictures(files: File[]) {
+    const pics = files.filter((f) => f.type.startsWith("image/")).slice(0, MAX_ALBUM);
+    if (!pics.length) return false;
+    if (pics.length === 1) void pastePicture(pics[0]!);
+    else {
+      setCaption("");
+      setCaptionFor(pics);
+    }
+    return true;
+  }
+  /** The pictures in a paste or a drop: as files, or as file items (some browsers give only those). */
+  function picturesIn(data: DataTransfer | null): File[] {
+    if (!data) return [];
+    const files = [...data.files];
+    if (files.length) return files;
+    return [...data.items].filter((item) => item.kind === "file").map((item) => item.getAsFile()).filter((f): f is File => Boolean(f));
+  }
+  const [dropping, setDropping] = useState(false);
+  const dropDepth = useRef(0);
+  const carriesFiles = (event: React.DragEvent) => [...event.dataTransfer.types].includes("Files");
+
+  async function pastePicture(file: File) {
+    const { looksLikeSticker, makeSticker, haveSticker, addMySticker } = await import("@/lib/sticker-store");
+    if (!(await looksLikeSticker(file))) {
+      setCaption("");
+      setCaptionFor([file]);
+      return;
+    }
+    try {
+      const image = await makeSticker(file);
+      void sendCustomSticker(image);
+      if (!haveSticker(image)) {
+        await addMySticker(image)
+          .then(() => setNote("Sent, and saved to My stickers."))
+          .catch(() => setNote("Sent. (Couldn't save it to My stickers.)"));
+      }
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That picture couldn't be pasted.");
+    }
+  }
+
+  async function sendCustomSticker(image: string) {
+    setStickersOpen(false);
+    const id = newId();
+    const quoting = replyTo;
+    setReplyTo(null);
+    const card = { id: "custom", icon: "", color: "" };
+    const message = optimistic({
+      id,
+      kind: "sticker",
+      body: "",
+      thumb: image,
+      lat: null,
+      lon: null,
+      takenAt: null,
+      place: null,
+      sticker: card,
+      reply: quoting ? { id: quoting.id, name: quoting.fromId === meId ? "You" : quoting.fromName, text: blurb(quoting) } : null,
+    });
+    await deliver(message, { thread, id, kind: "sticker", body: "Sticker", thumb: image, sticker: card, replyTo: quoting?.id }, setNote);
+  }
+  // My stickers from the chat's menu (ChatScreen): sent from here, where the composer is.
+  const sendMine = useRef(sendCustomSticker);
+  sendMine.current = sendCustomSticker;
+  useEffect(() => {
+    const key = `${thread.kind}:${thread.id}`;
+    const on = (event: Event) => {
+      const d = (event as CustomEvent<{ thread: string; image: string }>).detail;
+      if (d?.thread === key) void sendMine.current(d.image);
+    };
+    window.addEventListener(SEND_STICKER_EVENT, on);
+    return () => window.removeEventListener(SEND_STICKER_EVENT, on);
+  }, [thread.kind, thread.id]);
 
   async function beginVoice(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault();
@@ -1217,6 +1443,7 @@ export function ChatThread({
 
   /** The name of the spot you're in, worked out when the + menu opens. */
   const [hereName, setHereName] = useState<ChatHere | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => {
     if (!attach || !you) {
       if (!attach) setHereName(null);
@@ -1309,6 +1536,98 @@ export function ChatThread({
       );
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't send that guess.");
+    }
+  }
+
+  /** An AI answer (chat-ai.ts) into the chat: the server fills the card from the kept answer. */
+  async function sendAi(answer: AiAnswer) {
+    setAiOpen(false);
+    const id = newId();
+    const message = optimistic({ id, kind: "ai", body: "", thumb: "", lat: null, lon: null, takenAt: null, place: null, ai: { q: answer.q, a: answer.a, s: answer.sources } });
+    await deliver(message, { thread, id, kind: "ai", ask: answer.id }, setNote);
+  }
+
+  /** Where a letter's coming from (the postmark) and how far it goes. */
+  const letterFrom = useRef<{ at: [number, number] | null; to: [number, number] | null; pm: string; st: string }>({ at: null, to: null, pm: "", st: "" });
+  async function openLetter() {
+    const at: [number, number] | null = you ? [Math.round(you.lat * 10) / 10, Math.round(you.lon * 10) / 10] : null;
+    const spot = thread.kind === "friend" ? friendSpot(thread.id) : null;
+    const to: [number, number] | null = spot ? [Math.round(spot.lat * 10) / 10, Math.round(spot.lon * 10) / 10] : null;
+    letterFrom.current = { at, to, pm: "", st: "" };
+    const { milesBetween } = await import("@/lib/capsules");
+    setLetterOpen({ miles: at && to ? milesBetween(at, to) : null, from: null });
+    if (!you) return;
+    // The postmark (the town) and the stamp (the county), looked up while you write.
+    const { countyHere } = await import("@/lib/here");
+    const [named, county] = await Promise.all([hereName ? Promise.resolve(hereName) : nameHere(you, places).catch(() => null), countyHere(you.lat, you.lon).catch(() => null)]);
+    const town = named?.label && !named.label.startsWith("Near ") ? named.label.split(",").at(-1)!.trim() : named?.label?.replace(/^Near /, "") ?? "";
+    const pm = town ? `${town}${named?.state ? `, ${named.state}` : ""}` : "";
+    letterFrom.current = { ...letterFrom.current, pm, st: county ? `${county.name}|${county.state}` : "" };
+    setLetterOpen((cur) => (cur ? { ...cur, from: pm || null } : cur));
+  }
+
+  async function sendLetter(draft: import("@/components/chat-letter").LetterDraft) {
+    setLetterOpen(null);
+    setNote(null);
+    try {
+      const [{ capsuleBody, lockWords, sealCapsule }, { keepCapsuleWords }] = await Promise.all([import("@/lib/capsules"), import("@/components/chat-capsule")]);
+      const capId = `cap_${newId().replace(/[^A-Za-z0-9_-]/g, "").slice(-24)}`;
+      const { cipher, key } = await lockWords(draft.words);
+      const from = letterFrom.current;
+      const sealed = await sealCapsule({ data: { id: capId, key, kind: "letter", thread, speed: draft.speed, from: from.at, to: from.to } });
+      keepCapsuleWords(capId, draft.words);
+      const body = capsuleBody({
+        id: capId,
+        k: "letter",
+        u: sealed.unlockAt ?? Date.now(),
+        t: Date.now(),
+        sp: draft.speed,
+        ...(from.at ? { f: from.at } : {}),
+        ...(from.to ? { to: from.to } : {}),
+        ...(from.pm ? { pm: from.pm } : {}),
+        ...(from.st ? { st: from.st } : {}),
+        c: cipher,
+      });
+      const id = newId();
+      const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+      await deliver(message, { thread, id, kind: "text", body }, setNote);
+    } catch (err) {
+      setNote(err instanceof Error && err.message.length < 80 ? err.message : "Couldn't post that letter. Try again.");
+    }
+  }
+
+  async function sendInk(tag: InkTag) {
+    const body = inkBody(tag);
+    const id = newId();
+    const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+    // Quiet: no notification for a drawing (it shows when they look).
+    await deliver(message, { thread, id, kind: "text", body, quiet: true }, setNote);
+  }
+
+  async function sendCapsule(draft: import("@/components/chat-capsule").CapsuleDraft) {
+    setCapsuleOpen(false);
+    setNote(null);
+    try {
+      const [{ capsuleBody, lockWords, sealCapsule }, { keepCapsuleWords }] = await Promise.all([import("@/lib/capsules"), import("@/components/chat-capsule")]);
+      const capId = `cap_${newId().replace(/[^A-Za-z0-9_-]/g, "").slice(-24)}`;
+      const { cipher, key } = await lockWords(draft.words);
+      // The key goes to the server first: the message never goes out without a way to open it.
+      await sealCapsule({
+        data:
+          draft.kind === "time"
+            ? { id: capId, key, kind: "time", thread, unlockAt: draft.unlockAt }
+            : { id: capId, key, kind: "place", thread, lat: draft.lat, lon: draft.lon, radius: draft.radius, place: draft.place },
+      });
+      keepCapsuleWords(capId, draft.words);
+      const body =
+        draft.kind === "time"
+          ? capsuleBody({ id: capId, k: "time", u: draft.unlockAt, c: cipher })
+          : capsuleBody({ id: capId, k: "place", lat: Math.round(draft.lat * 1000) / 1000, lon: Math.round(draft.lon * 1000) / 1000, r: draft.radius, n: draft.place, c: cipher });
+      const id = newId();
+      const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+      await deliver(message, { thread, id, kind: "text", body }, setNote);
+    } catch (err) {
+      setNote(err instanceof Error && err.message.length < 80 ? err.message : "Couldn't seal that one. Try again.");
     }
   }
 
@@ -1408,7 +1727,10 @@ export function ChatThread({
   }
 
   // The chat's photos, to swipe through in the viewer (oldest first, as in the chat).
-  const chatPhotos = useMemo(() => (viewRows ?? []).filter((row) => row.kind === "photo"), [viewRows]);
+  const covered = (row: ChatMessage) => row.kind === "photo" && row.fromId !== meId && isRevealBody(row.body) && !isRevealed(row.id);
+  const chatPhotos = useMemo(() => (viewRows ?? []).filter((row) => row.kind === "photo" && !covered(row)), [viewRows, uncovered]);
+  const myCovered = useMemo(() => (shownRows ?? []).filter((row) => row.kind === "photo" && row.fromId === meId && isRevealBody(row.body)).map((row) => row.id).slice(-60), [shownRows, meId]);
+  const reveals = useReveals(thread, myCovered);
   const photoAt = viewing ? chatPhotos.findIndex((row) => row.id === viewing.id) : -1;
   const photoSwipe = useRef<{ x: number; y: number } | null>(null);
   function stepPhoto(by: number) {
@@ -1416,6 +1738,8 @@ export function ChatThread({
     if (next) view(next);
   }
   function view(message: ChatMessage) {
+    // Still covered: scratch it first.
+    if (covered(message)) return;
     setMenu(null);
     setViewing({ id: message.id, thumb: message.thumb, image: null });
     getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }))
@@ -1459,6 +1783,8 @@ export function ChatThread({
   function holdStart(message: ChatMessage, event: React.PointerEvent) {
     menuHeld.current = false;
     if (event.button !== 0) return;
+    // Inside a game (the drawing pad, a guess box…): no swipe to reply, no hold for the menu.
+    if (event.target instanceof Element && event.target.closest("[data-no-swipe], canvas, input, textarea, select, [role='slider']")) return;
     const timer = window.setTimeout(() => {
       press.current = null;
       menuHeld.current = true;
@@ -1467,8 +1793,39 @@ export function ChatThread({
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
     swipeRef.current = { row: message, x: event.clientX, y: event.clientY, on: false, armed: false, timer: 0 };
+    // A mouse (on the web): the pointer runs ahead of the message, or is let go off it. Its moves and
+    // its letting go are followed on the whole window, so the swipe still slides and finishes (a
+    // finger's touch already stays with the message it started on).
+    if (event.pointerType !== "touch") {
+      const bubble = event.currentTarget;
+      const move = (e: PointerEvent) => {
+        // Off the message (over it, the message's own handler has it).
+        if (swipeRef.current?.row.id === message.id && !(e.target instanceof Node && bubble.contains(e.target))) holdMove(e);
+      };
+      const done = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("blur", cancel);
+        if (swipeRef.current?.row.id === message.id) {
+          holdEnd();
+          swipeEnd(true);
+        }
+      };
+      const cancel = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", done);
+        window.removeEventListener("blur", cancel);
+        if (swipeRef.current?.row.id === message.id) {
+          holdEnd();
+          swipeEnd(false);
+        }
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", done);
+      window.addEventListener("blur", cancel);
+    }
   }
-  function holdMove(event: React.PointerEvent) {
+  function holdMove(event: { clientX: number; clientY: number }) {
     const p = press.current;
     if (p && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) holdEnd();
     const sw = swipeRef.current;
@@ -1507,17 +1864,41 @@ export function ChatThread({
     press.current = null;
   }
   /** The finger lifted: reply if the swipe was held past the line, and let the message slide back. */
+  /**
+   * Into the message box with the keyboard up, for a reply. A moment later, not straight away: the
+   * same touch's late mouse events land on the message after the swipe ends and would take the focus
+   * (and the keyboard) right back off.
+   */
+  function raiseKeyboard() {
+    for (const wait of [80, 320]) window.setTimeout(() => draftBox.current?.focus({ preventScroll: true }), wait);
+  }
+
   function swipeEnd(reply: boolean) {
     const sw = swipeRef.current;
     swipeRef.current = null;
     if (sw) window.clearTimeout(sw.timer);
     if (reply && sw?.on && sw.armed) {
       setReplyTo(sw.row);
-      draftBox.current?.focus();
+      raiseKeyboard();
     }
     setSwipe(null);
   }
 
+  // When messages came and how long: the conversation's weather (never the words).
+  const beats = useMemo(() => (rows ?? []).filter((r) => !isOverlayBody(r.body)).map((r) => ({ at: r.at, from: r.fromId, len: r.kind === "text" ? shownText(r.body).length : 20 })), [rows]);
+  // The living sky: only behind a plain chat (no wallpaper or color of its own).
+  const livingSky = useSettings((s) => s.livingSky);
+  const skyOn = fill && livingSky && !look.plain && !wallpaper;
+  const skyMe = useMemo(() => (you ? { lat: Math.round(you.lat * 10) / 10, lon: Math.round(you.lon * 10) / 10 } : guessSpot()), [you ? Math.round(you.lat * 10) : null, you ? Math.round(you.lon * 10) : null]);
+  const friendName = useMemo(() => rows?.find((r) => r.fromId === thread.id)?.fromName ?? "Their", [rows, thread.id]);
+  const skyThem = useMemo(() => {
+    if (!skyOn || thread.kind !== "friend") return null;
+    const spot = friendSpot(thread.id);
+    if (!spot || !you) return null;
+    // Far enough apart for the skies to differ.
+    if (Math.hypot((spot.lat - you.lat) * 69, (spot.lon - you.lon) * 53) < 150) return null;
+    return { lat: Math.round(spot.lat * 10) / 10, lon: Math.round(spot.lon * 10) / 10, name: friendName };
+  }, [skyOn, thread.kind, thread.id, you, friendName]);
   const veil = wallVeil(look.dim);
   const textClass = look.text === "lg" ? "text-lg" : look.text === "sm" ? "text-[13px]" : "text-[15px]";
   const ground = look.plain
@@ -1531,7 +1912,57 @@ export function ChatThread({
       : undefined;
 
   return (
-    <div className={fill ? "relative flex min-h-0 flex-1 flex-col" : "relative mt-4"} style={ground}>
+    <div
+      className={fill ? "relative isolate flex min-h-0 flex-1 flex-col" : "relative mt-4"}
+      style={ground}
+      // A picture dragged in from the computer (a screenshot, a photo): drop it anywhere on the chat.
+      onDragEnter={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        dropDepth.current += 1;
+        setDropping(true);
+      }}
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(event) => {
+        if (!carriesFiles(event)) return;
+        dropDepth.current = Math.max(0, dropDepth.current - 1);
+        if (!dropDepth.current) setDropping(false);
+      }}
+      onDrop={(event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        dropDepth.current = 0;
+        setDropping(false);
+        if (!takePictures(picturesIn(event.dataTransfer))) setNote("Only pictures can be dropped here.");
+      }}
+    >
+      {skyOn ? <ChatSky me={skyMe} them={skyThem} /> : null}
+      {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
+      {fill ? (
+        <ChatInk
+          thread={thread}
+          meId={meId}
+          rows={inkRows}
+          scroller={scroller}
+          toolSlot={toolSlot}
+          pointers={pointers}
+          nameOf={(row) => nickOf(meId, "friend", row.fromId, row.fromName)}
+          onErase={(id) => {
+            const row = inkRows.find((r) => r.id === id);
+            if (row) void remove(row);
+          }}
+          onSend={(tag) => void sendInk(tag)}
+        />
+      ) : null}
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-bg/80 text-sm font-medium" data-testid="chat-drop">
+          Drop to send the picture
+        </div>
+      ) : null}
       {fill ? null : (
         <p className="px-2 text-sm text-muted">
           {group ? "Everyone in this chat sees what you send." : "Text, a photo, a place, or a Google Photos link."} Hold a message for options.
@@ -1594,7 +2025,7 @@ export function ChatThread({
         }}
         // Long-pressing a message opens our menu, never the system's copy / select / save-image menu.
         onContextMenu={(event) => event.preventDefault()}
-        className={"chat-messages flex flex-col overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
+        className={"chat-messages relative flex flex-col overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
       >
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? (
@@ -1626,6 +2057,7 @@ export function ChatThread({
               look={look}
               textClass={textClass}
               group={group}
+              extra={row.kind === "photo" && row.fromId === meId ? reveals[row.id] : undefined}
               render={() => {
           // An album (photos sent together): one bubble, drawn at its first photo.
           const album = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
@@ -1667,6 +2099,7 @@ export function ChatThread({
                   holdEnd();
                   swipeEnd(false);
                 }}
+                data-bubble={row.id}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.
@@ -1677,9 +2110,9 @@ export function ChatThread({
                 }}
                 className={
                   // Stickers and games stand on their own, without a bubble.
-                  row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
+                  row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
                     ? "max-w-[78%] select-none " + textClass
-                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" && !(album && album.length > 1) ? " w-64" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
+                    : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
                 }
                 style={{
                   ...(row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind)) ? {} : bubblePaint(mine, look)),
@@ -1708,19 +2141,28 @@ export function ChatThread({
                 {album && album.length > 1 ? (
                   <div className={"grid gap-1 " + (album.length === 2 ? "grid-cols-2" : "grid-cols-3")} aria-label={`${album.length} photos`}>
                     {album.map((r) => (
-                      <button key={r.id} type="button" onClick={() => view(r)} className="block aspect-square w-20 overflow-hidden rounded-lg" aria-label="See the photo">
+                      <button key={r.id} type="button" onClick={() => view(r)} className="relative block aspect-square w-20 overflow-hidden rounded-lg" aria-label="See the photo">
                         <ChatImage thread={thread} meId={meId} id={r.id} thumb={r.thumb} tile />
+                        {covered(r) ? <ScratchCover id={r.id} thread={thread} onDone={() => setUncovered((n) => n + 1)} /> : null}
                       </button>
                     ))}
                   </div>
                 ) : row.kind === "photo" ? (
-                  <button type="button" onClick={() => view(row)} className="block w-full" aria-label="See the photo">
-                    <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
-                  </button>
+                  <div className="relative overflow-hidden rounded-lg">
+                    <button type="button" onClick={() => view(row)} className="block w-full" aria-label="See the photo">
+                      <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
+                    </button>
+                    {covered(row) ? <ScratchCover id={row.id} thread={thread} onDone={() => setUncovered((n) => n + 1)} /> : null}
+                  </div>
+                ) : null}
+                {row.kind === "photo" && mine && isRevealBody(row.body) ? (
+                  <span className="mt-1 block text-xs text-faint" data-testid="reveal-line">
+                    {revealLine(reveals[row.id])}
+                  </span>
                 ) : null}
                 {row.kind === "video" ? <VideoBubble thumb={row.thumb} media={row.media} onPlay={() => setPlaying({ id: row.id, thumb: row.thumb })} /> : null}
                 {row.kind === "file" ? <FileBubble media={row.media} busy={opening === row.id} onOpen={() => void openFile(row)} /> : null}
-                {albumCaption != null ? (albumCaption ? <span className="mt-1 block text-sm">{albumCaption}</span> : null) : row.kind === "photo" && row.body ? <span className="mt-1 block text-sm">{row.body}</span> : null}
+                {albumCaption != null ? (shownText(albumCaption) ? <span className="mt-1 block text-sm">{shownText(albumCaption)}</span> : null) : row.kind === "photo" && shownText(row.body) ? <span className="mt-1 block text-sm">{shownText(row.body)}</span> : null}
                 {row.kind === "photo" && row.lat != null ? <span className="mt-1 block text-xs text-faint">Has a location</span> : null}
                 {row.kind === "link" ? (
                   <a href={row.body} target="_blank" rel="noopener noreferrer" className="block">
@@ -1853,7 +2295,7 @@ export function ChatThread({
                 ) : null}
                 {row.kind === "voice" ? <VoiceNote thread={thread} id={row.id} seconds={Number(row.body) || 1} local={clips.current.get(row.id) ?? ""} meId={meId} /> : null}
                 {row.kind === "board" && row.board && isGameKind(row.board.kind) ? (
-                  <GameBoard id={row.board.id} compact />
+                  <GameBoard id={row.board.id} compact onFull={onOpenBoard ? () => onOpenBoard(row.board!.id) : undefined} />
                 ) : row.kind === "board" && row.board ? (
                   <button type="button" onClick={() => onOpenBoard?.(row.board?.id ?? "")} className="flex w-full min-w-48 items-center gap-3 py-1 text-left">
                     <BoardKindIcon kind={row.board.kind} />
@@ -1864,19 +2306,43 @@ export function ChatThread({
                     </span>
                   </button>
                 ) : null}
+                {row.kind === "ai" && row.ai ? <AiCard ai={row.ai} from={row.fromName} mine={mine} /> : null}
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? (
-                  isCritterShare(row.body) ? (
+                  isCapsuleBody(row.body) ? (
+                    <Suspense fallback={<p className="break-words">{row.body.split("\n")[0]}</p>}>
+                      <ChatCapsuleCard body={row.body} mine={mine} />
+                    </Suspense>
+                  ) : isLyricShare(row.body) ? (
+                    <Suspense fallback={<p className="break-words whitespace-pre-line">{blurb(row)}</p>}>
+                      <ChatLyricCard body={row.body} />
+                    </Suspense>
+                  ) : isCritterShare(row.body) ? (
                     <Suspense fallback={<p className="break-words">{blurb(row)}</p>}>
                       <ChatCritterCard body={row.body} />
                     </Suspense>
+                  ) : fxOf(row.body) ? (
+                    <p className="break-words">
+                      <FxText id={row.id} effect={fxOf(row.body)!} text={shownText(row.body)}>
+                        {linkParts(shownText(row.body))}
+                      </FxText>
+                    </p>
                   ) : (
                     <p className="break-words">{linkParts(row.body)}</p>
                   )
                 ) : null}
                 {row.kind === "text" && firstLink(row.body) ? <LinkCard url={firstLink(row.body)!} keep={!row.sealed} /> : null}
-                {row.kind === "sticker" && row.sticker ? <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} /> : null}
+                {row.kind === "sticker" && (row.sticker?.id === "custom" || (!row.sticker && row.thumb)) ? (
+                  row.thumb ? (
+                    // One of someone's own stickers: the picture, no frame.
+                    <img src={row.thumb} alt="Sticker" className="sticker-play sticker-pop block max-h-36 max-w-36 object-contain drop-shadow-md select-none" draggable={false} />
+                  ) : (
+                    <span className="block text-sm text-muted">{row.locked ? "Sticker (locked)" : "Sticker"}</span>
+                  )
+                ) : row.kind === "sticker" && row.sticker ? (
+                  <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} />
+                ) : null}
               </div>
               {reactionList(row.reactions).length ? (
                 <div className={"mt-0.5 flex max-w-[85%] flex-wrap gap-1 px-1 " + (mine ? "justify-end" : "")}>
@@ -2027,10 +2493,16 @@ export function ChatThread({
       {recording ? <p className="px-3 pt-2 text-center text-xs text-accent">Recording… release to send. Up to 30 seconds.</p> : null}
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
+      {fill && inkDrawing ? <InkToolbar /> : null}
       <form
-        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2")}
+        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && inkDrawing ? " hidden" : "")}
         onSubmit={(event) => {
           event.preventDefault();
+          // Let go after holding Send: the effects are open, nothing goes yet.
+          if (fxHeld.current) {
+            fxHeld.current = false;
+            return;
+          }
           void sendText();
           draftBox.current?.focus();
         }}
@@ -2089,7 +2561,24 @@ export function ChatThread({
           rows={1}
           defaultValue=""
           maxLength={500}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            const value = leftover(event.target.value);
+            if (value !== event.target.value) {
+              sentWord.current = null;
+              event.target.value = value;
+            }
+            setDraft(value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onPaste={(event) => {
+            // Pictures on the clipboard (not text): a sticker, a photo, or several as an album.
+            if (takePictures(picturesIn(event.clipboardData))) event.preventDefault();
+          }}
           onFocus={() => window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }), 300)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey) return;
@@ -2114,14 +2603,50 @@ export function ChatThread({
           </button>
         </div>
         {hasText ? (
+          <div className="relative ml-1.5 shrink-0">
+          {fxOpen ? (
+            <FxPicker
+              onClose={() => {
+                fxHeld.current = false;
+                setFxOpen(false);
+              }}
+              onPick={(fx) => {
+                fxHeld.current = false;
+                setFxOpen(false);
+                void sendText(fx);
+                draftBox.current?.focus();
+              }}
+            />
+          ) : null}
           <button
             type="submit"
             aria-label={editing ? "Save the edit" : "Send"}
-            onPointerDown={(event) => event.preventDefault()}
-            className="ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
+            onPointerDown={(event) => {
+              event.preventDefault();
+              // Hold Send for effects (not when saving an edit).
+              if (editing) return;
+              window.clearTimeout(fxTimer.current);
+              fxTimer.current = window.setTimeout(() => {
+                fxHeld.current = true;
+                haptic("press");
+                setFxOpen(true);
+              }, 420);
+            }}
+            onPointerUp={() => window.clearTimeout(fxTimer.current)}
+            onPointerLeave={() => window.clearTimeout(fxTimer.current)}
+            onContextMenu={(event) => event.preventDefault()}
+            className="relative z-10 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
           >
+            {/* A bigger place to tap than the button: up into the chat a little, out to the edge and down to
+                the bottom of the bar (not over the sticker button, nor a reply or edit bar's X above). */}
+            <span
+              aria-hidden
+              data-testid="send-reach"
+              className={"absolute -right-1.5 -left-1.5 rounded-tl-2xl " + (replyTo || editing ? "-top-1.5" : "-top-11") + (fill ? " -bottom-3" : " -bottom-1.5")}
+            />
             {editing ? <Check className="size-[18px]" strokeWidth={2.5} /> : <ArrowUp className="size-[18px]" strokeWidth={2.25} />}
           </button>
+          </div>
         ) : (
           <>
           <button
@@ -2149,7 +2674,7 @@ export function ChatThread({
       </form>
       {stickersOpen ? (
         <Sheet label="Stickers" onClose={() => setStickersOpen(false)} bare>
-          <StickerTray icon={markerIcon} color={markerColor} onPick={(sticker) => void sendSticker(sticker)} />
+          <StickerTray icon={markerIcon} color={markerColor} onPick={(sticker) => void sendSticker(sticker)} onPickMine={(image) => void sendCustomSticker(image)} />
         </Sheet>
       ) : null}
       {cameraOpen ? (
@@ -2160,6 +2685,12 @@ export function ChatThread({
           onClose={() => setCameraOpen(false)}
           onSend={(file, withPlace) => sendPhoto(file, withPlace && you ? { lat: you.lat, lon: you.lon } : null, "")}
           onSendVideo={(file) => sendMediaFile(file, "video")}
+          onSendMany={(files) => {
+            // Several from the phone: one album, with a caption first (as from the photo button).
+            setCameraOpen(false);
+            setCaption("");
+            setCaptionFor(files.slice(0, MAX_ALBUM));
+          }}
         />
       ) : null}
       {ticker ? (
@@ -2169,6 +2700,20 @@ export function ChatThread({
       ) : null}
       {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
 
+      {letterOpen ? (
+        <Sheet label="Write a letter" onClose={() => setLetterOpen(null)}>
+          <Suspense fallback={null}>
+            <LetterMaker miles={letterOpen.miles} from={letterOpen.from} onSend={(draft) => void sendLetter(draft)} />
+          </Suspense>
+        </Sheet>
+      ) : null}
+      {capsuleOpen ? (
+        <Sheet label="Time capsule" onClose={() => setCapsuleOpen(false)}>
+          <Suspense fallback={null}>
+            <CapsuleMaker onSend={(draft) => void sendCapsule(draft)} />
+          </Suspense>
+        </Sheet>
+      ) : null}
       {pollOpen ? (
         <Sheet label="Quick poll" onClose={() => setPollOpen(false)}>
           <PollMaker onSend={(q, options) => void sendPoll(q, options)} />
@@ -2210,6 +2755,14 @@ export function ChatThread({
           <div className="mt-2 grid grid-cols-4 gap-2">
             {(
               [
+                [
+                  "Ask AI",
+                  <Sparkles key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setAiOpen(true);
+                  },
+                ],
                 [
                   "Camera",
                   <Camera key="i" className="size-5" />,
@@ -2292,6 +2845,22 @@ export function ChatThread({
                   },
                 ],
                 ["Where am I?", <HelpCircle key="i" className="size-5" />, () => void sendWhere()],
+                [
+                  "Letter",
+                  <Mail key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    void openLetter();
+                  },
+                ],
+                [
+                  "Time capsule",
+                  <Hourglass key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setCapsuleOpen(true);
+                  },
+                ],
               ] as const
             ).map(([label, icon, onClick]) => (
               <button
@@ -2308,6 +2877,7 @@ export function ChatThread({
         </Sheet>
       ) : null}
 
+      {aiOpen ? <AskAiSheet near={hereName ? { label: hereName.label, state: hereName.state ?? "" } : null} onSend={(answer) => void sendAi(answer)} onClose={() => setAiOpen(false)} /> : null}
       {captionFor ? (
         <Sheet
           label="Add a caption"
@@ -2321,13 +2891,18 @@ export function ChatThread({
             placeholder={captionFor.length > 1 ? "A line about these photos" : "A line about this photo"}
             className="h-11 w-full rounded-lg border border-line bg-bg px-3 text-base text-ink outline-none placeholder:text-faint"
           />
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={scratchNext} onChange={(e) => setScratchNext(e.target.checked)} className="size-4 accent-current" />
+            Scratch to reveal
+            <span className="text-xs text-faint">they rub it off to see it</span>
+          </label>
           <button
             type="button"
             disabled={busy}
             onClick={() => {
               const files = captionFor;
               setCaptionFor(null);
-              void sendPhotos(files);
+              void sendPhotos(files).finally(() => setScratchNext(false));
             }}
             className="mt-2 h-11 w-full rounded-lg border border-ink bg-elevated text-sm"
           >
@@ -2402,8 +2977,20 @@ export function ChatThread({
               onClick={() => {
                 setReplyTo(menu);
                 setMenu(null);
+                raiseKeyboard();
               }}
             />
+            {fill ? (
+              <MenuRow
+                icon={<PenLine className="size-[18px]" />}
+                label="Mark up"
+                onClick={() => {
+                  const id = menu.id;
+                  setMenu(null);
+                  markUp(id);
+                }}
+              />
+            ) : null}
             <MenuRow
               icon={<Pin className="size-[18px]" />}
               label={menu.pinned ? "Unpin" : "Pin to the top"}
@@ -2483,15 +3070,34 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) ? (
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
-            {menu.kind === "text" || menu.kind === "link" ? (
+            {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
+              <MenuRow
+                icon={<Sticker className="size-[18px]" />}
+                label="Save to My stickers"
+                onClick={() => {
+                  const image = menu.thumb!;
+                  setMenu(null);
+                  void (async () => {
+                    const store = await import("@/lib/sticker-store");
+                    await store.loadMyStickers();
+                    if (store.haveSticker(image)) return setNote("That one's in your stickers already.");
+                    // A picture from the server can come as a link: made a sticker again from its bytes.
+                    const data = image.startsWith("data:") ? image : await store.makeSticker(await (await fetch(image)).blob());
+                    await store.addMySticker(data);
+                    setNote("Saved to My stickers.");
+                  })().catch((err) => setNote(err instanceof Error ? err.message : "Couldn't save it."));
+                }}
+              />
+            ) : null}
+            {(menu.kind === "text" && !isCapsuleBody(menu.body)) || menu.kind === "link" ? (
               <MenuRow
                 icon={<Copy className="size-[18px]" />}
                 label="Copy"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(menu.body).catch(() => {});
+                  void navigator.clipboard?.writeText(shownText(menu.body)).catch(() => {});
                   setMenu(null);
                   setNote("Copied.");
                 }}
@@ -2649,7 +3255,18 @@ function VoiceNote({ thread, id, seconds, local, meId }: { thread: Thread; id: s
   const [src, setSrc] = useState(local);
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
   const label = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const srcRef = useRef(src);
+  srcRef.current = src;
+  /** The note's audio (downloaded and unlocked the first time). */
+  async function loadAudio() {
+    if (srcRef.current) return srcRef.current;
+    let url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
+    url = await (await import("@/lib/e2e-client")).chatFile(meId, thread, id, url);
+    setSrc(url);
+    return url;
+  }
   async function toggle() {
     const el = audio.current;
     if (!el) return;
@@ -2658,35 +3275,103 @@ function VoiceNote({ thread, id, seconds, local, meId }: { thread: Thread; id: s
       setPlaying(false);
       return;
     }
-    let url = src;
-    if (!url) {
-      try {
-        url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
-        url = await (await import("@/lib/e2e-client")).chatFile(meId, thread, id, url);
-        setSrc(url);
-      } catch {
-        return;
-      }
+    let url: string;
+    try {
+      url = await loadAudio();
+    } catch {
+      return;
     }
     el.src = url;
     void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
   }
+
+  // The transcript: worked out on this phone when the note's on screen (Settings › Chats).
+  const transcriptsOn = useSettings((s) => s.voiceTranscripts);
+  const text = useTranscripts((s) => s.texts[id]);
+  const busy = useTranscripts((s) => s.busy === id);
+  const queued = useTranscripts((s) => s.waiting.includes(id));
+  const failed = useTranscripts((s) => Boolean(s.failed[id]));
+  const download = useTranscripts((s) => (s.busy === id ? s.download : null));
+  const held = useTranscripts((s) => s.heldForWifi && s.waiting.includes(id));
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!transcriptsOn || text !== undefined || !el) return;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) wantTranscript(id, loadAudio);
+      else dropTranscript(id);
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptsOn, text === undefined, id]);
+
   return (
-    <span className="flex items-center gap-2 py-1">
-      <button
-        type="button"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          void toggle();
-        }}
-        aria-label={playing ? "Pause the voice note" : "Play the voice note"}
-        className="grid size-9 place-items-center rounded-full border border-line text-sm text-accent"
-      >
-        {playing ? "❚❚" : "▶"}
-      </button>
-      <span className="text-sm">{label}</span>
-      <audio ref={audio} onEnded={() => setPlaying(false)} className="hidden" />
+    <span ref={box} className="block py-1">
+      <span className="flex items-center gap-2">
+        <button
+          type="button"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            void toggle();
+          }}
+          aria-label={playing ? "Pause the voice note" : "Play the voice note"}
+          className="grid size-9 place-items-center rounded-full border border-line text-sm text-accent"
+        >
+          {playing ? "❚❚" : "▶"}
+        </button>
+        <span className="text-sm">{label}</span>
+        <audio ref={audio} onEnded={() => setPlaying(false)} className="hidden" />
+      </span>
+      {transcriptsOn ? (
+        text !== undefined ? (
+          text ? (
+            <button
+              type="button"
+              data-testid="voice-transcript"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen((v) => !v);
+              }}
+              className={"mt-1 block max-w-[16rem] text-left text-sm leading-snug opacity-90 " + (open ? "" : "line-clamp-4")}
+            >
+              {text}
+            </button>
+          ) : (
+            <span className="mt-1 block text-xs italic opacity-70">No words heard</span>
+          )
+        ) : held ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              allowTranscriptDownload();
+            }}
+            className="mt-1 block text-left text-xs underline opacity-80"
+          >
+            Transcripts need a one-time download (about 100 MB). Waiting for Wi-Fi · Download now
+          </button>
+        ) : failed ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              retryTranscript(id, loadAudio);
+            }}
+            className="mt-1 block text-xs underline opacity-70"
+          >
+            Couldn't transcribe · Try again
+          </button>
+        ) : busy || queued ? (
+          <span className="mt-1 block text-xs italic opacity-70" data-testid="voice-transcribing">
+            {download !== null && download < 1 ? `Getting the transcriber ready… ${Math.round(download * 100)}%` : busy ? "Transcribing…" : "Transcript coming…"}
+          </span>
+        ) : null
+      ) : null}
     </span>
   );
 }
@@ -2842,6 +3527,7 @@ export function ChatScreen({
   subtitle,
   note,
   actions = [],
+  onPeopleChanged,
   onClose,
   ...chat
 }: {
@@ -2849,12 +3535,15 @@ export function ChatScreen({
   subtitle?: string;
   note?: string | null;
   actions?: ChatAction[];
+  /** A group chat: someone was added (Add people), so its list of who's in it can be loaded again. */
+  onPeopleChanged?: () => void;
   onClose: () => void;
 } & React.ComponentProps<typeof ChatThread>) {
   const area = useVisibleArea();
   const [more, setMore] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
-  const [sharedOpen, setSharedOpen] = useState(false);
+  /** Shared in this chat (All), or Search this chat (Messages). */
+  const [sharedOpen, setSharedOpen] = useState<SharedTab | null>(null);
   /** A message to go to (Shared in this chat › Show in chat). */
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2890,6 +3579,8 @@ export function ChatScreen({
   const [sealOpen, setSealOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [signalOpen, setSignalOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [myStickersOpen, setMyStickersOpen] = useState(false);
   useBackClose(onClose);
   const threadKey = `${chat.thread.kind}:${chat.thread.id}`;
   useEffect(() => {
@@ -2932,6 +3623,10 @@ export function ChatScreen({
     });
   }, [sealOpen]);
   return createPortal(
+    <>
+    {/* Behind the chat, past every edge: while the keyboard opens the chat follows it a frame late,
+        and this keeps what's under it (the menu) from showing in the gap. */}
+    <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 z-40 bg-bg" style={{ top: "-50vh", bottom: "-50vh" }} />
     <div
       role="dialog"
       aria-label={`Chat with ${title}`}
@@ -2954,9 +3649,13 @@ export function ChatScreen({
         subtitle={subtitle || undefined}
         onBack={onClose}
         right={
-          <button type="button" onClick={() => setMore(true)} aria-label="More" className="grid h-11 w-11 place-items-center rounded-full text-[1.7rem] leading-none tracking-widest text-ink active:bg-elevated">
-            ···
-          </button>
+          <span className="flex items-center">
+            {/* The chat's own tools (its weather, the doodle pen) are put here by ChatThread. */}
+            <span data-chat-tools className="flex items-center gap-1" />
+            <button type="button" onClick={() => setMore(true)} aria-label="More" className="grid h-11 w-11 place-items-center rounded-full text-[1.7rem] leading-none tracking-widest text-ink active:bg-elevated">
+              ···
+            </button>
+          </span>
         }
       />
       {note ? <p className="shrink-0 border-b border-line px-3 py-2 text-sm text-muted">{note}</p> : null}
@@ -2966,11 +3665,19 @@ export function ChatScreen({
         <Sheet label={title} onClose={() => setMore(false)}>
           <div className="overflow-hidden rounded-xl border border-line">
             <MenuRow
+              icon={<Search className="size-[18px]" />}
+              label="Search this chat"
+              onClick={() => {
+                setMore(false);
+                setSharedOpen("Messages");
+              }}
+            />
+            <MenuRow
               icon={<Images className="size-[18px]" />}
               label="Shared in this chat"
               onClick={() => {
                 setMore(false);
-                setSharedOpen(true);
+                setSharedOpen("All");
               }}
             />
             <MenuRow
@@ -2996,6 +3703,24 @@ export function ChatScreen({
                 onClick={() => {
                   setMore(false);
                   setSealOpen(true);
+                }}
+              />
+            ) : null}
+            <MenuRow
+              icon={<Sticker className="size-[18px]" />}
+              label="My stickers"
+              onClick={() => {
+                setMore(false);
+                setMyStickersOpen(true);
+              }}
+            />
+            {chat.thread.kind === "group" ? (
+              <MenuRow
+                icon={<UserPlus className="size-[18px]" />}
+                label="Add people"
+                onClick={() => {
+                  setMore(false);
+                  setAddOpen(true);
                 }}
               />
             ) : null}
@@ -3037,6 +3762,16 @@ export function ChatScreen({
       {sealOpen && chat.thread.kind === "friend" ? (
         <EncryptionSheet meId={chat.meId} friendId={chat.thread.id} name={title} seal={sealed.seal} status={sealed.status} onChanged={() => void sealed.refresh()} onClose={() => setSealOpen(false)} />
       ) : null}
+      {myStickersOpen ? (
+        <MyStickersSheet
+          onClose={() => setMyStickersOpen(false)}
+          onSend={(image) => {
+            setMyStickersOpen(false);
+            window.dispatchEvent(new CustomEvent(SEND_STICKER_EVENT, { detail: { thread: `${chat.thread.kind}:${chat.thread.id}`, image } }));
+          }}
+        />
+      ) : null}
+      {addOpen && chat.thread.kind === "group" ? <AddPeopleSheet groupId={chat.thread.id} title={title} onAdded={onPeopleChanged} onClose={() => setAddOpen(false)} /> : null}
       {signalOpen ? <IntoChatSheet meId={chat.meId} target={{ thread: chat.thread, title }} onClose={() => setSignalOpen(false)} /> : null}
       {exportOpen ? <ExportSheet meId={chat.meId} meName="" chats={[{ thread: chat.thread, title }]} onClose={() => setExportOpen(false)} /> : null}
       {streakOpen && streak ? <StreakSheet streak={streak} name={nickOf(chat.meId, chat.thread.kind, chat.thread.id, title)} onClose={() => setStreakOpen(false)} /> : null}
@@ -3054,9 +3789,10 @@ export function ChatScreen({
         <SharedInChat
           meId={chat.meId}
           thread={chat.thread}
-          onClose={() => setSharedOpen(false)}
+          startTab={sharedOpen}
+          onClose={() => setSharedOpen(null)}
           onShowInChat={(id) => {
-            setSharedOpen(false);
+            setSharedOpen(null);
             // The same one twice: let go first, so it goes there again.
             setJumpTo(null);
             window.setTimeout(() => setJumpTo(id), 0);
@@ -3078,15 +3814,27 @@ export function ChatScreen({
           }}
         />
       ) : null}
-    </div>,
+    </div>
+    </>,
     document.body,
   );
 }
 
 /** The mail button's page: every chat, newest first. Tap one to open it. */
 /** The chat you were last in, and when you left it: the Chats tab goes back into it within 5 minutes. */
-let lastChat: { thread: Thread; at: number } | null = null;
+let lastChat: { row: BoardItem; at: number } | null = null;
 const LAST_CHAT_MS = 5 * 60 * 1000;
+/** Every chat row seen this session, so opening one by name (a notification, back from a place) draws it at once. */
+const knownChats = new Map<string, BoardItem>();
+const knowChats = (rows: BoardItem[]) => {
+  for (const row of rows) knownChats.set(`${row.thread.kind}:${row.thread.id}`, row);
+};
+/** Fill that from the saved chat list as soon as you're signed in (a notification tapped on a cold start). */
+export function primeChats(meId: string) {
+  void cachedBoard(meId).then((saved) => {
+    if (saved?.length) knowChats(saved);
+  });
+}
 
 export function MessageBoard({
   meId,
@@ -3121,18 +3869,23 @@ export function MessageBoard({
   const [rows, setRows] = useState<BoardItem[] | null>(null);
   const keys = useKeyboardArea();
   const [note, setNote] = useState<string | null>(null);
-  const [open, setOpen] = useState<BoardItem | null>(null);
-  // Back to Chats soon after leaving a chat (another tab, the map): straight back into that chat.
-  const [start] = useState<Thread | null>(() => initial ?? (tabbed && lastChat && Date.now() - lastChat.at < LAST_CHAT_MS ? lastChat.thread : null));
+  // Back to Chats soon after leaving a chat (another tab, the map): straight back into that chat,
+  // drawn at once from what's remembered (not the list first, then the chat once it loads).
+  const [start] = useState<Thread | null>(() => initial ?? (tabbed && lastChat && Date.now() - lastChat.at < LAST_CHAT_MS ? lastChat.row.thread : null));
+  const [open, setOpen] = useState<BoardItem | null>(() => {
+    if (!start) return null;
+    if (lastChat && lastChat.row.thread.kind === start.kind && lastChat.row.thread.id === start.id) return lastChat.row;
+    return knownChats.get(`${start.kind}:${start.id}`) ?? null;
+  });
   const openRef = useRef(open);
   openRef.current = open;
   useEffect(() => {
-    if (open) lastChat = { thread: open.thread, at: Date.now() };
+    if (open) lastChat = { row: open, at: Date.now() };
   }, [open]);
   useEffect(
     () => () => {
       // Leaving with a chat open: remember when.
-      if (openRef.current) lastChat = { thread: openRef.current.thread, at: Date.now() };
+      if (openRef.current) lastChat = { row: openRef.current, at: Date.now() };
     },
     [],
   );
@@ -3146,14 +3899,20 @@ export function MessageBoard({
   const [rowMenu, setRowMenu] = useState<BoardItem | null>(null);
   const press = useRef<{ timer: number; fired: boolean } | null>(null);
   const rowKey = (row: BoardItem) => `${row.thread.kind}:${row.thread.id}`;
+  const [marking, setMarking] = useState(false);
+  // A new message in: the list reloads too, so its previews and order are current.
+  const newestUnread = unread.latest[0]?.id ?? "";
+  const anyUnread = Object.values(unread.friends).some((n) => n > 0) || Object.values(unread.groups).some((n) => n > 0) || unread.likes > 0;
   const unreadOf = (row: BoardItem) => (row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id]) ?? 0;
   const arranged = rows ? arrangeChats(rows, rowKey, (row) => row.at, unreadOf, pins) : null;
   useLookVersion();
-  useBackClose(onClose);
+  // Only while no chat is open on top: a chat opened straight away mounts with this list, so its own
+  // back (to the list) has to be the one that answers.
+  useBackClose(onClose, !open);
   useEffect(() => {
     if (open) return;
     let dead = false;
-    myStreaks({ data: { zone: myZone() } })
+    loadStreaks()
       .then((next) => {
         if (!dead) setStreaks(next);
       })
@@ -3163,11 +3922,13 @@ export function MessageBoard({
     };
   }, [open]);
   // Reload on the way back from a chat, so its preview and new-message count are current.
-  const reopened = useRef(false);
+  // (Already in the remembered chat: nothing left to reopen.)
+  const reopened = useRef(open !== null);
   useEffect(() => {
     if (open) return;
     let dead = false;
     void cachedBoard(meId).then((saved) => {
+      if (saved?.length) knowChats(saved);
       if (!dead && saved?.length) setRows((cur) => cur ?? saved);
     });
     messageBoard()
@@ -3185,6 +3946,7 @@ export function MessageBoard({
         }
         if (dead) return;
         setRows(next);
+        knowChats(next);
         setNote(null);
         void cacheBoard(meId, next);
         if (start && !reopened.current) {
@@ -3212,13 +3974,13 @@ export function MessageBoard({
       dead = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, newestUnread]);
   if (open) {
     return (
       <ChatScreen
         title={nickOf(meId, open.thread.kind, open.thread.id, open.title)}
         onClose={() => {
-          if (open) lastChat = { thread: open.thread, at: Date.now() };
+          if (open) lastChat = { row: open, at: Date.now() };
           setOpen(null);
         }}
         thread={open.thread}
@@ -3251,7 +4013,33 @@ export function MessageBoard({
       style={keys.up ? { top: keys.top, height: keys.height, bottom: "auto" } : undefined}
     >
       {tabbed && !keys.up ? bump : null}
-      <ScreenHeader title="Messages" onBack={onClose} />
+      <ScreenHeader
+        title="Messages"
+        onBack={onClose}
+        right={
+          anyUnread ? (
+            <button
+              type="button"
+              data-testid="mark-all-read"
+              disabled={marking}
+              onClick={() => {
+                setMarking(true);
+                // Cleared straight away; the server catches up.
+                useChat.setState((state) => ({ summary: { ...state.summary, friends: {}, groups: {}, likes: 0 } }));
+                markAllRead()
+                  .catch(() => setNote("Couldn't mark them read. Try again with a signal."))
+                  .finally(() => {
+                    setMarking(false);
+                    void useChat.getState().refresh();
+                  });
+              }}
+              className="rounded-full px-3 py-1.5 text-sm font-medium text-accent disabled:opacity-50"
+            >
+              Mark all as read
+            </button>
+          ) : undefined
+        }
+      />
       <form
         className="px-3 pt-3"
         onSubmit={(event) => {
@@ -3494,6 +4282,8 @@ type MemoRowProps = {
   look: unknown;
   textClass: string;
   group: boolean;
+  /** Anything else the row shows that can change on its own (how much of a covered photo is scratched off). */
+  extra?: unknown;
   render: () => ReactNode;
 };
 /**
@@ -3518,6 +4308,7 @@ const MemoRow = memo(
     a.look === b.look &&
     a.textClass === b.textClass &&
     a.group === b.group &&
+    a.extra === b.extra &&
     (a.album === b.album || (!!a.album && !!b.album && a.album.length === b.album.length && a.album.every((r, i) => r === b.album![i]))),
 );
 
@@ -3527,11 +4318,18 @@ const MemoRow = memo(
  */
 function NowPlayingLine({ listening }: { listening: Listening }) {
   const text = `Listening to ${listening.title}${listening.artist ? ` by ${listening.artist}` : ""}${listening.app ? ` on ${listening.app}` : ""}`;
+  // Tap: the song in the app it's playing in (or a web search for one with no link).
   return (
-    <span className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted" aria-label={text}>
+    <a
+      href={songLink(listening)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="ml-2 flex min-w-0 flex-1 items-center gap-1 font-sans text-xs font-normal text-muted active:opacity-60"
+      aria-label={`${text}. Open it${listening.app ? ` in ${listening.app}` : ""}`}
+    >
       <Music className="size-3 shrink-0" aria-hidden />
       <Slide text={text} />
-    </span>
+    </a>
   );
 }
 
@@ -3620,19 +4418,76 @@ function ChatImage({ thread, meId, id, thumb, tile = false }: { thread: Thread; 
     } else setBroken(true);
   };
   const src = sharp ?? (broken ? "" : thumb);
-  // The full width of the bubble, at the picture's own shape (at most 320 px tall): the preview and the
-  // whole picture are the same shape, so swapping one for the other doesn't move anything.
-  // No preview (it didn't come through): a placeholder the size of a photo until the picture's here.
+  // At the picture's own shape: as wide as the bubble allows (232 px) unless that would make it taller
+  // than 320 px, then narrower, and the bubble narrows with it (no bars either side of a tall photo).
+  // The shape is known from the preview (the whole picture's the same) and remembered, so nothing
+  // moves when it's drawn again. No preview: a placeholder the size of a photo.
+  const [shape, setShape] = useState<number | null>(() => photoShape.get(id) ?? null);
+  const width = shape ? `min(14.5rem, ${(20 * shape).toFixed(3)}rem)` : "14.5rem";
   return (
-    <span ref={box} className={tile ? "block size-full" : "block w-full"}>
+    <span ref={box} className={tile ? "block size-full" : "mx-auto block max-w-full"} style={tile ? undefined : { width }}>
       {src ? (
-        <img src={src} alt="" onError={bad} className={tile ? "size-full object-cover" : "mx-auto block h-auto max-h-80 w-full rounded-md object-contain"} />
+        <img
+          src={src}
+          alt=""
+          onError={bad}
+          onLoad={(e) => {
+            const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+            if (!w || !h) return;
+            photoShape.set(id, w / h);
+            setShape(w / h);
+          }}
+          className={tile ? "size-full object-cover" : "block h-auto max-h-80 w-full rounded-md object-contain"}
+        />
       ) : (
         <span className={(tile ? "size-full" : "aspect-[4/3] w-full rounded-md") + " block animate-pulse bg-elevated"} />
       )}
     </span>
   );
 }
+
+/** How long after it was sent a board has to change to come down to the bottom (moves right after sending: it is there already). */
+const BUMP_AFTER_MS = 5_000;
+const bumpedCopies = new Map<string, ChatMessage>();
+const viewAll = (history: ChatMessage[] | null, rows: ChatMessage[] | null) => history ?? rows ?? [];
+
+/**
+ * The chat as shown, with each board that's changed since it was last sent (a move, a tick, an edit)
+ * moved to when it changed, as if sent again then: its newest message only, the older ones stay.
+ * The moved one is a copy dated by the change (the same copy each time, so it isn't redrawn).
+ */
+function withBoardsBumped(shown: ChatMessage[] | null, all: ChatMessage[]): ChatMessage[] | null {
+  if (!shown?.length) return shown;
+  const latest = new Map<string, ChatMessage>();
+  for (const r of all) if (r.kind === "board" && r.board) latest.set(r.board.id, r);
+  const from = shown[0]!.at;
+  const moved: ChatMessage[] = [];
+  for (const r of latest.values()) {
+    const changed = r.board?.updatedAt ?? 0;
+    if (changed > r.at + BUMP_AFTER_MS && changed >= from) {
+      const key = `${r.id}|${changed}`;
+      let copy = bumpedCopies.get(key);
+      if (!copy || copy.board !== r.board) {
+        copy = { ...r, at: changed };
+        bumpedCopies.set(key, copy);
+        if (bumpedCopies.size > 200) bumpedCopies.delete(bumpedCopies.keys().next().value!);
+      }
+      moved.push(copy);
+    }
+  }
+  if (!moved.length) return shown;
+  const ids = new Set(moved.map((r) => r.id));
+  const out = shown.filter((r) => !ids.has(r.id));
+  for (const m of moved.sort((a, b) => a.at - b.at)) {
+    let i = out.length;
+    while (i > 0 && out[i - 1]!.at > m.at) i--;
+    out.splice(i, 0, m);
+  }
+  return out;
+}
+
+/** Each photo's shape (width ÷ height), once seen: drawn at it straight away the next time. */
+const photoShape = new Map<string, number>();
 
 function initials(name: string) {
   const parts = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);

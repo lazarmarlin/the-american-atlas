@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
-import { chatPulse, myZone, type ChatPulse } from "@/lib/chat-pulse";
+import { chatPulse, myStreaks, myZone, type ChatPulse, type Streak } from "@/lib/chat-pulse";
 import type { Thread } from "@/lib/messages";
 
 type PulseState = { key: string | null; pulse: ChatPulse | null };
@@ -22,6 +22,46 @@ export function usePulseFor(thread: Thread) {
 }
 
 const EVERY_MS = 4000;
+/** The streak's looked at this often while the chat's open (it changes once a day at most). */
+const STREAK_EVERY_MS = 3 * 60_000;
+let streakWanted = false;
+/** A new message in the open chat (it may have kept the streak going): the next beat works it out again. */
+export function streakMayHaveChanged() {
+  streakWanted = true;
+  streaksJob = null;
+}
+
+/**
+ * Your streaks with every friend (the chat list, the friends row, streak alerts), shared: worked out
+ * at most every five minutes (it reads months of chats; a streak changes once a day at most), and
+ * again straight after a new message.
+ */
+let streaksJob: { at: number; job: Promise<Record<string, Streak>> } | null = null;
+const STREAKS_EVERY_MS = 5 * 60_000;
+export function loadStreaks(): Promise<Record<string, Streak>> {
+  if (!streaksJob || Date.now() - streaksJob.at > STREAKS_EVERY_MS) {
+    const job = myStreaks({ data: { zone: myZone() } });
+    streaksJob = { at: Date.now(), job };
+    job.catch(() => {
+      if (streaksJob?.job === job) streaksJob = null;
+    });
+  }
+  return streaksJob.job;
+}
+/**
+ * What you're drawing on the open chat right now (chat-ink.tsx), for the next beats to carry so the
+ * others watch it appear. Beats come faster while it's set.
+ */
+let pointer: { key: string; me: string; text: string } | null = null;
+export function setLivePointer(thread: Thread | null, me = "", text: string | null = null) {
+  const was = pointer;
+  pointer = thread && text ? { key: keyOf(thread), me, text } : null;
+  if (!was && pointer) kickNow?.();
+}
+let kickNow: (() => void) | null = null;
+/** Beats this often while someone in the chat is drawing. */
+const DRAWING_MS = 700;
+
 /** Typing counts for this long after the last key. */
 const TYPING_MS = 5000;
 
@@ -52,6 +92,7 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
     let inFlight = false;
     let misses = 0;
     let timer = 0;
+    let streakAt = 0;
     usePulse.setState({ key, pulse: null });
     const zone = myZone();
     const typing = () => typedAt.current > 0 && Date.now() - typedAt.current < TYPING_MS;
@@ -65,10 +106,25 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
       }
       inFlight = true;
       const now = typing();
-      chatPulse({ data: { thread, typing: now, zone } })
-        .then((pulse) => {
+      // The streak: when the chat opens and every few minutes, not every beat.
+      const askStreak = streakWanted || Date.now() - streakAt > STREAK_EVERY_MS;
+      streakWanted = false;
+      const mine = pointer && pointer.key === key ? pointer : null;
+      // In a friend chat the drawing is sealed like a message (when encryption is set up).
+      const drawing = !mine
+        ? Promise.resolve(null)
+        : thread.kind === "friend"
+          ? // Sealed when the chat is encrypted; plain when it isn't (like its messages).
+            import("@/lib/e2e-client").then(({ sealText }) => sealText(mine.me, thread.id, mine.text)).catch(() => mine.text)
+          : Promise.resolve(mine.text);
+      drawing
+        .then((sealedPointer) => chatPulse({ data: { thread, typing: now, zone, streak: askStreak, ...(sealedPointer ? { pointer: sealedPointer } : {}) } }))
+        .then((got) => {
           misses = 0;
           sentTyping.current = now;
+          if (askStreak) streakAt = Date.now();
+          const had = usePulse.getState();
+          const pulse = got.kept ? { ...got, kept: undefined, streak: had.key === key ? had.pulse?.streak ?? null : null } : got;
           // Unchanged (most beats): leave it, so nothing redraws.
           const cur = usePulse.getState();
           if (!dead && (cur.key !== key || JSON.stringify(cur.pulse) !== JSON.stringify(pulse))) usePulse.setState({ key, pulse });
@@ -80,11 +136,15 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
         .finally(() => {
           inFlight = false;
           // Someone else in the chat: their typing dots matter, so check twice as often.
-          const busyChat = (usePulse.getState().pulse?.here.length ?? 0) > 0;
-          if (!dead) timer = window.setTimeout(beat, misses ? Math.min(60000, EVERY_MS * 2 ** misses) : busyChat ? EVERY_MS / 2 : EVERY_MS);
+          const here = usePulse.getState().pulse?.here ?? [];
+          const busyChat = here.length > 0;
+          // Someone drawing (you, or them): quick beats, so it looks live.
+          const drawingNow = (pointer && pointer.key === key) || here.some((p) => p.pointer);
+          if (!dead) timer = window.setTimeout(beat, misses ? Math.min(60000, EVERY_MS * 2 ** misses) : drawingNow ? DRAWING_MS : busyChat ? EVERY_MS / 2 : EVERY_MS);
         });
     };
     kick.current = beat;
+    kickNow = beat;
     const gone = () => {
       void chatPulse({ data: { thread, gone: true, zone } }).catch(() => undefined);
     };
@@ -99,6 +159,7 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", seen);
       kick.current = () => undefined;
+      if (kickNow === beat) kickNow = null;
       gone();
       if (usePulse.getState().key === key) usePulse.setState({ key: null, pulse: null });
     };

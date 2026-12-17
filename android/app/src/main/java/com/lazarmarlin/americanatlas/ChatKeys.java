@@ -108,49 +108,96 @@ final class ChatKeys {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** The key two chat keys share (as the web code makes it): ECDH, then HKDF-SHA256. */
+    private static byte[] pairKey(String myPkcs8, String myKid, String theirKid, String theirPub) throws Exception {
+        PrivateKey priv = KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(myPkcs8, Base64.NO_WRAP)));
+        PublicKey pub = rawPublic(Base64.decode(theirPub, Base64.NO_WRAP));
+        KeyAgreement ka = KeyAgreement.getInstance("ECDH");
+        ka.init(priv);
+        ka.doPhase(pub, true);
+        byte[] secret = ka.generateSecret();
+        List<String> both = new ArrayList<>(Arrays.asList(myKid, theirKid));
+        Collections.sort(both);
+        byte[] salt = MessageDigest.getInstance("SHA-256").digest(("atlas-e2e|" + both.get(0) + "|" + both.get(1)).getBytes(StandardCharsets.UTF_8));
+        return hkdf(secret, salt, "chat-v1".getBytes(StandardCharsets.UTF_8), 32);
+    }
+
+    /** The key an encrypted message ({body, keys}) was locked with, from this phone's side; null if it can't. */
+    private static byte[] keyOf(Context ctx, JSONObject sealed) throws Exception {
+        JSONObject env = new JSONObject(sealed.optString("body", ""));
+        String s = env.optString("s", "");
+        String r = env.optString("r", "");
+        JSONObject mine = load(ctx);
+        String myKid;
+        String theirKid;
+        if (mine.has(s)) {
+            myKid = s;
+            theirKid = r;
+        } else if (mine.has(r)) {
+            myKid = r;
+            theirKid = s;
+        } else return null;
+        String theirPub = sealed.optJSONObject("keys") != null ? sealed.optJSONObject("keys").optString(theirKid, "") : "";
+        if (theirPub.isEmpty()) return null;
+        return pairKey(mine.getString(myKid), myKid, theirKid, theirPub);
+    }
+
+    private static byte[] unlock(byte[] key, byte[] d) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, d, 0, 12));
+        return c.doFinal(d, 12, d.length - 12);
+    }
+
     /**
      * What an encrypted message says, as the notification's text ({body: the locked envelope,
      * kind, keys: {kid: public key (base64, raw)}}), or null when this phone can't open it.
      */
     static String open(Context ctx, JSONObject sealed) {
         try {
+            byte[] key = keyOf(ctx, sealed);
+            if (key == null) return null;
             JSONObject env = new JSONObject(sealed.optString("body", ""));
-            String s = env.optString("s", "");
-            String r = env.optString("r", "");
-            JSONObject mine = load(ctx);
-            String myKid;
-            String theirKid;
-            if (mine.has(s)) {
-                myKid = s;
-                theirKid = r;
-            } else if (mine.has(r)) {
-                myKid = r;
-                theirKid = s;
-            } else return null;
-            String theirPub = sealed.optJSONObject("keys") != null ? sealed.optJSONObject("keys").optString(theirKid, "") : "";
-            if (theirPub.isEmpty()) return null;
-
-            PrivateKey priv = KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(mine.getString(myKid), Base64.NO_WRAP)));
-            PublicKey pub = rawPublic(Base64.decode(theirPub, Base64.NO_WRAP));
-            KeyAgreement ka = KeyAgreement.getInstance("ECDH");
-            ka.init(priv);
-            ka.doPhase(pub, true);
-            byte[] secret = ka.generateSecret();
-
-            List<String> both = new ArrayList<>(Arrays.asList(myKid, theirKid));
-            Collections.sort(both);
-            byte[] salt = MessageDigest.getInstance("SHA-256").digest(("atlas-e2e|" + both.get(0) + "|" + both.get(1)).getBytes(StandardCharsets.UTF_8));
-            byte[] key = hkdf(secret, salt, "chat-v1".getBytes(StandardCharsets.UTF_8), 32);
-
-            byte[] d = Base64.decode(env.getString("d"), Base64.NO_WRAP);
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, d, 0, 12));
-            byte[] plain = c.doFinal(d, 12, d.length - 12);
+            byte[] plain = unlock(key, Base64.decode(env.getString("d"), Base64.NO_WRAP));
             String t = new JSONObject(new String(plain, StandardCharsets.UTF_8)).optString("t", "").trim();
             String kind = sealed.optString("kind", "text");
             String label = "photo".equals(kind) ? "Photo" : "voice".equals(kind) ? "Voice note" : "video".equals(kind) ? "Video" : "file".equals(kind) ? "File" : "";
             if (!label.isEmpty()) return t.isEmpty() ? label : label + ": " + t;
             return t;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** An encrypted photo's preview (the locked bytes: iv, then the picture), opened; null if it can't be. */
+    static byte[] openBytes(Context ctx, JSONObject sealed, byte[] locked) {
+        try {
+            byte[] key = keyOf(ctx, sealed);
+            return key == null ? null : unlock(key, locked);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * A reply, locked for an encrypted chat the way the web code locks a text: the envelope
+     * {"e":1,"s":mine,"r":theirs,"d":iv+ciphertext of {"t":text}}, or null when this phone
+     * doesn't hold the key it needs.
+     */
+    static String seal(Context ctx, String myKid, String theirKid, String theirPub, String text) {
+        try {
+            JSONObject mine = load(ctx);
+            if (!mine.has(myKid)) return null;
+            byte[] key = pairKey(mine.getString(myKid), myKid, theirKid, theirPub);
+            byte[] iv = new byte[12];
+            new java.security.SecureRandom().nextBytes(iv);
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+            byte[] ct = c.doFinal(new JSONObject().put("t", text).toString().getBytes(StandardCharsets.UTF_8));
+            byte[] d = new byte[12 + ct.length];
+            System.arraycopy(iv, 0, d, 0, 12);
+            System.arraycopy(ct, 0, d, 12, ct.length);
+            // Written out by hand: the server checks this exact shape (and org.json would write "/" as "\\/").
+            return "{\"e\":1,\"s\":\"" + myKid + "\",\"r\":\"" + theirKid + "\",\"d\":\"" + Base64.encodeToString(d, Base64.NO_WRAP) + "\"}";
         } catch (Exception e) {
             return null;
         }

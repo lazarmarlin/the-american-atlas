@@ -6,6 +6,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { STICKERS, stickerInfo, type StickerInfo } from "@/lib/stickers";
 import { paintYouMarker } from "@/lib/you-marker";
+import { MyStickerGrid } from "@/components/my-stickers";
 
 const INK = "#1d1b19";
 const YELLOW = "#f6c343";
@@ -1356,8 +1357,8 @@ function savedUnlocks(): string[] {
   }
 }
 
-export function StickerTray({ icon, color, onPick }: { icon: string; color: string; onPick: (sticker: StickerInfo) => void }) {
-  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild" | "event">("you");
+export function StickerTray({ icon, color, onPick, onPickMine }: { icon: string; color: string; onPick: (sticker: StickerInfo) => void; /** One of your own stickers (my-stickers.tsx). */ onPickMine?: (image: string) => void }) {
+  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild" | "event" | "mine">("you");
   const [unlocked, setUnlocked] = useState<string[]>(savedUnlocks);
   useEffect(() => {
     void import("@/lib/hunt-events-api")
@@ -1386,9 +1387,10 @@ export function StickerTray({ icon, color, onPick }: { icon: string; color: stri
   };
   return (
     <div>
-      <div className="grid grid-cols-5 rounded-xl bg-bg/60 p-1">
+      <div className={"grid rounded-xl bg-bg/60 p-1 " + (onPickMine ? "grid-cols-6" : "grid-cols-5")}>
         {(
           [
+            ...(onPickMine ? ([["mine", "Mine"]] as const) : []),
             ["you", "With you"],
             ["road", "Road"],
             ["talk", "Say it"],
@@ -1396,11 +1398,16 @@ export function StickerTray({ icon, color, onPick }: { icon: string; color: stri
             ["event", "Events"],
           ] as const
         ).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg text-[13px] leading-none " + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg leading-none " + (onPickMine ? "text-[12px] " : "text-[13px] ") + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
             {label}
           </button>
         ))}
       </div>
+      {tab === "mine" && onPickMine ? (
+        <div className="mt-3 max-h-[46dvh] overflow-y-auto pb-1">
+          <MyStickerGrid onSend={onPickMine} size={70} />
+        </div>
+      ) : null}
       {tab === "event" ? <p className="mt-2 px-1 text-xs text-muted">Earned in Cryptid Hunt's seasonal events. Yours for good once you have them.</p> : null}
       <div className="mt-3 grid max-h-[46dvh] grid-cols-4 gap-1 overflow-y-auto pb-1">
         {list.map((sticker, index) => {

@@ -1,0 +1,483 @@
+// SIGHTINGS, from the Hunt (Cards): play on your own (Your first game, the computer, the table helper for
+// printed cards), your collection, packs to open, decks, the rules, and printing.
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { Minus, Plus, Printer } from "lucide-react";
+import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
+import { GuideBlocks } from "@/components/sightings/sightings-guide";
+import { CARDS, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, type Card } from "@/lib/sightings/cards";
+import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
+import { useBackClose } from "@/lib/sheet-back";
+import { ScreenHeader } from "@/components/screen-header";
+import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
+import { PlayTab } from "@/components/sightings/sightings-play";
+import { MarketTab } from "@/components/sightings/sightings-market";
+import { WINS_PER_PACK } from "@/lib/sightings/market-prices";
+
+type Tab = "play" | "collection" | "packs" | "market" | "decks" | "rules" | "print";
+const TABS: [Tab, string][] = [
+  ["play", "Play"],
+  ["collection", "Collection"],
+  ["packs", "Packs"],
+  ["market", "Market"],
+  ["decks", "Decks"],
+  ["rules", "How to play"],
+  ["print", "Print"],
+];
+const KINDS: [string, (c: Card) => boolean][] = [
+  ["All", () => true],
+  ["Cryptids", (c) => c.type === "cryptid"],
+  ["Legendary", (c) => c.rarity === "legendary"],
+  ["Gear", (c) => c.type === "gear"],
+  ["Weather", (c) => c.type === "weather"],
+  ["Hoaxes", (c) => c.type === "hoax"],
+  ["Bait", (c) => c.type === "bait"],
+];
+
+export default function SightingsScreen({ onClose, start = "play" }: { onClose: () => void; start?: Tab }) {
+  useBackClose(onClose);
+  const [tab, setTab] = useState<Tab>(start);
+  const [col, setCol] = useState<Collection | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const reload = () =>
+    void import("@/lib/sightings/collection")
+      .then(({ myCollection }) => myCollection())
+      .then(setCol)
+      .catch(() => setErr("Couldn't load your cards. Check your connection."));
+  useEffect(reload, []);
+
+  return createPortal(
+    <div role="dialog" aria-label="Sightings cards" className="fixed inset-0 z-[75] flex flex-col bg-bg text-ink" data-testid="sg-screen">
+      <div className="pt-[env(safe-area-inset-top)]">
+        <ScreenHeader eyebrow="The cryptid card game" title="Sightings" onBack={onClose} subtitle={col ? `${Object.values(col.owned).filter(Boolean).length} of ${CARDS.length} cards · ${col.packs.left} pack${col.packs.left === 1 ? "" : "s"} to open` : undefined} />
+        <div className="flex gap-1 overflow-x-auto px-3 pb-2" role="tablist">
+          {TABS.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={"h-9 shrink-0 rounded-full px-3.5 text-sm " + (tab === id ? "bg-ink text-bg" : "border border-line text-muted")}>
+              {label}
+              {id === "packs" && col?.packs.left ? <span className="ml-1.5 rounded-full bg-accent px-1.5 text-xs text-white">{col.packs.left}</span> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(env(safe-area-inset-bottom),1rem)]">
+        {err && !col ? <p className="p-4 text-sm text-muted">{err}</p> : null}
+        {tab === "play" ? <PlayTab col={col} onPrint={() => setTab("print")} /> : null}
+        {tab === "collection" ? <CollectionTab col={col} /> : null}
+        {tab === "market" ? <MarketTab onChanged={reload} onPacks={() => setTab("packs")} /> : null}
+        {tab === "packs" ? <PacksTab col={col} onOpened={reload} /> : null}
+        {tab === "decks" ? <DecksTab col={col} onSaved={reload} /> : null}
+        {tab === "rules" ? <RulesTab /> : null}
+        {tab === "print" ? <PrintTab col={col} /> : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function useColumns() {
+  const [w, setW] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 390));
+  useEffect(() => {
+    const on = () => setW(window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const cols = w < 520 ? 3 : w < 820 ? 4 : 6;
+  return { cols, cardW: Math.floor((Math.min(w, 1000) - 32 - (cols - 1) * 8) / cols) };
+}
+
+function CollectionTab({ col }: { col: Collection | null }) {
+  const [kind, setKind] = useState(0);
+  const [have, setHave] = useState<"all" | "yours" | "missing">("all");
+  const [zoom, setZoom] = useState<Card | null>(null);
+  const { cardW } = useColumns();
+  const owned = (id: string) => (col?.owned[id] ?? 0) > 0;
+  const inKind = CARDS.filter((c) => KINDS[kind]![1](c));
+  const yours = inKind.filter((c) => owned(c.id)).length;
+  const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
+  const where = (id: string) => {
+    if (!col) return "";
+    const parts: string[] = [];
+    if (col.from.starter[id]) parts.push(`${col.from.starter[id]} from the starter decks`);
+    if (col.from.caught[id]) parts.push(`${col.from.caught[id]} for catching it in the Hunt`);
+    if (col.from.packs[id]) parts.push(`${col.from.packs[id]} from packs`);
+    return parts.length ? `You have ${parts.join(", ")}.` : "You don't have this one yet: catch it in the Hunt, or find it in a pack.";
+  };
+  return (
+    <div className="px-4">
+      <div className="flex gap-1.5 overflow-x-auto pb-2">
+        {KINDS.map(([label], i) => (
+          <button key={label} type="button" onClick={() => setKind(i)} className={"h-8 shrink-0 rounded-full px-3 text-xs " + (kind === i ? "bg-elevated font-medium text-ink" : "text-muted")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-full bg-elevated p-1 text-sm" role="tablist" aria-label="Which cards">
+        {(
+          [
+            ["all", `All ${inKind.length}`],
+            ["yours", `Yours ${yours}`],
+            ["missing", `Missing ${inKind.length - yours}`],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={have === id} onClick={() => setHave(id)} className={"h-9 rounded-full " + (have === id ? "bg-ink font-medium text-bg" : "text-muted")} data-testid={`sg-have-${id}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {have === "missing" && shown.length ? <p className="mb-2 text-xs text-muted">Catch them in the Hunt or find them in packs. Tap one to see where it lives.</p> : null}
+      {have === "missing" && !shown.length ? <p className="py-8 text-center text-sm text-muted">You have every one of these.</p> : null}
+      <div className="flex flex-wrap gap-2" data-testid="sg-collection">
+        {shown.map((c) => {
+          const n = col?.owned[c.id] ?? 0;
+          return (
+            <button key={c.id} type="button" onClick={() => setZoom(c)} className="relative" aria-label={`${c.name}${n ? `, you have ${n}` : ", not yet"}`}>
+              <CardPic id={c.id} width={cardW} dim={!!col && n === 0} />
+              {n ? <span className="absolute top-1 right-1 rounded-full bg-black/75 px-1.5 text-[11px] font-bold text-white">×{n}</span> : null}
+            </button>
+          );
+        })}
+      </div>
+      {zoom ? (
+        <CardZoom id={zoom.id} onClose={() => setZoom(null)}>
+          <p>{where(zoom.id)}</p>
+        </CardZoom>
+      ) : null}
+    </div>
+  );
+}
+
+function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => void }) {
+  const [opening, setOpening] = useState<string[] | null>(null);
+  const [shown, setShown] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const { cardW } = useColumns();
+  async function open() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const { openPack } = await import("@/lib/sightings/collection");
+      const { cards } = await openPack();
+      setOpening(cards);
+      setShown(0);
+      onOpened();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't open it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const left = col?.packs.left ?? 0;
+  return (
+    <div className="px-4">
+      {opening ? (
+        <div className="flex flex-col items-center" data-testid="sg-pack">
+          <p className="font-serif text-xl">{shown < opening.length ? "Tap to turn each card" : "Your pack"}</p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            {opening.map((id, i) => (
+              <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? cardOf(id).name : "A face-down card"}>
+                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && cardOf(id).rarity === "legendary" ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex gap-2">
+            {shown < opening.length ? (
+              <button type="button" onClick={() => setShown(opening.length)} className="h-10 rounded-full border border-line px-4 text-sm">
+                Turn them all
+              </button>
+            ) : (
+              <button type="button" onClick={() => setOpening(null)} className="h-10 rounded-full bg-ink px-5 text-sm text-bg">
+                Done
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center text-center">
+          <div className="relative mt-2" style={{ width: 150, height: 210 }}>
+            {left > 1 ? (
+              <span className="absolute top-2 left-2 rotate-3 opacity-80">
+                <CardPic id="back" width={150} />
+              </span>
+            ) : null}
+            <span className="absolute inset-0">
+              <CardPic id="back" width={150} />
+            </span>
+          </div>
+          <p className="mt-4 font-serif text-2xl">{left ? `${left} pack${left === 1 ? "" : "s"} to open` : "No packs right now"}</p>
+          <p className="mt-1 max-w-sm text-sm text-muted">Five cards a pack: three commons, a regional, and one more that might be a Legendary.</p>
+          <button type="button" disabled={!left || busy} onClick={() => void open()} className="mt-4 h-12 rounded-full bg-[#1d3024] px-8 font-medium text-[#e7cf8f] disabled:opacity-40" data-testid="sg-open-pack">
+            {busy ? "Opening…" : "Open a pack"}
+          </button>
+          {note ? <p className="mt-2 text-sm text-[#a23a2c]">{note}</p> : null}
+          <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm">
+            <p className="font-medium">How you earn packs</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">
+              <li>3 to start with.</li>
+              <li>One for each state you've collected a county in ({col?.packs.states ?? 0} so far).</li>
+              <li>
+                One for every {COUNTIES_PER_PACK} counties ({col?.packs.counties ?? 0} so far; {col?.packs.nextIn ?? COUNTIES_PER_PACK} more for the next).
+              </li>
+              <li>Your first win against each computer opponent ({col?.packs.bonus.solo ?? 0} of 3 so far).</li>
+              <li>
+                One for every {WINS_PER_PACK} wins against friends ({col?.packs.bonus.wins ?? 0} win{col?.packs.bonus.wins === 1 ? "" : "s"} so far).
+              </li>
+              <li>Buy one in the Market, with Bounty Bucks from the Hunt.</li>
+              <li>And every cryptid you catch in the Hunt is a card of its own.</li>
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DecksTab({ col, onSaved }: { col: Collection | null; onSaved: () => void }) {
+  const [editing, setEditing] = useState<{ id: string | null; name: string; cards: string[] } | null>(null);
+  if (editing) return <DeckBuilder col={col} start={editing} onDone={() => setEditing(null)} onSaved={onSaved} />;
+  const faceOf = (cards: string[]) => [...cards].map(cardOf).filter((c) => c.type === "cryptid").sort((a, b) => b.cost - a.cost)[0]?.id ?? "back";
+  return (
+    <div className="px-4">
+      <button type="button" onClick={() => setEditing({ id: null, name: "My deck", cards: [] })} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-ink text-sm text-bg" data-testid="sg-new-deck">
+        <Plus className="size-4" /> Build a deck
+      </button>
+      <p className="mt-4 mb-1 text-xs tracking-wide text-faint uppercase">Starter decks (everyone has these)</p>
+      {STARTERS.map((s) => (
+        <button key={s.id} type="button" onClick={() => setEditing({ id: null, name: `${s.name} (mine)`, cards: [...s.cards] })} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-line p-2 text-left">
+          <CardPic id={faceOf(s.cards)} width={48} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{s.name}</span>
+            <span className="block text-xs text-muted">{s.blurb}</span>
+          </span>
+          <span className="text-xs text-muted">Copy & edit</span>
+        </button>
+      ))}
+      <p className="mt-4 mb-1 text-xs tracking-wide text-faint uppercase">Your decks</p>
+      {col?.decks.length ? (
+        col.decks.map((d) => (
+          <button key={d.id} type="button" onClick={() => setEditing({ id: d.id, name: d.name, cards: [...d.cards] })} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-line p-2 text-left">
+            <CardPic id={faceOf(d.cards)} width={48} />
+            <span className="block font-medium">{d.name}</span>
+          </button>
+        ))
+      ) : (
+        <p className="text-sm text-muted">None yet. Start from a starter, or build one from scratch.</p>
+      )}
+    </div>
+  );
+}
+
+function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; start: { id: string | null; name: string; cards: string[] }; onDone: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(start.name);
+  const [cards, setCards] = useState<string[]>(start.cards);
+  const [kind, setKind] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<string | null>(null);
+  const { cardW } = useColumns();
+  const count = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const id of cards) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+  }, [cards]);
+  const owned = (id: string) => col?.owned[id] ?? 0;
+  const max = (c: Card) => Math.min(c.rarity === "legendary" ? 1 : 2, owned(c.id));
+  const problem = deckProblem(cards);
+  const cryptids = cards.filter((id) => cardOf(id).type === "cryptid").length;
+  async function save() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const { saveDeck } = await import("@/lib/sightings/collection");
+      await saveDeck({ data: { id: start.id, name, cards } });
+      onSaved();
+      onDone();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't save it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (!start.id) return onDone();
+    setBusy(true);
+    try {
+      const { deleteDeck } = await import("@/lib/sightings/collection");
+      await deleteDeck({ data: { id: start.id } });
+      onSaved();
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  }
+  const pool = CARDS.filter((c) => KINDS[kind]![1](c) && owned(c.id) > 0);
+  return (
+    <div className="px-4" data-testid="sg-builder">
+      <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} aria-label="Deck name" className="h-11 w-full rounded-lg border border-line bg-bg px-3 font-serif text-lg outline-none" />
+      <div className="sticky top-0 z-10 -mx-4 mt-2 flex items-center gap-2 bg-bg px-4 py-2">
+        <span className={"text-sm font-medium " + (cards.length === DECK_SIZE ? "text-[#2d4b37]" : "")} data-testid="sg-deck-count">
+          {cards.length}/{DECK_SIZE}
+        </span>
+        <span className="flex-1 truncate text-xs text-muted">{cards.length === DECK_SIZE && problem ? problem : `${cryptids} cryptids, ${cards.length - cryptids} others`}</span>
+        <button type="button" onClick={onDone} className="h-9 rounded-full border border-line px-3 text-sm">
+          Cancel
+        </button>
+        <button type="button" disabled={!!problem || busy} onClick={() => void save()} className="h-9 rounded-full bg-ink px-4 text-sm text-bg disabled:opacity-40" data-testid="sg-save-deck">
+          Save
+        </button>
+      </div>
+      {note ? <p className="mb-2 text-sm text-[#a23a2c]">{note}</p> : null}
+      <div className="flex gap-1.5 overflow-x-auto pb-2">
+        {KINDS.map(([label], i) => (
+          <button key={label} type="button" onClick={() => setKind(i)} className={"h-8 shrink-0 rounded-full px-3 text-xs " + (kind === i ? "bg-elevated font-medium text-ink" : "text-muted")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {pool.map((c) => {
+          const n = count.get(c.id) ?? 0;
+          return (
+            <div key={c.id} className="relative" style={{ width: cardW }}>
+              <button type="button" onClick={() => setZoom(c.id)} aria-label={c.name}>
+                <CardPic id={c.id} width={cardW} dim={n === 0} />
+              </button>
+              <div className="mt-1 flex items-center justify-between">
+                <button type="button" aria-label={`One less ${c.name}`} disabled={!n} onClick={() => setCards((cs) => {
+                  const i = cs.lastIndexOf(c.id);
+                  return i < 0 ? cs : [...cs.slice(0, i), ...cs.slice(i + 1)];
+                })} className="grid size-8 place-items-center rounded-full border border-line disabled:opacity-30">
+                  <Minus className="size-4" />
+                </button>
+                <span className="text-sm font-medium">{n}</span>
+                <button type="button" aria-label={`One more ${c.name}`} disabled={n >= max(c) || cards.length >= DECK_SIZE} onClick={() => setCards((cs) => [...cs, c.id])} className="grid size-8 place-items-center rounded-full border border-line disabled:opacity-30">
+                  <Plus className="size-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {start.id ? (
+        <button type="button" disabled={busy} onClick={() => void remove()} className="mt-6 h-10 w-full rounded-full border border-line text-sm text-[#a23a2c]">
+          Delete this deck
+        </button>
+      ) : null}
+      {zoom ? <CardZoom id={zoom} onClose={() => setZoom(null)} /> : null}
+    </div>
+  );
+}
+
+function RulesTab() {
+  const [which, setWhich] = useState<"guide" | "rules">("guide");
+  const [lead, ...sections] = GUIDE;
+  return (
+    <div className="mx-auto max-w-prose px-5" data-testid="sg-rules">
+      <div className="mb-4 flex gap-1 rounded-full bg-[#efe6d2] p-1 text-sm" role="tablist">
+        {(
+          [
+            ["guide", "New to card games?"],
+            ["rules", "Quick rules"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={which === id} onClick={() => setWhich(id)} className={`h-9 flex-1 rounded-full ${which === id ? "bg-ink text-bg" : "text-muted"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {which === "guide" ? (
+        <div data-testid="sg-guide">
+          <h3 className="font-serif text-2xl">A beginner's guide</h3>
+          {lead ? <GuideBlocks blocks={lead.blocks} /> : null}
+          <div className="mt-4 space-y-2">
+            {sections.map((section, i) => (
+              <details key={section.title} open={i === 0} className="group rounded-2xl border border-line bg-white/60 px-4 py-2">
+                <summary className="cursor-pointer list-none py-1 font-serif text-lg">
+                  <span className="mr-2 inline-block text-muted transition-transform group-open:rotate-90">›</span>
+                  {section.title}
+                </summary>
+                <div className="pb-2">
+                  <GuideBlocks blocks={section.blocks} />
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
+      ) : (
+        RULES.map((section) => (
+          <section key={section.title} className="mb-4">
+            <h3 className="font-serif text-xl">{section.title}</h3>
+            {section.body.map((p, i) => (
+              <p key={i} className="mt-1.5 text-[15px] leading-relaxed">
+                {p}
+              </p>
+            ))}
+          </section>
+        ))
+      )}
+    </div>
+  );
+}
+
+function PrintTab({ col }: { col: Collection | null }) {
+  const [what, setWhat] = useState<string>("set");
+  const [backs, setBacks] = useState(true);
+  const [extras, setExtras] = useState(true);
+  const [rules, setRules] = useState(true);
+  const [guide, setGuide] = useState(true);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const decks = [...STARTERS.map((s) => ({ id: s.id, name: s.name, cards: s.cards })), ...(col?.decks ?? [])];
+  const cards = what === "set" ? CARDS.map((c) => c.id) : what === "both" ? [...STARTERS[0]!.cards, ...STARTERS[1]!.cards] : (decks.find((d) => d.id === what)?.cards ?? []);
+  const pages = Math.ceil((cards.length + (extras ? 9 : 0)) / 9) * (backs ? 2 : 1) + (rules ? PRINT_PAGES.rules : 0) + (guide ? PRINT_PAGES.guide : 0);
+  async function make() {
+    setNote(null);
+    setProgress(0);
+    try {
+      const { printableCards } = await import("@/lib/sightings/print-cards");
+      const blob = await printableCards({ cards, backs, extras, rules, guide, progress: setProgress });
+      const { shareBlob } = await import("@/lib/share-file");
+      const how = await shareBlob("sightings-cards.pdf", blob, "Sightings cards");
+      setNote(how === "saved" ? "Saved. Print at actual size (100%), then cut along the marks." : "Handed to your phone: print it from there at actual size (100%).");
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) setNote("Couldn't make the PDF.");
+    } finally {
+      setProgress(null);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-md px-4" data-testid="sg-print">
+      <p className="text-sm text-muted">A PDF of Letter pages: nine cards a page at real card size (2.5 × 3.5 in), with cut marks. Card stock works best.</p>
+      <p className="mt-4 text-xs tracking-wide text-faint uppercase">What to print</p>
+      <div className="mt-1 space-y-1">
+        {[
+          ["set", `The whole set (${CARDS.length} cards)`],
+          ["both", "Both starter decks (60 cards: enough for two players)"],
+          ...decks.map((d) => [d.id, `Deck: ${d.name}`]),
+        ].map(([id, label]) => (
+          <label key={id} className="flex items-center gap-2 text-sm">
+            <input type="radio" name="sg-print" checked={what === id} onChange={() => setWhat(id!)} /> {label}
+          </label>
+        ))}
+      </div>
+      <p className="mt-4 text-xs tracking-wide text-faint uppercase">With</p>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={backs} onChange={(e) => setBacks(e.target.checked)} /> Card backs (print double-sided, flip on the long edge)
+      </label>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} /> The 8 Haunts and the Clock & Sky card
+      </label>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} /> The rules ({PRINT_PAGES.rules} page)
+      </label>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={guide} onChange={(e) => setGuide(e.target.checked)} /> The beginner's guide ({PRINT_PAGES.guide} pages)
+      </label>
+      <button type="button" disabled={progress !== null || !cards.length} onClick={() => void make()} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#1d3024] font-medium text-[#e7cf8f] disabled:opacity-50" data-testid="sg-make-pdf">
+        <Printer className="size-4" /> {progress !== null ? `Drawing pages… ${Math.round(progress * 100)}%` : `Make the PDF (${pages} pages)`}
+      </button>
+      {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
+      <p className="mt-4 text-xs text-muted">You'll also need something to count Proof, Lure and Wounds: coins or dice.</p>
+    </div>
+  );
+}

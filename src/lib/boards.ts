@@ -31,8 +31,17 @@ export type BoardKind =
   | "county"
   | "trivia"
   | "squares"
+  | "finder"
+  | "collect"
+  | "explore"
+  | "lyrics"
+  | "along"
+  | "reach"
+  | "today"
   | GameKind;
-export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "explore", "collect", "along", "lyrics", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+/** The place boards with a list of kept places that tick off as you get to them, like the wish list. */
+const PLACE_LIST_KINDS = new Set<string>(["collect", "along", "reach", "today", "explore"]);
 type BoardCategory = "plan" | "money" | "car" | "play" | "games" | "memories";
 /** Small extra facts on an item or a board (a game's score, a fill-up's gallons). */
 export type BoardMeta = Record<string, string | number | boolean | null>;
@@ -85,9 +94,17 @@ export type BoardCar = {
   at: string | null;
   drivers: { user: string; from: string; to: string | null }[];
 };
-export type BoardCard = { id: string; title: string; kind: BoardKind };
+export type BoardCard = {
+  id: string;
+  title: string;
+  kind: BoardKind;
+  /** In a chat: when the board last changed (it's brought down to the bottom when that's after it was sent). */
+  updatedAt?: number;
+};
 export type BoardPerson = { id: string; name: string };
 export type BoardInfo = BoardCard & {
+  /** Pinned to the top of your list (just for you). */
+  pinned?: boolean;
   /** A line for the list (a budget's money left, a game's score). */
   summary?: string | null;
   role: BoardRole;
@@ -100,6 +117,8 @@ export type BoardInfo = BoardCard & {
   due?: number;
   cars?: number;
   spent?: number;
+  /** Put away by you (just for you): listed under Archived. */
+  archived?: boolean;
 };
 export type BoardOpen = BoardCard & {
   role: BoardRole;
@@ -130,6 +149,12 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "pack", name: "Packing list", line: "What to bring. Check it off as it goes in the bag.", cats: ["plan"] },
   { id: "todo", name: "To-do", line: "Things to get done. A friend can check them off.", cats: ["plan"] },
   { id: "wish", name: "Wish list", line: "Places to get to. Ticks itself off when you do.", cats: ["plan"] },
+  { id: "finder", name: "Place finder", line: "Search a state or the whole country: what's there, how far away, and a list to keep.", cats: ["plan"] },
+  { id: "along", name: "Along my route", line: "From one town to another: what's near the road, in order, and how long each detour adds.", cats: ["plan"] },
+  { id: "reach", name: "Within reach", line: "How much driving you've got, and the places you haven't been that fit.", cats: ["plan"] },
+  { id: "today", name: "Today's picks", line: "Today's weather where you are, and the places it's good for.", cats: ["plan"] },
+  { id: "explore", name: "Explorer", line: "Ghost towns, ruins and abandoned buildings near you: whether you can go, their history, and a plan for who's going.", cats: ["plan"] },
+  { id: "collect", name: "Collections", line: "Get to them all: every capitol, every World's Largest. Fills in as you travel.", cats: ["plan"] },
   { id: "meals", name: "Camp meals", line: "Meals and groceries, so nobody forgets the coffee.", cats: ["plan"] },
   { id: "split", name: "Split costs", line: "Who paid for what, and who owes whom.", cats: ["money"] },
   { id: "budget", name: "Trip budget", line: "Set an amount, see what's left for each day.", cats: ["money"] },
@@ -153,9 +178,24 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "roadtrivia", name: "Road trip trivia", line: "Ten questions, some about places you've really been. Who knows your trips best?", cats: ["games"] },
   { id: "draw", name: "Draw it", line: "Sketch something; they've got a minute to guess what it is.", cats: ["games"] },
   { id: "ships", name: "Battleship", line: "Hide four ships, then take turns firing. Sink theirs first.", cats: ["games"] },
+  { id: "quiz", name: "Trivia", line: "Ten questions on anything: movies, science, history, sports. Play alone or against the chat.", cats: ["games"] },
+  { id: "madlibs", name: "Mad Libs", line: "Fill in the blanks, then read the story out. Solo, or trade words with a friend.", cats: ["games"] },
   { id: "wyrroad", name: "Would you rather: road", line: "Road trip would-you-rathers. See who picks the same.", cats: ["games"] },
   { id: "wyr", name: "Would you rather", line: "Would-you-rathers about anything at all.", cats: ["games"] },
+  { id: "hangman", name: "Hangman", line: "Guess the word or place a letter at a time, before the car breaks down.", cats: ["games"] },
+  { id: "dots", name: "Dots and boxes", line: "Draw lines, close boxes. Play on a square grid or the shape of a state.", cats: ["games"] },
+  { id: "checkers", name: "Checkers", line: "The classic. Jump their pieces; reach the far side to be crowned.", cats: ["games"] },
+  { id: "reversi", name: "Reversi", line: "Trap their pieces between yours to flip them. Most of your color wins.", cats: ["games"] },
+  { id: "mancala", name: "Mancala", line: "Sow the stones around the board; the most in your store wins.", cats: ["games"] },
+  { id: "memory", name: "Memory match", line: "Turn two cards over; find the pairs. Most pairs wins.", cats: ["games"] },
+  { id: "codes", name: "Code breaker", line: "Set a code of four road signs; they get ten tries to crack it.", cats: ["games"] },
+  { id: "wordchain", name: "Word chain", line: "Name a place that starts with the last letter of theirs. Checked against the atlas.", cats: ["games"] },
+  { id: "categories", name: "Categories", line: "One letter, five categories. Answers that match don't count.", cats: ["games"] },
+  { id: "wordgrid", name: "Word grid", line: "Two minutes to find words in the letters. Place names count double.", cats: ["games"] },
+  { id: "dice", name: "Road dice", line: "Five dice, three rolls a turn, thirteen boxes to fill.", cats: ["games"] },
+  { id: "sightings", name: "Sightings", line: "The cryptid card game: lure cryptids, spread Rumors, make Sightings. First to 5 Proof wins.", cats: ["games"] },
   { id: "journal", name: "Trip journal", line: "A line a day, with where you went.", cats: ["memories"] },
+  { id: "lyrics", name: "Lyrics", line: "Songs' words in one place: send a few lines, or the whole song, to a chat.", cats: ["play", "memories"] },
   { id: "bestof", name: "Best of the trip", line: "Best meal, best view, worst motel. Everyone picks.", cats: ["memories"] },
   { id: "postcards", name: "Postcards", line: "Who to send one to, and who's had theirs.", cats: ["memories"] },
 ];
@@ -169,15 +209,19 @@ const NAMES = Object.fromEntries(BOARD_KINDS.map((kind) => [kind.id, kind.name])
 const META_KEY = /^[a-zA-Z]{1,16}$/;
 
 /** Small facts: up to 16 short keys with short values. */
+/** A Lyrics board song's words (lyrics-share.ts): its chunks may run longer than other settings. */
+const WORDS_KEY = /^w[a-n]$/;
+const WORDS_CHUNK = 720;
 function cleanMeta(value: unknown): BoardMeta | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const song = (value as Record<string, unknown>).song === true;
   const out: BoardMeta = {};
   let n = 0;
   for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
     if (n >= 16 || !META_KEY.test(key)) continue;
     if (raw === null || typeof raw === "boolean") out[key] = raw;
     else if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) < 1e13) out[key] = raw;
-    else if (typeof raw === "string") out[key] = raw.slice(0, 200);
+    else if (typeof raw === "string") out[key] = raw.slice(0, song && WORDS_KEY.test(key) ? WORDS_CHUNK : 200);
     else continue;
     n += 1;
   }
@@ -219,6 +263,10 @@ function boardSummary(kind: BoardKind, doc: BoardDoc): string | null {
     }
     case "journal":
       return items.length ? `${items.length} ${items.length === 1 ? "entry" : "entries"}` : "Nothing written yet";
+    case "lyrics": {
+      const songs = items.filter((item) => item.meta?.song === true);
+      return songs.length ? `${songs.length} ${songs.length === 1 ? "song" : "songs"}${songs.length === 1 ? `: ${songs[0]!.text}` : ""}` : "No songs yet";
+    }
     case "bestof": {
       const cats = items.filter((item) => item.meta?.cat === true).length;
       return `${cats} ${cats === 1 ? "category" : "categories"} · ${items.length - cats} picks`;
@@ -707,8 +755,8 @@ async function dressed(
   const kind = kindOf(board.kind);
   let next = doc;
   let at = updatedAt;
-  if (kind === "wish" || kind === "chains") {
-    const ticked = kind === "wish" ? await tickWish(sql, id, board.owner_id, doc) : await tickChains(sql, id, board.owner_id, doc);
+  if (kind === "wish" || kind === "finder" || kind === "chains" || PLACE_LIST_KINDS.has(kind)) {
+    const ticked = kind === "chains" ? await tickChains(sql, id, board.owner_id, doc) : await tickWish(sql, id, board.owner_id, doc);
     if (ticked.ticked.length) at = Date.now();
     next = ticked.doc;
   }
@@ -730,7 +778,7 @@ export const tickWishes = createServerFn({ method: "POST" })
     const sql = await getSql();
     const rows = await sql<{ id: string; owner_id: string; title: string; doc: unknown; kind: string }>`
       select b.id, b.owner_id, b.title, b.doc, b.kind from boards b
-      where b.kind in ('wish', 'chains') and (b.owner_id = ${context.userId} or exists (select 1 from board_shares s where s.board_id = b.id and s.user_id = ${context.userId}))
+      where b.kind in ('wish', 'finder', 'chains', 'collect', 'along', 'reach', 'today', 'explore') and (b.owner_id = ${context.userId} or exists (select 1 from board_shares s where s.board_id = b.id and s.user_id = ${context.userId}))
       limit 40
     `;
     const ticked: { board: string; place: string }[] = [];
@@ -772,25 +820,98 @@ async function gameSummary(sql: Sql, boardId: string, me: string): Promise<strin
   }
 }
 
+/** Boards that only make sense once something's in them (City squares keep their game in their own tables). */
+const NEVER_EMPTY = new Set<string>(["squares"]);
+
+/**
+ * A board nobody's done anything with: made, maybe looked at, and left. Nothing in it, its own
+ * name, never sent anywhere, no game started. Those don't stay in your list (opening a kind of
+ * board to see what it does shouldn't keep one).
+ */
+async function untouched(sql: Sql, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await sql<{ id: string; kind: string; title: string; doc: unknown }>`
+    select b.id, b.kind, b.title, b.doc from boards b
+    where b.id = any(${ids})
+      and not exists (select 1 from board_shares s where s.board_id = b.id)
+      and not exists (select 1 from board_play p where p.board_id = b.id)
+  `;
+  const blank = JSON.stringify(readDoc(emptyDoc()));
+  return new Set(
+    rows
+      .filter((row) => !NEVER_EMPTY.has(row.kind) && row.title === NAMES[kindOf(row.kind)] && JSON.stringify(readDoc(row.doc)) === blank)
+      .map((row) => row.id),
+  );
+}
+
+async function dropBoards(sql: Sql, ids: string[]) {
+  if (!ids.length) return;
+  await sql`delete from boards where id = any(${ids})`;
+  await sql`delete from board_archive where board_id = any(${ids})`.catch(() => undefined);
+  await sql`delete from board_pins where board_id = any(${ids})`.catch(() => undefined);
+}
+
+/** Leaving a board you just made: gone again if you didn't do anything with it. */
+export const dropIfUntouched = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const id = String((input as { id?: unknown } | null)?.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    return { id };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const own = await sql<{ id: string }>`select id from boards where id = ${data.id} and owner_id = ${context.userId}`;
+    const empty = own.length ? await untouched(sql, [data.id]) : new Set<string>();
+    if (empty.has(data.id)) await dropBoards(sql, [data.id]);
+    return { dropped: empty.has(data.id) };
+  });
+
+/** Pin a board to the top of your list, or unpin it: just for you. */
+export const setBoardPinned = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { id?: unknown; on?: unknown };
+    const id = String(row.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    return { id, on: row.on === true };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await loadAccess(sql, context.userId, data.id);
+    if (data.on) await sql`insert into board_pins (user_id, board_id) values (${context.userId}, ${data.id}) on conflict do nothing`;
+    else await sql`delete from board_pins where user_id = ${context.userId} and board_id = ${data.id}`;
+    return { ok: true, pinned: data.on };
+  });
+
 export const listBoards = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<BoardInfo[]> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const rows = await sql<{ id: string; kind: string; title: string; owner_id: string; role: string | null; updated_at: unknown; doc: unknown }>`
-      select b.id, b.kind, b.title, b.owner_id, s.role, b.updated_at, b.doc
+    // Your own boards left untouched for a while (opened to see what they do): cleared out first.
+    const stale = await sql<{ id: string }>`
+      select id from boards where owner_id = ${context.userId} and updated_at < now() - interval '10 minutes'
+    `;
+    await dropBoards(sql, [...(await untouched(sql, stale.map((row) => row.id)))]);
+    const rows = await sql<{ id: string; kind: string; title: string; owner_id: string; role: string | null; updated_at: unknown; doc: unknown; archived: boolean; pinned: boolean }>`
+      select b.id, b.kind, b.title, b.owner_id, s.role, b.updated_at, b.doc, (a.board_id is not null) as archived, (p.board_id is not null) as pinned
       from boards b
       left join board_shares s on s.board_id = b.id and s.user_id = ${context.userId}
+      left join board_archive a on a.board_id = b.id and a.user_id = ${context.userId}
+      left join board_pins p on p.board_id = b.id and p.user_id = ${context.userId}
       where b.owner_id = ${context.userId} or s.user_id = ${context.userId}
-      order by b.updated_at desc
-      limit 100
+      order by (p.board_id is not null) desc, b.updated_at desc
+      limit 200
     `;
     const out: BoardInfo[] = [];
     for (const row of rows) {
       let doc = readDoc(row.doc);
       const kind = kindOf(row.kind);
       let extra: Partial<BoardInfo> = {};
-      if (kind === "wish") doc = (await tickWish(sql, row.id, row.owner_id, doc)).doc;
+      if (kind === "wish" || kind === "finder" || PLACE_LIST_KINDS.has(kind)) doc = (await tickWish(sql, row.id, row.owner_id, doc)).doc;
       if (kind === "chains") doc = (await tickChains(sql, row.id, row.owner_id, doc)).doc;
       if (kind === "car") extra = { due: carDue(doc, await carMiles(sql, row.owner_id, doc)), cars: doc.cars?.length ?? 0 };
       if (kind === "split") extra = { spent: spentOf(doc) };
@@ -805,10 +926,30 @@ export const listBoards = createServerFn({ method: "GET" })
         total: doc.items.length,
         start: doc.start,
         end: doc.end,
+        ...(row.archived ? { archived: true } : {}),
+        ...(row.pinned ? { pinned: true } : {}),
         ...extra,
       });
     }
     return out;
+  });
+
+/** Put a board away, or bring it back: just for you (your own, or one shared with you). */
+export const setBoardArchived = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { id?: unknown; on?: unknown };
+    const id = String(row.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    return { id, on: row.on === true };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await loadAccess(sql, context.userId, data.id);
+    if (data.on) await sql`insert into board_archive (user_id, board_id) values (${context.userId}, ${data.id}) on conflict do nothing`;
+    else await sql`delete from board_archive where user_id = ${context.userId} and board_id = ${data.id}`;
+    return { ok: true, archived: data.on };
   });
 
 export const openBoard = createServerFn({ method: "POST" })
@@ -899,6 +1040,8 @@ export const deleteBoard = createServerFn({ method: "POST" })
     await sql`delete from square_cards where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from square_games where board_id = ${data.id}`.catch(() => undefined);
     await sql`delete from board_play where board_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from board_archive where board_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from board_pins where board_id = ${data.id}`.catch(() => undefined);
     return { ok: true };
   });
 
@@ -939,7 +1082,7 @@ export const sendBoardTo = createServerFn({ method: "POST" })
         data.thread.kind === "group"
           ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${context.userId}`).map((row) => row.user_id)
           : [data.thread.id];
-      await pokeUsers(to, "message");
+      await pokeUsers(to, "message", { thread: data.thread.kind === "group" ? `group:${data.thread.id}` : `friend:${context.userId}` });
     }
     return { id: messageId, board: card };
   });

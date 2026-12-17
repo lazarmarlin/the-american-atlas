@@ -314,17 +314,51 @@ function onAir(at: number) {
   return m >= OPEN_MIN && m < CLOSE_MIN;
 }
 
-// --- The great debate: after you sell a staged photo that nobody caught, Critter argues about it
-// for a while (DEBATE_MIN), believers and skeptics trading posts. With a parrot, it joins in.
+// --- The great debate: once a staged photo of yours goes public (sold to a buyer, or listed on
+// Squatchslist), Critter argues about whether it's real, believers and skeptics trading posts for
+// a few hours (DEBATE_MIN), with a poll that swings. Caught, the thread turns to "called it". With a
+// parrot, it joins in.
 
-export const DEBATE_MIN = 90;
-const DEBATE_AT = [1, 5, 11, 19, 28, 38, 49, 62, 76, 88];
+export const DEBATE_MIN = 6 * 60;
+/** Minutes after it goes public when each post lands: thick at first, then trailing off. */
+const DEBATE_AT = [2, 6, 11, 17, 24, 32, 41, 52, 65, 80, 98, 120, 145, 175, 210, 250, 295, 345];
+/** Who argues: the believers and the skeptics, by handle (anyone of the right kind if they're not around). */
+const BELIEVERS = ["OldManRiverOtis", "PineHollowGhostClub", "TrailCamTerry", "NightShiftNancy", "BassBoatBobby", "SquatchMom"];
+const SKEPTICS = ["DrHalvorsenBCZ", "RangerBev_Ret", "QuantSquatch", "CountyClerkPam"];
+
+type Where = "bureau" | "paper" | "poster" | "squatchslist" | "sold";
+const OPEN: Record<Where, string[]> = {
+  bureau: [
+    "The Bureau just paid for a {creature} photo. Not a sketch. A PHOTO. Has anyone seen it yet?",
+    "Sources say a {creature} photo just went across the Bureau's desk and they bought it on the spot.",
+  ],
+  paper: [
+    "The {creature} photo is in the paper. Front section. People are buying extra copies at the gas station.",
+    "Did everyone see the paper this morning? There's a {creature} on page one. An actual {creature}.",
+  ],
+  poster: [
+    "Somebody just collected on the {creature} wanted poster. With a PHOTO. The Bureau paid out.",
+    "Wanted poster for a {creature}: claimed. Photo attached. The Bureau says it checks out. I have questions.",
+  ],
+  squatchslist: [
+    "Somebody's selling a {creature} photo on Squatchslist and I can't stop looking at it.",
+    "Squatchslist, photos section, a {creature}. Asking price is steep. Is it worth it? Is it REAL?",
+  ],
+  sold: ["A {creature} photo just changed hands and everybody's talking about it. Is it real?"],
+};
 const BELIEVE = [
   "That {creature} photo going around? Look at the shadows. You can't fake shadows like that. It's REAL.",
   "I've studied {creature} for 20 years and that photo is the best evidence I've ever seen. I'm shaking.",
   "Everyone calling the {creature} pic fake has never been in the woods after dark. It's real. Sit down.",
   "Zoomed in on the {creature} photo. The eyes. THE EYES. That's not a costume.",
-  "The Bureau bought the {creature} photo. The BUREAU. You think they'd pay for a fake?",
+  "The {creature} in that photo moves like nothing I've ever seen. It's mid-step. You can't stage mid-step.",
+  "My grandfather described a {creature} to me in 1971. That photo is EXACTLY what he described. Exactly.",
+  "Our whole paranormal society looked at the {creature} photo tonight. Six for real, zero for fake.",
+  "I've been out where that {creature} photo was taken. The smell alone. Trust me. It's real.",
+  "Counted the toes on the {creature}. Wrong number for a person, right number for a {creature}. Real.",
+  "If it's a costume, where's the guy? Nobody's come forward. Nobody ever does, because it's REAL.",
+  "Look at the size of it next to the trees in the {creature} photo. Nobody's that tall. Nobody.",
+  "I printed the {creature} photo and put it on my fridge. My dog won't go in the kitchen. Dogs know.",
 ];
 const DOUBT = [
   "The {creature} photo is fake. The lighting's wrong, the fur's wrong, and is that a zipper?",
@@ -332,30 +366,103 @@ const DOUBT = [
   "I'm not saying the {creature} picture is a hoax. I'm saying I've seen that exact pose at a Halloween store.",
   "Ran the {creature} photo through my brain's filter: 80% guy in a suit, 20% wishful thinking.",
   "If the {creature} photo is real, why is it standing like it's waiting for a bus?",
+  "Hal Brandt rented out a gorilla suit last week. Just putting that out there. Next to the {creature} photo.",
+  "Look at the left edge of the {creature} photo. That's a sneaker. That is a size 11 sneaker.",
+  "My cat looks more like a {creature} than the thing in that photo, and my cat is asleep.",
+  "Professionally: the proportions in the {creature} photo are off by about one person in a suit.",
+  "The {creature} photo has the exact same lighting as the Halloween aisle at the drugstore. Coincidence?",
+  "Every real {creature} photo is blurry. This one's suspiciously sharp. Real ones don't pose.",
+  "Asked around. Somebody bought a cheap costume at the outfitters right before the {creature} photo. Hmm.",
 ];
-const SETTLE = "Okay, we've argued about the {creature} photo for an hour and a half. Nobody changed their mind. See you all next time.";
+const BLURRY_DOUBT = [
+  "It's a blob. The {creature} photo is a blob. I could photograph my laundry pile and call it a {creature}.",
+  "Blurry {creature} photo, very convenient. Always blurry. Never once in focus. Wonder why.",
+];
+const CALLED_IT = [
+  "CALLED IT. The {creature} photo was a guy in a suit. I said so from the start. Screenshot this.",
+  "And there it is: the {creature} photo was staged. Some of you owe me an apology. A big one.",
+  "Hoax confirmed. Every single person who said the {creature} was real: I forgive you. I don't, actually.",
+];
+const STILL_BELIEVE = [
+  "They're saying the {creature} photo was staged. That's exactly what they'd say. I know what I saw.",
+  "I'm not deleting my {creature} post. Hoax or not, I know what's out there.",
+];
+const SETTLE = "Okay, we've argued about the {creature} photo all afternoon. Nobody changed their mind. See you all next time.";
 
-/** The argument about each hoax you've sold recently (myHoaxBuzz), as posts up to now. */
-export function hoaxDebate(buzz: { id: string; kind: string; at: number }[], now = Date.now(), parrot?: string | null): Post[] {
+/** The poll on a hoax: how many say real, going up and down as the argument goes (clear ones convince more). */
+export function hoaxPoll(b: { id: string; clear: boolean; caught: number | null }, at: number, start: number): number {
+  if (b.caught != null && at >= b.caught) return Math.max(3, Math.round(9 + hash01(`${b.id}|poll|caught`) * 8));
+  const base = b.clear ? 58 : 41;
+  const hours = (at - start) / 3_600_000;
+  const drift = Math.round((hash01(`${b.id}|poll|drift`) - 0.5) * 18 * Math.min(1, hours / 3));
+  const wobble = Math.round((hash01(`${b.id}|poll|${Math.floor(hours * 2)}`) - 0.5) * 8);
+  return Math.max(12, Math.min(88, base + drift + wobble));
+}
+
+/** The argument about each hoax of yours that's gone public lately (bounty.ts myHoaxBuzz), as posts up to now. */
+export function hoaxDebate(buzz: { id: string; kind: string; at: number; where?: Where; clear?: boolean; caught?: number | null }[], now = Date.now(), parrot?: string | null): Post[] {
   const out: Post[] = [];
   const talkers = ALL_ACCOUNTS.filter((a) => a.kinds.some((k) => k === "sighting" || k === "skeptic" || k === "meta"));
+  const voice = (handles: string[], seed: string, skeptic: boolean) =>
+    accountByHandle(pick(handles, seed)) ?? pick(talkers.filter((a) => a.kinds.includes("skeptic") === skeptic), `${seed}|any`) ?? pick(talkers, `${seed}|any2`);
   for (const b of buzz) {
     const name = creatureById.get(b.kind)?.name ?? "creature";
+    const fill = (t: string) => t.replaceAll("{creature}", name);
+    const clear = b.clear !== false;
+    const caught = b.caught ?? null;
+    const used = new Set<string>();
+    const fresh = (list: string[], seed: string) => {
+      // No line twice in one argument.
+      for (let k = 0; k < list.length; k++) {
+        const t = list[(Math.floor(hash01(seed) * list.length) + k) % list.length]!;
+        if (!used.has(t)) {
+          used.add(t);
+          return t;
+        }
+      }
+      return list[0]!;
+    };
     DEBATE_AT.forEach((min, i) => {
       const at = b.at + min * 60_000;
       if (at > now) return;
+      // Caught: no more arguing, just the fallout (below).
+      if (caught != null && at >= caught) return;
       const seed = `debate|${b.id}|${i}`;
-      const last = i === DEBATE_AT.length - 1;
-      // A parrot gets a word in about halfway through.
-      if (parrot && i === 4) {
+      const eng = engagement(seed, i === 0 ? 30 : 12);
+      if (i === 0) {
+        out.push({ id: `d${b.id}-${i}`, at, who: voice(BELIEVERS, `${seed}|a`, false), text: fill(pick(OPEN[b.where ?? "sold"], `${seed}|t`)), kind: "sighting", ...eng });
+        return;
+      }
+      // A parrot gets a word in about a third of the way through.
+      if (parrot && i === 5) {
         out.push({ id: `d${b.id}-${i}`, at, who: { handle: `${parrot.replace(/[^A-Za-z0-9]/g, "") || "Polly"}TheParrot`, name: `${parrot} 🦜`, emoji: "🦜", bio: "A parrot. Repeats what it hears.", kinds: [] }, text: `SQUAWK! REAL ${name.toUpperCase()}! REAL ${name.toUpperCase()}! SAW IT MYSELF! SQUAWK!`, kind: "sighting", debate: "real", ...engagement(seed, 20) });
         return;
       }
-      const real = last ? null : i % 2 === 0 ? "real" : "fake";
-      const text = (last ? SETTLE : pick(real === "real" ? BELIEVE : DOUBT, `${seed}|t`)).replaceAll("{creature}", name);
-      const who = pick(talkers.filter((a) => (real === "fake" ? a.kinds.includes("skeptic") : !a.kinds.includes("skeptic") || last)), `${seed}|a`) ?? pick(talkers, `${seed}|a2`);
-      out.push({ id: `d${b.id}-${i}`, at, who, text, kind: "sighting", debate: real ?? undefined, ...engagement(seed, 12) });
+      // The poll, now and then, from the Bureau's desk.
+      if (i === 4 || i === 10 || i === 15) {
+        const real = hoaxPoll({ id: b.id, clear, caught }, at, b.at);
+        out.push({ id: `d${b.id}-${i}`, at, who: BUREAU_DESK, text: `POLL: Is the ${name} photo real? Real ${real}% · Fake ${100 - real}% (${(400 + Math.floor(hash01(`${seed}|n`) * 3000)).toLocaleString()} votes)`, kind: "sighting", ...eng });
+        return;
+      }
+      if (i === DEBATE_AT.length - 1) {
+        out.push({ id: `d${b.id}-${i}`, at, who: voice(BELIEVERS, `${seed}|a`, false), text: fill(SETTLE), kind: "sighting", ...eng });
+        return;
+      }
+      // Believers and skeptics trade posts, the skeptics louder about a blurry one.
+      const real = i % 2 === 1 ? !(clear === false && hash01(`${seed}|tilt`) < 0.3) : false;
+      const pool = real ? BELIEVE : clear ? DOUBT : [...DOUBT, ...BLURRY_DOUBT];
+      out.push({ id: `d${b.id}-${i}`, at, who: voice(real ? BELIEVERS : SKEPTICS, `${seed}|a`, !real), text: fill(fresh(pool, `${seed}|t`)), kind: "sighting", debate: real ? "real" : "fake", ...eng });
     });
+    // Caught: the skeptics take a victory lap, and somebody still believes.
+    if (caught != null && caught >= b.at) {
+      [3, 12, 40].forEach((min, k) => {
+        const at = caught + min * 60_000;
+        if (at > now) return;
+        const seed = `caught|${b.id}|${k}`;
+        const believer = k === 2;
+        out.push({ id: `dc${b.id}-${k}`, at, who: voice(believer ? BELIEVERS : SKEPTICS, `${seed}|a`, !believer), text: fill(pick(believer ? STILL_BELIEVE : CALLED_IT, `${seed}|t`)), kind: "sighting", debate: believer ? "real" : "fake", ...engagement(seed, 40) });
+      });
+    }
   }
   return out;
 }

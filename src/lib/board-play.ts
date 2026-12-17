@@ -49,6 +49,16 @@ async function load(sql: Sql, me: string, id: string) {
     if (!saved.length) return load(sql, me, id);
     return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
   }
+  // General trivia: a topic picked and no questions yet: a round of ten, kept like trivia's.
+  if (kind === "quiz" && state && state.k === "quiz" && state.topic && !state.qs.length) {
+    const { makeQuiz } = await import("@/lib/quiz.server");
+    const made = await makeQuiz(state.topic, state.level ?? "any", state.seen ?? []);
+    const filled: GameState = { ...state, qs: made.qs, seen: made.seen };
+    const version = Number(rows[0]?.version ?? -1);
+    const saved = await sql<{ version: number }>`update board_play set state = ${JSON.stringify(filled)}::jsonb, version = version + 1, updated_at = now() where board_id = ${id} and version = ${version} returning version`;
+    if (!saved.length) return load(sql, me, id);
+    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
+  }
   // Not played yet: the same fresh game every time it's opened (its shuffle from the board's id), so
   // the three things to draw don't change between looking and picking.
   const fresh = () => newGame(kind, board.owner_id, [...id].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7));
@@ -89,7 +99,12 @@ async function nudge(sql: Sql, boardId: string, game: Awaited<ReturnType<typeof 
   // Old ones go (a day's worth is plenty: the phone shows each once).
   await sql`delete from game_nudges where created_at < now() - interval '1 day'`;
   const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
-  if (await pushConfigured()) await pokeUsers([...new Set(notes.map((n) => n.to))], "message");
+  if (await pushConfigured()) {
+    // One poke per chat as each player sees it, so an open game pulls the move straight away.
+    const byThread = new Map<string, Set<string>>();
+    for (const n of notes) byThread.set(threadFor(n.to), (byThread.get(threadFor(n.to)) ?? new Set()).add(n.to));
+    await Promise.all([...byThread].map(([thread, to]) => pokeUsers([...to], "message", { thread })));
+  }
 }
 
 /** Your turns and results in chat games, for /api/notify (newest first). */
@@ -118,6 +133,16 @@ const idOf = (input: unknown) => {
   return id;
 };
 
+/** Fills in what a word game's move needs from the atlas (place names), over whatever the phone sent. */
+async function withPlaces(move: GameMove): Promise<GameMove> {
+  if (move.t !== "say" && move.t !== "random" && move.t !== "words") return move;
+  const places = await import("@/lib/place-names.server");
+  if (move.t === "say") return { t: "say", text: String(move.text ?? "").slice(0, 60), place: await places.findPlace(String(move.text ?? "")) };
+  if (move.t === "random") return { t: "random", pick: await places.randomPlace() };
+  const words = Array.isArray(move.words) ? move.words.slice(0, 200).map((w) => String(w ?? "").slice(0, 20)) : [];
+  return { t: "words", words, places: await places.arePlaces(words) };
+}
+
 /** The game as you may see it. */
 export const openGame = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -125,6 +150,34 @@ export const openGame = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<GamePlay> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    return out(data.id, context.userId, await load(sql, context.userId, data.id));
+  });
+
+/** Nothing's changed since the version you have: no need to send the game again. */
+export type GameSame = { id: string; same: true; version: number; now: number };
+
+/**
+ * A game on screen checking for changes every few seconds: the game itself (and its drawings,
+ * words, cards) only comes back when its version has moved on from the one you have; otherwise
+ * just "same". Every so often the phone asks with no version, for the full game (who's in it can
+ * change without a move).
+ */
+export const pollGame = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const have = (input as { have?: unknown } | null)?.have;
+    return { id: idOf(input), have: typeof have === "number" && Number.isInteger(have) ? have : null };
+  })
+  .handler(async ({ context, data }): Promise<GamePlay | GameSame> => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    if (data.have !== null) {
+      const { loadAccess } = await import("@/lib/boards");
+      await loadAccess(sql, context.userId, data.id);
+      const rows = await sql<{ version: number }>`select version from board_play where board_id = ${data.id}`;
+      const version = Number(rows[0]?.version ?? -1);
+      if (version === data.have) return { id: data.id, same: true, version, now: Date.now() };
+    }
     return out(data.id, context.userId, await load(sql, context.userId, data.id));
   });
 
@@ -139,12 +192,20 @@ export const playGame = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<GamePlay & { error?: string }> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    // The word games' place names are looked up here, never taken from the phone.
+    const move = await withPlaces(data.move);
     // Two people moving at once: try again on top of what the other one saved.
     for (let attempt = 0; attempt < 4; attempt++) {
       const game = await load(sql, context.userId, data.id);
+      // Sightings: a deck from your collection has to be cards you own (open play: any cards).
+      if (game.state.k === "sightings" && move.t === "sg-deck" && !game.state.open && Array.isArray(move.cards)) {
+        const { deckShortfall } = await import("@/lib/sightings/collection");
+        const short = await deckShortfall(sql, context.userId, move.cards.map(String));
+        if (short.length) return { ...out(data.id, context.userId, game), error: `You don't have enough of: ${short.slice(0, 3).join(", ")}${short.length > 3 ? "…" : ""}. (Open play allows any cards.)` };
+      }
       let next: GameState;
       try {
-        next = applyMove(game.state, data.move, context.userId, game.people.map((p) => p.id));
+        next = applyMove(game.state, move, context.userId, game.people.map((p) => p.id));
       } catch (err) {
         if (err instanceof GameError) return { ...out(data.id, context.userId, game), error: err.message };
         throw err;
@@ -163,9 +224,43 @@ export const playGame = createServerFn({ method: "POST" })
       if (!saved.length) continue;
       await sql`update boards set updated_at = now() where id = ${data.id}`;
       await nudge(sql, data.id, game, next, context.userId).catch(() => undefined);
+      // Sightings: a win against a friend counts toward a pack (not in open play, where any cards go).
+      if (next.k === "sightings" && game.state.k === "sightings" && !next.open && game.state.game?.phase !== "over" && next.game?.phase === "over" && next.game.winner !== null) {
+        const winner = next.game.players[next.game.winner].id;
+        const { recordFriendWin } = await import("@/lib/sightings/market");
+        await recordFriendWin(sql, winner, data.id, next.rounds).catch(() => undefined);
+      }
       // A new round of trivia: its questions, made now.
-      if (next.k === "roadtrivia" && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));
+      if ((next.k === "roadtrivia" || (next.k === "quiz" && next.topic)) && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));
       return out(data.id, context.userId, { ...game, state: next, version: Number(saved[0].version) });
     }
     throw new Error("Busy board. Try that again.");
+  });
+
+/**
+ * Mad Libs: a finished story copied to a board of its own (yours), to send to other chats. The story
+ * shows done; whoever opens it can start another one there. which: -1 the one just finished, else past[which].
+ */
+export const shareStory = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const which = Math.round(Number((input as { which?: unknown } | null)?.which ?? -1));
+    return { id: idOf(input), which: Number.isFinite(which) ? which : -1 };
+  })
+  .handler(async ({ context, data }): Promise<{ id: string; title: string }> => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const game = await load(sql, context.userId, data.id);
+    if (game.state.k !== "madlibs") throw new Error("That board isn't Mad Libs.");
+    const st = game.state;
+    const story = data.which < 0 ? (st.done && st.tale !== null ? { tale: st.tale, words: st.words, by: st.by } : null) : st.past[data.which] ?? null;
+    if (!story) throw new Error("Finish the story first.");
+    const { TALES } = await import("@/lib/madlibs");
+    const title = (TALES[story.tale]?.t ?? "Mad Libs").slice(0, 60);
+    const fresh = newGame("madlibs", context.userId) as Extract<GameState, { k: "madlibs" }>;
+    const state: GameState = { ...fresh, teller: context.userId, tale: story.tale, mode: st.mode, words: story.words, by: story.by, done: true, shared: true, names: Object.fromEntries(game.people.filter((p) => story.by.includes(p.id)).map((p) => [p.id, p.name])) };
+    const id = `bd-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    await sql`insert into boards (id, owner_id, kind, title, doc) values (${id}, ${context.userId}, 'madlibs', ${title}, ${JSON.stringify({ start: null, end: null, items: [] })}::jsonb)`;
+    await sql`insert into board_play (board_id, state, version) values (${id}, ${JSON.stringify(state)}::jsonb, 1)`;
+    return { id, title };
   });

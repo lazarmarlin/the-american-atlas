@@ -22,11 +22,18 @@
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
 import { INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, type Ingredient } from "@/lib/hunt-recipes";
 import { specialEmoji, specialName } from "@/lib/squatch-shops";
+import { KIT, type KitKind } from "@/lib/photo-market";
+
+/** A used piece of camera kit a townsperson sells ("spare:<kind>:plain"): which, or null. */
+export const spareKind = (item: string): KitKind | null => {
+  const m = /^spare:([a-z-]+):plain$/.exec(item);
+  return m && m[1]! in KIT ? (m[1] as KitKind) : null;
+};
 
 export type Section = "sale" | "photos" | "furniture" | "pets" | "recipes" | "wanted" | "free" | "missed" | "community";
 export const SECTIONS: { id: Section; name: string; blurb: string; item: boolean; shops?: boolean; listFrom?: string }[] = [
   { id: "sale", name: "for sale", blurb: "gear, ingredients, film, used kit, junk", item: true },
-  { id: "photos", name: "photos", blurb: "cryptid pictures, blurry and otherwise", item: true, listFrom: "List a photo from its viewer (List)." },
+  { id: "photos", name: "photos", blurb: "cryptid pictures, blurry and otherwise", item: true, listFrom: "List a photo from its viewer (List), or a trail cam photo from its trail cam." },
   { id: "furniture", name: "furniture & decor", blurb: "estate sales, garages, nobody's sure whose", item: true, shops: true },
   { id: "pets", name: "pets", blurb: "rescues and exotics, each one a character", item: true, shops: true },
   { id: "recipes", name: "recipes", blurb: "secret bait recipes. some even work.", item: true, shops: true },
@@ -47,6 +54,8 @@ export const tradeable = (item: string) => TRADE_ITEMS.includes(item);
 export function itemName(item: string) {
   const special = specialName(item);
   if (special) return special;
+  const kit = spareKind(item);
+  if (kit) return `${KIT[kit].name} (used)`;
   if (item.startsWith("gear:")) return GEAR_NAMES[item.slice(5) as GearKind] ?? item;
   if (item.startsWith("ing:")) return INGREDIENT_NAMES[item.slice(4) as Ingredient] ?? item;
   return item;
@@ -54,6 +63,8 @@ export function itemName(item: string) {
 export function itemEmoji(item: string) {
   const special = specialEmoji(item);
   if (special) return special;
+  const kit = spareKind(item);
+  if (kit) return KIT[kit].emoji;
   if (item.startsWith("gear:")) return GEAR_GLYPHS[item.slice(5) as GearKind] ?? "📦";
   if (item.startsWith("ing:")) return INGREDIENT_GLYPHS[item.slice(4) as Ingredient] ?? "📦";
   return "📦";

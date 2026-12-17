@@ -269,7 +269,9 @@ type SendData = { id: string; thread: Thread; kind: string; [field: string]: unk
  * (lockUpload).
  */
 export async function sealForSend(userId: string, data: SendData): Promise<SendData> {
-  if (data.thread.kind !== "friend" || !SEALABLE.includes(data.kind) || data.enc) return data;
+  // A custom sticker (its picture in the thumb) is locked too; a built-in one is just its name.
+  const customSticker = data.kind === "sticker" && typeof data.thumb === "string" && data.thumb.startsWith("data:");
+  if (data.thread.kind !== "friend" || (!SEALABLE.includes(data.kind) && !customSticker) || data.enc) return data;
   const k = await sendingKey(userId, data.thread.id);
   if (!k) return data;
   if ((data.kind === "video" || data.kind === "file") && data.sealedUpload !== true) throw new Error("This chat just got encrypted: send that again.");
@@ -342,9 +344,8 @@ export async function openPreview(userId: string, friendId: string, body: string
     const k = await keyFor(userId, friendId, { body });
     if (!k) return null;
     const raw = ((JSON.parse(td.decode(await openBytes(k.key, unb64(k.env.d)))) as { t?: string }).t ?? "").trim();
-    // A shared Critter post: its words, not the card's details on the last line.
-    const tag = raw.lastIndexOf("\ncritter:{");
-    const t = tag >= 0 ? raw.slice(0, tag) : raw;
+    const { shownText } = await import("@/lib/chat-tags");
+    const t = shownText(raw);
     const label = kind === "photo" ? "Photo" : kind === "voice" ? "Voice note" : kind === "video" ? "Video" : kind === "file" ? "File" : "";
     return label ? (t ? `${label}: ${t}` : label) : t;
   } catch {

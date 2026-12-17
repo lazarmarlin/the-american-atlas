@@ -12,10 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiNotifyRouteImport } from './routes/api/notify'
+import { Route as ApiNotifyPhotoRouteImport } from './routes/api/notify-photo'
+import { Route as ApiNotifyReplyRouteImport } from './routes/api/notify-reply'
 import { Route as ApiNowPlayingRouteImport } from './routes/api/now-playing'
 import { Route as ApiPushStatusRouteImport } from './routes/api/push-status'
 import { Route as ApiSquatchWeeklyRouteImport } from './routes/api/squatch-weekly'
 import { Route as ApiTrackRouteImport } from './routes/api/track'
+import { Route as AuthGooglePhotosRouteImport } from './routes/auth/google-photos'
 import { Route as AuthNativeRouteImport } from './routes/auth/native'
 import { Route as AuthNativeExchangeRouteImport } from './routes/auth/native-exchange'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -33,6 +36,16 @@ const LoginRoute = LoginRouteImport.update({
 const ApiNotifyRoute = ApiNotifyRouteImport.update({
   id: '/api/notify',
   path: '/api/notify',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNotifyPhotoRoute = ApiNotifyPhotoRouteImport.update({
+  id: '/api/notify-photo',
+  path: '/api/notify-photo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNotifyReplyRoute = ApiNotifyReplyRouteImport.update({
+  id: '/api/notify-reply',
+  path: '/api/notify-reply',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiNowPlayingRoute = ApiNowPlayingRouteImport.update({
@@ -55,6 +68,11 @@ const ApiTrackRoute = ApiTrackRouteImport.update({
   path: '/api/track',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthGooglePhotosRoute = AuthGooglePhotosRouteImport.update({
+  id: '/auth/google-photos',
+  path: '/auth/google-photos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthNativeRoute = AuthNativeRouteImport.update({
   id: '/auth/native',
   path: '/auth/native',
@@ -75,10 +93,13 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
+  '/api/notify-photo': typeof ApiNotifyPhotoRoute
+  '/api/notify-reply': typeof ApiNotifyReplyRoute
   '/api/now-playing': typeof ApiNowPlayingRoute
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
+  '/auth/google-photos': typeof AuthGooglePhotosRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -87,10 +108,13 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
+  '/api/notify-photo': typeof ApiNotifyPhotoRoute
+  '/api/notify-reply': typeof ApiNotifyReplyRoute
   '/api/now-playing': typeof ApiNowPlayingRoute
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
+  '/auth/google-photos': typeof AuthGooglePhotosRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -100,10 +124,13 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/api/notify': typeof ApiNotifyRoute
+  '/api/notify-photo': typeof ApiNotifyPhotoRoute
+  '/api/notify-reply': typeof ApiNotifyReplyRoute
   '/api/now-playing': typeof ApiNowPlayingRoute
   '/api/push-status': typeof ApiPushStatusRoute
   '/api/squatch-weekly': typeof ApiSquatchWeeklyRoute
   '/api/track': typeof ApiTrackRoute
+  '/auth/google-photos': typeof AuthGooglePhotosRoute
   '/auth/native': typeof AuthNativeRoute
   '/auth/native-exchange': typeof AuthNativeExchangeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -114,10 +141,13 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/api/notify'
+    | '/api/notify-photo'
+    | '/api/notify-reply'
     | '/api/now-playing'
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
+    | '/auth/google-photos'
     | '/auth/native'
     | '/auth/native-exchange'
     | '/api/auth/$'
@@ -126,10 +156,13 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/api/notify'
+    | '/api/notify-photo'
+    | '/api/notify-reply'
     | '/api/now-playing'
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
+    | '/auth/google-photos'
     | '/auth/native'
     | '/auth/native-exchange'
     | '/api/auth/$'
@@ -138,10 +171,13 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/api/notify'
+    | '/api/notify-photo'
+    | '/api/notify-reply'
     | '/api/now-playing'
     | '/api/push-status'
     | '/api/squatch-weekly'
     | '/api/track'
+    | '/auth/google-photos'
     | '/auth/native'
     | '/auth/native-exchange'
     | '/api/auth/$'
@@ -151,10 +187,13 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
   ApiNotifyRoute: typeof ApiNotifyRoute
+  ApiNotifyPhotoRoute: typeof ApiNotifyPhotoRoute
+  ApiNotifyReplyRoute: typeof ApiNotifyReplyRoute
   ApiNowPlayingRoute: typeof ApiNowPlayingRoute
   ApiPushStatusRoute: typeof ApiPushStatusRoute
   ApiSquatchWeeklyRoute: typeof ApiSquatchWeeklyRoute
   ApiTrackRoute: typeof ApiTrackRoute
+  AuthGooglePhotosRoute: typeof AuthGooglePhotosRoute
   AuthNativeRoute: typeof AuthNativeRoute
   AuthNativeExchangeRoute: typeof AuthNativeExchangeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -181,6 +220,20 @@ declare module '@tanstack/react-router' {
       path: '/api/notify'
       fullPath: '/api/notify'
       preLoaderRoute: typeof ApiNotifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/notify-photo': {
+      id: '/api/notify-photo'
+      path: '/api/notify-photo'
+      fullPath: '/api/notify-photo'
+      preLoaderRoute: typeof ApiNotifyPhotoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/notify-reply': {
+      id: '/api/notify-reply'
+      path: '/api/notify-reply'
+      fullPath: '/api/notify-reply'
+      preLoaderRoute: typeof ApiNotifyReplyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/now-playing': {
@@ -211,6 +264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTrackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/google-photos': {
+      id: '/auth/google-photos'
+      path: '/auth/google-photos'
+      fullPath: '/auth/google-photos'
+      preLoaderRoute: typeof AuthGooglePhotosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/native': {
       id: '/auth/native'
       path: '/auth/native'
@@ -239,10 +299,13 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
   ApiNotifyRoute: ApiNotifyRoute,
+  ApiNotifyPhotoRoute: ApiNotifyPhotoRoute,
+  ApiNotifyReplyRoute: ApiNotifyReplyRoute,
   ApiNowPlayingRoute: ApiNowPlayingRoute,
   ApiPushStatusRoute: ApiPushStatusRoute,
   ApiSquatchWeeklyRoute: ApiSquatchWeeklyRoute,
   ApiTrackRoute: ApiTrackRoute,
+  AuthGooglePhotosRoute: AuthGooglePhotosRoute,
   AuthNativeRoute: AuthNativeRoute,
   AuthNativeExchangeRoute: AuthNativeExchangeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

@@ -64,7 +64,9 @@ await page.getByRole("tab", { name: "Squatchmaster Pro Shop" }).click(); await p
 const sq = page.locator('[data-brand="squatchmaster"]');
 await sq.scrollIntoViewIfNeeded();
 const sqText = await sq.innerText();
-check("Pro Shop: Squatchmaster shelf, your tripod owned", /Squatchmaster tripod/.test(sqText) && /You have this one/.test(sqText) && /works better/.test(sqText), sqText.slice(0, 400));
+check("Pro Shop: Squatchmaster shelf, your tripod owned", /Squatchmaster tripod/.test(sqText) && /Yours: .* model/.test(sqText) && /works better/.test(sqText), sqText.slice(0, 400));
+check("Pro Shop: gear shows what it's worth per clear photo", /Squatchmaster binoculars\n≈ \$\d+ per clear photo · 1 in \d+ lasts twice/.test(sqText), sqText.slice(0, 300));
+await sq.screenshot({ path: "tests/browser/.run/brand-value.png" });
 await page.screenshot({ path: "tests/browser/.run/sc/brand-shop.png" });
 await page.getByRole("tab", { name: "Cheapskate Outdoors" }).click(); await page.waitForTimeout(500);
 const ch = page.locator('[data-brand="cheapskate"]');

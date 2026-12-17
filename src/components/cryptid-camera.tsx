@@ -121,6 +121,8 @@ export type CameraProps = {
   seed?: string;
   /** Spotting from afar (a spot you can't get to): through binoculars, phone held sideways. */
   binoculars?: boolean;
+  /** The gear this catch uses, its brands (brands.ts gearClearX): clear photos likelier with good gear. */
+  gearClear?: number;
 };
 
 /** How much binoculars bring it closer. */
@@ -169,7 +171,7 @@ export function CryptidCamera(props: CameraProps) {
   );
 }
 
-function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false }: CameraProps & { onRealAr?: () => void }) {
+function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false, gearClear = 1 }: CameraProps & { onRealAr?: () => void }) {
   useBackClose(onClose);
   const zoom = binoculars ? BINO_ZOOM : 1;
   // Binoculars are held sideways: the phone turned, the view waits until it is.
@@ -610,7 +612,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
     const at = placeOf(it, dims, aim.current, lo.width, lo.height, viewDeg.current, img ? (img.width || 1) / (img.height || 1) : 0.6);
     const framing = Math.max(0, 1 - Math.abs(at.x - lo.width / 2) / (lo.width / 2)) * 0.6 + Math.min(1, at.ih / (lo.height * 0.6)) * 0.4;
     const lens = await fitLens().catch(() => false);
-    const { odds, clear } = rollOdds(creature, lens, clarity.current);
+    const { odds, clear } = rollOdds(creature, lens, clarity.current * gearClear);
     const shotFacts = { clarity: clarity.current, framing, lens, tripod: hasKit("tripod") };
     const photo: HuntPhoto = { url: develop(clear), clear, odds, at: Date.now(), shot: shotFacts };
     setDeveloping(true);

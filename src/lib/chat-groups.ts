@@ -62,6 +62,41 @@ export const listGroups = createServerFn({ method: "GET" })
     }));
   });
 
+/**
+ * Add people to a group you're in: your own friends (the same as picking them when it's made),
+ * up to 12 in all. Anyone in the group can. The chat gets a note saying who added whom.
+ */
+export const addGroupMembers = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!GROUP_RE.test(id)) throw new Error("Unknown chat");
+    const members = [...new Set((Array.isArray(row.members) ? row.members : []).map(String))].filter((m) => USER_RE.test(m));
+    if (!members.length) throw new Error("Pick at least one friend.");
+    return { id, members };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const inIt = await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.id}`;
+    const ids = new Set(inIt.map((r) => r.user_id));
+    if (!ids.has(context.userId)) throw new Error("You're not in that chat.");
+    const fresh = data.members.filter((m) => !ids.has(m));
+    if (!fresh.length) return { added: 0 };
+    const ok = await sql<{ friend_id: string }>`select friend_id from friendships where user_id = ${context.userId} and friend_id = any(${fresh}::text[])`;
+    if (ok.length !== fresh.length) throw new Error("You can only add your friends.");
+    // 12 friends plus whoever made it.
+    if (ids.size + fresh.length > 13) throw new Error(`That's more than 13 in a chat (there are ${ids.size}).`);
+    for (const m of fresh) await sql`insert into chat_group_members (group_id, user_id) values (${data.id}, ${m}) on conflict do nothing`;
+    const names = await namesFor(sql, [context.userId, ...fresh]);
+    const list = fresh.map((m) => names.get(m) ?? "a friend");
+    const who = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+    const { noteInGroup } = await import("@/lib/messages");
+    await noteInGroup(sql, data.id, context.userId, `${names.get(context.userId) ?? "Someone"} added ${who} to the chat.`).catch(() => undefined);
+    return { added: fresh.length };
+  });
+
 /** Leave a group. The last one out takes the conversation with them. */
 export const leaveGroup = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

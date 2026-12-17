@@ -1,5 +1,5 @@
 // The hunt card (test app): newspaper + trail cam buttons, Build at a hardware store, Place a trail cam.
-// Needs the dev server as the test app: bash tests/browser/.run/restart-dev-testapp.sh (then restart-dev.sh after).
+// Needs the dev server as the test app: VITE_UPDATE_CHANNEL=test bash tests/browser/start.sh (then plain start.sh after).
 import { chromium } from "playwright";
 const BASE = "http://127.0.0.1:8080";
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
@@ -41,6 +41,20 @@ await page.getByRole("button", { name: "Take the photo" }).click(); await page.w
 await page.getByRole("button", { name: "Place the trail cam" }).click(); await page.waitForTimeout(1500);
 const placed = await page.evaluate(() => document.body.innerText.match(/Trail cam 1 is out[^\n]*/)?.[0]);
 check("placed: 'Trail cam 1 is out by Spot …'", /Trail cam 1 is out by Spot/.test(placed ?? ""), placed);
+// A trail camera bought for the bag goes out too (it used to sit in the bag, unplaceable).
+const bought = await page.evaluate(async () => { try { await (await import("/src/lib/bounty.ts")).devCash({ data: { cash: 500 } }); return await (await import("/src/lib/bounty.ts")).buyItem({ data: { item: "gear:trail-cam" } }); } catch (e) { return String(e); } });
+check("bought a trail camera", typeof bought === "object", bought);
+await page.reload(); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
+check("Place a trail cam here (1 in your bag)", (await page.getByRole("button", { name: /Place a trail cam here \(1 in your bag\)/ }).count()) === 1, await page.evaluate(() => document.querySelector('[role="status"]')?.innerText ?? ""));
+await page.getByRole("button", { name: /Place a trail cam here/ }).click(); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Take the photo" }).click(); await page.waitForTimeout(400);
+await page.getByRole("button", { name: "Place the trail cam" }).click(); await page.waitForTimeout(2500);
+const placed2 = await page.evaluate(() => document.body.innerText.match(/Trail cam 2 is out[^\n]*/)?.[0]);
+check("the bag's trail camera is out: Trail cam 2", /Trail cam 2 is out/.test(placed2 ?? ""), placed2);
+const bagAfter = await page.evaluate(async () => (await (await import("/src/lib/hunt.ts")).huntBag()).gear["trail-cam"] ?? 0);
+check("…and it came out of the bag", bagAfter === 0, bagAfter);
+check("no Place button left (none built, none in the bag)", (await page.getByRole("button", { name: /Place a trail cam here/ }).count()) === 0);
 await page.getByRole("button", { name: "Newspapers (1 new)" }).click(); await page.waitForTimeout(800);
 await page.screenshot({ path: "tests/browser/.run/cam/hunt-papers.png" });
 check("no page errors", !errs.length, errs);
