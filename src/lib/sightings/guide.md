@@ -62,13 +62,34 @@ Take Mothman as the example.
 
 Some cryptids, like Sheepsquatch or Batsquatch, have no ability of their own. They’re simply bigger for their cost.
 
-### Rarity
+### Tiers
 
-| Rarity | How many | What to expect |
-| --- | --- | --- |
-| Legendary (gold star) | 10 | Big, famous, game-changing. Only 1 of each in a deck. If one is Scared Off, the other player gains 1 Proof. |
-| Regional | 25 cryptids, plus some Gear and Weather | Solid local legends, many with abilities. |
-| Common | 20 cryptids, plus most of the rest | Cheap, simple, the backbone of a deck. |
+Every cryptid in the Hunt has a card, and each card has a tier. The tier says what the card gets. It's tied closely, not exactly, to how rare the cryptid is in the Hunt: now and then a humble Hunt cryptid turns out to be a Legendary card.
+
+| Tier | What it gets |
+| --- | --- |
+| Legendary (gold star) | Its own ability and a perk. Only 1 of each in a deck. If one is Scared Off, the other player gains 1 Proof. |
+| Ultra Rare (purple sun) | A big ability and a perk. |
+| Rare (blue triangle) | An ability. |
+| Uncommon (green diamond) | A perk: a small extra that's always on. |
+| Common (dot) | Just its body's trait. Cheap, simple, the backbone of a deck. |
+
+Commons are a little bigger for their cost, to make up for having no extras.
+
+### Perks
+
+A perk is printed under the trait, in bold. There are ten:
+
+- **Thick Hide:** Gear and Weather deal it 1 less Wound.
+- **In Its Element:** +1 Grit while the Clock is its hour.
+- **Weatherwise:** +1 Grit while the Sky is its weather.
+- **Light Sleeper:** Ambushes deal it no damage.
+- **Local Legend:** costs 1 less if you played Bait this turn.
+- **Tracker:** when it Roams, look at the enemy Rumor at its new Haunt.
+- **Scavenger:** when another cryptid is Scared Off at its Haunt, 1 Wound washes off it.
+- **Stubborn:** enemy cards can't move it or send it back to a hand.
+- **Shy:** enemy cryptids' "when it arrives" abilities can't pick it.
+- **Lookout:** enemy Gear and Weather can't look at your Rumors at its Haunt and next to it.
 
 ### The other four kinds
 
@@ -407,7 +428,7 @@ You start with both starter decks, and your collection grows from the rest of th
 | The Cryptid Hunt | Every cryptid you catch is its card: up to 2 copies, or 1 of a Legendary. |
 | Packs | 3 to start, then 1 for each state where you’ve collected a county, and 1 for every 10 counties. |
 
-A pack has 5 cards: 3 Commons, 1 Regional, and 1 more that’s a Legendary 18% of the time, a Regional 42%, or a Common 40%.
+A pack has 5 cards: 3 Commons, 1 Uncommon, and 1 Rare slot that’s a Legendary 10% of the time, an Ultra Rare 25%, or a Rare 65%.
 
 ### Deck rules
 

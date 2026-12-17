@@ -27,12 +27,16 @@ const TABS: [Tab, string][] = [
 const KINDS: [string, (c: Card) => boolean][] = [
   ["All", () => true],
   ["Cryptids", (c) => c.type === "cryptid"],
+  ["Rare", (c) => c.rarity === "rare"],
+  ["Ultra Rare", (c) => c.rarity === "ultra"],
   ["Legendary", (c) => c.rarity === "legendary"],
   ["Gear", (c) => c.type === "gear"],
   ["Weather", (c) => c.type === "weather"],
   ["Hoaxes", (c) => c.type === "hoax"],
   ["Bait", (c) => c.type === "bait"],
 ];
+
+const SET: Card[] = CARDS;
 
 export default function SightingsScreen({ onClose, start = "play" }: { onClose: () => void; start?: Tab }) {
   useBackClose(onClose);
@@ -49,7 +53,7 @@ export default function SightingsScreen({ onClose, start = "play" }: { onClose: 
   return createPortal(
     <div role="dialog" aria-label="Sightings cards" className="fixed inset-0 z-[75] flex flex-col bg-bg text-ink" data-testid="sg-screen">
       <div className="pt-[env(safe-area-inset-top)]">
-        <ScreenHeader eyebrow="The cryptid card game" title="Sightings" onBack={onClose} subtitle={col ? `${Object.values(col.owned).filter(Boolean).length} of ${CARDS.length} cards · ${col.packs.left} pack${col.packs.left === 1 ? "" : "s"} to open` : undefined} />
+        <ScreenHeader eyebrow="The cryptid card game" title="Sightings" onBack={onClose} subtitle={col ? `${Object.values(col.owned).filter(Boolean).length} of ${SET.length} cards · ${col.packs.left} pack${col.packs.left === 1 ? "" : "s"} to open` : undefined} />
         <div className="flex gap-1 overflow-x-auto px-3 pb-2" role="tablist">
           {TABS.map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={"h-9 shrink-0 rounded-full px-3.5 text-sm " + (tab === id ? "bg-ink text-bg" : "border border-line text-muted")}>
@@ -91,7 +95,7 @@ function CollectionTab({ col }: { col: Collection | null }) {
   const [zoom, setZoom] = useState<Card | null>(null);
   const { cardW } = useColumns();
   const owned = (id: string) => (col?.owned[id] ?? 0) > 0;
-  const inKind = CARDS.filter((c) => KINDS[kind]![1](c));
+  const inKind = SET.filter((c) => KINDS[kind]![1](c));
   const yours = inKind.filter((c) => owned(c.id)).length;
   const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
   const where = (id: string) => {
@@ -205,7 +209,7 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
             </span>
           </div>
           <p className="mt-4 font-serif text-2xl">{left ? `${left} pack${left === 1 ? "" : "s"} to open` : "No packs right now"}</p>
-          <p className="mt-1 max-w-sm text-sm text-muted">Five cards a pack: three commons, a regional, and one more that might be a Legendary.</p>
+          <p className="mt-1 max-w-sm text-sm text-muted">Five cards a pack: three Commons, an Uncommon, and a Rare that might turn out Ultra Rare or Legendary.</p>
           <button type="button" disabled={!left || busy} onClick={() => void open()} className="mt-4 h-12 rounded-full bg-[#1d3024] px-8 font-medium text-[#e7cf8f] disabled:opacity-40" data-testid="sg-open-pack">
             {busy ? "Opening…" : "Open a pack"}
           </button>
@@ -428,7 +432,7 @@ function PrintTab({ col }: { col: Collection | null }) {
   const [progress, setProgress] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const decks = [...STARTERS.map((s) => ({ id: s.id, name: s.name, cards: s.cards })), ...(col?.decks ?? [])];
-  const cards = what === "set" ? CARDS.map((c) => c.id) : what === "both" ? [...STARTERS[0]!.cards, ...STARTERS[1]!.cards] : (decks.find((d) => d.id === what)?.cards ?? []);
+  const cards = what === "set" ? SET.map((c) => c.id) : what === "both" ? [...STARTERS[0]!.cards, ...STARTERS[1]!.cards] : (decks.find((d) => d.id === what)?.cards ?? []);
   const pages = Math.ceil((cards.length + (extras ? 9 : 0)) / 9) * (backs ? 2 : 1) + (rules ? PRINT_PAGES.rules : 0) + (guide ? PRINT_PAGES.guide : 0);
   async function make() {
     setNote(null);
@@ -451,7 +455,7 @@ function PrintTab({ col }: { col: Collection | null }) {
       <p className="mt-4 text-xs tracking-wide text-faint uppercase">What to print</p>
       <div className="mt-1 space-y-1">
         {[
-          ["set", `The whole set (${CARDS.length} cards)`],
+          ["set", `The whole set (${SET.length} cards)`],
           ["both", "Both starter decks (60 cards: enough for two players)"],
           ...decks.map((d) => [d.id, `Deck: ${d.name}`]),
         ].map(([id, label]) => (

@@ -10,12 +10,38 @@
  * (which give the other player a Proof when they're Scared Off).
  */
 import type { HuntKind } from "@/lib/cryptids";
+import { WAVE2 } from "@/lib/sightings/cards-wave2";
 
 export type Body = "biped" | "beast" | "hound" | "serpent" | "winged" | "small" | "glow" | "hopper";
 export type Hour = "day" | "dusk" | "night";
 export type Sky = "clear" | "fog" | "rain" | "storm" | "snow" | "wind" | "moon";
 export type Region = "appalachia" | "northwest" | "lakes" | "south" | "northeast";
-export type Rarity = "common" | "regional" | "legendary";
+/** A card's tier: what it gets (TIERS), tied closely (not exactly) to how rare the cryptid is in the Hunt. */
+export type Tier = "common" | "uncommon" | "rare" | "ultra" | "legendary";
+export type Rarity = Tier;
+export const TIERS: Record<Tier, { name: string; gets: string }> = {
+  common: { name: "Common", gets: "Its body's trait." },
+  uncommon: { name: "Uncommon", gets: "A perk." },
+  rare: { name: "Rare", gets: "An ability." },
+  ultra: { name: "Ultra Rare", gets: "A big ability and a perk." },
+  legendary: { name: "Legendary", gets: "Its own ability and a perk. One a deck; Scaring it Off gives your rival a Proof." },
+};
+export const TIER_ORDER: Tier[] = ["common", "uncommon", "rare", "ultra", "legendary"];
+
+/** Small, always-on extras (Uncommons, Ultra Rares and Legendaries carry one). */
+export type Perk = "thickHide" | "element" | "weatherwise" | "lightSleeper" | "localLegend" | "tracker" | "scavenger" | "stubborn" | "shy" | "lookout";
+export const PERKS: Record<Perk, { name: string; text: string }> = {
+  thickHide: { name: "Thick Hide", text: "Gear and Weather deal it 1 less Wound." },
+  element: { name: "In Its Element", text: "+1 Grit while the Clock is its hour." },
+  weatherwise: { name: "Weatherwise", text: "+1 Grit while the Sky is its weather." },
+  lightSleeper: { name: "Light Sleeper", text: "Ambushes deal it no damage." },
+  localLegend: { name: "Local Legend", text: "Costs 1 less if you played Bait this turn." },
+  tracker: { name: "Tracker", text: "When it Roams, look at the enemy Rumor at its new Haunt." },
+  scavenger: { name: "Scavenger", text: "When another cryptid is Scared Off at its Haunt, 1 Wound washes off it." },
+  stubborn: { name: "Stubborn", text: "Enemy cards can't move it or send it back to a hand." },
+  shy: { name: "Shy", text: "Enemy cryptids' \"when it arrives\" abilities can't pick it." },
+  lookout: { name: "Lookout", text: "Enemy Gear and Weather can't look at your Rumors at its Haunt and next to it." },
+};
 
 /** The trait each kind of body brings (printed on the card). */
 export const TRAITS: Record<Body, { name: string; text: string }> = {
@@ -78,7 +104,35 @@ export type Ability =
   | "thirdTime"
   | "thunder"
   | "sightingDraw"
-  | "arriveDraw";
+  | "arriveDraw"
+  // Rares (the second wave).
+  | "lunge"
+  | "lureSong"
+  | "undertow"
+  | "snatch"
+  | "haunting"
+  | "pounce"
+  // Ultra Rares.
+  | "stampede"
+  | "mend"
+  | "ward"
+  | "panic"
+  | "callWild"
+  | "eclipse"
+  // The second wave's Legendaries.
+  | "bounce"
+  | "trees"
+  | "longNeck"
+  | "settlers"
+  | "washbowl"
+  | "talons"
+  | "nextAisle"
+  | "denied"
+  | "tipCanoe"
+  | "coast"
+  | "fogWalker"
+  | "scan"
+  | "rounds";
 
 type Base = { id: string; no: number; name: string; rarity: Rarity; cost: number; text?: string };
 export type CryptidCard = Base & {
@@ -98,6 +152,7 @@ export type CryptidCard = Base & {
   abilityName?: string;
   /** Its flavor line, when the Hunt's legend doesn't suit a card. */
   flavor?: string;
+  perk?: Perk;
 };
 export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" };
 export type WeatherCard = Base & { type: "weather"; sky: Sky };
@@ -117,10 +172,11 @@ const c = (
   hour: Hour | null,
   habitats: HuntKind[],
   states: string[],
-  extra: Partial<Pick<CryptidCard, "sky" | "ability" | "abilityName" | "text" | "flavor">> = {},
+  extra: Partial<Pick<CryptidCard, "sky" | "ability" | "abilityName" | "text" | "flavor" | "perk">> = {},
 ): CryptidCard => ({ id: art, no, art, name, rarity, type: "cryptid", body, cost, power, grit, hour, habitats, states, ...extra });
 
-export const CARDS: Card[] = [
+/** The first set's 80 cards. */
+export const BASE_CARDS: Card[] = [
   // --- Legendaries (one copy a deck; Scaring one Off gives the other player a Proof).
   c(1, "mothman", "Mothman", "legendary", "winged", 5, 4, 5, "night", ["ruins", "water", "park"], ["WV"], { ability: "omen", abilityName: "Omen", text: "At the start of your turn, if it's Night, deal 1 Wound to each enemy cryptid." }),
   c(2, "jersey-devil", "Jersey Devil", "legendary", "winged", 5, 5, 4, "night", ["water", "woods"], ["NJ"], { sky: "fog", ability: "hellfire", abilityName: "Hellfire", text: "When it arrives, deal 2 Wounds to an enemy cryptid." }),
@@ -133,32 +189,32 @@ export const CARDS: Card[] = [
   c(9, "black-dog-of-the-hanging-hills", "Black Dog of the Hanging Hills", "legendary", "hound", 4, 4, 4, null, ["high", "park"], ["CT"], { ability: "thirdTime", abilityName: "The Third Time", text: "When it's Scared Off in a Clash, the cryptid that did it is Scared Off too." }),
   c(10, "mesa-thunder-lizard", "Mesa Thunder Lizard", "legendary", "beast", 6, 6, 6, null, ["high"], [], { sky: "storm", ability: "thunder", abilityName: "Thunder", text: "When it arrives, set the Sky to Storm and deal 1 Wound to each other cryptid.", flavor: "Ranchers on the high mesas swear the thunder out there isn't always weather." }),
 
-  // --- Regionals.
-  c(11, "snallygaster", "Snallygaster", "regional", "winged", 4, 4, 4, "night", ["woods", "high"], ["MD"], { ability: "firstStrike", abilityName: "Dive Bomb", text: "When it Prowls into a Clash, it strikes first: if the other is Scared Off, it takes no damage." }),
-  c(12, "wampus-cat", "Wampus Cat", "regional", "hound", 3, 4, 3, "night", ["woods", "high"], ["TN", "NC", "KY"], { ability: "stuckHere", abilityName: "Gaze", text: "When it arrives, the enemy cryptid at its Haunt becomes Stuck." }),
-  c(13, "sheepsquatch", "Sheepsquatch", "regional", "biped", 4, 4, 5, "night", ["water", "woods"], ["WV", "VA", "KY"]),
-  c(14, "not-deer", "Not Deer", "regional", "beast", 3, 3, 3, "night", ["water", "woods", "high", "park"], ["PA", "WV", "VA", "NC", "TN"], { ability: "peek", abilityName: "Uncanny", text: "When it arrives, look at an enemy Rumor." }),
-  c(15, "brown-mountain-lights", "Brown Mountain Lights", "regional", "glow", 2, 1, 3, "night", ["high"], ["NC"], { ability: "nightLights", abilityName: "Lights on the Ridge", text: "At Night, your other cryptids have +1 Power." }),
-  c(16, "bigfoot", "Bigfoot", "regional", "biped", 5, 5, 6, null, ["woods"], ["WA", "OR", "CA", "ID"], { ability: "cameraShy", abilityName: "Camera-Shy", text: "Enemy Gear can't target it." }),
-  c(17, "batsquatch", "Batsquatch", "regional", "winged", 5, 5, 4, "night", ["woods", "high"], ["WA"]),
-  c(18, "cadborosaurus", "Cadborosaurus", "regional", "serpent", 4, 4, 5, "day", ["water"], ["WA", "AK"]),
-  c(19, "char-man", "Char-Man", "regional", "biped", 3, 4, 3, "night", ["bridge", "woods"], ["CA"], { ability: "burnBack", abilityName: "Burning Grudge", text: "When it's Scared Off in a Clash, deal 2 Wounds to the cryptid that did it." }),
-  c(20, "dogman", "Dogman", "regional", "hound", 4, 5, 4, "night", ["woods"], ["MI"]),
-  c(21, "beast-of-bray-road", "Beast of Bray Road", "regional", "hound", 4, 4, 4, "night", ["park"], ["WI"], { sky: "moon", ability: "howl", abilityName: "Howl", text: "When it arrives, if it's Night, draw a card." }),
-  c(22, "bessie", "Bessie", "regional", "serpent", 3, 3, 4, "day", ["water"], ["OH"]),
-  c(23, "ohio-grassman", "Ohio Grassman", "regional", "biped", 3, 3, 4, "night", ["woods", "high"], ["OH"]),
-  c(24, "melon-heads", "Melon Heads", "regional", "small", 2, 2, 2, "night", ["park"], ["OH", "MI", "CT"], { ability: "swarm", abilityName: "Swarm", text: "When it arrives, put the top card of your deck face-down as a Rumor in one of your empty slots." }),
-  c(25, "skunk-ape", "Skunk Ape", "regional", "biped", 4, 4, 5, "night", ["water"], ["FL"], { sky: "rain", ability: "stench", abilityName: "Stench", text: "Cryptids in a Clash with it have −1 Power." }),
-  c(26, "chupacabra", "Chupacabra", "regional", "hound", 3, 4, 2, "night", ["high", "park"], ["TX", "FL"], { ability: "drain", abilityName: "Drain", text: "When it Scares Off a cryptid in a Clash, its own Wounds wash off." }),
-  c(27, "lizard-man", "Lizard Man", "regional", "biped", 4, 5, 4, "night", ["water", "park"], ["SC"]),
-  c(28, "rougarou", "Rougarou", "regional", "hound", 5, 5, 5, "night", ["water"], ["LA"], { sky: "moon", ability: "curse", abilityName: "The Curse", text: "When it's Scared Off, return it to your hand instead." }),
-  c(29, "honey-island", "Honey Island Swamp Monster", "regional", "serpent", 4, 4, 4, "night", ["water", "woods"], ["LA"], { sky: "fog" }),
-  c(30, "goatman-of-old-alton-bridge", "Goatman of Old Alton Bridge", "regional", "biped", 3, 3, 3, "night", ["bridge", "high"], ["TX"], { ability: "toll", abilityName: "Toll", text: "Enemy cryptids Prowling into its Haunt have −1 Power." }),
-  c(31, "dover-demon", "Dover Demon", "regional", "small", 2, 2, 2, "night", ["park"], ["MA"], { ability: "fearless", abilityName: "Stare", text: "Gear and Weather can't Wound it." }),
-  c(32, "champ", "Champ", "regional", "serpent", 5, 4, 7, "day", ["water"], ["VT", "NY"], { sky: "clear" }),
-  c(33, "cassie", "Cassie", "regional", "serpent", 2, 2, 3, "day", ["water"], ["ME"]),
-  c(34, "hide-behind", "Hide-Behind", "regional", "beast", 3, 3, 3, null, ["woods"], ["WI", "MI", "MN", "ME"], { ability: "unseen", abilityName: "Always Behind You", text: "Enemy Gear and Weather can't target it." }),
-  c(35, "squonk", "Squonk", "regional", "beast", 2, 1, 2, "dusk", ["woods"], ["PA"], { ability: "tears", abilityName: "Pool of Tears", text: "When it's Scared Off, draw 2 cards." }),
+  // --- Rares, Uncommons and Ultra Rares (the first set's regionals, graded by what they do).
+  c(11, "snallygaster", "Snallygaster", "rare", "winged", 4, 4, 4, "night", ["woods", "high"], ["MD"], { ability: "firstStrike", abilityName: "Dive Bomb", text: "When it Prowls into a Clash, it strikes first: if the other is Scared Off, it takes no damage." }),
+  c(12, "wampus-cat", "Wampus Cat", "rare", "hound", 3, 4, 3, "night", ["woods", "high"], ["TN", "NC", "KY"], { ability: "stuckHere", abilityName: "Gaze", text: "When it arrives, the enemy cryptid at its Haunt becomes Stuck." }),
+  c(13, "sheepsquatch", "Sheepsquatch", "uncommon", "biped", 4, 4, 5, "night", ["water", "woods"], ["WV", "VA", "KY"]),
+  c(14, "not-deer", "Not Deer", "rare", "beast", 3, 3, 3, "night", ["water", "woods", "high", "park"], ["PA", "WV", "VA", "NC", "TN"], { ability: "peek", abilityName: "Uncanny", text: "When it arrives, look at an enemy Rumor." }),
+  c(15, "brown-mountain-lights", "Brown Mountain Lights", "ultra", "glow", 2, 1, 3, "night", ["high"], ["NC"], { ability: "nightLights", abilityName: "Lights on the Ridge", text: "At Night, your other cryptids have +1 Power." }),
+  c(16, "bigfoot", "Bigfoot", "ultra", "biped", 5, 5, 6, null, ["woods"], ["WA", "OR", "CA", "ID"], { ability: "cameraShy", abilityName: "Camera-Shy", text: "Enemy Gear can't target it." }),
+  c(17, "batsquatch", "Batsquatch", "uncommon", "winged", 5, 5, 4, "night", ["woods", "high"], ["WA"]),
+  c(18, "cadborosaurus", "Cadborosaurus", "uncommon", "serpent", 4, 4, 5, "day", ["water"], ["WA", "AK"]),
+  c(19, "char-man", "Char-Man", "rare", "biped", 3, 4, 3, "night", ["bridge", "woods"], ["CA"], { ability: "burnBack", abilityName: "Burning Grudge", text: "When it's Scared Off in a Clash, deal 2 Wounds to the cryptid that did it." }),
+  c(20, "dogman", "Dogman", "uncommon", "hound", 4, 5, 4, "night", ["woods"], ["MI"]),
+  c(21, "beast-of-bray-road", "Beast of Bray Road", "rare", "hound", 4, 4, 4, "night", ["park"], ["WI"], { sky: "moon", ability: "howl", abilityName: "Howl", text: "When it arrives, if it's Night, draw a card." }),
+  c(22, "bessie", "Bessie", "uncommon", "serpent", 3, 3, 4, "day", ["water"], ["OH"]),
+  c(23, "ohio-grassman", "Ohio Grassman", "uncommon", "biped", 3, 3, 4, "night", ["woods", "high"], ["OH"]),
+  c(24, "melon-heads", "Melon Heads", "rare", "small", 2, 2, 2, "night", ["park"], ["OH", "MI", "CT"], { ability: "swarm", abilityName: "Swarm", text: "When it arrives, put the top card of your deck face-down as a Rumor in one of your empty slots." }),
+  c(25, "skunk-ape", "Skunk Ape", "rare", "biped", 4, 4, 5, "night", ["water"], ["FL"], { sky: "rain", ability: "stench", abilityName: "Stench", text: "Cryptids in a Clash with it have −1 Power." }),
+  c(26, "chupacabra", "Chupacabra", "rare", "hound", 3, 4, 2, "night", ["high", "park"], ["TX", "FL"], { ability: "drain", abilityName: "Drain", text: "When it Scares Off a cryptid in a Clash, its own Wounds wash off." }),
+  c(27, "lizard-man", "Lizard Man", "uncommon", "biped", 4, 5, 4, "night", ["water", "park"], ["SC"]),
+  c(28, "rougarou", "Rougarou", "ultra", "hound", 5, 5, 5, "night", ["water"], ["LA"], { sky: "moon", ability: "curse", abilityName: "The Curse", text: "When it's Scared Off, return it to your hand instead." }),
+  c(29, "honey-island", "Honey Island Swamp Monster", "uncommon", "serpent", 4, 4, 4, "night", ["water", "woods"], ["LA"], { sky: "fog" }),
+  c(30, "goatman-of-old-alton-bridge", "Goatman of Old Alton Bridge", "rare", "biped", 3, 3, 3, "night", ["bridge", "high"], ["TX"], { ability: "toll", abilityName: "Toll", text: "Enemy cryptids Prowling into its Haunt have −1 Power." }),
+  c(31, "dover-demon", "Dover Demon", "rare", "small", 2, 2, 2, "night", ["park"], ["MA"], { ability: "fearless", abilityName: "Stare", text: "Gear and Weather can't Wound it." }),
+  c(32, "champ", "Champ", "uncommon", "serpent", 5, 4, 7, "day", ["water"], ["VT", "NY"], { sky: "clear" }),
+  c(33, "cassie", "Cassie", "uncommon", "serpent", 2, 2, 3, "day", ["water"], ["ME"]),
+  c(34, "hide-behind", "Hide-Behind", "rare", "beast", 3, 3, 3, null, ["woods"], ["WI", "MI", "MN", "ME"], { ability: "unseen", abilityName: "Always Behind You", text: "Enemy Gear and Weather can't target it." }),
+  c(35, "squonk", "Squonk", "rare", "beast", 2, 1, 2, "dusk", ["woods"], ["PA"], { ability: "tears", abilityName: "Pool of Tears", text: "When it's Scared Off, draw 2 cards." }),
 
   // --- Commons.
   c(36, "black-dog", "Black Dog", "common", "hound", 2, 3, 2, "night", ["graves", "park"], []),
@@ -169,8 +225,8 @@ export const CARDS: Card[] = [
   c(41, "grave-hound", "Grave Hound", "common", "hound", 2, 2, 3, "dusk", ["graves"], []),
   c(42, "cemetery-angel", "Cemetery Angel", "common", "beast", 4, 3, 6, "dusk", ["graves"], []),
   c(43, "shusher", "Shusher", "common", "small", 1, 1, 2, "day", ["library"], []),
-  c(44, "library-bookworm", "Library Bookworm", "common", "beast", 2, 2, 2, "day", ["library"], [], { ability: "sightingDraw", abilityName: "Overdue", text: "When it makes a Sighting, draw a card." }),
-  c(45, "campfire-whisperer", "Campfire Whisperer", "common", "glow", 2, 1, 2, "night", ["woods"], [], { ability: "arriveDraw", abilityName: "Ghost Story", text: "When it arrives, draw a card." }),
+  c(44, "library-bookworm", "Library Bookworm", "uncommon", "beast", 2, 2, 2, "day", ["library"], [], { ability: "sightingDraw", abilityName: "Overdue", text: "When it makes a Sighting, draw a card." }),
+  c(45, "campfire-whisperer", "Campfire Whisperer", "uncommon", "glow", 2, 1, 2, "night", ["woods"], [], { ability: "arriveDraw", abilityName: "Ghost Story", text: "When it arrives, draw a card." }),
   c(46, "tent-flap-peeker", "Tent-Flap Peeker", "common", "beast", 2, 3, 2, "night", ["woods"], []),
   c(47, "fog-bank-figure", "Fog Bank Figure", "common", "biped", 3, 3, 4, null, ["water", "high"], [], { sky: "fog" }),
   c(48, "storm-strider", "Storm Strider", "common", "biped", 4, 4, 5, null, ["park"], [], { sky: "storm" }),
@@ -188,23 +244,23 @@ export const CARDS: Card[] = [
   { id: "night-vision", no: 58, name: "Night Vision", rarity: "common", type: "gear", gear: "nightvision", cost: 1, text: "Your cryptids have +1 Power this turn (+2 if it's Night)." },
   { id: "plaster-cast-kit", no: 59, name: "Plaster Cast Kit", rarity: "common", type: "gear", gear: "plaster", cost: 1, text: "Put a cryptid from your discard pile into your hand." },
   { id: "binoculars", no: 60, name: "Binoculars", rarity: "common", type: "gear", gear: "binoculars", cost: 2, text: "Draw 2 cards." },
-  { id: "old-newspaper", no: 61, name: "Old Newspaper", rarity: "regional", type: "gear", gear: "newspaper", cost: 2, text: "Search your deck for a Legendary cryptid and put it into your hand. Shuffle your deck." },
-  { id: "lantern", no: 62, name: "Lantern", rarity: "regional", type: "gear", gear: "lantern", cost: 2, text: "One of your spent cryptids (acted, or Stuck) can act again this turn. Not one that arrived this turn." },
+  { id: "old-newspaper", no: 61, name: "Old Newspaper", rarity: "uncommon", type: "gear", gear: "newspaper", cost: 2, text: "Search your deck for a Legendary cryptid and put it into your hand. Shuffle your deck." },
+  { id: "lantern", no: 62, name: "Lantern", rarity: "uncommon", type: "gear", gear: "lantern", cost: 2, text: "One of your spent cryptids (acted, or Stuck) can act again this turn. Not one that arrived this turn." },
   { id: "salt-line", no: 63, name: "Salt Line", rarity: "common", type: "gear", gear: "saltline", cost: 1, text: "Choose one of your slots. Until your next turn, enemy cryptids can't Prowl into it." },
 
   // --- Weather (sets the Sky until other Weather is played).
   { id: "clear-skies", no: 64, name: "Clear Skies", rarity: "common", type: "weather", sky: "clear", cost: 1, text: "Draw a card." },
   { id: "fog-rolls-in", no: 65, name: "Fog Rolls In", rarity: "common", type: "weather", sky: "fog", cost: 0, text: "You can Spread one more Rumor this turn." },
   { id: "rain", no: 66, name: "Rain", rarity: "common", type: "weather", sky: "rain", cost: 1, text: "Look at an enemy Rumor." },
-  { id: "thunderstorm", no: 67, name: "Thunderstorm", rarity: "regional", type: "weather", sky: "storm", cost: 2, text: "Deal 1 Wound to every cryptid." },
+  { id: "thunderstorm", no: 67, name: "Thunderstorm", rarity: "uncommon", type: "weather", sky: "storm", cost: 2, text: "Deal 1 Wound to every cryptid." },
   { id: "snowfall", no: 68, name: "Snowfall", rarity: "common", type: "weather", sky: "snow", cost: 1, text: "An enemy cryptid becomes Stuck." },
   { id: "high-wind", no: 69, name: "High Wind", rarity: "common", type: "weather", sky: "wind", cost: 1, text: "Move an enemy cryptid to an empty slot on its side." },
-  { id: "full-moon", no: 70, name: "Full Moon", rarity: "regional", type: "weather", sky: "moon", cost: 1, text: "The next cryptid you Lure this turn costs 1 less." },
+  { id: "full-moon", no: 70, name: "Full Moon", rarity: "uncommon", type: "weather", sky: "moon", cost: 1, text: "The next cryptid you Lure this turn costs 1 less." },
 
   // --- Hoaxes (only ever played face-down, as Rumors; they go off when an enemy cryptid Prowls into them).
   { id: "guy-in-a-suit", no: 71, name: "Guy in a Suit", rarity: "common", type: "hoax", hoax: "suit", cost: 0, text: "The cryptid that Prowled into it takes 3 Wounds." },
   { id: "fake-footprints", no: 72, name: "Fake Footprints", rarity: "common", type: "hoax", hoax: "footprints", cost: 0, text: "The cryptid that Prowled into it becomes Stuck." },
-  { id: "doctored-photo", no: 73, name: "Doctored Photo", rarity: "regional", type: "hoax", hoax: "photo", cost: 0, text: "The player who Prowled into it loses 1 Proof." },
+  { id: "doctored-photo", no: 73, name: "Doctored Photo", rarity: "uncommon", type: "hoax", hoax: "photo", cost: 0, text: "The player who Prowled into it loses 1 Proof." },
   { id: "decoy-call", no: 74, name: "Decoy Call", rarity: "common", type: "hoax", hoax: "decoy", cost: 0, text: "The cryptid that Prowled into it goes back to its owner's hand." },
   { id: "weather-balloon", no: 75, name: "Weather Balloon", rarity: "common", type: "hoax", hoax: "balloon", cost: 0, text: "You draw 2 cards." },
 
@@ -215,6 +271,9 @@ export const CARDS: Card[] = [
   { id: "hushpuppies", no: 79, name: "Hushpuppies", rarity: "common", type: "bait", region: "south", food: "Hushpuppies", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the South in play." },
   { id: "pork-roll", no: 80, name: "Pork Roll", rarity: "common", type: "bait", region: "northeast", food: "Pork roll", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Northeast in play." },
 ];
+
+/** Every card: the first set, then a regular card for every other Hunt cryptid (cards-wave2.ts). */
+export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2];
 
 export const CARD_BY_ID = new Map(CARDS.map((card) => [card.id, card]));
 export const cardOf = (id: string): Card => {
@@ -248,7 +307,7 @@ export function deckProblem(ids: string[]): string | null {
 }
 
 const twice = (ids: string[]) => ids.flatMap((id) => [id, id]);
-/** Two starter decks everyone has (commons and a few regionals; no Legendaries). */
+/** Two starter decks everyone has (Commons, Uncommons and a few Rares; no Legendaries). */
 export const STARTERS: { id: string; name: string; blurb: string; cards: string[] }[] = [
   {
     id: "night-woods",
@@ -348,6 +407,13 @@ export const RULES: { title: string; body: string[] }[] = [
       "Pay the cost, do what it says, discard it. Weather also sets the Sky, which stays until other Weather is played.",
       "Stuck: the cryptid stays spent on its owner's next turn.",
       "Bait is regional food: it gives extra Lure if you have a cryptid from that region in play.",
+    ],
+  },
+  {
+    title: "Tiers and perks",
+    body: [
+      "Each card has a tier: Common, Uncommon, Rare, Ultra Rare or Legendary. Uncommons carry a perk, Rares an ability, Ultra Rares a big ability and a perk, and Legendaries their own ability and a perk.",
+      "A perk is a small extra that's always on, printed under the trait.",
     ],
   },
   {

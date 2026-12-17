@@ -5,7 +5,7 @@
  *
  * Sizes are in "u" (a hundredth of the card's width); a card is 100 × 140 u (2.5 × 3.5 in).
  */
-import { CARDS, HAUNTS, HOURS, REGIONS, SKIES, TRAITS, type Body, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, HAUNTS, HOURS, PERKS, REGIONS, SKIES, TIERS, TRAITS, type Body, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
 import type { HuntKind } from "@/lib/cryptids";
 
 export const CARD_RATIO = 1.4;
@@ -36,7 +36,9 @@ export const GLYPHS: Record<string, string> = {
 
 const FRAME: Record<string, { frame: string; accent: string; label?: string }> = {
   common: { frame: "#55533a", accent: "#a39d6c" },
-  regional: { frame: "#2d4b37", accent: "#7d9d68" },
+  uncommon: { frame: "#2d4b37", accent: "#7d9d68" },
+  rare: { frame: "#1f3d5c", accent: "#7fa6c9" },
+  ultra: { frame: "#4a2452", accent: "#c59ad0" },
   legendary: { frame: "#5a1d1a", accent: "#c9a24a" },
   gear: { frame: "#37464f", accent: "#9fb3bd", label: "GEAR" },
   weather: { frame: "#2a4669", accent: "#a9c3df", label: "WEATHER" },
@@ -691,11 +693,21 @@ function rarityMark(ctx: Ctx, card: Card, cx: number, cy: number, r: number, col
   ctx.fillStyle = color;
   ctx.beginPath();
   if (card.rarity === "common") ctx.arc(cx, cy, r * 0.6, 0, Math.PI * 2);
-  else if (card.rarity === "regional") {
+  else if (card.rarity === "uncommon") {
     ctx.moveTo(cx, cy - r);
     ctx.lineTo(cx + r * 0.75, cy);
     ctx.lineTo(cx, cy + r);
     ctx.lineTo(cx - r * 0.75, cy);
+  } else if (card.rarity === "rare") {
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r * 0.95, cy + r * 0.7);
+    ctx.lineTo(cx - r * 0.95, cy + r * 0.7);
+  } else if (card.rarity === "ultra") {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      const rad = i % 2 === 0 ? r : r * 0.62;
+      ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+    }
   } else
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
@@ -838,7 +850,7 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
   ctx.fillStyle = SOFT;
   ctx.font = `500 ${2.15 * u}px ${SANS}`;
   ctx.textAlign = "center";
-  const kind = card.type === "cryptid" ? `${TRAITS[card.body].name} · ${card.rarity[0]!.toUpperCase()}${card.rarity.slice(1)}` : `${label![0]}${label!.slice(1).toLowerCase()} · ${card.rarity[0]!.toUpperCase()}${card.rarity.slice(1)}`;
+  const kind = card.type === "cryptid" ? `${TRAITS[card.body].name} · ${TIERS[card.rarity].name}` : `${label![0]}${label!.slice(1).toLowerCase()} · ${TIERS[card.rarity].name}`;
   ctx.fillText(kind, 50 * u, 130.6 * u);
   ctx.font = `500 ${1.9 * u}px ${SANS}`;
   ctx.fillText(`SIGHTINGS · ${String(card.no).padStart(3, "0")}/${CARDS.length}`, 50 * u, 134 * u);
@@ -901,6 +913,7 @@ function cryptidFace(ctx: Ctx, card: CryptidCard, u: number, w: number, h: numbe
         { text: `${trait.name}.`, font: `700 ${s * u}px ${SANS}` },
         { text: trait.text, font: `400 ${s * u}px ${SANS}` },
       ],
+      ...(card.perk ? [[{ text: `${PERKS[card.perk].name}.`, font: `700 ${s * u}px ${SANS}` }, { text: PERKS[card.perk].text, font: `400 ${s * u}px ${SANS}` }]] : []),
       ...(card.ability ? [[{ text: `${card.abilityName}.`, font: `700 ${s * u}px ${SANS}`, color: frame }, { text: card.text ?? "", font: `400 ${s * u}px ${SANS}` }]] : []),
       ...(extras.legend ? [[{ text: extras.legend, font: `italic 400 ${s * 1.02 * u}px ${SERIF}`, color: SOFT }]] : []),
     ],

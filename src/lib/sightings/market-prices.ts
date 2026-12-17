@@ -20,7 +20,7 @@ export const MAX_LISTINGS = 12;
 /** A listing waits this long before a townsperson might buy it. */
 export const TOWN_AFTER_MS = 2 * 3_600_000;
 
-const BASE: Record<Card["rarity"], number> = { common: 2, regional: 6, legendary: 25 };
+const BASE: Record<Card["rarity"], number> = { common: 2, uncommon: 3, rare: 6, ultra: 12, legendary: 25 };
 
 function hash01(s: string) {
   let h = 2166136261;
@@ -47,7 +47,7 @@ export const packSellPrice = (day = marketDay()) => Math.round(13 + hash01(`pack
 export const packTownValue = (day = marketDay()) => Math.round(26 + hash01(`packtown|${day}`) * 6);
 export const packPrice = (day = marketDay()) => Math.round(40 + hash01(`pack|${day}`) * 12);
 
-/** Today's stock at the counter: three Commons, two Regionals, and a Legendary every few days. */
+/** Today's stock at the counter: three Commons, an Uncommon, a Rare, and one more that's sometimes an Ultra Rare or a Legendary. */
 export function counterStock(day = marketDay()): string[] {
   const pick = (pool: Card[], salt: string, taken: string[]) => {
     const left = pool.filter((c) => !taken.includes(c.id));
@@ -56,9 +56,10 @@ export function counterStock(day = marketDay()): string[] {
   const of = (r: Card["rarity"]) => CARDS.filter((c) => c.rarity === r);
   const out: string[] = [];
   for (const salt of ["c1", "c2", "c3"]) out.push(pick(of("common"), salt, out));
-  for (const salt of ["r1", "r2"]) out.push(pick(of("regional"), salt, out));
-  if (hash01(`legend|${day}`) < 0.4) out.push(pick(of("legendary"), "l1", out));
-  else out.push(pick(of("regional"), "r3", out));
+  out.push(pick(of("uncommon"), "u1", out));
+  out.push(pick(of("rare"), "r1", out));
+  const roll = hash01(`legend|${day}`);
+  out.push(pick(of(roll < 0.25 ? "legendary" : roll < 0.6 ? "ultra" : "rare"), "x1", out));
   return out;
 }
 

@@ -30,6 +30,10 @@ export type InPlay = {
   spent: boolean;
   /** Stays spent on its owner's next turn. */
   stuck: boolean;
+  /** The turn its Stampede was used (once a turn). */
+  again?: number;
+  /** The turn its Next Aisle was used (once a turn). */
+  dodged?: number;
 };
 export type Slot = Rumor | InPlay | null;
 
@@ -52,6 +56,8 @@ export type Player = {
   ready: boolean;
   /** Rumor uids this player has looked at (Peek, Trail Camera, Rain). */
   seen: number[];
+  /** Bait played this turn (Local Legend). */
+  bait?: number;
 };
 
 export type LogEntry = { turn: number; side: Side | null; text: string };
@@ -245,15 +251,59 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   return Math.max(0, power);
 }
 
-function gritOf(slot: InPlay) {
-  return cryptidOf(slot.inst.card)!.grit;
+/** A cryptid's Grit right now (its perks can add to it). */
+export function gritNow(game: Sightings, slot: InPlay): number {
+  const card = cryptidOf(slot.inst.card)!;
+  let grit = card.grit;
+  if (card.perk === "element" && card.hour && card.hour === game.clock) grit += 1;
+  if (card.perk === "weatherwise" && card.sky && card.sky === game.sky) grit += 1;
+  return grit;
 }
+const gritOf = gritNow;
+
+/** What a cryptid of yours costs to Lure right now. */
+export function lureCost(game: Sightings, side: Side, card: CryptidCard): number {
+  const p = game.players[side];
+  return Math.max(0, card.cost - p.discount - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
+}
+/** What a Gear, Weather or Bait card costs you right now (the Registrar's Form Denied). */
+export function playCost(game: Sightings, side: Side, card: Card): number {
+  const denied = (card.type === "gear" || card.type === "bait") && hasInPlay(game, otherSide(side), (c) => c.ability === "denied");
+  return card.cost + (denied ? 1 : 0);
+}
+/** Can it act the turn it arrives? (Swift, or Pounce at one of its habitats.) */
+function quick(game: Sightings, card: CryptidCard, slot: number) {
+  return card.body === "hopper" || (card.ability === "pounce" && card.habitats.includes(game.haunts[slot]!));
+}
+/** The Haunts it can Prowl into from `slot`. */
+export function reachOf(card: CryptidCard, slot: number): number[] {
+  if (card.body === "winged" || card.ability === "coast") return [0, 1, 2];
+  if (card.ability === "longNeck") return [slot - 1, slot, slot + 1].filter((i) => i >= 0 && i <= 2);
+  return [slot];
+}
+/** Why a cryptid can't Prowl into that enemy slot, or null. */
+function blocked(game: Sightings, side: Side, to: number): string | null {
+  const foe = otherSide(side);
+  if (game.players[foe].wards.includes(to)) return "A Salt Line keeps cryptids out of there until their next turn.";
+  const there = at(game, foe, to);
+  if (there && cryptidOf(there.inst.card)!.ability === "trees" && (game.haunts[to] === "woods" || game.haunts[to] === "high")) return `${nameOf(there.inst)} is among the trees: nothing can Prowl into it here.`;
+  return null;
+}
+/** Does an enemy cryptid's "when it arrives" ability get to pick this one? (Shy.) */
+const pickable = (game: Sightings, t: Target) => {
+  const s = at(game, t.side, t.slot);
+  return !!s && cryptidOf(s.inst.card)!.perk !== "shy";
+};
+const nearby = (game: Sightings, side: Side, slot: number, test: (c: CryptidCard) => boolean) => [slot - 1, slot, slot + 1].some((i) => i >= 0 && i <= 2 && !!at(game, side, i) && test(cryptidOf(at(game, side, i)!.inst.card)!));
 
 /** Puts Wounds on a cryptid (Scaring it Off is done after, by settle()). */
 function wound(game: Sightings, side: Side, slot: number, n: number, byEffect: boolean) {
   const s = at(game, side, slot);
   if (!s || n <= 0) return;
-  if (byEffect && cryptidOf(s.inst.card)!.ability === "fearless") return;
+  const card = cryptidOf(s.inst.card)!;
+  if (byEffect && card.ability === "fearless") return;
+  if (byEffect && card.perk === "thickHide") n -= 1;
+  if (n <= 0) return;
   s.wounds += n;
   game.last.push({ e: "wound", side, slot, n });
 }
@@ -268,7 +318,7 @@ function settle(game: Sightings, killers: Map<number, Target> = new Map()) {
     for (const side of [game.active, otherSide(game.active)] as Side[]) {
       for (let slot = 0; slot < 3; slot++) {
         const s = at(game, side, slot);
-        if (!s || s.wounds < gritOf(s)) continue;
+        if (!s || s.wounds < gritOf(game, s)) continue;
         any = true;
         scareOff(game, side, slot, killers.get(s.inst.uid) ?? null, killers);
         if (over(game)) return;
@@ -288,15 +338,30 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
   if (card.ability === "curse") {
     p.hand.push(s.inst);
     say(game, side, `${card.name} slinks back to their hand.`);
+  } else if (card.ability === "haunting") {
+    p.slots[slot] = { kind: "rumor", inst: s.inst, set: game.turn };
+    game.last.push({ e: "rumor", side, slot });
+    say(game, side, `${card.name} lingers, out of sight.`);
   } else p.discard.push(s.inst);
   if (card.ability === "tears") draw(game, side, 2);
+  // Scavengers at this Haunt.
+  for (const sd of [0, 1] as Side[]) {
+    const sc = at(game, sd, slot);
+    if (sc && sc !== s && cryptidOf(sc.inst.card)!.perk === "scavenger" && sc.wounds > 0) sc.wounds -= 1;
+  }
   if (killer) {
     const k = at(game, killer.side, killer.slot);
+    if (k && cryptidOf(k.inst.card)!.ability === "snatch" && p.hand.length) {
+      const i = Math.floor(next(game) * p.hand.length);
+      const [gone] = p.hand.splice(i, 1);
+      p.discard.push(gone!);
+      say(game, side, `${nameOf(k.inst)} snatched a card from their hand.`);
+    }
     if (k && card.ability === "burnBack") {
       wound(game, killer.side, killer.slot, 2, false);
     }
     if (k && card.ability === "thirdTime") {
-      k.wounds = Math.max(k.wounds, gritOf(k));
+      k.wounds = Math.max(k.wounds, gritOf(game, k));
       say(game, killer.side, `It saw the Black Dog a third time.`);
       // Scared off by this, it has no killer of its own.
       killers.delete(k.inst.uid);
@@ -316,6 +381,7 @@ function startTurn(game: Sightings) {
   p.lure = p.camp;
   p.rumors = 1;
   p.discount = 0;
+  p.bait = 0;
   p.wards = [];
   for (const s of p.slots) {
     if (s?.kind !== "cryptid") continue;
@@ -326,6 +392,13 @@ function startTurn(game: Sightings) {
   // The very first turn of the game: the first player doesn't draw.
   if (game.turn > 1) draw(game, side, 1);
   if (over(game)) return;
+  // Mend, and the Sanatorium Hill Hound's rounds at Night.
+  if (hasInPlay(game, side, (c) => c.ability === "mend") || (game.clock === "night" && hasInPlay(game, side, (c) => c.ability === "rounds"))) {
+    for (let i = 0; i < 3; i++) {
+      const s = at(game, side, i);
+      if (s && s.wounds > 0) s.wounds -= 1;
+    }
+  }
   // Mothman's omen.
   if (game.clock === "night" && hasInPlay(game, side, (c) => c.ability === "omen")) {
     for (let i = 0; i < 3; i++) wound(game, otherSide(side), i, 1, false);
@@ -417,9 +490,9 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       const card = cryptidOf(p.hand[i]!.card);
       if (!card) throw new RuleError("Only cryptids can be Lured.");
       if (p.slots[move.slot]) throw new RuleError("That slot isn't empty.");
-      const cost = Math.max(0, card.cost - p.discount);
+      const cost = lureCost(game, side, card);
       pay(cost);
-      if (cost < card.cost) p.discount = 0;
+      if (p.discount > 0 && cost < card.cost) p.discount = 0;
       const [inst] = p.hand.splice(i, 1);
       p.slots[move.slot] = { kind: "cryptid", inst: inst!, wounds: 0, fresh: true, spent: false, stuck: false };
       game.last.push({ e: "lure", side, slot: move.slot, card: card.id });
@@ -469,7 +542,7 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       if (card.type === "cryptid") throw new RuleError("Cryptids are Lured (or Spread as Rumors).");
       if (card.type === "hoax") throw new RuleError("Hoaxes can only be Spread as Rumors.");
       checkTargets(game, side, card, move);
-      pay(card.cost);
+      pay(playCost(game, side, card));
       const [inst] = p.hand.splice(i, 1);
       p.discard.push(inst!);
       game.last.push({ e: "play", side, card: card.id });
@@ -484,8 +557,9 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       const card = cryptidOf(me.inst.card)!;
       const to = move.at ?? move.slot;
       slotOk(to);
-      if (to !== move.slot && card.body !== "winged") throw new RuleError("Only fliers can Prowl into another Haunt.");
-      if (game.players[foe].wards.includes(to)) throw new RuleError("A Salt Line keeps cryptids out of there until their next turn.");
+      if (!reachOf(card, move.slot).includes(to)) throw new RuleError(card.ability === "longNeck" ? "It can reach the Haunts next to its own, no farther." : "Only fliers can Prowl into another Haunt.");
+      const why = blocked(game, side, to);
+      if (why) throw new RuleError(why);
       me.spent = true;
       prowl(game, side, move.slot, to, move.slip === true);
       return game;
@@ -499,6 +573,7 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       p.slots[move.to] = me;
       p.slots[move.slot] = null;
       say(game, side, `${nameOf(me.inst)} roamed to the ${haunt(game, move.to)}.`);
+      if (cryptidOf(me.inst.card)!.perk === "tracker") peekAt(game, side, { side: foe, slot: move.to });
       return game;
     }
     case "dive": {
@@ -534,7 +609,7 @@ function ready(game: Sightings, side: Side, slot: number): InPlay {
   const me = at(game, side, slot);
   if (!me) throw new RuleError("There's no cryptid of yours there.");
   if (me.spent) throw new RuleError("It has already acted this turn.");
-  if (me.fresh && cryptidOf(me.inst.card)!.body !== "hopper") throw new RuleError("It just arrived: it can act next turn.");
+  if (me.fresh && !quick(game, cryptidOf(me.inst.card)!, slot)) throw new RuleError("It just arrived: it can act next turn.");
   return me;
 }
 
@@ -559,12 +634,14 @@ function enemyTarget(game: Sightings, side: Side, target: Target | undefined, by
   const ability = cryptidOf(s.inst.card)!.ability;
   if (by === "gear" && (ability === "cameraShy" || ability === "unseen")) throw new RuleError(`${nameOf(s.inst)} can't be targeted by Gear.`);
   if (by === "weather" && ability === "unseen") throw new RuleError(`${nameOf(s.inst)} can't be targeted by Weather.`);
+  if (by === "gear" && nearby(game, target.side, target.slot, (c) => c.ability === "ward")) throw new RuleError(`A Ward keeps Gear off ${nameOf(s.inst)}.`);
   return s;
 }
-function enemyRumor(game: Sightings, side: Side, target: Target | undefined): Rumor {
+function enemyRumor(game: Sightings, side: Side, target: Target | undefined, by?: "gear" | "weather"): Rumor {
   if (!target || target.side === side) throw new RuleError("Pick an enemy Rumor.");
   const s = game.players[target.side].slots[target.slot];
   if (s?.kind !== "rumor") throw new RuleError("Pick an enemy Rumor.");
+  if (by && nearby(game, target.side, target.slot, (c) => c.perk === "lookout")) throw new RuleError("A Lookout keeps watch over that Rumor.");
   return s;
 }
 
@@ -581,7 +658,7 @@ function arrive(game: Sightings, side: Side, slot: number, target: Target | unde
       break;
     case "stuckHere": {
       const there = at(game, foe, slot);
-      if (there) {
+      if (there && pickable(game, { side: foe, slot })) {
         there.stuck = true;
         say(game, side, `${nameOf(there.inst)} is Stuck.`);
       }
@@ -602,14 +679,14 @@ function arrive(game: Sightings, side: Side, slot: number, target: Target | unde
       break;
     }
     case "hellfire": {
-      if (target && at(game, target.side, target.slot) && target.side !== side) {
+      if (target && at(game, target.side, target.slot) && target.side !== side && pickable(game, target)) {
         wound(game, target.side, target.slot, 2, false);
         settle(game);
       }
       break;
     }
     case "wand": {
-      if (target && target.side !== side) {
+      if (target && target.side !== side && pickable(game, target)) {
         const there = at(game, target.side, target.slot);
         if (there) {
           there.stuck = true;
@@ -622,6 +699,68 @@ function arrive(game: Sightings, side: Side, slot: number, target: Target | unde
       say(game, side, "Caught it on film: +1 Proof.");
       gainProof(game, side, 1);
       break;
+    case "lunge":
+      if (at(game, foe, slot) && pickable(game, { side: foe, slot })) {
+        wound(game, foe, slot, 1, false);
+        settle(game);
+      }
+      break;
+    case "lureSong":
+      p.lure += 1;
+      break;
+    case "panic":
+      for (const i of [slot - 1, slot, slot + 1]) {
+        if (i < 0 || i > 2) continue;
+        const r = game.players[foe].slots[i];
+        if (r?.kind !== "rumor") continue;
+        if (cardOf(r.inst.card).type === "hoax") {
+          game.players[foe].slots[i] = null;
+          game.players[foe].discard.push(r.inst);
+          forget(game, r.inst.uid);
+          game.last.push({ e: "bluff", side: foe, at: i, card: r.inst.card });
+          say(game, side, `Panic: ${nameOf(r.inst)} was only a Hoax.`);
+        } else peekAt(game, side, { side: foe, slot: i });
+      }
+      break;
+    case "scan":
+      for (let i = 0; i < 3; i++) peekAt(game, side, { side: foe, slot: i });
+      break;
+    case "callWild": {
+      const i = p.deck.findIndex((x) => cryptidOf(x.card)?.body === card.body);
+      if (i >= 0) p.hand.push(p.deck.splice(i, 1)[0]!);
+      shuffle(game, p.deck);
+      break;
+    }
+    case "eclipse":
+      game.clock = "night";
+      say(game, side, "The sky goes dark: it's Night.");
+      break;
+    case "fogWalker":
+      game.sky = "fog";
+      p.rumors += 1;
+      break;
+    case "settlers": {
+      const empty = [0, 1, 2].find((i) => !p.slots[i]);
+      let i = -1;
+      for (let k = p.discard.length - 1; k >= 0; k--) if (cryptidOf(p.discard[k]!.card)) { i = k; break; }
+      if (empty !== undefined && i >= 0) {
+        const [inst] = p.discard.splice(i, 1);
+        p.slots[empty] = { kind: "rumor", inst: inst!, set: game.turn };
+        game.last.push({ e: "rumor", side, slot: empty });
+        say(game, side, "An old settlers' tale turns up again.");
+      }
+      break;
+    }
+    case "talons": {
+      if (target && target.side !== side && pickable(game, target)) {
+        const there = at(game, target.side, target.slot)!;
+        if (gritOf(game, there) - there.wounds <= 2) {
+          there.wounds = gritOf(game, there);
+          settle(game);
+        }
+      }
+      break;
+    }
     case "thunder":
       game.sky = "storm";
       // A cryptid's thunder, not Weather: it Wounds even the Dover Demon.
@@ -636,7 +775,7 @@ function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCa
   if (card.type === "gear") {
     switch (card.gear) {
       case "trailcam":
-        enemyRumor(game, side, move.target);
+        enemyRumor(game, side, move.target, "gear");
         return;
       case "thermal":
         enemyTarget(game, side, move.target, "gear");
@@ -661,12 +800,13 @@ function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCa
   }
   if (card.type === "weather") {
     if (card.sky === "rain") {
-      if (move.target) enemyRumor(game, side, move.target);
+      if (move.target) enemyRumor(game, side, move.target, "weather");
     } else if (card.sky === "snow") {
       if (move.target) enemyTarget(game, side, move.target, "weather");
     } else if (card.sky === "wind") {
       if (move.target) {
-        enemyTarget(game, side, move.target, "weather");
+        const s = enemyTarget(game, side, move.target, "weather");
+        if (cryptidOf(s.inst.card)!.perk === "stubborn") throw new RuleError(`${nameOf(s.inst)} won't budge.`);
         const to = move.to;
         if (to === undefined || to < 0 || to > 2 || game.players[move.target.side].slots[to]) throw new RuleError("Pick an empty slot on their side to blow it to.");
       }
@@ -679,6 +819,7 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
   if (card.type === "bait") {
     const local = hasInPlay(game, side, (c) => regionsOf(c).includes(card.region));
     p.lure += local ? 2 : 1;
+    p.bait = (p.bait ?? 0) + 1;
     return;
   }
   if (card.type === "gear") {
@@ -695,9 +836,14 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
         }
         return;
       }
-      case "thermal":
-        wound(game, move.target!.side, move.target!.slot, 2, true);
+      case "thermal": {
+        const s = at(game, move.target!.side, move.target!.slot)!;
+        if (cryptidOf(s.inst.card)!.ability === "bounce") {
+          say(game, move.target!.side, `It bounced off ${nameOf(s.inst)}.`);
+          wound(game, side, move.target!.slot, 2, true);
+        } else wound(game, move.target!.side, move.target!.slot, 2, true);
         return;
+      }
       case "nightvision":
         game.boosts.push([side, game.clock === "night" ? 2 : 1]);
         return;
@@ -776,12 +922,20 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
     const hidden = cardOf(there.inst.card);
     forget(game, there.inst.uid);
     if (hidden.type === "cryptid") {
-      const dealt = hidden.power;
+      const tip = hidden.ability === "tipCanoe" && card.perk !== "stubborn";
+      const dealt = tip || card.perk === "lightSleeper" ? 0 : hidden.power;
       them.slots[to] = hidden.body === "serpent" ? { kind: "cryptid", inst: there.inst, wounds: 0, fresh: true, spent: false, stuck: false } : null;
       if (hidden.body !== "serpent") them.discard.push(there.inst);
       game.last.push({ e: "ambush", side, slot, at: to, card: hidden.id, dealt });
       say(game, foe, `It was ${hidden.name}! An Ambush.`);
+      if (tip) {
+        game.players[side].slots[slot] = null;
+        game.players[side].hand.push(me.inst);
+        say(game, foe, `${hidden.name} tipped the canoe: ${card.name} is back in their hand.`);
+        return;
+      }
       wound(game, side, slot, dealt, false);
+      if (hidden.ability === "undertow") me.stuck = true;
       settle(game);
       return;
     }
@@ -802,6 +956,7 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
           if (game.players[side].proof > 0) gainProof(game, side, -1);
           break;
         case "decoy":
+          if (card.perk === "stubborn") break;
           game.players[side].slots[slot] = null;
           game.players[side].hand.push(me.inst);
           break;
@@ -817,6 +972,15 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
     game.last.push({ e: "bluff", side: foe, at: to, card: hidden.id });
     say(game, foe, `The Rumor was only ${hidden.name}.`);
     sighting(game, side, slot, to);
+    return;
+  }
+  // The Associate is already in the next aisle.
+  const dodge = [0, 1, 2].find((i) => !them.slots[i]);
+  if (cryptidOf(there.inst.card)!.ability === "nextAisle" && there.dodged !== game.turn && dodge !== undefined) {
+    there.dodged = game.turn;
+    them.slots[dodge] = there;
+    them.slots[to] = null;
+    say(game, foe, `${nameOf(there.inst)} is already in the next aisle.`);
     return;
   }
   // A Clash.
@@ -837,15 +1001,18 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
   if (card.ability === "spikes" && took > 0) dealt += 1;
   if (theirCard.ability === "spikes" && dealt > 0) took += 1;
   // Dive bomb: striking first, a Scared Off cryptid hits back with nothing (spikes included).
-  if (card.ability === "firstStrike" && there.wounds + dealt >= theirCard.grit) took = 0;
+  if (card.ability === "firstStrike" && there.wounds + dealt >= gritOf(game, there)) took = 0;
   game.last.push({ e: "clash", side, slot, at: to, dealt, took });
   say(game, side, `${card.name} clashed with ${theirCard.name}.`);
   wound(game, foe, to, dealt, false);
   wound(game, side, slot, took, false);
   const myInst = me.inst.uid;
   const theirInst = there.inst.uid;
-  const myDown = me.wounds >= card.grit;
-  const theirDown = there.wounds >= theirCard.grit;
+  const myDown = me.wounds >= gritOf(game, me);
+  const theirDown = there.wounds >= gritOf(game, there);
+  // The Devil's Washbowl: a cryptid that Clashes with the Pigman and stands is Stuck.
+  if (!myDown && theirCard.ability === "washbowl") me.stuck = true;
+  if (!theirDown && card.ability === "washbowl") there.stuck = true;
   // Chupacabra's drain: it scared the other off and is still standing.
   if (theirDown && !myDown && card.ability === "drain") me.wounds = 0;
   if (myDown && !theirDown && theirCard.ability === "drain") there.wounds = 0;
@@ -853,6 +1020,11 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
   if (theirDown) killers.set(theirInst, mine);
   if (myDown) killers.set(myInst, vs);
   settle(game, killers);
+  // Stampede: it scared the other off and still stands, so it can go again (once a turn).
+  if (theirDown && !myDown && card.ability === "stampede" && me.again !== game.turn && at(game, side, slot) === me) {
+    me.again = game.turn;
+    me.spent = false;
+  }
 }
 
 function sighting(game: Sightings, side: Side, slot: number, to: number) {
@@ -863,6 +1035,7 @@ function sighting(game: Sightings, side: Side, slot: number, to: number) {
   if (over(game) || !me) return;
   const ability = cryptidOf(me.inst.card)!.ability;
   if (ability === "mimic" || ability === "sightingDraw") draw(game, side, 1);
+  if (ability === "coast") game.players[side].lure += 1;
 }
 
 // ---------------------------------------------------------------- what each player sees
@@ -915,7 +1088,14 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
   const enemyCryptids: Target[] = [0, 1, 2].filter((i) => at(game, foe, i)).map((slot) => ({ side: foe, slot }));
   const enemyRumors: Target[] = [0, 1, 2].filter((i) => game.players[foe].slots[i]?.kind === "rumor").map((slot) => ({ side: foe, slot }));
   const targetsFor = (card: CryptidCard): (Target | undefined)[] => {
-    if (card.ability === "hellfire" || card.ability === "wand") return enemyCryptids.length ? enemyCryptids : [undefined];
+    if (card.ability === "hellfire" || card.ability === "wand") {
+      const ok = enemyCryptids.filter((t) => pickable(game, t));
+      return ok.length ? ok : [undefined];
+    }
+    if (card.ability === "talons") {
+      const ok = enemyCryptids.filter((t) => pickable(game, t) && gritOf(game, at(game, t.side, t.slot)!) - at(game, t.side, t.slot)!.wounds <= 2);
+      return ok.length ? ok : [undefined];
+    }
     if (card.body === "glow" || card.ability === "peek") return enemyRumors.length ? enemyRumors : [undefined];
     return [undefined];
   };
@@ -927,10 +1107,10 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
     if (p.rumors > 0) for (const slot of empties) out.push({ t: "rumor", uid: inst.uid, slot });
     if (dup) continue;
     if (card.type === "cryptid") {
-      if (Math.max(0, card.cost - p.discount) <= p.lure) for (const slot of empties) for (const target of targetsFor(card)) out.push({ t: "lure", uid: inst.uid, slot, ...(target ? { target } : {}) });
+      if (lureCost(game, side, card) <= p.lure) for (const slot of empties) for (const target of targetsFor(card)) out.push({ t: "lure", uid: inst.uid, slot, ...(target ? { target } : {}) });
       continue;
     }
-    if (card.type === "hoax" || card.cost > p.lure) continue;
+    if (card.type === "hoax" || playCost(game, side, card) > p.lure) continue;
     const tries: Extract<Move, { t: "play" }>[] = [];
     if (card.type === "gear") {
       if (card.gear === "trailcam") {
@@ -964,10 +1144,9 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
     }
     if (s?.kind !== "cryptid") continue;
     const card = cryptidOf(s.inst.card)!;
-    if (s.spent || (s.fresh && card.body !== "hopper")) continue;
-    const reach = card.body === "winged" ? [0, 1, 2] : [slot];
-    for (const to of reach) {
-      if (game.players[foe].wards.includes(to)) continue;
+    if (s.spent || (s.fresh && !quick(game, card, slot))) continue;
+    for (const to of reachOf(card, slot)) {
+      if (blocked(game, side, to)) continue;
       out.push({ t: "prowl", slot, ...(to !== slot ? { at: to } : {}) });
       if (card.body === "small" && at(game, foe, to) && powerOf(game, foe, to, { clash: { side, slot } }) >= 4) out.push({ t: "prowl", slot, ...(to !== slot ? { at: to } : {}), slip: true });
     }
