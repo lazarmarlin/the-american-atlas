@@ -1,12 +1,18 @@
 // The conversation's weather (src/lib/chat-weather.ts): a small chip over the chat; tap it for the
 // forecast and the week.
-import { useMemo, useState } from "react";
-import { chatWeather, climate, forecast, WEATHER, type Beat } from "@/lib/chat-weather";
+import { useEffect, useMemo, useState } from "react";
+import { chatWeather, climate, forecast, WEATHER, weatherLook, type Beat } from "@/lib/chat-weather";
 
 export function ChatWeatherChip({ beats }: { beats: Beat[] }) {
   const [open, setOpen] = useState(false);
-  const weather = useMemo(() => chatWeather(beats), [beats]);
-  const info = WEATHER[weather];
+  // Weather changes with the clock too (a quiet half hour turns calm), not only with new messages.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const weather = useMemo(() => chatWeather(beats, now), [beats, now]);
+  const info = weatherLook(weather, new Date(now));
   return (
     <div className="relative">
       <button
@@ -19,15 +25,25 @@ export function ChatWeatherChip({ beats }: { beats: Beat[] }) {
       >
         <span aria-hidden>{info.icon}</span>
       </button>
-      {open ? <WeatherCard beats={beats} onClose={() => setOpen(false)} /> : null}
+      {open ? <WeatherCard beats={beats} now={now} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }
 
-function WeatherCard({ beats, onClose }: { beats: Beat[]; onClose: () => void }) {
-  const weather = chatWeather(beats);
-  const info = WEATHER[weather];
-  const week = climate(beats);
+const NOTE_SEEN = "atlas-weather-note-seen";
+
+function WeatherCard({ beats, now, onClose }: { beats: Beat[]; now: number; onClose: () => void }) {
+  const weather = chatWeather(beats, now);
+  const info = weatherLook(weather, new Date(now));
+  const week = climate(beats, now);
+  // The line about how it's worked out: until you've said you got it.
+  const [noteSeen, setNoteSeen] = useState(() => {
+    try {
+      return localStorage.getItem(NOTE_SEEN) === "1";
+    } catch {
+      return false;
+    }
+  });
   const line = forecast(beats);
   return (
     <>
@@ -54,7 +70,25 @@ function WeatherCard({ beats, onClose }: { beats: Beat[]; onClose: () => void })
             </div>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-faint">Worked out on your phone from when messages come and how long they are, never what they say.</p>
+        {noteSeen ? null : (
+          <div className="mt-2 flex items-start gap-2">
+            <p className="flex-1 text-[11px] text-faint">Worked out on your phone from when messages come and how long they are, never what they say.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setNoteSeen(true);
+                try {
+                  localStorage.setItem(NOTE_SEEN, "1");
+                } catch {
+                  /* fine: it shows again next time */
+                }
+              }}
+              className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[11px] text-muted active:bg-elevated"
+            >
+              Got it
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

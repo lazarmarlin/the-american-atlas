@@ -44,9 +44,9 @@ export type CapsuleTag = {
 
 /** How a letter travels: miles an hour, and the shortest and longest trip (minutes). */
 export const SPEEDS = {
-  pigeon: { label: "Carrier pigeon", mph: 60, min: 30, max: 3 * 24 * 60 },
-  pony: { label: "Pony Express", mph: 150, min: 20, max: 2 * 24 * 60 },
-  air: { label: "Airmail", mph: 600, min: 10, max: 12 * 60 },
+  pigeon: { label: "Carrier pigeon", mph: 25, min: 6 * 60, max: 5 * 24 * 60 },
+  pony: { label: "Pony Express", mph: 50, min: 3 * 60, max: 3 * 24 * 60 },
+  air: { label: "Airmail", mph: 300, min: 60, max: 24 * 60 },
 } as const;
 export type Speed = keyof typeof SPEEDS;
 /** Not knowing where they are: as if 300 miles away. */

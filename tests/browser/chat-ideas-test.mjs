@@ -31,6 +31,11 @@ check("a weather chip", (await chip.count()) === 1, await chip.getAttribute("dat
 await chip.click(); await p.waitForTimeout(400);
 const card = p.getByRole("dialog", { name: "Conversation weather" });
 check("tap it: the weather and the week", /This week/.test(await card.textContent()) && /never what they say/.test(await card.textContent()));
+await card.getByRole("button", { name: "Got it" }).click(); await p.waitForTimeout(200);
+check("Got it hides how it works", !/never what they say/.test(await card.textContent()));
+await p.mouse.click(200, 400); await p.waitForTimeout(300);
+await chip.click(); await p.waitForTimeout(300);
+check("…and it stays hidden", !/never what they say/.test(await p.getByRole("dialog", { name: "Conversation weather" }).textContent()));
 await p.mouse.click(200, 400); await p.waitForTimeout(300);
 
 // 2. Message effects: hold Send, pick Slam.
@@ -116,6 +121,40 @@ check("two artists, two badges", (await p.getByTestId("ink-badge").count()) === 
 await p.getByRole("button", { name: "Your drawing" }).click(); await p.waitForTimeout(300);
 await p.getByRole("dialog", { name: "Drawing" }).getByRole("button", { name: "Erase" }).click(); await p.waitForTimeout(1500);
 check("erase my own", (await p.getByTestId("ink").count()) === 1 && (await p.getByRole("button", { name: "Your drawing" }).count()) === 0);
+const dot = await p.getByTestId("ink-badge").first().locator("span").boundingBox();
+check("badges are tiny dots", dot && dot.width <= 10, dot);
+// The eraser: Ben's underline goes from Ana's screen only.
+await p.getByTestId("ink-pen").click(); await p.waitForTimeout(300);
+await p.getByRole("button", { name: "Eraser" }).click();
+const ub = await p.locator('[data-testid="ink"][data-from="' + bId + '"]').boundingBox();
+await p.mouse.move(ub.x - 4, ub.y + ub.height / 2); await p.mouse.down(); await p.mouse.move(ub.x + ub.width / 2, ub.y + ub.height / 2, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(800);
+check("erasing someone else's: gone here", (await p.getByTestId("ink").count()) === 0);
+check("…but still on theirs", (await q.getByTestId("ink").count()) === 1);
+// Drawing near the bottom (and past it) doesn't stretch the chat.
+await p.getByRole("button", { name: "Ink #e03131" }).click();
+const sh = () => p.evaluate(() => document.querySelector(".chat-messages").scrollHeight);
+const h0 = await sh();
+const mv = await p.locator(".chat-messages").boundingBox();
+for (let k = 0; k < 3; k++) {
+  await p.mouse.move(mv.x + 60 + k * 40, mv.y + mv.height - 60); await p.mouse.down();
+  for (let i = 1; i <= 10; i++) await p.mouse.move(mv.x + 60 + k * 40 + i * 3, mv.y + mv.height - 60 + i * 12);
+  await p.mouse.up(); await p.waitForTimeout(300);
+}
+await p.waitForTimeout(3500);
+const h1 = await sh();
+check("drawing at the bottom doesn't stretch the chat", h1 - h0 < 40, [h0, h1]);
+const mineNow = await p.locator('[data-testid="ink"][data-from="' + (await p.evaluate(() => 0)) + '"]').count();
+await q.getByTestId("ink").nth(1).waitFor({ timeout: 20000 }).catch(() => {});
+check("the friend gets the new drawing", (await q.getByTestId("ink").count()) === 2);
+// Ana erases her own with the eraser: gone for both.
+await p.getByRole("button", { name: "Eraser" }).click();
+const mb = await p.getByTestId("ink").first().boundingBox();
+await p.mouse.move(mb.x - 2, mb.y + 4); await p.mouse.down(); await p.mouse.move(mb.x + mb.width + 2, mb.y + mb.height - 4, { steps: 30 }); await p.mouse.up(); await p.waitForTimeout(2500);
+check("erasing my own: gone here", (await p.getByTestId("ink").count()) === 0);
+await p.getByRole("button", { name: "Done drawing" }).click(); await p.waitForTimeout(300);
+let theirsLeft = 2;
+for (let i = 0; i < 10 && theirsLeft > 1; i++) { await q.waitForTimeout(2000); theirsLeft = await q.getByTestId("ink").count(); }
+check("…and gone from theirs", theirsLeft === 1);
 await p.screenshot({ path: "tests/browser/.run/sc/ink-ana.png" });
 await q.screenshot({ path: "tests/browser/.run/sc/ink-ben.png" });
 

@@ -145,7 +145,7 @@ export function LetterMaker({ miles, from, onSend }: { miles: number | null; fro
         ))}
       </div>
       <p className="mt-2 text-xs text-muted">
-        {miles ? `${Math.round(miles).toLocaleString()} miles apart.` : "Not sure how far apart you are, so it's timed as if 300 miles."} {from ? `Postmarked ${from}.` : ""}
+        {miles == null ? "Not sure how far apart you are, so it's timed as if 300 miles." : miles < 5 ? "You're close by, so it takes the shortest trip." : `${Math.round(miles).toLocaleString()} miles apart.`} {from ? `Postmarked ${from}.` : ""}
       </p>
       <button type="button" disabled={!text} onClick={() => text && onSend({ words: text, speed })} className="mt-3 h-12 w-full rounded-full bg-[#9b2f2f] text-base font-medium text-[#f4e3c8] disabled:opacity-40">
         Seal and post
