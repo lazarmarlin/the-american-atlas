@@ -1,0 +1,205 @@
+// The Play tab of the Cards screen: Your first game, a game against the computer (or carrying on
+// one), the table helper for printed cards, and the hints setting.
+import { useState, type ReactNode } from "react";
+import { Check, Lightbulb, Printer, Users } from "lucide-react";
+import { STARTERS, cardOf } from "@/lib/sightings/cards";
+import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
+import type { Collection } from "@/lib/sightings/collection";
+import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
+import { aiName, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
+import { SoloMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
+import { CompanionTable } from "@/components/sightings/sightings-companion";
+import { Fan, SG, TableLight } from "@/components/sightings/sightings-theme";
+
+function Panel({ children, testId }: { children: ReactNode; testId?: string }) {
+  return (
+    <section className="relative overflow-hidden rounded-2xl text-white shadow-[0_10px_30px_rgba(0,0,0,0.25)]" data-testid={testId}>
+      <TableLight hour="dusk" />
+      <div className="relative p-4">{children}</div>
+    </section>
+  );
+}
+
+const pill = "h-11 rounded-full px-5 text-[15px] font-semibold";
+
+export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () => void }) {
+  const [playing, setPlaying] = useState<null | { kind: "tutorial" } | { kind: "solo"; save: SoloSave } | { kind: "companion" }>(null);
+  const [, bump] = useState(0);
+  const refresh = () => bump((n) => n + 1);
+  const done = tutorialDone();
+  const saved = loadSolo();
+  const record = soloRecord();
+  const hintsOn = useHintsOn();
+
+  const decks = [
+    ...STARTERS.map((s) => ({ id: s.id, name: s.name, cards: s.cards })),
+    ...(col?.decks ?? []).map((d) => ({ id: d.id, name: d.name, cards: d.cards })),
+  ];
+  const [level, setLevel] = useState<AiLevel>(done ? "ranger" : "rookie");
+  const [mine, setMine] = useState(decks[0]!.id);
+  const [theirs, setTheirs] = useState("any");
+  const myDeck = decks.find((d) => d.id === mine) ?? decks[0]!;
+  const top = (cards: string[]) =>
+    [...new Set(cards)]
+      .map(cardOf)
+      .filter((c) => c.type === "cryptid")
+      .sort((a, b) => b.cost - a.cost)
+      .slice(0, 3)
+      .map((c) => c.id);
+
+  const start = () => {
+    const ai = pickAiDeck(myDeck.name, theirs);
+    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name });
+    saveSolo(save);
+    setPlaying({ kind: "solo", save });
+  };
+  const close = () => {
+    setPlaying(null);
+    refresh();
+  };
+
+  return (
+    <div className="mx-auto max-w-prose space-y-4 px-4 pt-1" data-testid="sg-play">
+      {/* Your first game */}
+      <Panel testId="sg-first-game">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="font-serif text-2xl leading-tight" style={{ color: SG.bone }}>
+              Your first game
+            </p>
+            <p className="mt-1 text-sm leading-snug" style={{ color: SG.mist }}>
+              A guided game against Ranger Moss. You learn each rule as you use it, and you win at the end. About ten minutes.
+            </p>
+          </div>
+          {done ? (
+            <span className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs" style={{ background: "rgba(216,184,106,0.18)", color: SG.brass }}>
+              <Check className="size-3.5" /> Done
+            </span>
+          ) : null}
+        </div>
+        <button type="button" onClick={() => setPlaying({ kind: "tutorial" })} className={pill + " mt-3 w-full"} style={done ? { border: "1px solid rgba(239,228,200,0.35)", color: SG.bone } : { background: SG.brass, color: "#1d2a1f" }} data-testid="sg-start-tutorial">
+          {done ? "Play it again" : "Start here"}
+        </button>
+      </Panel>
+
+      {/* A game in progress */}
+      {saved && saved.game.phase !== "over" ? (
+        <Panel testId="sg-resume">
+          <p className="font-serif text-xl" style={{ color: SG.bone }}>
+            Your game against {aiName(saved.level)}
+          </p>
+          <p className="mt-0.5 text-sm" style={{ color: SG.mist }}>
+            Turn {saved.game.turn}. Proof: you {saved.game.players[0].proof}, them {saved.game.players[1].proof}.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={() => setPlaying({ kind: "solo", save: saved })} className={pill + " flex-1"} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-resume-go">
+              Carry on
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                saveSolo(null);
+                refresh();
+              }}
+              className={pill}
+              style={{ border: "1px solid rgba(239,228,200,0.35)", color: SG.bone }}
+            >
+              Give up
+            </button>
+          </div>
+        </Panel>
+      ) : null}
+
+      {/* Against the computer */}
+      <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-vs-computer">
+        <p className="font-serif text-2xl leading-tight">Play the computer</p>
+        <p className="mt-1 text-sm text-muted">On your own, any time, even offline.</p>
+        <p className="mt-4 text-sm font-medium">Your opponent</p>
+        <div className="mt-2 space-y-2" role="radiogroup" aria-label="Your opponent">
+          {AI_LEVELS.map((l) => {
+            const r = record[l.id];
+            return (
+              <button key={l.id} type="button" role="radio" aria-checked={level === l.id} onClick={() => setLevel(l.id)} className={"flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left " + (level === l.id ? "border-ink bg-elevated" : "border-line")}>
+                <span className={"grid size-5 shrink-0 place-items-center rounded-full border " + (level === l.id ? "border-ink" : "border-line")}>{level === l.id ? <span className="size-2.5 rounded-full bg-ink" /> : null}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-serif text-lg leading-tight">{l.name}</span>
+                  <span className="block text-xs text-muted">{l.line}</span>
+                </span>
+                {r && r.won + r.lost ? (
+                  <span className="shrink-0 text-xs text-muted">
+                    Won {r.won} of {r.won + r.lost}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <label className="text-sm font-medium">
+            Your deck
+            <select value={mine} onChange={(e) => setMine(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line bg-bg px-2 text-sm font-normal" data-testid="sg-my-deck">
+              {decks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-medium">
+            Their deck
+            <select value={theirs} onChange={(e) => setTheirs(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line bg-bg px-2 text-sm font-normal">
+              <option value="any">The other starter</option>
+              {STARTERS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="mt-3 flex justify-center">
+          <Fan ids={top(myDeck.cards)} width={46} />
+        </div>
+        <button type="button" onClick={start} className={pill + " mt-3 w-full bg-ink text-bg"} data-testid="sg-start-solo">
+          {saved && saved.game.phase !== "over" ? "Start a new game instead" : `Play ${AI_LEVELS.find((l) => l.id === level)!.name}`}
+        </button>
+      </section>
+
+      {/* Printed cards */}
+      <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-companion-card">
+        <p className="font-serif text-2xl leading-tight">Playing with printed cards?</p>
+        <p className="mt-1 text-sm text-muted">The table helper keeps score, the Clock, the Sky, Lure and Wounds, and adds up each cryptid's Power for you. One phone on the table is enough.</p>
+        <div className="mt-3 flex gap-2">
+          <button type="button" onClick={() => setPlaying({ kind: "companion" })} className={pill + " flex flex-1 items-center justify-center gap-2 bg-ink text-bg"} data-testid="sg-open-companion">
+            <Users className="size-4" /> Table helper
+          </button>
+          <button type="button" onClick={onPrint} className={pill + " flex items-center gap-2 border border-line"}>
+            <Printer className="size-4" /> Print
+          </button>
+        </div>
+      </section>
+
+      {/* Hints */}
+      <label className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4" data-testid="sg-hints-setting">
+        <Lightbulb className="mt-0.5 size-5 shrink-0 text-muted" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Hints at the table</span>
+          <span className="block text-sm text-muted">A tip on what to try next, in every game: against the computer and with friends. Turn them off once you know the ropes.</span>
+        </span>
+        <input type="checkbox" checked={hintsOn} onChange={(e) => setHintsOn(e.target.checked)} className="mt-1 size-5 accent-[#1d3024]" aria-label="Hints at the table" data-testid="sg-hints-toggle" />
+      </label>
+
+      {playing?.kind === "tutorial" ? (
+        <TutorialMatch
+          onClose={close}
+          onNext={() => {
+            setLevel("rookie");
+            close();
+          }}
+        />
+      ) : null}
+      {playing?.kind === "solo" ? <SoloMatch start={playing.save} onClose={close} /> : null}
+      {playing?.kind === "companion" ? <CompanionTable onClose={close} /> : null}
+    </div>
+  );
+}

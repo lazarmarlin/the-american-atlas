@@ -1,4 +1,5 @@
-// SIGHTINGS, from the Hunt (Cards): your collection, packs to open, decks, the rules, and printing.
+// SIGHTINGS, from the Hunt (Cards): play on your own (Your first game, the computer, the table helper for
+// printed cards), your collection, packs to open, decks, the rules, and printing.
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Minus, Plus, Printer } from "lucide-react";
@@ -9,9 +10,11 @@ import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
+import { PlayTab } from "@/components/sightings/sightings-play";
 
-type Tab = "collection" | "packs" | "decks" | "rules" | "print";
+type Tab = "play" | "collection" | "packs" | "decks" | "rules" | "print";
 const TABS: [Tab, string][] = [
+  ["play", "Play"],
   ["collection", "Collection"],
   ["packs", "Packs"],
   ["decks", "Decks"],
@@ -28,7 +31,7 @@ const KINDS: [string, (c: Card) => boolean][] = [
   ["Bait", (c) => c.type === "bait"],
 ];
 
-export default function SightingsScreen({ onClose, start = "collection" }: { onClose: () => void; start?: Tab }) {
+export default function SightingsScreen({ onClose, start = "play" }: { onClose: () => void; start?: Tab }) {
   useBackClose(onClose);
   const [tab, setTab] = useState<Tab>(start);
   const [col, setCol] = useState<Collection | null>(null);
@@ -55,6 +58,7 @@ export default function SightingsScreen({ onClose, start = "collection" }: { onC
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(env(safe-area-inset-bottom),1rem)]">
         {err && !col ? <p className="p-4 text-sm text-muted">{err}</p> : null}
+        {tab === "play" ? <PlayTab col={col} onPrint={() => setTab("print")} /> : null}
         {tab === "collection" ? <CollectionTab col={col} /> : null}
         {tab === "packs" ? <PacksTab col={col} onOpened={reload} /> : null}
         {tab === "decks" ? <DecksTab col={col} onSaved={reload} /> : null}

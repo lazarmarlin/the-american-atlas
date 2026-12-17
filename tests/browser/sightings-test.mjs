@@ -80,6 +80,7 @@ for (let i = 0; i < 10 && !first; i++) {
 check("a match: someone's turn", !!first, first);
 const [x, y] = first === "ana" ? [p, q] : [q, p];
 await x.screenshot({ path: "tests/browser/.run/sc/sg-table.png" });
+check("hints show in a game with a friend too", (await x.getByTestId("sg-hint").count()) === 1);
 check("the clock starts at Day", /Day, clear/.test(await x.getByTestId("sg-clock").textContent()));
 check("1 Lure on the first turn", /^1/.test((await x.getByTestId("sg-lure").textContent()).trim()));
 check("you see your own hand, not theirs", (await x.getByTestId("sg-hand").getByRole("button").count()) === 5 && (await y.getByTestId("sg-hand").getByRole("button").count()) === 5);

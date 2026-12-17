@@ -1,11 +1,13 @@
 // SIGHTINGS in a chat (or on the Boards page): pick a deck, then play at the table (full screen).
 import { useEffect, useState } from "react";
-import { BookOpen, Layers } from "lucide-react";
+import { BookOpen, GraduationCap, Layers } from "lucide-react";
 import { STARTERS, cardOf } from "@/lib/sightings/cards";
 import type { SightingsBoard, SightingsMove } from "@/lib/sightings/game";
 import type { Collection } from "@/lib/sightings/collection";
 import { SightingsTable } from "@/components/sightings/sightings-table";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
+import { TutorialMatch } from "@/components/sightings/sightings-solo";
+import { tutorialDone } from "@/lib/sightings/solo";
 import { lobbyArtUrl } from "@/lib/sightings/card-images";
 import { DeckStack, Fan, HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
 
@@ -65,6 +67,7 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
 
   const n = (id: string | undefined) => (id ? name(id) : "");
   const [guide, setGuide] = useState(false);
+  const [firstGame, setFirstGame] = useState(false);
   const top = (cards: string[], k = 3) =>
     [...new Set(cards)]
       .map(cardOf)
@@ -195,9 +198,16 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs" style={{ color: SG.mist }}>
-          <button type="button" onClick={() => setGuide(true)} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(239,228,200,0.08)", color: SG.bone }} data-testid="sg-how">
-            <BookOpen className="size-3.5" /> How to play
-          </button>
+          <span className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setGuide(true)} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(239,228,200,0.08)", color: SG.bone }} data-testid="sg-how">
+              <BookOpen className="size-3.5" /> How to play
+            </button>
+            {!playing && !tutorialDone() ? (
+              <button type="button" onClick={() => setFirstGame(true)} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(216,184,106,0.16)", color: SG.brass }} data-testid="sg-try-first">
+                <GraduationCap className="size-3.5" /> New? Practice first
+              </button>
+            ) : null}
+          </span>
           {game.seats[0] === me && !game.decks.some(Boolean) ? (
             <label className="flex items-center gap-2 whitespace-nowrap" style={{ color: SG.bone }}>
               <input type="checkbox" checked={game.open} onChange={(e) => send({ t: "sg-open", open: e.target.checked })} className="size-4 accent-[#d8b86a]" />
@@ -259,6 +269,7 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
       ) : null}
 
       {guide ? <GuideSheet onClose={() => setGuide(false)} /> : null}
+      {firstGame ? <TutorialMatch onClose={() => setFirstGame(false)} /> : null}
       {table && view ? <SightingsTable view={view} send={(m) => send({ t: "sg", m })} busy={busy} name={(id) => n(id)} note={note} onClose={() => setTable(false)} onHelp={() => setGuide(true)} /> : null}
     </div>
   );

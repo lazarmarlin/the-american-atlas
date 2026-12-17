@@ -1,15 +1,16 @@
 // The SIGHTINGS table: a match, full screen. Your rival's three slots on top, the three Haunts, yours
 // below, your hand along the bottom. Tap a card for what it can do; targets light up. Every move is
 // checked on the server (rules.ts), so the table only has to offer sensible ones.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, CircleHelp, Eye, ScrollText } from "lucide-react";
+import { ChevronLeft, CircleHelp, Eye, Lightbulb, ScrollText } from "lucide-react";
 import { HAUNTS, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
 import { HAND_LIMIT, powerOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
 import { hauntArtUrl } from "@/lib/sightings/card-images";
+import { hintFor, setHintsOn, useHintsOn } from "@/lib/sightings/hints";
 
 type Pick = {
   label: string;
@@ -27,7 +28,42 @@ const cryptid = (id: string | null) => {
   return c.type === "cryptid" ? c : null;
 };
 
-export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }: { view: SightingsView; send: (m: Move) => void; busy: boolean; name: (id: string) => string; onClose: () => void; note: string | null; onHelp?: () => void }) {
+/** A guide talking you through a game (Your first game): what to do, and what to light up. */
+export type Coach = {
+  text: string;
+  title?: string;
+  glow?: { hand?: string; mine?: number; theirs?: number; end?: boolean; keep?: boolean };
+  /** A Continue button (when the coach is only explaining). */
+  onContinue?: () => void;
+};
+
+export function SightingsTable({
+  view,
+  send: sendMove,
+  busy,
+  name,
+  onClose,
+  note,
+  onHelp,
+  coach,
+  allow,
+  overActions,
+  exitLabel = "Back to the chat",
+}: {
+  view: SightingsView;
+  send: (m: Move) => void;
+  busy: boolean;
+  name: (id: string) => string;
+  onClose: () => void;
+  note: string | null;
+  onHelp?: () => void;
+  coach?: Coach | null;
+  /** Checks a move before it's sent: a reason to refuse it, or null. */
+  allow?: (m: Move) => string | null;
+  /** More buttons when the game is over (Play again…). */
+  overActions?: ReactNode;
+  exitLabel?: string;
+}) {
   useBackClose(onClose);
   const me: Side = view.me ?? 0;
   const foe = other(me);
@@ -41,6 +77,24 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
   const [discarding, setDiscarding] = useState<number[] | null>(null);
   const [showLog, setShowLog] = useState(false);
   const game = view as unknown as Sightings;
+  const [refused, setRefused] = useState<string | null>(null);
+  /** Every move goes through here: the coach (if any) gets a say first. */
+  const send = (m: Move) => {
+    const no = allow?.(m) ?? null;
+    if (no) {
+      setRefused(no);
+      setSel(null);
+      setPick(null);
+      return;
+    }
+    setRefused(null);
+    sendMove(m);
+  };
+  // Hints (not while a coach is talking).
+  const hintsOn = useHintsOn();
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const hint = !coach && hintsOn ? hintFor(view) : null;
+  const showHint = hint && !dismissed.includes(hint.key) && !sel && !pick && !discarding ? hint : null;
 
   // Clear choices whenever the game moves on.
   const stamp = `${view.turn}:${view.log.length}:${mine.hand.length}`;
@@ -229,7 +283,8 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  const slotW = Math.floor(Math.min((Math.min(vw, 560) - 40) / 3, (vh - 330) / 2 / 1.4, 150));
+  const talking = !!coach || !!showHint;
+  const slotW = Math.floor(Math.min((Math.min(vw, 560) - 40) / 3, (vh - 330 - (talking ? 96 : 0)) / 2 / 1.4, 150));
   const handW = Math.max(58, Math.min(84, Math.floor(slotW * 0.72)));
 
   const isSpot = (side: Side, slot: number) => !!pick?.spots.some((t) => t.side === side && t.slot === slot);
@@ -253,7 +308,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
   const row = (side: Side) => (
     <div className="flex justify-center gap-2">
       {[0, 1, 2].map((slot) => (
-        <SlotView key={slot} view={view} game={game} side={side} slot={slot} me={me} width={slotW} selected={sel?.kind === "slot" && sel.side === side && sel.slot === slot} target={isSpot(side, slot)} flash={flash.has(`${side}:${slot}`)} warded={view.players[side].wards.includes(slot)} onTap={() => tapSlot(side, slot)} />
+        <SlotView key={slot} view={view} game={game} side={side} slot={slot} me={me} width={slotW} selected={sel?.kind === "slot" && sel.side === side && sel.slot === slot} target={isSpot(side, slot) || (side === me ? coach?.glow?.mine === slot : coach?.glow?.theirs === slot)} flash={flash.has(`${side}:${slot}`)} warded={view.players[side].wards.includes(slot)} onTap={() => tapSlot(side, slot)} />
       ))}
     </div>
   );
@@ -305,6 +360,26 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
         </div>
         {row(me)}
       </div>
+      {coach && view.phase !== "opening" ? (
+        <TableBubble title={coach.title} text={refused ?? coach.text} warn={!!refused} testId="sg-coach">
+          {coach.onContinue ? (
+            <button type="button" onClick={coach.onContinue} className="mt-2 h-9 rounded-full px-5 text-sm font-semibold" style={{ background: "#1d2a1f", color: SG.bone }} data-testid="sg-coach-next">
+              Continue
+            </button>
+          ) : null}
+        </TableBubble>
+      ) : showHint && view.phase !== "opening" ? (
+        <TableBubble icon text={showHint.text} testId="sg-hint">
+          <div className="mt-1.5 flex gap-3 text-xs font-semibold">
+            <button type="button" onClick={() => setDismissed((d) => [...d, showHint.key])} className="h-7">
+              Got it
+            </button>
+            <button type="button" onClick={() => setHintsOn(false)} className="h-7 opacity-60" data-testid="sg-hints-off">
+              Turn off hints
+            </button>
+          </div>
+        </TableBubble>
+      ) : null}
       {/* Me */}
       <div className="relative px-3 pb-1">
         <div className="flex items-center gap-3 text-xs" style={{ color: SG.mist }}>
@@ -315,7 +390,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
           <span>{mine.deck} in deck</span>
           <span className="flex-1" />
           {myTurn ? (
-            <button type="button" disabled={busy} onClick={endTurn} className="h-10 rounded-full px-5 text-sm font-semibold shadow-[0_0_18px_rgba(216,184,106,0.4)] disabled:opacity-50" style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-end">
+            <button type="button" disabled={busy} onClick={endTurn} className={"h-10 rounded-full px-5 text-sm font-semibold shadow-[0_0_18px_rgba(216,184,106,0.4)] disabled:opacity-50 " + (coach?.glow?.end ? "animate-pulse ring-2 ring-white" : "")} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-end">
               End turn
             </button>
           ) : view.phase === "play" ? (
@@ -378,7 +453,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
               }}
               className={"-mr-3 shrink-0 rounded-[6%/4.3%] shadow-[0_6px_14px_rgba(0,0,0,0.5)] transition-transform duration-150 last:mr-0 motion-reduce:transition-none " + (chosen ? "relative z-10 -translate-y-3" : "")}
             >
-              <CardPic id={x.card ?? "back"} width={handW} className={chosen ? "ring-2 ring-[#d8b86a]" : ""} />
+              <CardPic id={x.card ?? "back"} width={handW} className={chosen ? "ring-2 ring-[#d8b86a]" : coach?.glow?.hand && x.card === coach.glow.hand ? "animate-pulse ring-2 ring-[#d8b86a]" : ""} />
             </button>
           );
         })}
@@ -395,6 +470,17 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
 
       {view.phase === "opening" && view.me !== null && !mine.ready ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-black/70 p-4" data-testid="sg-opening">
+          {coach ? (
+            <TableBubble title={coach.title} text={refused ?? coach.text} warn={!!refused} testId="sg-coach">
+              {coach.onContinue ? (
+                <button type="button" onClick={coach.onContinue} className="mt-2 h-9 rounded-full px-5 text-sm font-semibold" style={{ background: "#1d2a1f", color: SG.bone }} data-testid="sg-coach-next">
+                  Continue
+                </button>
+              ) : null}
+            </TableBubble>
+          ) : showHint ? (
+            <TableBubble icon text={showHint.text} testId="sg-hint" />
+          ) : null}
           <p className="font-serif text-2xl">Your opening hand</p>
           <div className="flex flex-wrap justify-center gap-1.5">
             {mine.hand.map((x) => (
@@ -408,7 +494,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
             <button type="button" disabled={busy} onClick={() => send({ t: "redraw" })} className="h-11 rounded-full border border-white/40 px-5">
               Redraw
             </button>
-            <button type="button" disabled={busy} onClick={() => send({ t: "keep" })} className="h-11 rounded-full bg-[#e7cf8f] px-6 font-semibold text-[#1d3024]">
+            <button type="button" disabled={busy} onClick={() => send({ t: "keep" })} className={"h-11 rounded-full bg-[#e7cf8f] px-6 font-semibold text-[#1d3024] " + (coach?.glow?.keep ? "animate-pulse ring-2 ring-white" : "")}>
               Keep
             </button>
           </div>
@@ -423,8 +509,9 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
           <p className="mt-1 text-sm">
             Proof {mine.proof}–{theirs.proof}
           </p>
-          <button type="button" onClick={onClose} className="mt-4 h-11 rounded-full bg-[#1d3024] px-6 text-white">
-            Back to the chat
+          {overActions}
+          <button type="button" onClick={onClose} className="mt-4 h-11 rounded-full bg-[#1d3024] px-6 text-white" data-testid="sg-exit">
+            {exitLabel}
           </button>
         </div>
       ) : null}
@@ -469,6 +556,20 @@ export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }
       {showLog ? <LogSheet view={view} me={me} name={name} onClose={() => setShowLog(false)} /> : null}
     </div>,
     document.body,
+  );
+}
+
+/** A paper slip on the table: the coach talking, or a hint. */
+function TableBubble({ title, text, icon, warn, testId, children }: { title?: string; text: string; icon?: boolean; warn?: boolean; testId: string; children?: ReactNode }) {
+  return (
+    <div className="relative z-20 mx-3 mb-1.5 flex gap-2.5 rounded-xl px-3.5 py-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)]" style={{ background: warn ? "#f3d9cf" : SG.bone, color: "#2b2118" }} role="status" aria-live="polite" data-testid={testId}>
+      {icon ? <Lightbulb className="mt-0.5 size-4 shrink-0" style={{ color: "#8a6a1f" }} aria-hidden="true" /> : null}
+      <div className="min-w-0 flex-1">
+        {title ? <p className="font-serif text-lg leading-tight">{title}</p> : null}
+        <p className="text-[13.5px] leading-snug">{text}</p>
+        {children}
+      </div>
+    </div>
   );
 }
 
