@@ -19,7 +19,7 @@ const A = await person("ana");
 const p = A.page;
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
 await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
-await p.getByRole("button", { name: "Sightings cards" }).click(); await p.waitForTimeout(2500);
+await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(1000);
 check("Cards opens the Sightings screen", (await p.getByTestId("sg-screen").count()) === 1);
 await p.waitForTimeout(2500);
 const grid = p.getByTestId("sg-collection");
@@ -59,17 +59,26 @@ check("saved: it's in your decks", (await p.getByRole("button", { name: /Lake Mo
 
 // Rules and printing.
 await p.getByRole("tab", { name: "How to play" }).click(); await p.waitForTimeout(400);
-check("the rules are there", /5 Proof/.test(await p.getByTestId("sg-rules").textContent()));
+check("how to play opens on the beginner's guide", /never played a card game/.test(await p.getByTestId("sg-guide").textContent()));
+check("the guide is in sections, the first one open", (await p.locator("[data-testid=sg-guide] details").count()) >= 14 && (await p.locator("[data-testid=sg-guide] details[open]").count()) === 1);
+await p.getByText("Your first game, played out").click(); await p.waitForTimeout(300);
+check("a section opens", await p.getByText(/Turn 7 · Ana/).isVisible());
+check("its tables are drawn", (await p.locator("[data-testid=sg-guide] table").count()) >= 10);
+await p.screenshot({ path: "tests/browser/.run/sc/sg-guide.png" });
+await p.getByRole("tab", { name: "Quick rules" }).click(); await p.waitForTimeout(300);
+check("the quick rules are there", /5 Proof/.test(await p.getByTestId("sg-rules").textContent()) && !(await p.getByTestId("sg-guide").count()));
 await p.getByRole("tab", { name: "Print" }).click(); await p.waitForTimeout(400);
 await p.getByLabel(/Both starter decks/).check();
 const label = await p.getByTestId("sg-make-pdf").textContent();
-check("print: the page count", /\(17 pages\)/.test(label), label);
+check("print: the page count (16 card sheets, rules, guide)", /\(29 pages\)/.test(label), label);
 const download = p.waitForEvent("download", { timeout: 60000 }).catch(() => null);
 await p.getByTestId("sg-make-pdf").click();
 const file = await download;
 const pdfPath = file ? await file.path() : null;
 const head = pdfPath ? (await import("node:fs")).readFileSync(pdfPath).subarray(0, 5).toString() : "";
 check("print: a PDF comes out", head === "%PDF-", { head, note: await p.getByTestId("sg-print").textContent() });
+const pdfPages = pdfPath ? ((await import("node:fs")).readFileSync(pdfPath).toString("latin1").match(/\/Type \/Page /g) ?? []).length : 0;
+check("print: it has the pages the button said", pdfPages === 29, pdfPages);
 check("no page errors", !A.errs.length, A.errs);
 await browser.close();
 process.exit(fails ? 1 : 0);
