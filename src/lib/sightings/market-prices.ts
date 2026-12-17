@@ -39,6 +39,12 @@ export const sellPrice = (id: string, day = marketDay()) => Math.max(1, Math.rou
 export const buyPrice = (id: string, day = marketDay()) => Math.max(4, Math.round(BASE[cardOf(id).rarity] * 4 * swing(id, day)));
 /** What a townsperson thinks one's worth: they'll buy a listing at this or under. */
 export const townValue = (id: string, day = marketDay()) => Math.max(2, Math.round(BASE[cardOf(id).rarity] * 2 * swing(id, day)));
+/** An unopened pack in the market: its id where a card's would be. */
+export const PACK = "pack";
+/** What the counter pays for an unopened pack (less than its cards would fetch: opening is worth it). */
+export const packSellPrice = (day = marketDay()) => Math.round(13 + hash01(`packsell|${day}`) * 5);
+/** What townsfolk will pay for one, at most (under what the counter charges: no buy-and-resell loop). */
+export const packTownValue = (day = marketDay()) => Math.round(26 + hash01(`packtown|${day}`) * 6);
 export const packPrice = (day = marketDay()) => Math.round(40 + hash01(`pack|${day}`) * 12);
 
 /** Today's stock at the counter: three Commons, two Regionals, and a Legendary every few days. */

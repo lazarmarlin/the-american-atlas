@@ -8,6 +8,9 @@
  *  - Townsfolk (cast.ts) look over the listings too: a card that's been up a couple of hours, priced at
  *    or under what they think it's worth, sometimes gets bought.
  *
+ * Unopened packs sell too: to the counter (for less than their cards would fetch), or listed (the
+ * listing's card id is "pack"; buying one adds a pack to open).
+ *
  * Only cards from packs (and from the market) can be sold: starter decks and the cards for cryptids
  * you've caught are yours for good. Earned packs live here too: a first win against each computer
  * opponent, and one for every three wins against friends.
@@ -15,7 +18,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { CARDS, cardOf } from "@/lib/sightings/cards";
-import { MARKET_FEE, MAX_LISTINGS, PACKS_PER_DAY, TOWN_AFTER_MS, WINS_PER_PACK, buyPrice, counterStock, deckCap, marketDay, packPrice, sellPrice, townValue } from "@/lib/sightings/market-prices";
+import { MARKET_FEE, MAX_LISTINGS, PACK, PACKS_PER_DAY, TOWN_AFTER_MS, WINS_PER_PACK, buyPrice, packSellPrice, packTownValue, counterStock, deckCap, marketDay, packPrice, sellPrice, townValue } from "@/lib/sightings/market-prices";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 const sqlNow = async () => (await import("@/lib/db")).getSql();
@@ -27,6 +30,8 @@ export type MarketView = {
   cash: number;
   stock: { id: string; price: number; bought: boolean }[];
   pack: { price: number; left: number };
+  /** Your unopened packs: how many, and what the counter pays for one today. */
+  packs: { have: number; sell: number; town: number };
   /** Cards you could sell (pulled from packs or bought): how many, how many in all, and today's price. */
   sellable: { id: string; count: number; owned: number; spare: number; price: number }[];
   /** Other hunters' listings. */
@@ -90,7 +95,7 @@ async function stir(sql: Sql, sure = false) {
   if (!open.length) return;
   const { CAST } = await import("@/lib/cast");
   for (const l of open) {
-    if (Number(l.price) > townValue(l.card_id, day)) continue;
+    if (Number(l.price) > (l.card_id === PACK ? packTownValue(day) : townValue(l.card_id, day))) continue;
     const roll = hash01(`town|${l.id}|${day}`);
     if (roll >= 0.35 && !sure) continue;
     const who = CAST[Math.floor(hash01(`who|${l.id}`) * CAST.length)]?.name ?? "Someone in town";
@@ -126,6 +131,7 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
     `,
     import("@/lib/sightings/collection").then((m) => m.ownedBy(sql, me)),
   ]);
+  const packsNow = await (await import("@/lib/sightings/collection")).packsFor(sql, me);
   const { nameOf } = await import("@/lib/bounty");
   const names = new Map<string, string>();
   for (const id of new Set([...theirs.map((r) => r.seller_id), ...mine.flatMap((r) => (r.buyer_id ? [r.buyer_id] : []))])) names.set(id, await nameOf(sql, id));
@@ -136,6 +142,7 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
     cash,
     stock: counterStock(day).map((id) => ({ id, price: buyPrice(id, day), bought: boughtToday.has(`single:${day}:${id}`) })),
     pack: { price: packPrice(day), left: Math.max(0, PACKS_PER_DAY - packsBought) },
+    packs: { have: packsNow.left, sell: packSellPrice(day), town: packTownValue(day) },
     sellable: pulled
       .filter((r) => CARD_IDS.has(r.card_id))
       .map((r) => {
@@ -163,6 +170,7 @@ export const cardMarket = createServerFn({ method: "GET" })
 
 // ---------------------------------------------------------------- moves
 
+const nameOf = (id: string) => (id === PACK ? "A pack" : cardOf(id).name);
 const cardIn = (v: unknown) => {
   const id = String(v ?? "");
   if (!CARD_IDS.has(id)) throw new Error("That's not a Sightings card.");
@@ -264,7 +272,7 @@ export const listCard = createServerFn({ method: "POST" })
     const d = (input ?? {}) as Record<string, unknown>;
     const price = Math.round(Number(d.price));
     if (!(price >= 1 && price <= 2000)) throw new Error("Pick a price from $1 to $2,000.");
-    return { card: cardIn(d.card), price };
+    return { card: d.card === PACK ? PACK : cardIn(d.card), price };
   })
   .handler(async ({ context, data }) => {
     const sql = await sqlNow();
@@ -272,10 +280,14 @@ export const listCard = createServerFn({ method: "POST" })
     await guard(sql, me);
     const up = await sql<{ n: number }>`select count(*)::int as n from sightings_listings where seller_id = ${me} and sold_at is null and closed_at is null`;
     if (Number(up[0]?.n ?? 0) >= MAX_LISTINGS) throw new Error(`Up to ${MAX_LISTINGS} cards listed at once.`);
-    if (!(await takeCard(sql, me, data.card))) throw new Error("You can list cards you got from packs or the market.");
+    if (data.card === PACK) {
+      const { packsFor, usePack } = await import("@/lib/sightings/collection");
+      const packs = await packsFor(sql, me);
+      if (packs.left <= 0 || !(await usePack(sql, me, packs.opened))) throw new Error("No unopened packs to list.");
+    } else if (!(await takeCard(sql, me, data.card))) throw new Error("You can list cards you got from packs or the market.");
     const id = `sl-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     await sql`insert into sightings_listings (id, seller_id, card_id, price) values (${id}, ${me}, ${data.card}, ${data.price})`;
-    return { ...(await viewFor(sql, me)), note: `${cardOf(data.card).name} is up for $${data.price}.` };
+    return { ...(await viewFor(sql, me)), note: `${nameOf(data.card)} is up for $${data.price}.` };
   });
 
 /** Take a listing down: the card comes back. */
@@ -287,8 +299,9 @@ export const unlistCard = createServerFn({ method: "POST" })
     const me = context.userId;
     const done = await sql<{ card_id: string }>`update sightings_listings set closed_at = now() where id = ${data.id} and seller_id = ${me} and sold_at is null and closed_at is null returning card_id`;
     if (!done[0]) throw new Error("That one's already gone.");
-    await giveCard(sql, me, done[0].card_id);
-    return { ...(await viewFor(sql, me)), note: `${cardOf(done[0].card_id).name} is back in your collection.` };
+    if (done[0].card_id === PACK) await (await import("@/lib/sightings/collection")).returnPack(sql, me);
+    else await giveCard(sql, me, done[0].card_id);
+    return { ...(await viewFor(sql, me)), note: done[0].card_id === PACK ? "The pack is back with your packs." : `${cardOf(done[0].card_id).name} is back in your collection.` };
   });
 
 /** Buy another hunter's card. */
@@ -310,8 +323,9 @@ export const buyListing = createServerFn({ method: "POST" })
       throw new Error("Someone beat you to it.");
     }
     await credit(sql, l.seller_id, Math.round(price * 100 * (1 - MARKET_FEE)), `card sold ${data.id}`);
-    await giveCard(sql, me, l.card_id);
-    return { ...(await viewFor(sql, me)), note: `${cardOf(l.card_id).name} is yours.` };
+    if (l.card_id === PACK) await sql`insert into sightings_rewards (user_id, ref, kind) values (${me}, ${`got:${data.id}`}, 'got') on conflict do nothing`;
+    else await giveCard(sql, me, l.card_id);
+    return { ...(await viewFor(sql, me)), note: l.card_id === PACK ? "A pack's waiting for you on the Packs tab." : `${cardOf(l.card_id).name} is yours.` };
   });
 
 // ---------------------------------------------------------------- packs earned by playing
@@ -337,10 +351,26 @@ export async function recordFriendWin(sql: Sql, userId: string, boardId: string,
 
 /** Packs earned besides travel: bought, first wins against the computer, every few wins against friends. */
 export async function bonusPacks(sql: Sql, userId: string): Promise<{ bought: number; solo: number; wins: number; packs: number }> {
-  const rows = await sql<{ kind: string; n: number }>`select kind, count(*)::int as n from sightings_rewards where user_id = ${userId} and kind in ('buy', 'solo', 'win') group by kind`;
+  const rows = await sql<{ kind: string; n: number }>`select kind, count(*)::int as n from sightings_rewards where user_id = ${userId} and kind in ('buy', 'solo', 'win', 'got') group by kind`;
   const n = (k: string) => Number(rows.find((r) => r.kind === k)?.n ?? 0);
-  return { bought: n("buy"), solo: n("solo"), wins: n("win"), packs: n("buy") + n("solo") + Math.floor(n("win") / WINS_PER_PACK) };
+  // bought: at the counter or from another hunter.
+  return { bought: n("buy") + n("got"), solo: n("solo"), wins: n("win"), packs: n("buy") + n("got") + n("solo") + Math.floor(n("win") / WINS_PER_PACK) };
 }
+
+/** Sell an unopened pack to the counter. */
+export const sellPack = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await sqlNow();
+    const me = context.userId;
+    await guard(sql, me);
+    const { packsFor, usePack } = await import("@/lib/sightings/collection");
+    const packs = await packsFor(sql, me);
+    if (packs.left <= 0 || !(await usePack(sql, me, packs.opened))) throw new Error("No unopened packs to sell.");
+    const price = packSellPrice();
+    await credit(sql, me, price * 100, "sold a pack");
+    return { ...(await viewFor(sql, me)), note: `Sold a pack for $${price}.` };
+  });
 
 /** Tests only (dev): make your listings a few hours old and let townsfolk look now, without the dice. */
 export const devTownBuys = createServerFn({ method: "POST" })

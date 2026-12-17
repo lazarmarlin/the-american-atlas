@@ -52,7 +52,25 @@ export async function ownedBy(sql: Sql, userId: string): Promise<{ owned: Owned;
   return { owned, caught, packs };
 }
 
-async function packsFor(sql: Sql, userId: string) {
+/**
+ * Uses up one of your packs (opened, sold, or listed: `opened` counts them all). Only from the count
+ * just read, so two taps landing together can't use the same pack twice.
+ */
+export async function usePack(sql: Sql, userId: string, seen: number) {
+  const claimed = await sql<{ opened: number }>`
+    insert into sightings_packs (user_id, opened) values (${userId}, 1)
+    on conflict (user_id) do update set opened = sightings_packs.opened + 1
+      where sightings_packs.opened = ${seen}
+    returning opened
+  `;
+  return claimed.length > 0;
+}
+/** A pack back (a listing taken down). */
+export async function returnPack(sql: Sql, userId: string) {
+  await sql`update sightings_packs set opened = greatest(0, opened - 1) where user_id = ${userId}`;
+}
+
+export async function packsFor(sql: Sql, userId: string) {
   const [travel, opened] = await Promise.all([
     sql<{ counties: number; states: number }>`
       select count(*)::int as counties, count(distinct nullif(state, ''))::int as states
@@ -115,14 +133,7 @@ export const openPack = createServerFn({ method: "POST" })
     const me = context.userId;
     const packs = await packsFor(sql, me);
     if (packs.left <= 0) throw new Error("No packs to open. Collect counties and states, win games, or buy one in the Market.");
-    // One pack at a time even if two taps land together: the count only goes up from what we read.
-    const claimed = await sql<{ opened: number }>`
-      insert into sightings_packs (user_id, opened) values (${me}, 1)
-      on conflict (user_id) do update set opened = sightings_packs.opened + 1
-        where sightings_packs.opened = ${packs.opened}
-      returning opened
-    `;
-    if (!claimed.length) throw new Error("That pack's already open. Try again.");
+    if (!(await usePack(sql, me, packs.opened))) throw new Error("That pack's already open. Try again.");
     const rand = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
     const cards = rollPack(rand);
     for (const id of cards) {

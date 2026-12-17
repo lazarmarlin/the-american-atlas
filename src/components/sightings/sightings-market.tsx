@@ -4,11 +4,14 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Store, Tag, X } from "lucide-react";
 import { cardOf } from "@/lib/sightings/cards";
-import { townValue } from "@/lib/sightings/market-prices";
+import { PACK, townValue } from "@/lib/sightings/market-prices";
 import type { MarketView } from "@/lib/sightings/market";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 
+/** A listing's name and picture: a card, or an unopened pack. */
+const nameOf = (id: string) => (id === PACK ? "An unopened pack" : cardOf(id).name);
+const picOf = (id: string) => (id === PACK ? "back" : id);
 const money = (n: number) => `$${Math.floor(n).toLocaleString("en-US")}`;
 const ago = (at: number) => {
   const h = Math.round((Date.now() - at) / 3_600_000);
@@ -120,6 +123,23 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
       <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-sell">
         <p className="font-serif text-xl">Sell your cards</p>
         <p className="mt-0.5 text-sm text-muted">Cards from packs and the market. Starter decks and the cryptids you've caught stay yours. A spare is a copy past what a deck can use.</p>
+        {view.packs.have ? (
+          <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-3" data-testid="sg-sell-packs">
+            <CardPic id="back" width={44} />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">
+                {view.packs.have} unopened pack{view.packs.have === 1 ? "" : "s"}
+              </p>
+              <p className="text-xs text-muted">Opened, a pack's cards are usually worth more. Sell it as it is for a quick {money(view.packs.sell)}, or list it.</p>
+            </div>
+            <button type="button" disabled={busy} onClick={() => setListing(PACK)} className={btn + " border border-line"} aria-label="List an unopened pack for other hunters">
+              <Tag className="inline size-3.5" />
+            </button>
+            <button type="button" disabled={busy} onClick={() => void act((m) => m.sellPack())} className={btn + " bg-ink text-bg"} aria-label={`Sell an unopened pack for ${money(view.packs.sell)}`} data-testid="sg-sell-pack">
+              {money(view.packs.sell)}
+            </button>
+          </div>
+        ) : null}
         {spares ? (
           <button type="button" disabled={busy} onClick={() => void act((m) => m.sellSpares())} className="mt-3 h-11 w-full rounded-full bg-ink text-sm font-medium text-bg disabled:opacity-40" data-testid="sg-sell-spares">
             Sell all {spares} spare{spares === 1 ? "" : "s"} for {money(sparesWorth)}
@@ -159,16 +179,16 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
           <ul className="mt-2 divide-y divide-line">
             {view.listings.map((l) => (
               <li key={l.id} className="flex items-center gap-3 py-2">
-                <button type="button" onClick={() => setZoom(l.card)} aria-label={cardOf(l.card).name}>
-                  <CardPic id={l.card} width={44} />
+                <button type="button" onClick={() => l.card !== PACK && setZoom(l.card)} aria-label={nameOf(l.card)}>
+                  <CardPic id={picOf(l.card)} width={44} />
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{cardOf(l.card).name}</p>
+                  <p className="truncate font-medium">{nameOf(l.card)}</p>
                   <p className="text-xs text-muted">
                     {l.seller}, {ago(l.at)}
                   </p>
                 </div>
-                <button type="button" disabled={busy || view.cash < l.price} onClick={() => void act((m) => m.buyListing({ data: { id: l.id } }))} className={btn + " bg-ink text-bg"} aria-label={`Buy ${cardOf(l.card).name} for ${money(l.price)}`} data-testid="sg-buy-listing">
+                <button type="button" disabled={busy || view.cash < l.price} onClick={() => void act((m) => m.buyListing({ data: { id: l.id } }))} className={btn + " bg-ink text-bg"} aria-label={`Buy ${nameOf(l.card)} for ${money(l.price)}`} data-testid="sg-buy-listing">
                   {money(l.price)}
                 </button>
               </li>
@@ -187,9 +207,9 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
           <ul className="mt-2 divide-y divide-line">
             {view.mine.map((l) => (
               <li key={l.id} className="flex items-center gap-3 py-2">
-                <CardPic id={l.card} width={36} />
+                <CardPic id={picOf(l.card)} width={36} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{cardOf(l.card).name}</p>
+                  <p className="truncate font-medium">{nameOf(l.card)}</p>
                   <p className="text-xs text-muted">
                     {l.soldTo ? `Sold to ${l.soldTo} for ${money(l.price)}. You got ${money(Math.floor(l.price * (1 - view.fee)))}.` : l.closed ? "Taken down." : `Up for ${money(l.price)}, ${ago(l.at)}.`}
                   </p>
@@ -209,7 +229,8 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
       {listing ? (
         <ListSheet
           card={listing}
-          counter={view.sellable.find((s) => s.id === listing)?.price ?? 1}
+          counter={listing === PACK ? view.packs.sell : (view.sellable.find((s) => s.id === listing)?.price ?? 1)}
+          town={listing === PACK ? view.packs.town : townValue(listing)}
           busy={busy}
           onClose={() => setListing(null)}
           onList={(price) => {
@@ -222,18 +243,17 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
   );
 }
 
-function ListSheet({ card, counter, busy, onClose, onList }: { card: string; counter: number; busy: boolean; onClose: () => void; onList: (price: number) => void }) {
+function ListSheet({ card, counter, town, busy, onClose, onList }: { card: string; counter: number; town: number; busy: boolean; onClose: () => void; onList: (price: number) => void }) {
   useBackClose(onClose);
-  const town = townValue(card);
   const [price, setPrice] = useState(String(town));
   const n = Math.round(Number(price));
   return createPortal(
     <div className="fixed inset-0 z-[90] flex items-end bg-black/50" onClick={onClose} role="dialog" aria-label="List a card">
       <div className="w-full rounded-t-3xl bg-bg p-5 pb-[max(env(safe-area-inset-bottom),1.25rem)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3">
-          <CardPic id={card} width={70} />
+          <CardPic id={picOf(card)} width={70} />
           <div className="min-w-0 flex-1">
-            <p className="font-serif text-xl">List {cardOf(card).name}</p>
+            <p className="font-serif text-xl">List {card === PACK ? "an unopened pack" : cardOf(card).name}</p>
             <p className="mt-1 text-sm text-muted">
               The counter pays {`$${counter}`} today. Townsfolk will pay up to about ${town}; other hunters, whatever they think it's worth.
             </p>
@@ -249,7 +269,7 @@ function ListSheet({ card, counter, busy, onClose, onList }: { card: string; cou
         <button type="button" disabled={busy || !(n >= 1 && n <= 2000)} onClick={() => onList(n)} className="mt-3 h-12 w-full rounded-full bg-ink font-medium text-bg disabled:opacity-40" data-testid="sg-list-go">
           List it for ${n || 0}
         </button>
-        <p className="mt-2 text-center text-xs text-muted">The card leaves your collection while it's listed. Take it down any time to get it back.</p>
+        <p className="mt-2 text-center text-xs text-muted">{card === PACK ? "The pack leaves your packs while it's listed." : "The card leaves your collection while it's listed."} Take it down any time to get it back.</p>
       </div>
     </div>,
     document.body,
