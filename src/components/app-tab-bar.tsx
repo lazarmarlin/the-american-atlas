@@ -76,10 +76,21 @@ export function AppTabBar({
     const root = document.documentElement;
     const set = () => root.style.setProperty("--tabs-h", `${node.offsetHeight}px`);
     set();
+    // The border box: the bar's padding is the phone's bottom inset, which shrinks while the keyboard
+    // is up on Android and grows back after. Watching only the content missed that, and Chats and
+    // Boards were left stopping short, over the top of the bar.
     const watch = new ResizeObserver(set);
-    watch.observe(node);
+    watch.observe(node, { box: "border-box" });
+    // And whenever the screen changes size (the keyboard closing), once things have settled.
+    const later = () => window.requestAnimationFrame(set);
+    window.addEventListener("resize", later);
+    window.visualViewport?.addEventListener("resize", later);
+    document.addEventListener("focusout", later);
     return () => {
       watch.disconnect();
+      window.removeEventListener("resize", later);
+      window.visualViewport?.removeEventListener("resize", later);
+      document.removeEventListener("focusout", later);
       root.style.removeProperty("--tabs-h");
     };
   }, []);

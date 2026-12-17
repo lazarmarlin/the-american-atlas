@@ -106,26 +106,53 @@ export function SightingsTable({
   // What just happened, briefly.
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [flash, setFlash] = useState<Set<string>>(new Set());
-  const lastKey = useRef<string>("");
-  useEffect(() => {
-    const key = JSON.stringify([view.turn, view.log.length, view.last]);
-    if (key === lastKey.current) return;
-    const first = !lastKey.current;
-    lastKey.current = key;
-    if (first || !view.last.length) return;
-    const lines = view.last.map((e) => eventText(e, me, (s) => (s === me ? "You" : name(view.players[s].id)))).filter((t): t is string => !!t);
+  const [fx, setFx] = useState<Fx[]>([]);
+  const alive = useRef(true);
+  /** One move's events: toasts, rings, animations. Each clears itself (a cancelled timer left toasts piling up). */
+  const show = (events: Event[]) => {
+    const lines = events.map((e) => eventText(e, me, (s) => (s === me ? "You" : name(view.players[s].id)))).filter((t): t is string => !!t);
     const spots = new Set<string>();
-    for (const e of view.last) if ("slot" in e) spots.add(`${e.side}:${e.slot}`);
-    for (const e of view.last) if ("at" in e) spots.add(`${"side" in e && (e.e === "hoax" || e.e === "bluff") ? (e.e === "bluff" ? e.side : other(e.side)) : other(e.side)}:${e.at}`);
+    for (const e of events) if ("slot" in e) spots.add(`${e.side}:${e.slot}`);
+    for (const e of events) if ("at" in e) spots.add(`${"side" in e && (e.e === "hoax" || e.e === "bluff") ? (e.e === "bluff" ? e.side : other(e.side)) : other(e.side)}:${e.at}`);
     setFlash(spots);
-    const id = Date.now();
-    setToasts((t) => [...t, ...lines.slice(0, 3).map((text, i) => ({ id: id + i, text }))]);
-    const timer = window.setTimeout(() => {
-      setToasts((t) => t.filter((x) => x.id < id));
-      setFlash(new Set());
-    }, 2600);
-    return () => window.clearTimeout(timer);
-  }, [view.turn, view.log.length, view.last, me, name, view.players]);
+    const made = effectsOf(events);
+    setFx(made);
+    const id = Date.now() + Math.random();
+    const mine = lines.slice(0, 3).map((text, i) => ({ id: id + i / 10, text }));
+    setToasts((t) => [...t, ...mine]);
+    const ids = new Set(mine.map((x) => x.id));
+    window.setTimeout(() => alive.current && setToasts((t) => t.filter((x) => !ids.has(x.id))), 4000);
+    window.setTimeout(() => alive.current && setFx((f) => (f === made ? [] : f)), 1900);
+    window.setTimeout(() => alive.current && setFlash((f) => (f === spots ? new Set() : f)), 2600);
+  };
+  // Every move since the table last looked, in order, one every 1.7s: a friend's whole turn can
+  // arrive at once, and each move still plays out. (Nothing plays for what was there on opening.)
+  const seenSeq = useRef<number | null>(null);
+  const queued = useRef(0);
+  useEffect(() => {
+    const top = view.seq ?? 0;
+    if (seenSeq.current === null) {
+      // Opening the table: start from here.
+      seenSeq.current = top;
+      return;
+    }
+    // A new game in the same place (its moves count from 1 again).
+    if (top < seenSeq.current) seenSeq.current = 0;
+    const since = seenSeq.current;
+    const fresh = (view.recent ?? []).filter((r) => r.seq > since);
+    seenSeq.current = Math.max(since, top);
+    // Moves already waiting their turn to show go first.
+    const start = Math.max(0, queued.current - Date.now());
+    fresh.forEach((r, i) => window.setTimeout(() => alive.current && show(r.ev), start + i * 1700));
+    if (fresh.length) queued.current = Date.now() + start + fresh.length * 1700;
+  }, [view.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // (Set again on mount: React's dev double-mount runs the cleanup once in between.)
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   // ---------------------------------------------------------------- what can be targeted
   const enemyCryptids = [0, 1, 2].filter((i) => theirs.slots[i]?.kind === "cryptid").map((slot) => ({ side: foe, slot }));
@@ -308,7 +335,7 @@ export function SightingsTable({
   const row = (side: Side) => (
     <div className="flex justify-center gap-2">
       {[0, 1, 2].map((slot) => (
-        <SlotView key={slot} view={view} game={game} side={side} slot={slot} me={me} width={slotW} selected={sel?.kind === "slot" && sel.side === side && sel.slot === slot} target={isSpot(side, slot) || (side === me ? coach?.glow?.mine === slot : coach?.glow?.theirs === slot)} flash={flash.has(`${side}:${slot}`)} warded={view.players[side].wards.includes(slot)} onTap={() => tapSlot(side, slot)} />
+        <SlotView key={slot} fx={fx.filter((f) => f.side === side && f.slot === slot)} view={view} game={game} side={side} slot={slot} me={me} width={slotW} selected={sel?.kind === "slot" && sel.side === side && sel.slot === slot} target={isSpot(side, slot) || (side === me ? coach?.glow?.mine === slot : coach?.glow?.theirs === slot)} flash={flash.has(`${side}:${slot}`)} warded={view.players[side].wards.includes(slot)} onTap={() => tapSlot(side, slot)} />
       ))}
     </div>
   );
@@ -459,9 +486,21 @@ export function SightingsTable({
         })}
       </div>
 
+      {/* A card just played (Gear, Weather, Bait): shown big for a moment, from whoever played it. */}
+      {fx
+        .filter((f) => f.kind === "played" && f.card)
+        .slice(0, 1)
+        .map((f) => (
+          <div key={f.key} className={"pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 " + (f.side === me ? "sg-fx-played-up bottom-[30%]" : "sg-fx-played-down top-[18%]")} aria-hidden="true" data-testid="sg-fx-played">
+            <div className="rounded-[6%/4.3%] shadow-[0_20px_40px_rgba(0,0,0,0.6)]">
+              <CardPic id={f.card!} width={Math.min(170, Math.round(vw * 0.42))} />
+            </div>
+          </div>
+        ))}
+
       {/* Toasts */}
       <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1.5" aria-live="polite">
-        {toasts.map((t) => (
+        {toasts.slice(-4).map((t) => (
           <p key={t.id} className="sg-toast rounded-md px-4 py-2 font-serif text-[15px] shadow-[0_8px_20px_rgba(0,0,0,0.5)]" style={{ background: SG.bone, color: "#2b2118" }} data-testid="sg-toast">
             {t.text}
           </p>
@@ -573,14 +612,17 @@ function TableBubble({ title, text, icon, warn, testId, children }: { title?: st
   );
 }
 
-function SlotView({ view, game, side, slot, me, width, selected, target, flash, warded, onTap }: { view: SightingsView; game: Sightings; side: Side; slot: number; me: Side; width: number; selected: boolean; target: boolean; flash: boolean; warded: boolean; onTap: () => void }) {
+function SlotView({ view, game, side, slot, me, width, selected, target, flash, warded, onTap, fx }: { view: SightingsView; game: Sightings; side: Side; slot: number; me: Side; width: number; selected: boolean; target: boolean; flash: boolean; warded: boolean; onTap: () => void; fx: Fx[] }) {
+  // What just happened here, animated: the card moving (one at a time), and marks over it.
+  const move = fx.find((f) => f.kind === "lunge") ?? fx.find((f) => f.kind === "hit") ?? fx.find((f) => f.kind === "arrive");
+  const moveClass = !move ? "" : move.kind === "lunge" ? (side === me ? "sg-fx-lunge-up" : "sg-fx-lunge-down") : move.kind === "hit" ? "sg-fx-shake" : "sg-fx-arrive";
   const s = view.players[side].slots[slot];
   const ring = target ? "ring-2 ring-[#e7cf8f] animate-pulse" : selected ? "ring-2 ring-white" : flash ? "ring-2 ring-[#ff9b6b]" : "";
   const label = s?.kind === "cryptid" ? cardOf(s.inst.card).name : s?.kind === "rumor" ? (s.inst.card ? `A Rumor (${cardOf(s.inst.card).name})` : "A Rumor") : "Empty";
   // A cryptid that has acted is turned a little, the way spent cards are on a real table.
   const spent = s?.kind === "cryptid" && game.players[side].slots[slot]?.kind === "cryptid" && (game.players[side].slots[slot] as { spent?: boolean }).spent;
   return (
-    <button type="button" onClick={onTap} aria-label={`${side === me ? "Your" : "Their"} ${HAUNTS[view.haunts[slot]!]} slot: ${label}`} className={"relative rounded-[6%/4.3%] transition-transform duration-300 motion-reduce:transition-none " + (s ? "shadow-[0_8px_18px_rgba(0,0,0,0.5)] " : "") + (spent ? "rotate-[5deg] " : "") + ring} style={{ width, height: width * 1.4 }} data-testid={`sg-slot-${side === me ? "me" : "them"}-${slot}`} data-kind={s?.kind ?? "empty"}>
+    <button type="button" onClick={onTap} aria-label={`${side === me ? "Your" : "Their"} ${HAUNTS[view.haunts[slot]!]} slot: ${label}`} className={"relative rounded-[6%/4.3%] transition-transform duration-300 motion-reduce:transition-none " + (s ? "shadow-[0_8px_18px_rgba(0,0,0,0.5)] " : "") + (spent ? "rotate-[5deg] " : "") + moveClass + " " + ring} style={{ width, height: width * 1.4, animationDelay: move ? `${move.delay}ms` : undefined, zIndex: move?.kind === "lunge" ? 5 : undefined }} data-testid={`sg-slot-${side === me ? "me" : "them"}-${slot}`} data-kind={s?.kind ?? "empty"}>
       {!s ? (
         <span className="absolute inset-0 rounded-[6%/4.3%]" style={{ background: target ? "rgba(216,184,106,0.14)" : "rgba(0,0,0,0.16)", boxShadow: "inset 0 2px 8px rgba(0,0,0,0.35)" }}>
           {/* Photo corners: a place in the album waiting for its picture. */}
@@ -602,6 +644,30 @@ function SlotView({ view, game, side, slot, me, width, selected, target, flash, 
         <InPlayView game={game} side={side} slot={slot} width={width} />
       )}
       {warded ? <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full px-1.5 text-[10px] font-semibold shadow" style={{ background: SG.bone, color: "#1d2a1f" }}>Salt Line</span> : null}
+      {fx.map((f) =>
+        f.kind === "ghost" && f.card ? (
+          <span key={f.key} className="sg-fx-ghost pointer-events-none absolute inset-0" style={{ animationDelay: `${f.delay}ms` }} aria-hidden="true">
+            <CardPic id={f.card} width={width} />
+          </span>
+        ) : f.kind === "reveal" && f.card ? (
+          <span key={f.key} className="sg-fx-reveal pointer-events-none absolute inset-0 z-10" style={{ animationDelay: `${f.delay}ms` }} aria-hidden="true">
+            <CardPic id={f.card} width={width} />
+          </span>
+        ) : f.kind === "dmg" ? (
+          <span key={f.key} className="sg-fx-float pointer-events-none absolute top-[30%] left-1/2 z-20 font-serif text-3xl font-semibold text-[#ff6b4a] [text-shadow:0_2px_6px_rgba(0,0,0,0.8)]" style={{ animationDelay: `${f.delay}ms` }} aria-hidden="true" data-testid="sg-fx-dmg">
+            −{f.n}
+          </span>
+        ) : f.kind === "eye" ? (
+          <span key={f.key} className="sg-fx-pop pointer-events-none absolute inset-0 z-20 grid place-items-center" style={{ animationDelay: `${f.delay}ms` }} aria-hidden="true" data-testid="sg-fx-eye">
+            <span className="grid place-items-center rounded-full p-3 shadow-[0_0_30px_rgba(216,184,106,0.8)]" style={{ background: "rgba(20,32,25,0.85)", border: `2px solid ${SG.brass}` }}>
+              <Eye className="size-8" style={{ color: SG.brass }} />
+            </span>
+            <span className="absolute bottom-[18%] font-serif text-xl font-semibold [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]" style={{ color: SG.brass }}>
+              +1 Proof
+            </span>
+          </span>
+        ) : null,
+      )}
     </button>
   );
 }
@@ -630,6 +696,60 @@ function InPlayView({ game, side, slot, width }: { game: Sightings; side: Side; 
       {s.fresh ? <span className="absolute top-[22%] left-[4%] rounded px-1 text-[10px] font-semibold shadow" style={{ background: SG.bone, color: "#1d2a1f" }}>New</span> : null}
     </>
   );
+}
+
+/** One mark of what just happened, on a slot (or, for a played card, the middle of the table). */
+type Fx = { key: string; kind: "arrive" | "lunge" | "hit" | "eye" | "ghost" | "dmg" | "reveal" | "played"; side: Side; slot: number; n?: number; card?: string; delay: number };
+
+/** A move's events as animations, timed so they read in order: the lunge, then the hit, then what's left. */
+function effectsOf(events: Event[]): Fx[] {
+  const out: Fx[] = [];
+  const foe = (s: Side): Side => (s === 0 ? 1 : 0);
+  let i = 0;
+  const add = (f: Omit<Fx, "key">) => out.push({ ...f, key: `${f.kind}-${f.side}-${f.slot}-${i++}` });
+  for (const e of events) {
+    switch (e.e) {
+      case "lure":
+      case "confirm":
+      case "rumor":
+        add({ kind: "arrive", side: e.side, slot: e.slot, delay: 0 });
+        break;
+      case "sighting":
+        add({ kind: "lunge", side: e.side, slot: e.slot, delay: 0 });
+        add({ kind: "eye", side: foe(e.side), slot: e.at, delay: 280 });
+        break;
+      case "clash":
+        add({ kind: "lunge", side: e.side, slot: e.slot, delay: 0 });
+        add({ kind: "hit", side: foe(e.side), slot: e.at, delay: 260 });
+        break;
+      case "ambush":
+        add({ kind: "lunge", side: e.side, slot: e.slot, delay: 0 });
+        add({ kind: "reveal", side: foe(e.side), slot: e.at, card: e.card, delay: 200 });
+        break;
+      case "hoax":
+        add({ kind: "lunge", side: e.side, slot: 0, delay: 0 });
+        add({ kind: "reveal", side: foe(e.side), slot: e.at, card: e.card, delay: 200 });
+        break;
+      case "bluff":
+        add({ kind: "reveal", side: e.side, slot: e.at, card: e.card, delay: 200 });
+        break;
+      case "wound":
+        add({ kind: "dmg", side: e.side, slot: e.slot, n: e.n, delay: 320 });
+        break;
+      case "scared":
+        add({ kind: "ghost", side: e.side, slot: e.slot, card: e.card, delay: 500 });
+        break;
+      case "play":
+        add({ kind: "played", side: e.side, slot: -1, card: e.card, delay: 0 });
+        break;
+    }
+  }
+  // A Hoax names no prowling slot: the lunge goes to whoever's slot faces it.
+  for (const f of out) if (f.kind === "lunge" && events.some((e) => e.e === "hoax")) {
+    const h = events.find((e): e is Extract<Event, { e: "hoax" }> => e.e === "hoax")!;
+    if (f.side === h.side) f.slot = h.at;
+  }
+  return out;
 }
 
 function eventText(e: Event, me: Side, who: (s: Side) => string): string | null {

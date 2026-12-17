@@ -2,8 +2,9 @@
  * SIGHTINGS collections: which cards you own, packs to open, saved decks.
  *
  * You own: both starter decks (everyone does); a card for each cryptid you've caught in the Hunt
- * (two once you've caught it twice); and what you've pulled from packs. Packs come from travel:
- * 3 to start, 1 for each state you've collected a county in, 1 for every 10 counties.
+ * (two once you've caught it twice); and what you've pulled from packs or bought (market.ts). Packs
+ * come from travel (3 to start, 1 for each state you've collected a county in, 1 for every 10
+ * counties) and from playing and the market (market.ts bonusPacks).
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
@@ -21,7 +22,7 @@ export type Collection = {
   owned: Owned;
   /** Where each owned card came from (for the collection screen). */
   from: { starter: Owned; caught: Owned; packs: Owned };
-  packs: { earned: number; opened: number; left: number; counties: number; states: number; nextIn: number };
+  packs: { earned: number; opened: number; left: number; counties: number; states: number; nextIn: number; bonus: { bought: number; solo: number; wins: number; packs: number } };
   decks: { id: string; name: string; cards: string[]; at: number }[];
 };
 
@@ -61,9 +62,11 @@ async function packsFor(sql: Sql, userId: string) {
   ]);
   const counties = Number(travel[0]?.counties ?? 0);
   const states = Number(travel[0]?.states ?? 0);
-  const earned = WELCOME_PACKS + states + Math.floor(counties / COUNTIES_PER_PACK);
+  const { bonusPacks } = await import("@/lib/sightings/market");
+  const bonus = await bonusPacks(sql, userId);
+  const earned = WELCOME_PACKS + states + Math.floor(counties / COUNTIES_PER_PACK) + bonus.packs;
   const done = Number(opened[0]?.opened ?? 0);
-  return { earned, opened: done, left: Math.max(0, earned - done), counties, states, nextIn: COUNTIES_PER_PACK - (counties % COUNTIES_PER_PACK) };
+  return { earned, opened: done, left: Math.max(0, earned - done), counties, states, nextIn: COUNTIES_PER_PACK - (counties % COUNTIES_PER_PACK), bonus };
 }
 
 export const myCollection = createServerFn({ method: "GET" })
@@ -111,7 +114,7 @@ export const openPack = createServerFn({ method: "POST" })
     const sql = await getSql();
     const me = context.userId;
     const packs = await packsFor(sql, me);
-    if (packs.left <= 0) throw new Error("No packs to open. Collect more counties and states to earn them.");
+    if (packs.left <= 0) throw new Error("No packs to open. Collect counties and states, win games, or buy one in the Market.");
     // One pack at a time even if two taps land together: the count only goes up from what we read.
     const claimed = await sql<{ opened: number }>`
       insert into sightings_packs (user_id, opened) values (${me}, 1)

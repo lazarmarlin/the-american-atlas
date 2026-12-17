@@ -11,12 +11,15 @@ import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { PlayTab } from "@/components/sightings/sightings-play";
+import { MarketTab } from "@/components/sightings/sightings-market";
+import { WINS_PER_PACK } from "@/lib/sightings/market-prices";
 
-type Tab = "play" | "collection" | "packs" | "decks" | "rules" | "print";
+type Tab = "play" | "collection" | "packs" | "market" | "decks" | "rules" | "print";
 const TABS: [Tab, string][] = [
   ["play", "Play"],
   ["collection", "Collection"],
   ["packs", "Packs"],
+  ["market", "Market"],
   ["decks", "Decks"],
   ["rules", "How to play"],
   ["print", "Print"],
@@ -60,6 +63,7 @@ export default function SightingsScreen({ onClose, start = "play" }: { onClose: 
         {err && !col ? <p className="p-4 text-sm text-muted">{err}</p> : null}
         {tab === "play" ? <PlayTab col={col} onPrint={() => setTab("print")} /> : null}
         {tab === "collection" ? <CollectionTab col={col} /> : null}
+        {tab === "market" ? <MarketTab onChanged={reload} onPacks={() => setTab("packs")} /> : null}
         {tab === "packs" ? <PacksTab col={col} onOpened={reload} /> : null}
         {tab === "decks" ? <DecksTab col={col} onSaved={reload} /> : null}
         {tab === "rules" ? <RulesTab /> : null}
@@ -83,10 +87,13 @@ function useColumns() {
 
 function CollectionTab({ col }: { col: Collection | null }) {
   const [kind, setKind] = useState(0);
-  const [mineOnly, setMineOnly] = useState(false);
+  const [have, setHave] = useState<"all" | "yours" | "missing">("all");
   const [zoom, setZoom] = useState<Card | null>(null);
   const { cardW } = useColumns();
-  const shown = CARDS.filter((c) => KINDS[kind]![1](c) && (!mineOnly || (col?.owned[c.id] ?? 0) > 0));
+  const owned = (id: string) => (col?.owned[id] ?? 0) > 0;
+  const inKind = CARDS.filter((c) => KINDS[kind]![1](c));
+  const yours = inKind.filter((c) => owned(c.id)).length;
+  const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
   const where = (id: string) => {
     if (!col) return "";
     const parts: string[] = [];
@@ -103,10 +110,22 @@ function CollectionTab({ col }: { col: Collection | null }) {
             {label}
           </button>
         ))}
-        <label className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted">
-          <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} /> Mine
-        </label>
       </div>
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-full bg-elevated p-1 text-sm" role="tablist" aria-label="Which cards">
+        {(
+          [
+            ["all", `All ${inKind.length}`],
+            ["yours", `Yours ${yours}`],
+            ["missing", `Missing ${inKind.length - yours}`],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={have === id} onClick={() => setHave(id)} className={"h-9 rounded-full " + (have === id ? "bg-ink font-medium text-bg" : "text-muted")} data-testid={`sg-have-${id}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {have === "missing" && shown.length ? <p className="mb-2 text-xs text-muted">Catch them in the Hunt or find them in packs. Tap one to see where it lives.</p> : null}
+      {have === "missing" && !shown.length ? <p className="py-8 text-center text-sm text-muted">You have every one of these.</p> : null}
       <div className="flex flex-wrap gap-2" data-testid="sg-collection">
         {shown.map((c) => {
           const n = col?.owned[c.id] ?? 0;
@@ -199,6 +218,11 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
               <li>
                 One for every {COUNTIES_PER_PACK} counties ({col?.packs.counties ?? 0} so far; {col?.packs.nextIn ?? COUNTIES_PER_PACK} more for the next).
               </li>
+              <li>Your first win against each computer opponent ({col?.packs.bonus.solo ?? 0} of 3 so far).</li>
+              <li>
+                One for every {WINS_PER_PACK} wins against friends ({col?.packs.bonus.wins ?? 0} win{col?.packs.bonus.wins === 1 ? "" : "s"} so far).
+              </li>
+              <li>Buy one in the Market, with Bounty Bucks from the Hunt.</li>
               <li>And every cryptid you catch in the Hunt is a card of its own.</li>
             </ul>
           </div>

@@ -249,6 +249,19 @@ export function CryptidHunt({
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
   const [cardsOpen, setCardsOpen] = useState(false);
+  // Sightings packs waiting to be opened: a number on the Cards button (earned by travel, wins, or bought).
+  const [cardPacks, setCardPacks] = useState(0);
+  useEffect(() => {
+    if (cardsOpen) return;
+    let live = true;
+    import("@/lib/sightings/collection")
+      .then((m) => m.myCollection())
+      .then((c) => live && setCardPacks(c.packs.left))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [cardsOpen]);
   // The field manual, and a one-time nudge to read it.
   const [manualOpen, setManualOpen] = useState(false);
   const [manualHint, setManualHint] = useState(() => {
@@ -1123,7 +1136,7 @@ export function CryptidHunt({
             <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
               <FlaskRound className="size-4" /> Shelf
             </BadgeButton>
-            <BadgeButton label="Sightings cards" count={0} onClick={() => setCardsOpen(true)}>
+            <BadgeButton label="Sightings cards" count={cardPacks} onClick={() => setCardsOpen(true)}>
               <GalleryHorizontalEnd className="size-4" /> Cards
             </BadgeButton>
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
