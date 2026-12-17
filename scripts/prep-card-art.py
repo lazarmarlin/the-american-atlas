@@ -4,6 +4,9 @@ Get a drawing ready for a Sightings card (prompts: art/sightings/FULL-ART.md).
 
   python3 scripts/prep-card-art.py <drawing.png|jpg> <card-id>           a spot drawing
   python3 scripts/prep-card-art.py <drawing.png|jpg> <card-id> --scene   a full-art scene
+  python3 scripts/prep-card-art.py <drawing.png|jpg> <haunt> --haunt      a Haunt's picture
+      (woods, high, water, park, graves, ruins, bridge or library)
+  python3 scripts/prep-card-art.py <drawing.png|jpg> lobby --lobby        the game card's backdrop
 
 A spot drawing is for Gear, Weather, Hoax and Bait cards (they show a Hunt glyph until then): drawn
 on plain paper, the paper is cut away and it's centered on a see-through square,
@@ -24,20 +27,42 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-args = [a for a in sys.argv[1:] if a != "--scene"]
+FLAGS = {"--scene", "--haunt", "--lobby"}
+args = [a for a in sys.argv[1:] if a not in FLAGS]
 scene = "--scene" in sys.argv[1:]
+haunt = "--haunt" in sys.argv[1:]
+lobby = "--lobby" in sys.argv[1:]
 if len(args) != 2:
     sys.exit(__doc__)
 src, cid = Path(args[0]), args[1]
-cards = (ROOT / "src/lib/sightings/cards.ts").read_text()
-if f'"{cid}"' not in cards:
-    sys.exit(f"Not a card id: {cid!r} (see src/lib/sightings/cards.ts)")
+HAUNT_IDS = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"]
+if haunt and cid not in HAUNT_IDS:
+    sys.exit(f"Not a Haunt: {cid!r} (one of {', '.join(HAUNT_IDS)})")
+if not haunt and not lobby:
+    cards = (ROOT / "src/lib/sightings/cards.ts").read_text()
+    if f'"{cid}"' not in cards:
+        sys.exit(f"Not a card id: {cid!r} (see src/lib/sightings/cards.ts)")
 
 img = Image.open(src).convert("RGB")
 dest = ROOT / "public/sightings-art"
 dest.mkdir(parents=True, exist_ok=True)
 
-if scene:
+
+def crop_to(im, ratio):
+    w, h = im.size
+    if w / h > ratio:
+        nw = int(h * ratio)
+        return im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
+    nh = int(w / ratio)
+    return im.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
+
+
+if haunt or lobby:
+    # A Haunt: the picture on its card and its plaque at the table (7 x 5). The lobby: wide (2 x 1).
+    size = (700, 500) if haunt else (1200, 600)
+    out_path = dest / (f"haunt-{cid}.webp" if haunt else "lobby.webp")
+    crop_to(img, size[0] / size[1]).resize(size, Image.LANCZOS).save(out_path, "WEBP", quality=84, method=6)
+elif scene:
     # The picture window: 87 × 55 on a cryptid card, 87 × 66 on the others. Cryptid shape, so it
     # covers both (the others crop a little off the sides).
     ratio = 87 / 55
@@ -90,7 +115,8 @@ print(f"{out_path.relative_to(ROOT)}  {out_path.stat().st_size // 1024} KB")
 
 listed = ROOT / "src/lib/sightings/drawn.json"
 drawn = json.loads(listed.read_text())
-key = "scene" if scene else "spot"
+key = "haunt" if haunt else "lobby" if lobby else "scene" if scene else "spot"
+drawn.setdefault(key, [])
 if cid not in drawn[key]:
     drawn[key] = sorted(drawn[key] + [cid])
     listed.write_text(json.dumps(drawn, indent=2) + "\n")

@@ -1,8 +1,9 @@
 // SIGHTINGS, from the Hunt (Cards): your collection, packs to open, decks, the rules, and printing.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Minus, Plus, Printer } from "lucide-react";
-import { GUIDE, PRINT_PAGES, type GuideBlock, type Span } from "@/lib/sightings/guide";
+import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
+import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { CARDS, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
@@ -336,75 +337,6 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
       ) : null}
       {zoom ? <CardZoom id={zoom} onClose={() => setZoom(null)} /> : null}
     </div>
-  );
-}
-
-function Spans({ spans }: { spans: Span[] }) {
-  return (
-    <>
-      {spans.map((s, i) => (s.b ? <strong key={i}>{s.text}</strong> : s.i ? <em key={i}>{s.text}</em> : <Fragment key={i}>{s.text}</Fragment>))}
-    </>
-  );
-}
-
-function GuideBlocks({ blocks }: { blocks: GuideBlock[] }) {
-  return (
-    <>
-      {blocks.map((b, i) => {
-        if (b.t === "h3") return <h4 key={i} className="mt-4 font-serif text-lg">{b.text}</h4>;
-        if (b.t === "p")
-          return (
-            <p key={i} className="mt-2 text-[15px] leading-relaxed">
-              <Spans spans={b.spans} />
-            </p>
-          );
-        if (b.t === "ul" || b.t === "ol") {
-          const List = b.t === "ul" ? "ul" : "ol";
-          return (
-            <List key={i} className={`mt-2 space-y-1.5 pl-5 text-[15px] leading-relaxed ${b.t === "ul" ? "list-disc" : "list-decimal"}`}>
-              {b.items.map((item, j) => (
-                <li key={j}>
-                  <Spans spans={item} />
-                </li>
-              ))}
-            </List>
-          );
-        }
-        if (b.t === "code")
-          return (
-            <pre key={i} className="mt-2 overflow-x-auto rounded-xl bg-[#efe6d2] p-3 text-[11px] leading-snug">
-              {b.text}
-            </pre>
-          );
-        if (b.t !== "table") return null;
-        return (
-          <div key={i} className="mt-2 overflow-x-auto rounded-xl border border-line">
-            <table className="w-full text-left text-[13px] leading-snug">
-              <thead className="bg-[#efe6d2]">
-                <tr>
-                  {b.head.map((c, j) => (
-                    <th key={j} className="px-2.5 py-1.5 align-bottom font-semibold">
-                      <Spans spans={c} />
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {b.rows.map((row, r) => (
-                  <tr key={r} className="border-t border-line">
-                    {row.map((c, j) => (
-                      <td key={j} className={`px-2.5 py-1.5 align-top ${j === 0 ? "font-medium" : ""}`}>
-                        <Spans spans={c} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        );
-      })}
-    </>
   );
 }
 

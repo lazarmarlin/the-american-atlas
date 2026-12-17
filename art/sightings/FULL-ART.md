@@ -107,3 +107,45 @@ half the frame. Light from upper left. No text, no border, no frame."*
 
 Leave out anything that copies a known painting, movie still, or famous photograph; each scene
 should be its own.
+
+---
+
+## 3. The table: 8 Haunts and the game card's backdrop
+
+These are full pictures (background and all), not cut-outs.
+
+```
+python3 scripts/prep-card-art.py <picture> <haunt> --haunt     # woods, high, water, park, graves, ruins, bridge, library
+python3 scripts/prep-card-art.py <picture> lobby --lobby
+```
+
+### Haunts (8)
+
+Each Haunt picture appears on its printed Haunt card and as a small banner over its name at the table.
+**Landscape, about 7:5**, the place itself with **no creature in it** (the cryptids are the cards). Keep the
+middle clear and simple: at the table it's shown only about 3 cm wide.
+
+Template: *"Naturalist engraving of [place] at dusk, fine ink cross-hatching on cream paper, mostly black
+and gray with a single hint of [color], no people, no animals, no creatures, empty and a little eerie,
+landscape composition, light from upper left, no text, no border."*
+
+| Haunt (id) | Place | Hint of color |
+|---|---|---|
+| Trailhead (`woods`) | A wooden trailhead sign and a dirt path vanishing into dense pines | faint amber of the last light between the trees |
+| Overlook (`high`) | A rocky cliff-top lookout with a low stone wall and a coin-operated viewer, ridges fading into mist | pale gold on the far ridgeline |
+| Water's Edge (`water`) | A still lake shore with reeds, a half-sunk rowboat and an old wooden dock | cold blue-gray on the water |
+| Park (`park`) | An empty small-town park: a bandstand, a lamppost and a bench under big oaks | the warm glow of the single lamppost |
+| Cemetery (`graves`) | An old hillside cemetery, leaning headstones, a wrought-iron gate, a bare tree | none; a gray mist low on the ground |
+| Ruins (`ruins`) | The roofless stone shell of an old mill or church, windows open to the sky, ivy | faint violet in the sky through the windows |
+| Footbridge (`bridge`) | A wooden covered footbridge over a creek, its dark mouth facing the viewer | the amber of a lantern hanging at its entrance |
+| Library (`library`) | Inside an old small-town library after hours: tall shelves, a reading table, one green banker's lamp left on | the green lampshade |
+
+### The game card's backdrop (1)
+
+Shown faintly behind the "Sightings" title on the game card in chats and on Boards, under a dark green
+wash, so it should read as a dark, quiet scene. **Wide, 2:1.**
+
+*"Naturalist engraving of a forest clearing at night seen from low down: a tree stump in the middle with
+an old brass lantern on it, its light making a soft circle on the ground, tall pines all around, a few
+eyes glinting in the dark between the trees, fine ink cross-hatching, mostly black and dark gray with a
+single hint of warm amber in the lantern light, wide landscape composition, no text, no border."*

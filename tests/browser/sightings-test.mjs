@@ -40,12 +40,21 @@ const madeRes = await A.call("/src/lib/boards.ts", "createBoard", { kind: "sight
 await A.call("/src/lib/boards.ts", "sendBoardTo", { id: made.id, thread: { kind: "friend", id: bId }, role: "check" });
 const openChat = async (page, name) => { await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Chats/ }).click(); await page.waitForTimeout(1500); await page.getByText(name, { exact: true }).first().click(); await page.waitForTimeout(4000); };
 await openChat(p, "ben"); await openChat(q, "ana");
+await p.getByTestId("sightings-game").last().scrollIntoViewIfNeeded(); await p.waitForTimeout(500);
+await p.getByTestId("sightings-game").last().screenshot({ path: "tests/browser/.run/sc/sg-lobby.png" });
+check("the game card says what the game is", /A card game for two/.test(await p.getByTestId("sightings-game").last().textContent()) && /Prowl/.test(await p.getByTestId("sightings-game").last().textContent()));
+await p.getByTestId("sg-how").last().click(); await p.waitForTimeout(600);
+check("How to play opens the guide", /never played a card game/.test(await p.getByTestId("sg-guide-sheet").textContent()));
+await p.getByTestId("sg-guide-sheet").getByRole("button", { name: "Back" }).click(); await p.waitForTimeout(400);
+let shotDecks = true;
 const pickDeck = async (page, deckName) => {
-  await page.getByTestId("sg-pick-deck").last().click(); await page.waitForTimeout(600);
+  await page.getByTestId("sg-pick-deck").last().click(); await page.waitForTimeout(1200);
+  if (shotDecks) { shotDecks = false; await page.screenshot({ path: "tests/browser/.run/sc/sg-decks.png" }); }
   await page.getByRole("dialog", { name: "Pick a deck" }).getByText(deckName, { exact: true }).click(); await page.waitForTimeout(2500);
 };
 await pickDeck(p, "Night in the Woods");
-check("a deck picked: waiting on the rival", /Ready \(Night in the Woods\)/.test(await p.getByTestId("sightings-game").last().textContent()));
+check("a deck picked: waiting on the rival", /Playing Night in the Woods/.test(await p.getByTestId("sightings-game").last().textContent()));
+await p.getByTestId("sightings-game").last().screenshot({ path: "tests/browser/.run/sc/sg-lobby-2.png" });
 for (let i = 0; i < 10 && !(await q.getByTestId("sg-pick-deck").count()); i++) await q.waitForTimeout(1000);
 await pickDeck(q, "Fog on the Water");
 // Both in: the table opens on the opening hand.
@@ -71,7 +80,7 @@ for (let i = 0; i < 10 && !first; i++) {
 check("a match: someone's turn", !!first, first);
 const [x, y] = first === "ana" ? [p, q] : [q, p];
 await x.screenshot({ path: "tests/browser/.run/sc/sg-table.png" });
-check("the clock starts at Day", /Day · Clear/.test(await x.getByTestId("sg-clock").textContent()));
+check("the clock starts at Day", /Day, clear/.test(await x.getByTestId("sg-clock").textContent()));
 check("1 Lure on the first turn", /^1/.test((await x.getByTestId("sg-lure").textContent()).trim()));
 check("you see your own hand, not theirs", (await x.getByTestId("sg-hand").getByRole("button").count()) === 5 && (await y.getByTestId("sg-hand").getByRole("button").count()) === 5);
 // Play a card: a 1-cost cryptid if there is one, else spread a Rumor.
@@ -98,6 +107,8 @@ check("…at Dusk, with a card drawn", /Dusk/.test(await y.getByTestId("sg-clock
 await y.screenshot({ path: "tests/browser/.run/sc/sg-table-2.png" });
 // Leave and come back: the chat card says whose turn.
 await y.getByRole("button", { name: "Leave the table" }).click(); await y.waitForTimeout(500);
+await y.waitForTimeout(800);
+await y.getByTestId("sightings-game").last().screenshot({ path: "tests/browser/.run/sc/sg-lobby-3.png" }).catch(() => {});
 check("the chat card: your move", /Your move/.test(await y.getByTestId("sg-open-table").last().textContent()));
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();

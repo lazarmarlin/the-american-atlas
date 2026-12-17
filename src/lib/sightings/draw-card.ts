@@ -1017,7 +1017,7 @@ export function drawCardBack(ctx: Ctx, x: number, y: number, w: number) {
 }
 
 /** A Haunt card (for printing: deal 3 between the players). */
-export function drawHauntCard(ctx: Ctx, kind: HuntKind, x: number, y: number, w: number) {
+export function drawHauntCard(ctx: Ctx, kind: HuntKind, x: number, y: number, w: number, art?: CanvasImageSource & { width: number; height: number } | null) {
   const u = w / 100;
   const h = w * CARD_RATIO;
   ctx.save();
@@ -1033,8 +1033,23 @@ export function drawHauntCard(ctx: Ctx, kind: HuntKind, x: number, y: number, w:
   ctx.fillStyle = INK;
   fitLine(ctx, HAUNTS[kind], (s) => `600 ${s}px ${SERIF}`, 9 * u, 5 * u, 84 * u);
   ctx.fillText(HAUNTS[kind], 50 * u, 24 * u);
-  hatch(ctx, 15 * u, 32 * u, 70 * u, 50 * u, 1.6 * u, "rgba(60,45,30,0.08)");
-  hauntIcon(ctx, kind, 50 * u, 57 * u, 22 * u, "#4a4436");
+  if (art) {
+    // Its picture, filling the window (cropped from the middle), with a thin frame.
+    const bx = 12 * u, by = 31 * u, bw = 76 * u, bh = 54 * u;
+    ctx.save();
+    rr(ctx, bx, by, bw, bh, 1.5 * u);
+    ctx.clip();
+    const sc = Math.max(bw / art.width, bh / art.height);
+    ctx.drawImage(art, bx + (bw - art.width * sc) / 2, by + (bh - art.height * sc) / 2, art.width * sc, art.height * sc);
+    ctx.restore();
+    rr(ctx, bx, by, bw, bh, 1.5 * u);
+    ctx.strokeStyle = "#4a4436";
+    ctx.lineWidth = 0.6 * u;
+    ctx.stroke();
+  } else {
+    hatch(ctx, 15 * u, 32 * u, 70 * u, 50 * u, 1.6 * u, "rgba(60,45,30,0.08)");
+    hauntIcon(ctx, kind, 50 * u, 57 * u, 22 * u, "#4a4436");
+  }
   ctx.font = `400 ${3.6 * u}px ${SANS}`;
   ctx.fillStyle = INK;
   const said = lines(ctx, "Cryptids that live here (it's one of their habitats) get +1 Power while they're in this Haunt's slots.", 80 * u);

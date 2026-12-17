@@ -3,11 +3,13 @@
 // checked on the server (rules.ts), so the table only has to offer sensible ones.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, Eye, ScrollText } from "lucide-react";
+import { ChevronLeft, CircleHelp, Eye, ScrollText } from "lucide-react";
 import { HAUNTS, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
-import { HAND_LIMIT, PROOF_TO_WIN, powerOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
+import { HAND_LIMIT, powerOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
+import { HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
+import { hauntArtUrl } from "@/lib/sightings/card-images";
 
 type Pick = {
   label: string;
@@ -25,17 +27,7 @@ const cryptid = (id: string | null) => {
   return c.type === "cryptid" ? c : null;
 };
 
-function Pips({ n, label }: { n: number; label: string }) {
-  return (
-    <span className="flex items-center gap-1" aria-label={`${label}: ${n} of ${PROOF_TO_WIN} Proof`}>
-      {Array.from({ length: PROOF_TO_WIN }, (_, i) => (
-        <span key={i} className={"size-2.5 rounded-full border " + (i < n ? "border-[#e7cf8f] bg-[#e7cf8f] shadow-[0_0_6px_#e7cf8f]" : "border-white/35")} />
-      ))}
-    </span>
-  );
-}
-
-export function SightingsTable({ view, send, busy, name, onClose, note }: { view: SightingsView; send: (m: Move) => void; busy: boolean; name: (id: string) => string; onClose: () => void; note: string | null }) {
+export function SightingsTable({ view, send, busy, name, onClose, note, onHelp }: { view: SightingsView; send: (m: Move) => void; busy: boolean; name: (id: string) => string; onClose: () => void; note: string | null; onHelp?: () => void }) {
   useBackClose(onClose);
   const me: Side = view.me ?? 0;
   const foe = other(me);
@@ -274,48 +266,56 @@ export function SightingsTable({ view, send, busy, name, onClose, note }: { view
   };
 
   return createPortal(
-    <div role="dialog" aria-label="Sightings table" className="fixed inset-0 z-[80] flex flex-col bg-[#18241c] text-white" data-testid="sg-table">
+    <div role="dialog" aria-label="Sightings table" className="fixed inset-0 z-[80] flex flex-col text-white" style={{ background: SG.edge }} data-testid="sg-table">
+      <TableLight hour={view.clock} />
       {/* Rival */}
-      <header className="flex items-center gap-2 px-2 pt-[max(env(safe-area-inset-top),0.5rem)] pb-1">
+      <header className="relative flex items-center gap-2 px-2 pt-[max(env(safe-area-inset-top),0.5rem)] pb-1">
         <button type="button" aria-label="Leave the table" onClick={onClose} className="grid size-10 place-items-center rounded-full active:bg-white/10">
           <ChevronLeft className="size-6" />
         </button>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{name(theirs.id)}</p>
-          <div className="flex items-center gap-2 text-[11px] text-white/60">
-            <Pips n={theirs.proof} label={name(theirs.id)} />
-            <span>{theirs.hand.length} in hand · {theirs.deck} in deck</span>
+          <p className="truncate font-serif text-lg leading-tight" style={{ color: SG.bone }}>{name(theirs.id)}</p>
+          <div className="flex items-center gap-2 text-[11px]" style={{ color: SG.mist }}>
+            <ProofEyes n={theirs.proof} label={name(theirs.id)} />
+            <span className="whitespace-nowrap" aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
           </div>
         </div>
-        <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs" aria-label="The clock and sky" data-testid="sg-clock">
-          {HOURS[view.clock]} · {SKIES[view.sky]}
+        <span className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs" style={{ background: "rgba(239,228,200,0.10)", color: SG.bone }} aria-label={`The clock: ${HOURS[view.clock]}. The sky: ${SKIES[view.sky]}.`} data-testid="sg-clock">
+          <HourIcon hour={view.clock} className="size-3.5" />
+          {HOURS[view.clock]}, {SKIES[view.sky].toLowerCase()}
         </span>
+        {onHelp ? (
+          <button type="button" aria-label="How to play" onClick={onHelp} className="grid size-10 place-items-center rounded-full active:bg-white/10">
+            <CircleHelp className="size-5" />
+          </button>
+        ) : null}
         <button type="button" aria-label="What happened" onClick={() => setShowLog(true)} className="grid size-10 place-items-center rounded-full active:bg-white/10">
           <ScrollText className="size-5" />
         </button>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-2">
+      <div className="relative flex min-h-0 flex-1 flex-col justify-center gap-2 px-2">
         {row(foe)}
         <div className="flex justify-center gap-2" aria-label="Haunts">
           {[0, 1, 2].map((i) => (
-            <span key={i} className="truncate rounded-full border border-white/15 px-2 py-0.5 text-center text-[11px] tracking-wide text-white/75 uppercase" style={{ width: slotW }}>
-              {HAUNTS[view.haunts[i]!]}
+            <span key={i} className="overflow-hidden rounded-md text-center shadow-[0_2px_6px_rgba(0,0,0,0.35)]" style={{ width: slotW, background: "linear-gradient(#2a3a2e, #1f2c23)", border: `1px solid ${SG.brass}55`, color: SG.bone }}>
+              {hauntArtUrl(view.haunts[i]!) ? <img src={hauntArtUrl(view.haunts[i]!)!} alt="" className="block w-full object-cover" style={{ height: Math.round(slotW * 0.42) }} /> : null}
+              <span className="block truncate px-2 py-1 font-serif text-[13px] italic">{HAUNTS[view.haunts[i]!]}</span>
             </span>
           ))}
         </div>
         {row(me)}
       </div>
       {/* Me */}
-      <div className="px-3 pb-1">
-        <div className="flex items-center gap-3 text-xs text-white/70">
-          <Pips n={mine.proof} label="You" />
-          <span aria-label="Lure" data-testid="sg-lure">
-            <b className="text-base text-[#e7cf8f]">{mine.lure}</b> Lure (camp {mine.camp})
+      <div className="relative px-3 pb-1">
+        <div className="flex items-center gap-3 text-xs" style={{ color: SG.mist }}>
+          <ProofEyes n={mine.proof} label="You" />
+          <span aria-label="Lure" data-testid="sg-lure" title={`Camp ${mine.camp}: your Lure each turn`}>
+            <b className="font-serif text-lg" style={{ color: SG.brass }}>{mine.lure}</b> Lure
           </span>
           <span>{mine.deck} in deck</span>
           <span className="flex-1" />
           {myTurn ? (
-            <button type="button" disabled={busy} onClick={endTurn} className="h-9 rounded-full bg-[#e7cf8f] px-4 text-sm font-semibold text-[#1d3024] disabled:opacity-50" data-testid="sg-end">
+            <button type="button" disabled={busy} onClick={endTurn} className="h-10 rounded-full px-5 text-sm font-semibold shadow-[0_0_18px_rgba(216,184,106,0.4)] disabled:opacity-50" style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-end">
               End turn
             </button>
           ) : view.phase === "play" ? (
@@ -324,7 +324,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note }: { view
         </div>
       </div>
       {/* What the picked card can do, or what to tap. */}
-      <div className="min-h-[3.25rem] px-3">
+      <div className="relative min-h-[3.25rem] px-3">
         {pick ? (
           <div className="flex items-center gap-2 rounded-xl bg-[#e7cf8f]/15 px-3 py-2 text-sm" data-testid="sg-pick">
             <span className="flex-1">{pick.label}</span>
@@ -362,7 +362,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note }: { view
         )}
       </div>
       {/* Hand */}
-      <div className="flex gap-1.5 overflow-x-auto px-3 pt-1 pb-[max(env(safe-area-inset-bottom),0.75rem)]" aria-label="Your hand" data-testid="sg-hand">
+      <div className="relative flex overflow-x-auto px-3 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]" aria-label="Your hand" data-testid="sg-hand">
         {mine.hand.map((x) => {
           const chosen = (sel?.kind === "hand" && sel.uid === x.uid) || discarding?.includes(x.uid);
           return (
@@ -376,9 +376,9 @@ export function SightingsTable({ view, send, busy, name, onClose, note }: { view
                 setPick(null);
                 setSel(chosen ? null : { kind: "hand", uid: x.uid });
               }}
-              className={"shrink-0 transition-transform " + (chosen ? "-translate-y-2" : "")}
+              className={"-mr-3 shrink-0 rounded-[6%/4.3%] shadow-[0_6px_14px_rgba(0,0,0,0.5)] transition-transform duration-150 last:mr-0 motion-reduce:transition-none " + (chosen ? "relative z-10 -translate-y-3" : "")}
             >
-              <CardPic id={x.card ?? "back"} width={handW} className={chosen ? "ring-2 ring-[#e7cf8f]" : ""} />
+              <CardPic id={x.card ?? "back"} width={handW} className={chosen ? "ring-2 ring-[#d8b86a]" : ""} />
             </button>
           );
         })}
@@ -387,7 +387,7 @@ export function SightingsTable({ view, send, busy, name, onClose, note }: { view
       {/* Toasts */}
       <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1.5" aria-live="polite">
         {toasts.map((t) => (
-          <p key={t.id} className="sg-toast rounded-full bg-black/75 px-4 py-1.5 text-sm font-medium shadow-lg" data-testid="sg-toast">
+          <p key={t.id} className="sg-toast rounded-md px-4 py-2 font-serif text-[15px] shadow-[0_8px_20px_rgba(0,0,0,0.5)]" style={{ background: SG.bone, color: "#2b2118" }} data-testid="sg-toast">
             {t.text}
           </p>
         ))}
@@ -476,10 +476,17 @@ function SlotView({ view, game, side, slot, me, width, selected, target, flash, 
   const s = view.players[side].slots[slot];
   const ring = target ? "ring-2 ring-[#e7cf8f] animate-pulse" : selected ? "ring-2 ring-white" : flash ? "ring-2 ring-[#ff9b6b]" : "";
   const label = s?.kind === "cryptid" ? cardOf(s.inst.card).name : s?.kind === "rumor" ? (s.inst.card ? `A Rumor (${cardOf(s.inst.card).name})` : "A Rumor") : "Empty";
+  // A cryptid that has acted is turned a little, the way spent cards are on a real table.
+  const spent = s?.kind === "cryptid" && game.players[side].slots[slot]?.kind === "cryptid" && (game.players[side].slots[slot] as { spent?: boolean }).spent;
   return (
-    <button type="button" onClick={onTap} aria-label={`${side === me ? "Your" : "Their"} ${HAUNTS[view.haunts[slot]!]} slot: ${label}`} className={"relative rounded-[6%/4.3%] " + ring} style={{ width, height: width * 1.4 }} data-testid={`sg-slot-${side === me ? "me" : "them"}-${slot}`} data-kind={s?.kind ?? "empty"}>
+    <button type="button" onClick={onTap} aria-label={`${side === me ? "Your" : "Their"} ${HAUNTS[view.haunts[slot]!]} slot: ${label}`} className={"relative rounded-[6%/4.3%] transition-transform duration-300 motion-reduce:transition-none " + (s ? "shadow-[0_8px_18px_rgba(0,0,0,0.5)] " : "") + (spent ? "rotate-[5deg] " : "") + ring} style={{ width, height: width * 1.4 }} data-testid={`sg-slot-${side === me ? "me" : "them"}-${slot}`} data-kind={s?.kind ?? "empty"}>
       {!s ? (
-        <span className={"absolute inset-0 rounded-[6%/4.3%] border-2 border-dashed " + (target ? "border-[#e7cf8f]" : "border-white/15")} />
+        <span className="absolute inset-0 rounded-[6%/4.3%]" style={{ background: target ? "rgba(216,184,106,0.14)" : "rgba(0,0,0,0.16)", boxShadow: "inset 0 2px 8px rgba(0,0,0,0.35)" }}>
+          {/* Photo corners: a place in the album waiting for its picture. */}
+          {(["top-1 left-1 border-t-2 border-l-2", "top-1 right-1 border-t-2 border-r-2", "bottom-1 left-1 border-b-2 border-l-2", "bottom-1 right-1 border-b-2 border-r-2"] as const).map((c) => (
+            <span key={c} className={"absolute size-3 " + c} style={{ borderColor: target ? SG.brass : "rgba(239,228,200,0.22)" }} />
+          ))}
+        </span>
       ) : s.kind === "rumor" ? (
         <>
           <CardPic id="back" width={width} />
@@ -493,7 +500,7 @@ function SlotView({ view, game, side, slot, me, width, selected, target, flash, 
       ) : (
         <InPlayView game={game} side={side} slot={slot} width={width} />
       )}
-      {warded ? <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 rounded-full bg-white px-1.5 text-[9px] font-bold text-[#1d3024]">SALT</span> : null}
+      {warded ? <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full px-1.5 text-[10px] font-semibold shadow" style={{ background: SG.bone, color: "#1d2a1f" }}>Salt Line</span> : null}
     </button>
   );
 }
@@ -506,7 +513,7 @@ function InPlayView({ game, side, slot, width }: { game: Sightings; side: Side; 
   const changed = power - card.power;
   return (
     <>
-      <CardPic id={card.id} width={width} className={s.spent ? "brightness-75" : ""} />
+      <CardPic id={card.id} width={width} className={s.spent ? "brightness-[0.8]" : ""} />
       <span className={"absolute bottom-[3%] left-[3%] grid min-w-7 place-items-center rounded-full px-1.5 text-sm font-bold shadow " + (changed > 0 ? "bg-[#e7cf8f] text-[#5a1d1a]" : changed < 0 ? "bg-[#7a8a99] text-white" : "bg-[#8b2f2a] text-white")} aria-label={`Power ${power}`} data-testid="sg-power">
         {power}
       </span>
@@ -518,8 +525,8 @@ function InPlayView({ game, side, slot, width }: { game: Sightings; side: Side; 
           −{s.wounds}
         </span>
       ) : null}
-      {s.stuck ? <span className="absolute top-[22%] left-[4%] rounded bg-sky-200 px-1 text-[9px] font-bold text-sky-950">STUCK</span> : null}
-      {s.fresh ? <span className="absolute top-[22%] left-[4%] rounded bg-white/85 px-1 text-[9px] font-bold text-[#1d3024]">NEW</span> : null}
+      {s.stuck ? <span className="absolute top-[22%] left-[4%] rounded bg-sky-200 px-1 text-[10px] font-semibold text-sky-950 shadow">Stuck</span> : null}
+      {s.fresh ? <span className="absolute top-[22%] left-[4%] rounded px-1 text-[10px] font-semibold shadow" style={{ background: SG.bone, color: "#1d2a1f" }}>New</span> : null}
     </>
   );
 }

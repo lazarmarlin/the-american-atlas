@@ -20,6 +20,22 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** A Haunt's picture (scripts/prep-card-art.py --haunt), or null while there's none. */
+export const hauntArtUrl = (kind: string): string | null => ((DRAWN.haunt as string[]).includes(kind) ? `/sightings-art/haunt-${kind}.webp` : null);
+/** The game card's backdrop (--lobby), or null. */
+export const lobbyArtUrl: string | null = (DRAWN.lobby as string[]).includes("lobby") ? "/sightings-art/lobby.webp" : null;
+const haunts = new Map<string, Promise<HTMLImageElement | null>>();
+export function hauntArt(kind: string): Promise<HTMLImageElement | null> {
+  const url = hauntArtUrl(kind);
+  if (!url) return Promise.resolve(null);
+  let job = haunts.get(kind);
+  if (!job) {
+    job = loadImage(url).catch(() => null);
+    haunts.set(kind, job);
+  }
+  return job;
+}
+
 const scenes = new Map<string, Promise<CardArt>>();
 /** A card's words and, for the full-art versions, the painted scene that fills its picture. */
 export async function cardExtras(card: Card): Promise<CardExtras> {
