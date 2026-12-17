@@ -1200,8 +1200,12 @@ function ShareCard({ board, thread, onNote, onSent }: { board: BoardOpen; thread
     <section className="mx-4 mt-6 rounded-2xl border border-line bg-surface p-4">
       <div className="flex items-center gap-2">
         <Users className="size-4 text-muted" />
-        <p className="text-sm">Share this board</p>
+        <p className="text-sm">{isGameKind(board.kind) ? "Invite someone to play" : "Share this board"}</p>
       </div>
+      {isGameKind(board.kind) ? (
+        <p className="mt-2 text-xs text-faint">They play their own side; the game is the same for both of you.</p>
+      ) : (
+      <>
       <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-bg/60 p-1" role="radiogroup" aria-label="What they can do">
         {(
           [
@@ -1226,6 +1230,8 @@ function ShareCard({ board, thread, onNote, onSent }: { board: BoardOpen; thread
             ? "They play with their own moves; only you change the board itself."
             : "They can tick things off; only you change the list."
           : "They can add, rename, move and remove things."}</p>
+      </>
+      )}
       {thread ? (
         <button
           type="button"

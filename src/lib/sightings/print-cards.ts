@@ -8,7 +8,7 @@
  */
 import { HAUNT_KINDS, RULES, cardOf } from "@/lib/sightings/cards";
 import { CARD_INK, CARD_SANS, CARD_SERIF, drawCard, drawCardBack, drawClockCard, drawHauntCard, loadCardFonts, wrapLines } from "@/lib/sightings/draw-card";
-import { cardArt, cardExtras } from "@/lib/sightings/card-images";
+import { cardArt, cardExtras, hauntArt } from "@/lib/sightings/card-images";
 import { GUIDE, PRINT_PAGES, type GuideBlock, type Span } from "@/lib/sightings/guide";
 
 const DPI = 240;
@@ -65,7 +65,7 @@ function cutMarks(ctx: CanvasRenderingContext2D) {
 
 async function drawFace(ctx: CanvasRenderingContext2D, face: Face, x: number, y: number) {
   if (face.kind === "back") drawCardBack(ctx, x, y, CARD.w);
-  else if (face.kind === "haunt") drawHauntCard(ctx, face.haunt, x, y, CARD.w);
+  else if (face.kind === "haunt") drawHauntCard(ctx, face.haunt, x, y, CARD.w, await hauntArt(face.haunt));
   else if (face.kind === "clock") drawClockCard(ctx, x, y, CARD.w);
   else {
     const card = cardOf(face.id);
