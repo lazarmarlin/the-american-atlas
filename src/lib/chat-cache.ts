@@ -83,10 +83,13 @@ export function cacheGroups(me: string, rows: unknown[]) {
   return write(`${me}:groups`, rows);
 }
 
+/** `hideShared`: they removed a picture a friend shared (as of then); a newer one shows again. */
+export type CachedWall = { image: string; filter: string; sync: boolean; hideShared?: number };
+
 export function cachedWall(me: string, thread: Thread) {
-  return read<{ image: string; filter: string; sync: boolean }>(`${me}:wall:${thread.kind}:${thread.id}`);
+  return read<CachedWall>(`${me}:wall:${thread.kind}:${thread.id}`);
 }
 
-export function cacheWall(me: string, thread: Thread, wall: { image: string; filter: string; sync: boolean } | null) {
+export function cacheWall(me: string, thread: Thread, wall: CachedWall | null) {
   return write(`${me}:wall:${thread.kind}:${thread.id}`, wall);
 }

@@ -7,12 +7,12 @@ import { ScreenHeader } from "@/components/screen-header";
 import { getFile } from "@/lib/file-get";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { cacheWall, cachedWall } from "@/lib/chat-cache";
+import { cacheWall } from "@/lib/chat-cache";
 import type { Thread } from "@/lib/messages";
 import { allPhotos, photoImage } from "@/lib/photo-local";
 import { listPhotos, loadPhoto, type PhotoInfo } from "@/lib/photos";
 import { useBackClose } from "@/lib/sheet-back";
-import { saveWallpaper } from "@/lib/wallpaper";
+import { currentWall, saveWallpaper, wallpaperFor, type Wallpaper } from "@/lib/wallpaper";
 
 const FILTERS = [
   { id: "none", label: "None" },
@@ -95,20 +95,31 @@ export function WallpaperScreen({
   const [picking, setPicking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A friend's shared picture is showing (Remove hides it for you).
+  const [theirs, setTheirs] = useState<Wallpaper | null>(null);
+  // The picture the chat has now: its filter is already in it, so it isn't filtered again until you pick one.
+  const [baked, setBaked] = useState(true);
   useBackClose(onClose);
 
   useEffect(() => {
-    void cachedWall(meId, thread).then((saved) => {
-      if (!saved) return;
-      setSource(saved.image);
-      setPreview(saved.image);
-      setFilter((FILTERS.some((item) => item.id === saved.filter) ? saved.filter : "none") as FilterId);
-      setSync(saved.sync);
+    let dead = false;
+    // What the chat shows now: set on this device, on another one, or shared by them.
+    void currentWall(meId, thread).then((now) => {
+      if (dead || !now) return;
+      setSource(now.image);
+      setPreview(now.image);
+      setBaked(true);
+      setFilter((FILTERS.some((item) => item.id === now.filter) ? now.filter : "none") as FilterId);
+      setSync(now.sync);
+      setTheirs(now.theirs);
     });
+    return () => {
+      dead = true;
+    };
   }, [meId, thread]);
 
   useEffect(() => {
-    if (!source) return;
+    if (!source || baked) return;
     let dead = false;
     void bakeWallpaper(source, filter)
       .then((url) => {
@@ -120,7 +131,7 @@ export function WallpaperScreen({
     return () => {
       dead = true;
     };
-  }, [source, filter]);
+  }, [source, filter, baked]);
 
   async function fromFile(file: File) {
     const url = await new Promise<string>((resolve, reject) => {
@@ -131,6 +142,8 @@ export function WallpaperScreen({
     });
     setNote(null);
     setFilter("none");
+    setBaked(false);
+    setTheirs(null);
     setSource(url);
   }
 
@@ -141,6 +154,8 @@ export function WallpaperScreen({
     try {
       const image = await photoImage(photo.id, () => getFile((link) => loadPhoto({ data: { id: photo.id, link } })));
       setFilter("none");
+      setBaked(false);
+      setTheirs(null);
       setSource(image);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Couldn't open that photo");
@@ -171,9 +186,11 @@ export function WallpaperScreen({
   async function clear() {
     setBusy(true);
     try {
-      await cacheWall(meId, thread, null);
+      // Theirs: hidden on this device (a newer one they share shows again). Yours: gone.
+      await cacheWall(meId, thread, theirs ? { image: "", filter: "none", sync: false, hideShared: theirs.at } : null);
       await saveWallpaper({ data: { thread, image: "", filter: "none", shared: false } }).catch(() => undefined);
-      onSaved(null);
+      // Yours gone: what's left (a picture they shared), if anything.
+      onSaved(theirs ? null : await wallpaperFor(meId, thread).catch(() => null));
       onClose();
     } finally {
       setBusy(false);
@@ -199,7 +216,10 @@ export function WallpaperScreen({
               key={item.id}
               type="button"
               disabled={!source}
-              onClick={() => setFilter(item.id)}
+              onClick={() => {
+                setBaked(false);
+                setFilter(item.id);
+              }}
               className={"h-10 shrink-0 rounded-full border px-3 text-sm " + (filter === item.id ? "border-ink bg-elevated" : "border-line text-muted")}
             >
               {item.label}
@@ -244,7 +264,7 @@ export function WallpaperScreen({
           </span>
           <span className="min-w-0">
             <span className="block text-sm">Same on their phone</span>
-            <span className="block text-xs text-faint">{thread.kind === "group" ? "Everyone in this chat" : "Only this friend"}</span>
+            <span className="block text-xs text-faint">{theirs ? "They shared this picture. Pick your own to change it, or Remove to hide it." : thread.kind === "group" ? "Everyone in this chat" : "Only this friend"}</span>
           </span>
         </button>
         {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}

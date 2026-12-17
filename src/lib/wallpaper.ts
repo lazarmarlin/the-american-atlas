@@ -123,8 +123,27 @@ export async function wallpaperFor(meId: string, thread: Thread): Promise<string
     /* offline: the saved picture still shows */
   }
   if (local?.image && !local.sync) return local.image;
-  if (shared) return shared.image;
+  // A friend's picture you removed stays gone, until they share a new one.
+  if (shared && !(local?.hideShared && shared.at <= local.hideShared)) return shared.image;
   return local?.image || null;
+}
+
+/** What the chat shows now, for the wallpaper screen: whose it is, the picture, and whether it's shared. */
+export async function currentWall(meId: string, thread: Thread): Promise<{ image: string; filter: string; sync: boolean; theirs: Wallpaper | null } | null> {
+  const local = await cachedWall(meId, thread);
+  if (local?.image && !local.sync) return { image: local.image, filter: local.filter, sync: false, theirs: null };
+  try {
+    const remote = await loadWallpaper({ data: { thread, link: true } });
+    const pick = newestShared(remote.mine, remote.shared) ?? remote.mine;
+    if (!pick) return local?.image ? { image: local.image, filter: local.filter, sync: local.sync, theirs: null } : null;
+    const theirs = pick === remote.mine ? null : pick;
+    if (theirs && local?.hideShared && theirs.at <= local.hideShared) return null;
+    const side = pick === remote.mine ? "mine" : "shared";
+    const image = await getFile(async (link) => (link ? pick : ((await loadWallpaper({ data: { thread } }))[side] ?? pick)));
+    return { image, filter: pick.filter, sync: pick === remote.mine ? pick.shared : false, theirs };
+  } catch {
+    return local?.image ? { image: local.image, filter: local.filter, sync: local.sync, theirs: null } : null;
+  }
 }
 
 export function newestShared(mine: Wallpaper | null, theirs: Wallpaper | null) {
