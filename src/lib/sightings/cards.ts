@@ -44,8 +44,8 @@ export const HAUNTS: Record<HuntKind, string> = {
 export const HAUNT_KINDS = Object.keys(HAUNTS) as HuntKind[];
 export const REGIONS: Record<Region, { name: string; states: string[] }> = {
   appalachia: { name: "Appalachia", states: ["WV", "KY", "TN", "NC", "VA", "PA", "MD"] },
-  northwest: { name: "Pacific Northwest", states: ["WA", "OR", "CA", "ID", "AK", "MT"] },
-  lakes: { name: "Great Lakes", states: ["MI", "WI", "MN", "OH", "IL", "IN", "IA"] },
+  northwest: { name: "the Pacific Northwest", states: ["WA", "OR", "CA", "ID", "AK", "MT"] },
+  lakes: { name: "the Great Lakes", states: ["MI", "WI", "MN", "OH", "IL", "IN", "IA"] },
   south: { name: "the South", states: ["TX", "LA", "FL", "GA", "AL", "MS", "SC", "AR", "OK"] },
   northeast: { name: "the Northeast", states: ["NJ", "NY", "VT", "MA", "CT", "ME", "NH", "RI", "DE"] },
 };
@@ -96,6 +96,8 @@ export type CryptidCard = Base & {
   ability?: Ability;
   /** The ability's name, as printed. */
   abilityName?: string;
+  /** Its flavor line, when the Hunt's legend doesn't suit a card. */
+  flavor?: string;
 };
 export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" };
 export type WeatherCard = Base & { type: "weather"; sky: Sky };
@@ -115,7 +117,7 @@ const c = (
   hour: Hour | null,
   habitats: HuntKind[],
   states: string[],
-  extra: Partial<Pick<CryptidCard, "sky" | "ability" | "abilityName" | "text">> = {},
+  extra: Partial<Pick<CryptidCard, "sky" | "ability" | "abilityName" | "text" | "flavor">> = {},
 ): CryptidCard => ({ id: art, no, art, name, rarity, type: "cryptid", body, cost, power, grit, hour, habitats, states, ...extra });
 
 export const CARDS: Card[] = [
@@ -129,7 +131,7 @@ export const CARDS: Card[] = [
   c(7, "bigfoot-bluff-creek", "Bigfoot of Bluff Creek", "legendary", "biped", 6, 7, 7, "day", ["water", "woods", "high"], ["CA"], { ability: "film", abilityName: "The Film", text: "When it arrives, gain 1 Proof." }),
   c(8, "kelly-hopkinsville-goblins", "Kelly–Hopkinsville Goblins", "legendary", "small", 4, 3, 3, "night", ["park"], ["KY"], { ability: "siege", abilityName: "Farmhouse Siege", text: "When it arrives, put the top card of your deck face-down as a Rumor in each of your empty slots." }),
   c(9, "black-dog-of-the-hanging-hills", "Black Dog of the Hanging Hills", "legendary", "hound", 4, 4, 4, null, ["high", "park"], ["CT"], { ability: "thirdTime", abilityName: "The Third Time", text: "When it's Scared Off in a Clash, the cryptid that did it is Scared Off too." }),
-  c(10, "mesa-thunder-lizard", "Mesa Thunder Lizard", "legendary", "beast", 6, 6, 6, null, ["high"], [], { sky: "storm", ability: "thunder", abilityName: "Thunder", text: "When it arrives, set the Sky to Storm and deal 1 Wound to each other cryptid." }),
+  c(10, "mesa-thunder-lizard", "Mesa Thunder Lizard", "legendary", "beast", 6, 6, 6, null, ["high"], [], { sky: "storm", ability: "thunder", abilityName: "Thunder", text: "When it arrives, set the Sky to Storm and deal 1 Wound to each other cryptid.", flavor: "Ranchers on the high mesas swear the thunder out there isn't always weather." }),
 
   // --- Regionals.
   c(11, "snallygaster", "Snallygaster", "regional", "winged", 4, 4, 4, "night", ["woods", "high"], ["MD"], { ability: "firstStrike", abilityName: "Dive Bomb", text: "When it Prowls into a Clash, it strikes first: if the other is Scared Off, it takes no damage." }),
