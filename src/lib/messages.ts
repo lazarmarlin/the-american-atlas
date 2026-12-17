@@ -918,6 +918,8 @@ function parseSend(input: unknown) {
     thread,
     id,
     kind,
+    // Ink drawn on the chat: no notification (it shows when they look).
+    quiet: row.quiet === true,
     body: "",
     thumb: "",
     image: "",
@@ -1181,7 +1183,7 @@ async function deliverMessage(userId: string, data: SendInput) {
   `;
   // Wake the other phones (push); they fetch and show the notification themselves.
   const { pushConfigured, pokeUsers } = await import("@/lib/push.server");
-  if (pushConfigured()) {
+  if (pushConfigured() && !data.quiet) {
     const to =
       data.thread.kind === "group"
         ? (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${userId}`).map((r) => r.user_id)
@@ -1462,7 +1464,7 @@ export type UnreadSummary = {
 /** A text's words: up to 500 letters; a time capsule, letter or margin doodle carries more (locked words, a drawing). */
 const textBody = (raw: unknown) => {
   const body = String(raw ?? "").trim();
-  const big = Math.max(body.lastIndexOf("\ncapsule:{"), body.lastIndexOf("\ndoodle:{"));
+  const big = Math.max(body.lastIndexOf("\ncapsule:{"), body.lastIndexOf("\ndoodle:{"), body.lastIndexOf("\nink:{"));
   if (big >= 0 && big < 120 && body.length <= 8000) return body;
   // An effect on the last line survives a long text.
   const fx = /\nfx:[a-z]+$/.exec(body);

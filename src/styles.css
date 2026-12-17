@@ -911,3 +911,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes sky-meteor { 0%, 88% { opacity: 0; transform: translate(0, 0) rotate(-25deg); } 90% { opacity: 1; } 100% { opacity: 0; transform: translate(-160px, 70px) rotate(-25deg); } }
 .sky-meteor { background: linear-gradient(90deg, rgba(255,255,255,0.95), transparent); animation: sky-meteor 7s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .sky-twinkle, .sky-drift, .sky-drift-fast, .sky-rain, .sky-lightning, .sky-flake, .sky-leaf, .sky-meteor { animation: none; } }
+
+/* Someone drawing on the chat right now: the tip of their pen (chat-ink.tsx). */
+@keyframes ink-tip { 50% { r: 9; opacity: 0.6; } }
+.ink-tip { animation: ink-tip 1s ease-in-out infinite; }
