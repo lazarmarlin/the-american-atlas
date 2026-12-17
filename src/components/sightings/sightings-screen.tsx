@@ -1,7 +1,8 @@
 // SIGHTINGS, from the Hunt (Cards): your collection, packs to open, decks, the rules, and printing.
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Minus, Plus, Printer } from "lucide-react";
+import { GUIDE, PRINT_PAGES, type GuideBlock, type Span } from "@/lib/sightings/guide";
 import { CARDS, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
@@ -338,19 +339,122 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
   );
 }
 
+function Spans({ spans }: { spans: Span[] }) {
+  return (
+    <>
+      {spans.map((s, i) => (s.b ? <strong key={i}>{s.text}</strong> : s.i ? <em key={i}>{s.text}</em> : <Fragment key={i}>{s.text}</Fragment>))}
+    </>
+  );
+}
+
+function GuideBlocks({ blocks }: { blocks: GuideBlock[] }) {
+  return (
+    <>
+      {blocks.map((b, i) => {
+        if (b.t === "h3") return <h4 key={i} className="mt-4 font-serif text-lg">{b.text}</h4>;
+        if (b.t === "p")
+          return (
+            <p key={i} className="mt-2 text-[15px] leading-relaxed">
+              <Spans spans={b.spans} />
+            </p>
+          );
+        if (b.t === "ul" || b.t === "ol") {
+          const List = b.t === "ul" ? "ul" : "ol";
+          return (
+            <List key={i} className={`mt-2 space-y-1.5 pl-5 text-[15px] leading-relaxed ${b.t === "ul" ? "list-disc" : "list-decimal"}`}>
+              {b.items.map((item, j) => (
+                <li key={j}>
+                  <Spans spans={item} />
+                </li>
+              ))}
+            </List>
+          );
+        }
+        if (b.t === "code")
+          return (
+            <pre key={i} className="mt-2 overflow-x-auto rounded-xl bg-[#efe6d2] p-3 text-[11px] leading-snug">
+              {b.text}
+            </pre>
+          );
+        if (b.t !== "table") return null;
+        return (
+          <div key={i} className="mt-2 overflow-x-auto rounded-xl border border-line">
+            <table className="w-full text-left text-[13px] leading-snug">
+              <thead className="bg-[#efe6d2]">
+                <tr>
+                  {b.head.map((c, j) => (
+                    <th key={j} className="px-2.5 py-1.5 align-bottom font-semibold">
+                      <Spans spans={c} />
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {b.rows.map((row, r) => (
+                  <tr key={r} className="border-t border-line">
+                    {row.map((c, j) => (
+                      <td key={j} className={`px-2.5 py-1.5 align-top ${j === 0 ? "font-medium" : ""}`}>
+                        <Spans spans={c} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function RulesTab() {
+  const [which, setWhich] = useState<"guide" | "rules">("guide");
+  const [lead, ...sections] = GUIDE;
   return (
     <div className="mx-auto max-w-prose px-5" data-testid="sg-rules">
-      {RULES.map((section) => (
-        <section key={section.title} className="mb-4">
-          <h3 className="font-serif text-xl">{section.title}</h3>
-          {section.body.map((p, i) => (
-            <p key={i} className="mt-1.5 text-[15px] leading-relaxed">
-              {p}
-            </p>
-          ))}
-        </section>
-      ))}
+      <div className="mb-4 flex gap-1 rounded-full bg-[#efe6d2] p-1 text-sm" role="tablist">
+        {(
+          [
+            ["guide", "New to card games?"],
+            ["rules", "Quick rules"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={which === id} onClick={() => setWhich(id)} className={`h-9 flex-1 rounded-full ${which === id ? "bg-ink text-bg" : "text-muted"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {which === "guide" ? (
+        <div data-testid="sg-guide">
+          <h3 className="font-serif text-2xl">A beginner's guide</h3>
+          {lead ? <GuideBlocks blocks={lead.blocks} /> : null}
+          <div className="mt-4 space-y-2">
+            {sections.map((section, i) => (
+              <details key={section.title} open={i === 0} className="group rounded-2xl border border-line bg-white/60 px-4 py-2">
+                <summary className="cursor-pointer list-none py-1 font-serif text-lg">
+                  <span className="mr-2 inline-block text-muted transition-transform group-open:rotate-90">›</span>
+                  {section.title}
+                </summary>
+                <div className="pb-2">
+                  <GuideBlocks blocks={section.blocks} />
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
+      ) : (
+        RULES.map((section) => (
+          <section key={section.title} className="mb-4">
+            <h3 className="font-serif text-xl">{section.title}</h3>
+            {section.body.map((p, i) => (
+              <p key={i} className="mt-1.5 text-[15px] leading-relaxed">
+                {p}
+              </p>
+            ))}
+          </section>
+        ))
+      )}
     </div>
   );
 }
@@ -360,17 +464,18 @@ function PrintTab({ col }: { col: Collection | null }) {
   const [backs, setBacks] = useState(true);
   const [extras, setExtras] = useState(true);
   const [rules, setRules] = useState(true);
+  const [guide, setGuide] = useState(true);
   const [progress, setProgress] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const decks = [...STARTERS.map((s) => ({ id: s.id, name: s.name, cards: s.cards })), ...(col?.decks ?? [])];
   const cards = what === "set" ? CARDS.map((c) => c.id) : what === "both" ? [...STARTERS[0]!.cards, ...STARTERS[1]!.cards] : (decks.find((d) => d.id === what)?.cards ?? []);
-  const pages = Math.ceil((cards.length + (extras ? 9 : 0)) / 9) * (backs ? 2 : 1) + (rules ? 1 : 0);
+  const pages = Math.ceil((cards.length + (extras ? 9 : 0)) / 9) * (backs ? 2 : 1) + (rules ? PRINT_PAGES.rules : 0) + (guide ? PRINT_PAGES.guide : 0);
   async function make() {
     setNote(null);
     setProgress(0);
     try {
       const { printableCards } = await import("@/lib/sightings/print-cards");
-      const blob = await printableCards({ cards, backs, extras, rules, progress: setProgress });
+      const blob = await printableCards({ cards, backs, extras, rules, guide, progress: setProgress });
       const { shareBlob } = await import("@/lib/share-file");
       const how = await shareBlob("sightings-cards.pdf", blob, "Sightings cards");
       setNote(how === "saved" ? "Saved. Print at actual size (100%), then cut along the marks." : "Handed to your phone: print it from there at actual size (100%).");
@@ -403,7 +508,10 @@ function PrintTab({ col }: { col: Collection | null }) {
         <input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} /> The 8 Haunts and the Clock & Sky card
       </label>
       <label className="mt-1 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} /> The rules
+        <input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} /> The rules ({PRINT_PAGES.rules} page)
+      </label>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={guide} onChange={(e) => setGuide(e.target.checked)} /> The beginner's guide ({PRINT_PAGES.guide} pages)
       </label>
       <button type="button" disabled={progress !== null || !cards.length} onClick={() => void make()} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#1d3024] font-medium text-[#e7cf8f] disabled:opacity-50" data-testid="sg-make-pdf">
         <Printer className="size-4" /> {progress !== null ? `Drawing pages… ${Math.round(progress * 100)}%` : `Make the PDF (${pages} pages)`}

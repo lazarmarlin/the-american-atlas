@@ -9,6 +9,7 @@
 import { HAUNT_KINDS, RULES, cardOf } from "@/lib/sightings/cards";
 import { CARD_INK, CARD_SANS, CARD_SERIF, drawCard, drawCardBack, drawClockCard, drawHauntCard, loadCardFonts, wrapLines } from "@/lib/sightings/draw-card";
 import { cardArt, cardExtras } from "@/lib/sightings/card-images";
+import { GUIDE, PRINT_PAGES, type GuideBlock, type Span } from "@/lib/sightings/guide";
 
 const DPI = 240;
 const PAGE = { w: 8.5 * DPI, h: 11 * DPI };
@@ -24,6 +25,8 @@ export type PrintOptions = {
   /** The 8 Haunts and the Clock & Sky card. */
   extras: boolean;
   rules: boolean;
+  /** The beginner's guide, after the cards. */
+  guide?: boolean;
   /** Called with 0..1 as pages are drawn. */
   progress?: (done: number) => void;
 };
@@ -133,6 +136,196 @@ function rulePages(): HTMLCanvasElement[] {
   return pages;
 }
 
+
+// The beginner's guide: one wide column, so its tables fit.
+type Tok = { text: string; font: string; w: number; gap: number };
+const GUIDE_SIZE = 0.118 * DPI;
+const fontOf = (s: Span, size: number, bold = false) => (s.i ? `italic 400 ${size}px ${CARD_SERIF}` : `${s.b || bold ? 600 : 400} ${size}px ${CARD_SANS}`);
+
+/** Spans broken into lines no wider than `maxW`. */
+function richLines(ctx: CanvasRenderingContext2D, spans: Span[], maxW: number, size: number, bold = false): Tok[][] {
+  const toks: Tok[] = [];
+  let pendingGap = false;
+  for (const span of spans) {
+    const font = fontOf(span, size, bold);
+    ctx.font = font;
+    for (const piece of span.text.split(/(\s+)/)) {
+      if (!piece) continue;
+      if (/^\s+$/.test(piece)) {
+        pendingGap = true;
+        continue;
+      }
+      toks.push({ text: piece, font, w: ctx.measureText(piece).width, gap: pendingGap && toks.length ? ctx.measureText(" ").width : 0 });
+      pendingGap = false;
+    }
+  }
+  const lines: Tok[][] = [];
+  let line: Tok[] = [];
+  let w = 0;
+  for (const t of toks) {
+    if (line.length && w + t.gap + t.w > maxW) {
+      lines.push(line);
+      line = [];
+      w = 0;
+    }
+    const tok = line.length ? t : { ...t, gap: 0 };
+    line.push(tok);
+    w += tok.gap + tok.w;
+  }
+  if (line.length) lines.push(line);
+  return lines;
+}
+
+function drawLine(ctx: CanvasRenderingContext2D, line: Tok[], x: number, baseline: number, color: string) {
+  ctx.fillStyle = color;
+  for (const t of line) {
+    x += t.gap;
+    ctx.font = t.font;
+    ctx.fillText(t.text, x, baseline);
+    x += t.w;
+  }
+}
+
+function guidePages(): HTMLCanvasElement[] {
+  const pages: HTMLCanvasElement[] = [];
+  const margin = 0.75 * DPI;
+  const width = PAGE.w - margin * 2;
+  const size = GUIDE_SIZE;
+  const lead = size * 1.45;
+  const bottom = PAGE.h - margin;
+  let cur = page();
+  let y = margin;
+  const finish = () => {
+    footer(cur.ctx, `SIGHTINGS · A beginner's guide · page ${pages.length + 1}`);
+    pages.push(cur.canvas);
+  };
+  const ensure = (h: number) => {
+    if (y + h > bottom) {
+      finish();
+      cur = page();
+      y = margin;
+    }
+  };
+  const para = (spans: Span[], x: number, w: number, color = CARD_INK) => {
+    for (const line of richLines(cur.ctx, spans, w, size)) {
+      ensure(lead);
+      drawLine(cur.ctx, line, x, y + size, color);
+      y += lead;
+    }
+  };
+  const table = (b: Extract<GuideBlock, { t: "table" }>) => {
+    const ctx = cur.ctx;
+    const cols = b.head.length;
+    const pad = 0.06 * DPI;
+    const tsize = size * 0.92;
+    const tlead = tsize * 1.35;
+    // Width: each column's longest cell, capped, then scaled to the page.
+    const natural = Array.from({ length: cols }, (_, j) => {
+      let most = 0;
+      for (const row of [b.head, ...b.rows]) {
+        const text = (row[j] ?? []).map((s) => s.text).join("");
+        ctx.font = `400 ${tsize}px ${CARD_SANS}`;
+        most = Math.max(most, Math.min(ctx.measureText(text).width, width * 0.55));
+      }
+      return Math.max(most, 0.6 * DPI) + pad * 2;
+    });
+    const total = natural.reduce((a, b) => a + b, 0);
+    const widths = natural.map((n) => (n * width) / total);
+    const layout = (row: Span[][], bold: boolean) => {
+      const lines = row.map((c, j) => richLines(ctx, c, widths[j]! - pad * 2, tsize, bold));
+      return { lines, h: Math.max(1, ...lines.map((l) => l.length)) * tlead + pad * 2 };
+    };
+    const drawRow = (row: Span[][], bold: boolean, fill: string | null) => {
+      const { lines, h } = layout(row, bold);
+      ensure(h);
+      if (fill) {
+        cur.ctx.fillStyle = fill;
+        cur.ctx.fillRect(margin, y, width, h);
+      }
+      let x = margin;
+      lines.forEach((cell, j) => {
+        cell.forEach((line, k) => drawLine(cur.ctx, line, x + pad, y + pad + tsize + k * tlead, CARD_INK));
+        x += widths[j]!;
+      });
+      cur.ctx.strokeStyle = "#cdbf9f";
+      cur.ctx.lineWidth = 1.5;
+      cur.ctx.beginPath();
+      cur.ctx.moveTo(margin, y + h);
+      cur.ctx.lineTo(margin + width, y + h);
+      cur.ctx.stroke();
+      y += h;
+    };
+    // Keep the header with at least its first row.
+    ensure(layout(b.head, true).h + (b.rows[0] ? layout(b.rows[0], false).h : 0));
+    drawRow(b.head, true, "#efe6d2");
+    for (const row of b.rows) {
+      if (y + layout(row, false).h > bottom) {
+        ensure(Infinity);
+        drawRow(b.head, true, "#efe6d2");
+      }
+      drawRow(row, false, null);
+    }
+  };
+  // Title.
+  cur.ctx.fillStyle = CARD_INK;
+  cur.ctx.font = `600 ${0.42 * DPI}px ${CARD_SERIF}`;
+  cur.ctx.fillText("SIGHTINGS", margin, margin + 0.38 * DPI);
+  cur.ctx.font = `500 ${0.13 * DPI}px ${CARD_SANS}`;
+  cur.ctx.fillStyle = "#6b5d48";
+  cur.ctx.fillText("A BEGINNER'S GUIDE · FOR PLAYERS NEW TO CARD GAMES", margin, margin + 0.6 * DPI);
+  y = margin + 0.85 * DPI;
+  for (const section of GUIDE) {
+    if (section.title) {
+      ensure(0.42 * DPI + lead * 3);
+      y += 0.12 * DPI;
+      cur.ctx.fillStyle = "#5a1d1a";
+      cur.ctx.font = `600 ${0.2 * DPI}px ${CARD_SERIF}`;
+      cur.ctx.fillText(section.title, margin, y + 0.2 * DPI);
+      y += 0.32 * DPI;
+    }
+    for (const b of section.blocks) {
+      if (b.t === "h3") {
+        ensure(0.3 * DPI + lead * 2);
+        y += 0.06 * DPI;
+        cur.ctx.fillStyle = "#3d3428";
+        cur.ctx.font = `600 ${0.145 * DPI}px ${CARD_SERIF}`;
+        cur.ctx.fillText(b.text, margin, y + 0.145 * DPI);
+        y += 0.24 * DPI;
+      } else if (b.t === "p") {
+        para(b.spans, margin, width);
+        y += size * 0.55;
+      } else if (b.t === "ul" || b.t === "ol") {
+        const indent = 0.22 * DPI;
+        b.items.forEach((item, k) => {
+          ensure(lead);
+          cur.ctx.fillStyle = "#5a1d1a";
+          cur.ctx.font = `600 ${size}px ${CARD_SANS}`;
+          cur.ctx.fillText(b.t === "ul" ? "•" : `${k + 1}.`, margin + 0.04 * DPI, y + size);
+          para(item, margin + indent, width - indent);
+          y += size * 0.3;
+        });
+        y += size * 0.4;
+      } else if (b.t === "code") {
+        const rows = b.text.split("\n");
+        const csize = size * 0.9;
+        const h = rows.length * csize * 1.3 + 0.16 * DPI;
+        ensure(h);
+        cur.ctx.fillStyle = "#f3ecdc";
+        cur.ctx.fillRect(margin, y, width, h);
+        cur.ctx.fillStyle = CARD_INK;
+        cur.ctx.font = `500 ${csize}px "Courier New", monospace`;
+        rows.forEach((r, k) => cur.ctx.fillText(r, margin + 0.12 * DPI, y + 0.08 * DPI + csize + k * csize * 1.3));
+        y += h + size * 0.6;
+      } else if (b.t === "table") {
+        table(b);
+        y += size * 0.8;
+      }
+    }
+  }
+  finish();
+  return pages;
+}
+
 function jpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(
@@ -195,15 +388,10 @@ export async function printableCards(opts: PrintOptions): Promise<Blob> {
     faces.push({ kind: "clock" });
   }
   const sheets = Math.ceil(faces.length / 9);
-  const totalPages = sheets * (opts.backs ? 2 : 1) + (opts.rules ? 2 : 0);
+  const guide = opts.guide ? guidePages() : [];
+  const totalPages = sheets * (opts.backs ? 2 : 1) + (opts.rules ? PRINT_PAGES.rules : 0) + guide.length;
   const out: Uint8Array[] = [];
   const tick = () => opts.progress?.(out.length / Math.max(1, totalPages));
-  if (opts.rules) {
-    for (const p of rulePages()) {
-      out.push(await jpeg(p));
-      tick();
-    }
-  }
   // Load the art first (all at once), then draw.
   await Promise.all(faces.map((f) => (f.kind === "card" ? cardArt(cardOf(f.id)) : null)));
   for (let s = 0; s < sheets; s++) {
@@ -222,6 +410,12 @@ export async function printableCards(opts: PrintOptions): Promise<Blob> {
       out.push(await jpeg(back.canvas));
       tick();
     }
+  }
+  // The rulebook and the guide go last, so the card sheets start on page 1 and every front keeps its
+  // back on the other side of the paper, however many pages they take.
+  for (const p of [...(opts.rules ? rulePages() : []), ...guide]) {
+    out.push(await jpeg(p));
+    tick();
   }
   return pdfOf(out);
 }
