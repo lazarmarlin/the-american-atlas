@@ -11,12 +11,15 @@ import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { PlayTab } from "@/components/sightings/sightings-play";
+import { MarketTab } from "@/components/sightings/sightings-market";
+import { WINS_PER_PACK } from "@/lib/sightings/market-prices";
 
-type Tab = "play" | "collection" | "packs" | "decks" | "rules" | "print";
+type Tab = "play" | "collection" | "packs" | "market" | "decks" | "rules" | "print";
 const TABS: [Tab, string][] = [
   ["play", "Play"],
   ["collection", "Collection"],
   ["packs", "Packs"],
+  ["market", "Market"],
   ["decks", "Decks"],
   ["rules", "How to play"],
   ["print", "Print"],
@@ -60,6 +63,7 @@ export default function SightingsScreen({ onClose, start = "play" }: { onClose: 
         {err && !col ? <p className="p-4 text-sm text-muted">{err}</p> : null}
         {tab === "play" ? <PlayTab col={col} onPrint={() => setTab("print")} /> : null}
         {tab === "collection" ? <CollectionTab col={col} /> : null}
+        {tab === "market" ? <MarketTab onChanged={reload} onPacks={() => setTab("packs")} /> : null}
         {tab === "packs" ? <PacksTab col={col} onOpened={reload} /> : null}
         {tab === "decks" ? <DecksTab col={col} onSaved={reload} /> : null}
         {tab === "rules" ? <RulesTab /> : null}
@@ -214,6 +218,11 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
               <li>
                 One for every {COUNTIES_PER_PACK} counties ({col?.packs.counties ?? 0} so far; {col?.packs.nextIn ?? COUNTIES_PER_PACK} more for the next).
               </li>
+              <li>Your first win against each computer opponent ({col?.packs.bonus.solo ?? 0} of 3 so far).</li>
+              <li>
+                One for every {WINS_PER_PACK} wins against friends ({col?.packs.bonus.wins ?? 0} win{col?.packs.bonus.wins === 1 ? "" : "s"} so far).
+              </li>
+              <li>Buy one in the Market, with Bounty Bucks from the Hunt.</li>
               <li>And every cryptid you catch in the Hunt is a card of its own.</li>
             </ul>
           </div>

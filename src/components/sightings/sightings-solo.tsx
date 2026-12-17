@@ -43,12 +43,18 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
     return () => window.clearTimeout(t);
   }, [g, save.level, update]);
 
-  // The result, once.
+  // The result, once. A first win against this opponent earns a pack.
+  const [reward, setReward] = useState<string | null>(null);
   useEffect(() => {
     if (g.phase !== "over" || recorded.current) return;
     recorded.current = true;
     recordResult(save.level, g.winner === 0);
     saveSolo(null);
+    if (g.winner === 0)
+      void import("@/lib/sightings/market")
+        .then((m) => m.claimSoloWin({ data: { level: save.level } }))
+        .then((r) => r.pack && setReward(`Your first win against ${aiName(save.level)}: a pack for you, on the Packs tab.`))
+        .catch(() => {});
   }, [g.phase, g.winner, save.level]);
 
   const send = (m: Move) => {
@@ -64,6 +70,7 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
   const rival = aiName(save.level);
   const again = () => {
     recorded.current = false;
+    setReward(null);
     const next = newSolo(save);
     saveSolo(next);
     setSave(next);
@@ -81,9 +88,16 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
         onHelp={() => setGuide(true)}
         exitLabel="Done"
         overActions={
-          <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
-            Play again
-          </button>
+          <>
+            {reward ? (
+              <p className="mx-auto mt-2 max-w-xs text-sm font-medium" data-testid="sg-reward">
+                {reward}
+              </p>
+            ) : null}
+            <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
+              Play again
+            </button>
+          </>
         }
       />
       {guide ? <GuideSheet onClose={() => setGuide(false)} /> : null}
