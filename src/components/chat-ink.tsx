@@ -7,7 +7,7 @@
 // others watch it appear (the live pointer, carried by the chat's presence beat).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Eye, EyeOff, PenLine, Undo2 } from "lucide-react";
+import { Eraser, Eye, EyeOff, PenLine, Undo2 } from "lucide-react";
 import { create } from "zustand";
 import { splitTag } from "@/lib/chat-tags";
 import type { Thread } from "@/lib/messages";
@@ -47,8 +47,36 @@ export function badgeColor(id: string) {
 }
 
 type Drawing = false | { mode: "c" } | { mode: "b"; id: string };
-type InkState = { drawing: Drawing; color: string; hidden: Record<string, boolean>; undo: number };
-export const useInk = create<InkState>(() => ({ drawing: false, color: INK_COLORS[0]!, hidden: readHidden(), undo: 0 }));
+type InkState = { drawing: Drawing; color: string; hidden: Record<string, boolean>; undo: number; eraser: boolean; gone: string[] };
+export const useInk = create<InkState>(() => ({ drawing: false, color: INK_COLORS[0]!, hidden: readHidden(), undo: 0, eraser: false, gone: readGone() }));
+/** Other people's drawings you erased: gone on this device (theirs to keep). */
+function readGone(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem("atlas-ink-gone") || "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+function hideForMe(id: string) {
+  const gone = [...useInk.getState().gone.filter((x) => x !== id), id].slice(-2000);
+  useInk.setState({ gone });
+  try {
+    localStorage.setItem("atlas-ink-gone", JSON.stringify(gone));
+  } catch {
+    /* fine */
+  }
+}
+/** Ink may go this far below the last message, no further (so drawing never stretches the chat). */
+const BELOW = 28;
+/** The bottom of the messages themselves (not this layer), in content coordinates. */
+function contentBottom(box: HTMLElement) {
+  let bottom = 0;
+  for (const el of Array.from(box.children) as HTMLElement[]) {
+    if (el.dataset.inkLayer !== undefined) continue;
+    bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
+  }
+  return bottom;
+}
 function readHidden(): Record<string, boolean> {
   try {
     return JSON.parse(localStorage.getItem("atlas-ink-hidden") || "{}") as Record<string, boolean>;
@@ -131,7 +159,7 @@ function fade(age: number) {
   return days < 1 ? 1 : Math.max(0.2, 1 - (days - 1) / 13 * 0.8);
 }
 
-type Placed = { row: InkRow; paths: { d: string; color: string }[]; badge: [number, number] };
+type Placed = { row: InkRow; paths: { d: string; color: string }[]; pts: [number, number][][]; badge: [number, number] };
 type LiveInk = { id: string; name: string; tag: InkTag };
 
 export function ChatInk({
@@ -160,10 +188,12 @@ export function ChatInk({
   const drawing = useInk((s) => s.drawing);
   const color = useInk((s) => s.color);
   const hidden = useInk((s) => s.hidden[key] === true);
+  const gone = useInk((s) => s.gone);
+  const eraser = useInk((s) => s.eraser);
   const inks = useMemo(() => rows.flatMap((row) => {
-    const tag = readInk(row.body);
+    const tag = gone.includes(row.id) ? null : readInk(row.body);
     return tag ? [{ row, tag }] : [];
-  }), [rows]);
+  }), [rows, gone]);
   const live = useMemo<LiveInk[]>(() => pointers.flatMap((p) => {
     const tag = parseInk(p.text);
     return tag ? [{ id: p.id, name: p.name, tag }] : [];
@@ -177,18 +207,20 @@ export function ChatInk({
   const place = useCallback(() => {
     const box = scroller.current;
     if (!box) return;
-    setSize({ w: box.clientWidth, h: box.scrollHeight });
+    setSize({ w: box.clientWidth, h: Math.max(contentBottom(box) + BELOW, box.clientHeight) });
     setPlaced(
       inks.flatMap(({ row, tag }) => {
         const paths: { d: string; color: string }[] = [];
+        const all: [number, number][][] = [];
         let badge: [number, number] | null = null;
         for (const stroke of tag.s) {
           const pts = placeStroke(box, tag.m, stroke);
           if (!pts) continue;
           badge ??= pts[0]!;
+          all.push(pts);
           paths.push({ d: pathOf(pts), color: stroke[1] });
         }
-        return badge ? [{ row, paths, badge }] : [];
+        return badge ? [{ row, paths, pts: all, badge }] : [];
       }),
     );
     setLivePlaced(
@@ -212,7 +244,8 @@ export function ChatInk({
     if (!box || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => place());
     watch.observe(box);
-    for (const child of Array.from(box.children)) watch.observe(child);
+    // The messages (not this layer: measuring itself would make it grow and grow).
+    for (const child of Array.from(box.children) as HTMLElement[]) if (child.dataset.inkLayer === undefined) watch.observe(child);
     return () => watch.disconnect();
   }, [place, scroller, rows]);
 
@@ -269,19 +302,34 @@ export function ChatInk({
   flushRef.current = flush;
   useEffect(() => () => flushRef.current(), []);
   useEffect(() => {
-    if (!drawing) flushRef.current();
+    if (!drawing) {
+      flushRef.current();
+      if (useInk.getState().eraser) useInk.setState({ eraser: false });
+    }
   }, [drawing]);
 
   const at = (e: React.PointerEvent): [number, number] => {
     const box = scroller.current!;
     const b = box.getBoundingClientRect();
-    return [e.clientX - b.left + box.scrollLeft, e.clientY - b.top + box.scrollTop];
+    return [e.clientX - b.left + box.scrollLeft, Math.min(size.h - 2, e.clientY - b.top + box.scrollTop)];
+  };
+
+  // The eraser: your own drawings go for everyone; someone else's go on this device.
+  const erased = useRef(new Set<string>());
+  const eraseAt = (p: [number, number]) => {
+    for (const ink of placed) {
+      if (erased.current.has(ink.row.id)) continue;
+      if (!ink.pts.some((pts) => pts.some(([x, y]) => Math.hypot(x - p[0], y - p[1]) < 16))) continue;
+      erased.current.add(ink.row.id);
+      if (ink.row.fromId === meId) onErase(ink.row.id);
+      else hideForMe(ink.row.id);
+    }
   };
 
   const pad = drawing ? (
     <div
       className="pointer-events-auto absolute top-0 left-0 z-[6] touch-none"
-      style={{ width: size.w, height: Math.max(size.h, scroller.current?.clientHeight ?? 0), cursor: "crosshair" }}
+      style={{ width: size.w, height: size.h, cursor: eraser ? "cell" : "crosshair" }}
       data-testid="ink-pad"
       onPointerDown={(e) => {
         window.clearTimeout(idle.current);
@@ -293,6 +341,10 @@ export function ChatInk({
           setInk((s) => ({ ...s, now: null }));
           return;
         }
+        if (eraser) {
+          eraseAt(at(e));
+          return;
+        }
         current.current = [at(e)];
         setInk((s) => ({ ...s, now: current.current }));
       }}
@@ -301,6 +353,10 @@ export function ChatInk({
           const was = fingers.current.get(e.pointerId);
           if (was != null && scroller.current) scroller.current.scrollTop -= (e.clientY - was) / fingers.current.size;
           fingers.current.set(e.pointerId, e.clientY);
+          return;
+        }
+        if (eraser) {
+          if (e.pointerType !== "mouse" || e.buttons) eraseAt(at(e));
           return;
         }
         const now = current.current;
@@ -372,7 +428,7 @@ export function ChatInk({
         : null}
       {box
         ? createPortal(
-            <div className="pointer-events-none absolute top-0 left-0 z-[5]" style={{ width: size.w, height: size.h }} data-testid="ink-layer">
+            <div className="pointer-events-none absolute top-0 left-0 z-[5] overflow-hidden" style={{ width: size.w, height: size.h }} data-testid="ink-layer" data-ink-layer="">
               {/* Marking up one message: the rest of the chat dims around it. */}
               {spot ? <div className="absolute rounded-2xl" style={{ left: spot.x - 4, top: spot.y - 4, width: spot.w + 8, height: spot.h + 8, boxShadow: "0 0 0 200vmax rgba(0,0,0,0.42)" }} /> : null}
               <svg width={size.w} height={size.h} className="absolute inset-0 overflow-visible">
@@ -407,10 +463,11 @@ export function ChatInk({
                       data-testid="ink-badge"
                       aria-label={`${p.row.fromId === meId ? "Your drawing" : `Drawn by ${nameOf(p.row)}`}`}
                       onClick={() => setPicked(p)}
-                      className={"absolute grid size-[18px] place-items-center rounded-full border border-white text-[9px] font-bold text-white shadow " + (drawing ? "" : "pointer-events-auto")}
-                      style={{ left: p.badge[0] - 9, top: p.badge[1] - 9, background: badgeColor(p.row.fromId), opacity: Math.max(0.5, fade(now - p.row.at)) }}
+                      className={"absolute grid size-6 place-items-center " + (drawing ? "" : "pointer-events-auto")}
+                      style={{ left: p.badge[0] - 12, top: p.badge[1] - 12, opacity: Math.max(0.55, fade(now - p.row.at)) }}
                     >
-                      {(p.row.fromId === meId ? "Me" : nameOf(p.row)).slice(0, 1).toUpperCase()}
+                      {/* A small dot in the artist's own color (tap for who). */}
+                      <span className="block size-2 rounded-full ring-1 ring-white shadow-sm" style={{ background: badgeColor(p.row.fromId) }} />
                     </button>
                   ))}
               {livePlaced.map((l) =>
@@ -436,18 +493,17 @@ export function ChatInk({
               {picked.row.fromId === meId ? "You drew this" : `${nameOf(picked.row)} drew this`}
             </p>
             <p className="mt-0.5 text-xs text-faint">{new Date(picked.row.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p>
-            {picked.row.fromId === meId ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onErase(picked.row.id);
-                  setPicked(null);
-                }}
-                className="mt-2 h-9 w-full rounded-lg border border-line text-sm active:bg-elevated"
-              >
-                Erase
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                if (picked.row.fromId === meId) onErase(picked.row.id);
+                else hideForMe(picked.row.id);
+                setPicked(null);
+              }}
+              className="mt-2 h-9 w-full rounded-lg border border-line text-sm active:bg-elevated"
+            >
+              {picked.row.fromId === meId ? "Erase" : "Erase for me"}
+            </button>
           </div>
         </>
       ) : null}
@@ -459,6 +515,7 @@ export function ChatInk({
 export function InkToolbar() {
   const drawing = useInk((s) => s.drawing);
   const color = useInk((s) => s.color);
+  const eraser = useInk((s) => s.eraser);
   if (!drawing) return null;
   return (
     <div className="flex items-center gap-2 border-t border-line bg-surface px-3 pt-2 safe-bottom" role="toolbar" aria-label="Drawing">
@@ -469,12 +526,21 @@ export function InkToolbar() {
             type="button"
             aria-label={`Ink ${c}`}
             aria-pressed={color === c}
-            onClick={() => useInk.setState({ color: c })}
-            className={"size-7 shrink-0 rounded-full border-2 " + (color === c ? "border-ink scale-110" : "border-line")}
+            onClick={() => useInk.setState({ color: c, eraser: false })}
+            className={"size-7 shrink-0 rounded-full border-2 " + (color === c && !eraser ? "border-ink scale-110" : "border-line")}
             style={{ background: c }}
           />
         ))}
       </div>
+      <button
+        type="button"
+        aria-label="Eraser"
+        aria-pressed={eraser}
+        onClick={() => useInk.setState({ eraser: !eraser })}
+        className={"grid size-9 place-items-center rounded-full " + (eraser ? "bg-ink text-bg" : "text-muted active:bg-elevated")}
+      >
+        <Eraser className="size-[18px]" />
+      </button>
       <button type="button" aria-label="Undo" onClick={() => useInk.setState((s) => ({ undo: s.undo + 1 }))} className="grid size-9 place-items-center rounded-full text-muted active:bg-elevated">
         <Undo2 className="size-[18px]" />
       </button>
