@@ -8,7 +8,7 @@
  */
 import { HAUNT_KINDS, RULES, cardOf } from "@/lib/sightings/cards";
 import { CARD_INK, CARD_SANS, CARD_SERIF, drawCard, drawCardBack, drawClockCard, drawHauntCard, loadCardFonts, wrapLines } from "@/lib/sightings/draw-card";
-import { cardArt, legendOf } from "@/lib/sightings/card-images";
+import { cardArt, cardExtras } from "@/lib/sightings/card-images";
 
 const DPI = 240;
 const PAGE = { w: 8.5 * DPI, h: 11 * DPI };
@@ -66,7 +66,7 @@ async function drawFace(ctx: CanvasRenderingContext2D, face: Face, x: number, y:
   else if (face.kind === "clock") drawClockCard(ctx, x, y, CARD.w);
   else {
     const card = cardOf(face.id);
-    drawCard(ctx, card, x, y, CARD.w, await cardArt(card), legendOf(card));
+    drawCard(ctx, card, x, y, CARD.w, await cardArt(card), await cardExtras(card));
   }
 }
 

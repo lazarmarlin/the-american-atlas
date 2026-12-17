@@ -710,7 +710,7 @@ function rarityMark(ctx: Ctx, card: Card, cx: number, cy: number, r: number, col
 // ---------------------------------------------------------------- the card
 
 export type CardArt = (CanvasImageSource & { width: number; height: number }) | null;
-export type CardExtras = { legend?: string; home?: string };
+export type CardExtras = { legend?: string; home?: string; scene?: CardArt };
 
 /** Draws a card at (x, y), `w` wide (its height is 1.4 × w). */
 export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, art: CardArt, extras: CardExtras = {}) {
@@ -777,7 +777,12 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
   ctx.save();
   rr(ctx, art_.x, art_.y, art_.w, art_.h, 1.5 * u);
   ctx.clip();
-  if (card.type === "weather") skyScene(ctx, card.sky, art_.x, art_.y, art_.w, art_.h, u);
+  if (extras.scene) {
+    // Full art: a painted scene fills the window.
+    const img = extras.scene;
+    const s = Math.max(art_.w / img.width, art_.h / img.height);
+    ctx.drawImage(img, art_.x + (art_.w - img.width * s) / 2, art_.y + (art_.h - img.height * s) / 2, img.width * s, img.height * s);
+  } else if (card.type === "weather") skyScene(ctx, card.sky, art_.x, art_.y, art_.w, art_.h, u);
   else {
     const tint = ART_TINT[card.type === "cryptid" ? (card.hour ?? "any") : card.type] ?? ART_TINT.any!;
     const g = ctx.createRadialGradient(art_.x + art_.w / 2, art_.y + art_.h * 0.45, art_.h * 0.1, art_.x + art_.w / 2, art_.y + art_.h / 2, art_.w * 0.7);
@@ -797,7 +802,7 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
     }
     if (art) drawImageContain(ctx, art, art_.x + 3 * u, art_.y + 2 * u, art_.w - 6 * u, art_.h - 4 * u);
   }
-  if (card.type === "weather" && art) drawImageContain(ctx, art, art_.x + art_.w * 0.52, art_.y + art_.h * 0.3, art_.w * 0.45, art_.h * 0.65);
+  if (card.type === "weather" && art && !extras.scene) drawImageContain(ctx, art, art_.x + art_.w * 0.52, art_.y + art_.h * 0.3, art_.w * 0.45, art_.h * 0.65);
   if (card.type === "hoax") {
     // A rubber stamp.
     ctx.save();

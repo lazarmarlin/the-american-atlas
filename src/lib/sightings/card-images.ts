@@ -4,6 +4,7 @@
  */
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { cardOf, type Card } from "@/lib/sightings/cards";
+import DRAWN from "@/lib/sightings/drawn.json";
 import { GLYPHS, drawCard, drawCardBack, loadCardFonts, type CardArt, type CardExtras } from "@/lib/sightings/draw-card";
 
 const LEGENDS = new Map(CATALOG.map((c) => [c.id, c.legend]));
@@ -19,6 +20,18 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+const scenes = new Map<string, Promise<CardArt>>();
+/** A card's words and, for the full-art versions, the painted scene that fills its picture. */
+export async function cardExtras(card: Card): Promise<CardExtras> {
+  if (!(DRAWN.scene as string[]).includes(card.id)) return legendOf(card);
+  let job = scenes.get(card.id);
+  if (!job) {
+    job = loadImage(`/sightings-art/${card.id}-scene.webp`).catch(() => null);
+    scenes.set(card.id, job);
+  }
+  return { ...legendOf(card), scene: await job };
+}
+
 const arts = new Map<string, Promise<CardArt>>();
 /** The drawing on a card: the creature's own, or a Hunt glyph for gear, weather, hoaxes and bait. */
 export function cardArt(card: Card): Promise<CardArt> {
@@ -31,6 +44,8 @@ export function cardArt(card: Card): Promise<CardArt> {
           const url = await creatureArt(card.art, "full");
           return url ? await loadImage(url) : null;
         }
+        // A drawing made for the card (scripts/prep-card-art.py), else a Hunt glyph.
+        if ((DRAWN.spot as string[]).includes(card.id)) return await loadImage(`/sightings-art/${card.id}.webp`);
         const glyph = GLYPHS[card.id];
         return glyph ? await loadImage(`/hunt-glyphs/${glyph}.webp`) : null;
       } catch {
@@ -62,7 +77,7 @@ export function cardPicture(id: string, width = 360): Promise<string> {
       if (id === "back") drawCardBack(ctx, 0, 0, width);
       else {
         const card = cardOf(id);
-        drawCard(ctx, card, 0, 0, width, await cardArt(card), legendOf(card));
+        drawCard(ctx, card, 0, 0, width, await cardArt(card), await cardExtras(card));
       }
       const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/webp", 0.92));
       return blob ? URL.createObjectURL(blob) : c.toDataURL("image/png");
