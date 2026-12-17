@@ -8,6 +8,7 @@ import { useChat } from "@/lib/chat-store";
 import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
 import { songLink } from "@/lib/song-link";
 import { cachedGame, freshGame } from "@/lib/game-cache";
+import { allowTranscriptDownload, dropTranscript, retryTranscript, useTranscripts, wantTranscript } from "@/lib/transcribe";
 import { PAGE_SIZE, deleteMessage, markAllRead, markThreadRead, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
@@ -2971,7 +2972,18 @@ function VoiceNote({ thread, id, seconds, local, meId }: { thread: Thread; id: s
   const [src, setSrc] = useState(local);
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
   const label = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const srcRef = useRef(src);
+  srcRef.current = src;
+  /** The note's audio (downloaded and unlocked the first time). */
+  async function loadAudio() {
+    if (srcRef.current) return srcRef.current;
+    let url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
+    url = await (await import("@/lib/e2e-client")).chatFile(meId, thread, id, url);
+    setSrc(url);
+    return url;
+  }
   async function toggle() {
     const el = audio.current;
     if (!el) return;
@@ -2980,35 +2992,103 @@ function VoiceNote({ thread, id, seconds, local, meId }: { thread: Thread; id: s
       setPlaying(false);
       return;
     }
-    let url = src;
-    if (!url) {
-      try {
-        url = await getFile((link) => loadThreadPhoto({ data: { thread, id, link } }));
-        url = await (await import("@/lib/e2e-client")).chatFile(meId, thread, id, url);
-        setSrc(url);
-      } catch {
-        return;
-      }
+    let url: string;
+    try {
+      url = await loadAudio();
+    } catch {
+      return;
     }
     el.src = url;
     void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
   }
+
+  // The transcript: worked out on this phone when the note's on screen (Settings › Chats).
+  const transcriptsOn = useSettings((s) => s.voiceTranscripts);
+  const text = useTranscripts((s) => s.texts[id]);
+  const busy = useTranscripts((s) => s.busy === id);
+  const queued = useTranscripts((s) => s.waiting.includes(id));
+  const failed = useTranscripts((s) => Boolean(s.failed[id]));
+  const download = useTranscripts((s) => (s.busy === id ? s.download : null));
+  const held = useTranscripts((s) => s.heldForWifi && s.waiting.includes(id));
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!transcriptsOn || text !== undefined || !el) return;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) wantTranscript(id, loadAudio);
+      else dropTranscript(id);
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptsOn, text === undefined, id]);
+
   return (
-    <span className="flex items-center gap-2 py-1">
-      <button
-        type="button"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          void toggle();
-        }}
-        aria-label={playing ? "Pause the voice note" : "Play the voice note"}
-        className="grid size-9 place-items-center rounded-full border border-line text-sm text-accent"
-      >
-        {playing ? "❚❚" : "▶"}
-      </button>
-      <span className="text-sm">{label}</span>
-      <audio ref={audio} onEnded={() => setPlaying(false)} className="hidden" />
+    <span ref={box} className="block py-1">
+      <span className="flex items-center gap-2">
+        <button
+          type="button"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            void toggle();
+          }}
+          aria-label={playing ? "Pause the voice note" : "Play the voice note"}
+          className="grid size-9 place-items-center rounded-full border border-line text-sm text-accent"
+        >
+          {playing ? "❚❚" : "▶"}
+        </button>
+        <span className="text-sm">{label}</span>
+        <audio ref={audio} onEnded={() => setPlaying(false)} className="hidden" />
+      </span>
+      {transcriptsOn ? (
+        text !== undefined ? (
+          text ? (
+            <button
+              type="button"
+              data-testid="voice-transcript"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen((v) => !v);
+              }}
+              className={"mt-1 block max-w-[16rem] text-left text-sm leading-snug opacity-90 " + (open ? "" : "line-clamp-4")}
+            >
+              {text}
+            </button>
+          ) : (
+            <span className="mt-1 block text-xs italic opacity-70">No words heard</span>
+          )
+        ) : held ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              allowTranscriptDownload();
+            }}
+            className="mt-1 block text-left text-xs underline opacity-80"
+          >
+            Transcripts need a one-time download (about 100 MB). Waiting for Wi-Fi · Download now
+          </button>
+        ) : failed ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              retryTranscript(id, loadAudio);
+            }}
+            className="mt-1 block text-xs underline opacity-70"
+          >
+            Couldn't transcribe · Try again
+          </button>
+        ) : busy || queued ? (
+          <span className="mt-1 block text-xs italic opacity-70" data-testid="voice-transcribing">
+            {download !== null && download < 1 ? `Getting the transcriber ready… ${Math.round(download * 100)}%` : busy ? "Transcribing…" : "Transcript coming…"}
+          </span>
+        ) : null
+      ) : null}
     </span>
   );
 }
