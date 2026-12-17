@@ -23,8 +23,10 @@ import {
   type ClassicState,
 } from "@/lib/classic-games";
 
-export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs" | "quiz" | ClassicKind;
-export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs", "quiz", ...CLASSIC_KINDS];
+import { newSightingsBoard, sightingsLine, sightingsMove, sightingsMyTurn, sightingsNudges, sightingsView, sightingsWaiting, type SightingsBoard, type SightingsMove } from "@/lib/sightings/game";
+
+export type GameKind = "ttt" | "four" | "duel" | "hotcold" | "twenty" | "wyrroad" | "wyr" | "roadtrivia" | "draw" | "ships" | "madlibs" | "quiz" | "sightings" | ClassicKind;
+export const GAME_KINDS: GameKind[] = ["ttt", "four", "duel", "hotcold", "twenty", "wyrroad", "wyr", "roadtrivia", "draw", "ships", "madlibs", "quiz", "sightings", ...CLASSIC_KINDS];
 export const isGameKind = (kind: string): kind is GameKind => (GAME_KINDS as string[]).includes(kind);
 
 /** A tally of wins by person, kept across rematches. */
@@ -209,10 +211,12 @@ export type MadlibsGame = {
 /** How many earlier stories a game keeps. */
 export const MAD_PAST = 30;
 
-export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame | MadlibsGame | ClassicState;
+export type GameState = GridGame | DuelGame | HotColdGame | TwentyGame | WyrGame | TriviaGame | DrawGame | ShipsGame | MadlibsGame | ClassicState | SightingsBoard;
 const isClassic = (state: GameState): state is ClassicState => isClassicKind(state.k);
+const isSightings = (state: GameState): state is SightingsBoard => state.k === "sightings";
 
 export type GameMove =
+  | SightingsMove
   | { t: "cell"; i: number }
   | { t: "duel"; pick: DuelPick }
   | { t: "hide"; spot: MapSpot }
@@ -298,6 +302,8 @@ export function newGame(kind: GameKind, owner: string, now = Date.now()): GameSt
       const seed = now % 100000;
       return { k: "madlibs", teller: owner, choices: taleChoices(seed, 0), seed, round: 0, tale: null, mode: "solo", words: [], by: [], done: false, past: [] };
     }
+    case "sightings":
+      return newSightingsBoard(owner);
     default:
       return newClassic(kind, owner, now);
   }
@@ -517,6 +523,7 @@ function shuffled(length: number, seed: number) {
 export function applyMove(state: GameState, move: GameMove, me: string, people: string[], now = Date.now()): GameState {
   if (!people.includes(me)) throw new GameError("You're not in this game.");
   if (isClassic(state)) return classicMove(state, move as ClassicMove, me, people);
+  if (isSightings(state)) return sightingsMove(state, move as SightingsMove, me);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -886,6 +893,7 @@ function wyrMove(game: WyrGame, move: GameMove, me: string, people: string[]): W
 /** The game as this person may see it: someone else's secrets left out. */
 export function viewFor(state: GameState, me: string): GameState {
   if (isClassic(state)) return classicView(state, me);
+  if (isSightings(state)) return sightingsView(state, me);
   switch (state.k) {
     case "duel": {
       const seat = state.seats.indexOf(me);
@@ -937,6 +945,7 @@ export function viewFor(state: GameState, me: string): GameState {
 /** Whose move it is, if it's one person's (to say "Your turn" and to nudge). */
 export function waitingOn(state: GameState): string[] {
   if (isClassic(state)) return classicWaiting(state);
+  if (isSightings(state)) return sightingsWaiting(state);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -974,6 +983,7 @@ export function waitingOn(state: GameState): string[] {
  */
 export function myTurnIn(state: GameState, me: string): string | null {
   if (isClassic(state)) return classicMyTurn(state, me);
+  if (isSightings(state)) return sightingsMyTurn(state, me);
   switch (state.k) {
     case "ttt":
     case "four":
@@ -1003,6 +1013,7 @@ export function myTurnIn(state: GameState, me: string): string | null {
 /** One line for the boards list and the chat list. */
 export function gameLine(state: GameState, name: (id: string) => string): string {
   if (isClassic(state)) return classicLine(state, name);
+  if (isSightings(state)) return sightingsLine(state, name);
   switch (state.k) {
     case "ttt":
     case "four": {
@@ -1051,6 +1062,7 @@ export function gameLine(state: GameState, name: (id: string) => string): string
 }
 
 const GAME_NAMES: Record<GameKind, string> = {
+  sightings: "Sightings",
   ttt: "tic-tac-toe",
   four: "four in a row",
   duel: "the cryptid duel",
@@ -1072,6 +1084,7 @@ const GAME_NAMES: Record<GameKind, string> = {
  */
 export function nudgesFor(before: GameState, after: GameState, mover: string, name: (id: string) => string, people: string[]): { to: string; body: string; key: string }[] {
   if (isClassic(after)) return classicNudges(before as ClassicState, after, mover, name, people);
+  if (isSightings(after)) return sightingsNudges(before as SightingsBoard, after, mover, name, people);
   const moverName = name(mover);
   const others = people.filter((p) => p !== mover);
   const label = GAME_NAMES[after.k];

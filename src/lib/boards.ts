@@ -193,6 +193,7 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "categories", name: "Categories", line: "One letter, five categories. Answers that match don't count.", cats: ["games"] },
   { id: "wordgrid", name: "Word grid", line: "Two minutes to find words in the letters. Place names count double.", cats: ["games"] },
   { id: "dice", name: "Road dice", line: "Five dice, three rolls a turn, thirteen boxes to fill.", cats: ["games"] },
+  { id: "sightings", name: "Sightings", line: "The cryptid card game: lure cryptids, spread Rumors, make Sightings. First to 5 Proof wins.", cats: ["games"] },
   { id: "journal", name: "Trip journal", line: "A line a day, with where you went.", cats: ["memories"] },
   { id: "lyrics", name: "Lyrics", line: "Songs' words in one place: send a few lines, or the whole song, to a chat.", cats: ["play", "memories"] },
   { id: "bestof", name: "Best of the trip", line: "Best meal, best view, worst motel. Everyone picks.", cats: ["memories"] },
