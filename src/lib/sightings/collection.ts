@@ -106,22 +106,20 @@ export const myCollection = createServerFn({ method: "GET" })
     };
   });
 
-/** A pack's five cards: 3 commons, 1 regional, and one more that's sometimes a Legendary. */
+/** A pack's five cards: 3 Commons, 1 Uncommon, and a rare slot: a Rare, sometimes an Ultra Rare or a Legendary. */
+export const PACK_ODDS = { legendary: 0.1, ultra: 0.25 };
 export function rollPack(rand: () => number): string[] {
-  const of = (test: (c: Card) => boolean) => CARDS.filter(test);
+  const of = (tier: Card["rarity"]) => CARDS.filter((c) => c.rarity === tier);
   const pick = (pool: Card[], taken: string[]) => {
     const left = pool.filter((c) => !taken.includes(c.id));
     const from = left.length ? left : pool;
     return from[Math.floor(rand() * from.length)]!.id;
   };
   const out: string[] = [];
-  const commons = of((c) => c.rarity === "common");
-  const regionals = of((c) => c.rarity === "regional");
-  const legendaries = of((c) => c.rarity === "legendary");
-  for (let i = 0; i < 3; i++) out.push(pick(commons, out));
-  out.push(pick(regionals, out));
+  for (let i = 0; i < 3; i++) out.push(pick(of("common"), out));
+  out.push(pick(of("uncommon"), out));
   const r = rand();
-  out.push(pick(r < 0.18 ? legendaries : r < 0.6 ? regionals : commons, out));
+  out.push(pick(of(r < PACK_ODDS.legendary ? "legendary" : r < PACK_ODDS.legendary + PACK_ODDS.ultra ? "ultra" : "rare"), out));
   return out;
 }
 

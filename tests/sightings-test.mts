@@ -18,8 +18,22 @@ const throws = (label: string, fn: () => unknown) => {
 
 // ---------------------------------------------------------------- the set itself
 
-check("80 cards, numbered 1–80", CARDS.length === 80 && CARDS.every((c, i) => c.no === i + 1));
-check("card ids are unique", new Set(CARDS.map((c) => c.id)).size === 80);
+check(`${CARDS.length} cards, numbered 1–${CARDS.length}`, CARDS.length > 300 && CARDS.every((c, i) => c.no === i + 1));
+check("card ids are unique", new Set(CARDS.map((c) => c.id)).size === CARDS.length);
+{
+  const { CREATURES } = await import("@/lib/cryptids");
+  const arts = new Set(CARDS.flatMap((c) => (c.type === "cryptid" ? [c.art] : [])));
+  const missing = CREATURES.filter((c) => !c.sacred && !arts.has(c.id));
+  check("every Hunt cryptid has a card (sacred figures excepted)", missing.length === 0, missing.map((c) => c.name));
+  check("no sacred figure is a card", CREATURES.filter((c) => c.sacred).every((c) => !arts.has(c.id)));
+  const { TIERS, PERKS } = await import("@/lib/sightings/cards");
+  const cry = CARDS.filter((c): c is CryptidCard => c.type === "cryptid");
+  check("Commons have no extras", cry.filter((c) => c.rarity === "common").every((c) => !c.perk && !c.ability));
+  check("Uncommons have a perk", cry.filter((c) => c.rarity === "uncommon" && c.no > 80).every((c) => !!c.perk && !c.ability));
+  check("Rares have an ability", cry.filter((c) => c.rarity === "rare").every((c) => !!c.ability));
+  check("Ultra Rares and Legendaries have an ability (and the new ones a perk)", cry.filter((c) => c.rarity === "ultra" || c.rarity === "legendary").every((c) => !!c.ability && (c.no <= 80 || !!c.perk)));
+  check("every tier and perk has words", Object.values(TIERS).every((t) => !!t.name) && Object.values(PERKS).every((p) => !!p.name && !!p.text));
+}
 for (const s of STARTERS) check(`starter "${s.name}" is a legal deck`, deckProblem(s.cards) === null, deckProblem(s.cards));
 check("deck rules: two of a card at most", deckProblem([...Array(28).fill("black-dog").slice(0, 2), ...Array(28).fill("will-o-the-wisp").slice(0, 2), ...Array(26).fill("x")]) !== null);
 const legendaryTwice = [...STARTERS[0]!.cards.slice(0, 28), "mothman", "mothman"];
@@ -30,7 +44,7 @@ for (const card of CARDS.filter((c): c is CryptidCard => c.type === "cryptid")) 
   const budget = 2 * card.cost + 1;
   const value = card.power + card.grit;
   const diff = value - budget;
-  const strong = card.body === "winged" || card.body === "hopper" || !!card.ability;
+  const strong = card.body === "winged" || card.body === "hopper" || !!card.ability || !!card.perk;
   const ok = card.rarity === "legendary" ? diff >= -3 && diff <= 2 : diff <= (strong ? 0 : 1) && diff >= -3;
   if (!ok) check(`budget: ${card.name} (${card.cost}: ${card.power}/${card.grit})`, false, { budget, value });
 }
