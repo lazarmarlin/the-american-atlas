@@ -846,3 +846,9 @@ html.real-ar body > *:not(.real-ar-layer) {
   margin: -3.5rem -1rem 0;
   background: linear-gradient(to top, var(--color-surface), color-mix(in srgb, var(--color-surface) 75%, transparent) 35%, color-mix(in srgb, var(--color-surface) 30%, transparent) 70%, transparent);
 }
+
+/* A time capsule or geo-drop just opened (chat-capsule.tsx). */
+@keyframes capsule-open {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.97); filter: blur(3px); }
+  100% { opacity: 1; transform: none; filter: none; }
+}

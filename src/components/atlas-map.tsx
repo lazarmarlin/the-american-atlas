@@ -31,7 +31,7 @@ const GAME_LAYERS = ["game-dim", "game-empty", "game-fill", "game-today", "game-
 const ATLAS_LAYERS = [
   "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
   "offer-halo", "offer-line", "offer-dots", "offer-rings", "offer-icons", "squares-fill", "squares-line", "route-halo", "route-line", "trip-line",
-  "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops", "my-pins-dot", "my-pins-label",
+  "ghost-saved-haze", "ghost-saved-line", "place-dots", "place-icons", "photo-pins", "trip-route-casing", "trip-route-line", "trip-route-dots", "group-rings", "group-stops", "my-pins-dot", "my-pins-label", "geo-drop-haze", "geo-drop-icon",
 ];
 
 import { seenAgo } from "@/lib/live-share";
@@ -125,6 +125,9 @@ type Props = {
   myPins?: { id: string; name: string; color: string; lat: number; lon: number }[];
   /** A tap on one of your pins. */
   onMyPin?: (id: string) => void;
+  /** Geo-drops left for you (unopened): sealed envelopes on the map. */
+  drops?: { id: string; lat: number; lon: number; radius: number; from: string; thread: { kind: "friend" | "group"; id: string } }[];
+  onDrop?: (thread: { kind: "friend" | "group"; id: string }) => void;
   /** Holding a finger on the map (or a right-click): drop a pin there. */
   onHold?: (lat: number, lon: number) => void;
   you: Fix | null;
@@ -235,7 +238,7 @@ const SPOT_HIDE = [
   "states-fill", "town-fill", "town-outline", "reservation-fill", "reservation-line", "park-fill", "park-line", "county-fill", "county-line",
   "offer-halo", "offer-line", "route-halo", "route-line", "trip-line", "ghost-saved-haze", "ghost-saved-line", "ghost-haze", "ghost-line",
   "friend-haze", "friend-line", "friend-live-haze", "friend-live-line", "offer-dots", "offer-rings", "offer-icons", "place-dots", "place-icons",
-  "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots", "my-pins-dot", "my-pins-label",
+  "photo-pins", "you-dot", "friend-people", "trip-route-casing", "trip-route-line", "trip-route-dots", "my-pins-dot", "my-pins-label", "geo-drop-haze", "geo-drop-icon",
 ];
 
 /**
@@ -417,6 +420,8 @@ export function AtlasMap({
   friendLook,
   friendLive,
   friendPins,
+  drops,
+  onDrop,
   photoPins,
   myPins = NO_PINS,
   onMyPin,
@@ -466,8 +471,8 @@ export function AtlasMap({
   const navPick = useRef<string | null>(null);
   const bigRef = useRef(bigIcons);
   bigRef.current = bigIcons;
-  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold });
-  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold };
+  const propsRef = useRef({ onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold, onDrop });
+  propsRef.current = { onState, onCounty, onPark, onSelect, onOffer, onPress, onFriend, onView, onAway, onBox, onHandMove, onGroupStop, onMyPin, onHold, onDrop };
   const statesRef = useRef(states);
   statesRef.current = states;
   const viewRef = useRef({ stateAbbr, showCounties, followState });
@@ -1215,6 +1220,29 @@ export function AtlasMap({
             "icon-ignore-placement": true,
           },
         });
+        // Geo-drops left for you: a soft circle the size of where it opens, and a sealed envelope.
+        map.addSource("geo-drops", { type: "geojson", data: empty });
+        if (!map.hasImage("geo-drop")) map.addImage("geo-drop", envelopeImage(), { pixelRatio: 2 });
+        map.addLayer({
+          id: "geo-drop-haze",
+          type: "circle",
+          source: "geo-drops",
+          paint: {
+            // Meters to pixels at this zoom (about right across the country), never smaller than a tap.
+            "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], ...[4, 7, 10, 13, 16, 19, 22].flatMap((z) => [z, ["max", 14, ["*", ["get", "radius"], 2 ** z / 60000]]])] as unknown as ExpressionSpecification,
+            "circle-color": "#9b2f2f",
+            "circle-opacity": 0.12,
+            "circle-stroke-color": "#9b2f2f",
+            "circle-stroke-opacity": 0.45,
+            "circle-stroke-width": 1.5,
+          },
+        });
+        map.addLayer({
+          id: "geo-drop-icon",
+          type: "symbol",
+          source: "geo-drops",
+          layout: { "icon-image": "geo-drop", "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.7, 12, 1], "icon-allow-overlap": true, "icon-ignore-placement": true },
+        });
         // Your own pins: a dot in its color with a light ring, and its name from street level in.
         map.addSource("my-pins", { type: "geojson", data: empty });
         map.addLayer({
@@ -1374,6 +1402,11 @@ export function AtlasMap({
           const pinned = map.getLayer("my-pins-dot") ? map.queryRenderedFeatures(area, { layers: ["my-pins-dot", "my-pins-label"] })[0]?.properties?.id : null;
           if (typeof pinned === "string" && propsRef.current.onMyPin) {
             propsRef.current.onMyPin(pinned);
+            return;
+          }
+          const drop = map.getLayer("geo-drop-icon") ? map.queryRenderedFeatures(area, { layers: ["geo-drop-icon", "geo-drop-haze"] })[0]?.properties : null;
+          if (drop && typeof drop.tk === "string" && typeof drop.ti === "string" && propsRef.current.onDrop) {
+            propsRef.current.onDrop({ kind: drop.tk === "group" ? "group" : "friend", id: drop.ti });
             return;
           }
           const shot = map.queryRenderedFeatures(area, { layers: ["photo-pins"] });
@@ -2733,6 +2766,19 @@ export function AtlasMap({
     };
   }, [ready, huntMode, placeDot]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !map.getSource("geo-drops")) return;
+    (map.getSource("geo-drops") as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: (drops ?? []).map((d) => ({
+        type: "Feature" as const,
+        properties: { id: d.id, radius: d.radius, from: d.from, tk: d.thread.kind, ti: d.thread.id },
+        geometry: { type: "Point" as const, coordinates: [d.lon, d.lat] },
+      })),
+    });
+  }, [drops, ready]);
+
   const friendIcons = useRef(new Map<string, string>());
   useEffect(() => {
     const map = mapRef.current;
@@ -3314,4 +3360,39 @@ function HuntCompass({ map }: { map: MlMap }) {
       {facing ? <span className="rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-semibold shadow">Facing {facing} · {Math.round(heading!)}°</span> : null}
     </button>
   );
+}
+
+/** A sealed envelope with a red wax seal, for geo-drops on the map. */
+function envelopeImage() {
+  const w = 56;
+  const h = 44;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d")!;
+  g.shadowColor = "rgba(0,0,0,0.35)";
+  g.shadowBlur = 4;
+  g.shadowOffsetY = 1;
+  g.fillStyle = "#f4e3c8";
+  g.beginPath();
+  g.roundRect(5, 6, w - 10, h - 12, 4);
+  g.fill();
+  g.shadowColor = "transparent";
+  g.strokeStyle = "#8a6a43";
+  g.lineWidth = 2;
+  g.stroke();
+  g.beginPath();
+  g.moveTo(6, 8);
+  g.lineTo(w / 2, h / 2 + 2);
+  g.lineTo(w - 6, 8);
+  g.stroke();
+  g.fillStyle = "#9b2f2f";
+  g.beginPath();
+  g.arc(w / 2, h / 2 + 2, 7, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "rgba(255,255,255,0.25)";
+  g.beginPath();
+  g.arc(w / 2 - 2, h / 2, 2.5, 0, Math.PI * 2);
+  g.fill();
+  return g.getImageData(0, 0, w, h);
 }

@@ -1047,7 +1047,7 @@ function parseSend(input: unknown) {
     const card: ChatPlace = { id: poiId, name: "", category: "", state, lat: num(place.lat, 90), lon: num(place.lon, 180), points: 0, visitedOn, visited: false };
     return { ...base, body: JSON.stringify(card), lat: card.lat, lon: card.lon };
   }
-  const body = String(row.body ?? "").trim().slice(0, 500);
+  const body = textBody(row.body);
   if (!body) throw new Error("Write something first.");
   if (kind === "link" && !PHOTO_LINK.test(body)) throw new Error("That isn't a Google Photos link.");
   return { ...base, body };
@@ -1279,7 +1279,7 @@ export const editMessage = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
     const enc = row.enc === true;
-    const body = enc ? String(row.body ?? "") : String(row.body ?? "").trim().slice(0, 500);
+    const body = enc ? String(row.body ?? "") : textBody(row.body);
     if (!body) throw new Error("Write something first.");
     if (enc && (!SEALED_BODY.test(body) || body.length > 20000)) throw new Error("That encrypted message isn't right.");
     return { thread: parseThread(row.thread), id: parseMessageId(row.id), body, enc };
@@ -1458,7 +1458,18 @@ export type UnreadSummary = {
 };
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
+/** A text's words: up to 500 letters, or a time capsule (its locked words take more room). */
+const textBody = (raw: unknown) => {
+  const body = String(raw ?? "").trim();
+  const cap = body.lastIndexOf("\ncapsule:{");
+  if (cap >= 0 && cap < 120 && body.length <= 3200) return body;
+  return body.slice(0, 500);
+};
+
 export const withoutShareTag = (body: string) => {
+  // A time capsule or geo-drop: just its first line (the words are locked).
+  const capsule = body.lastIndexOf("\ncapsule:{");
+  if (capsule >= 0) return body.slice(0, capsule);
   // …and a song's lines (lyrics-share.ts): the song and its first line.
   const song = body.lastIndexOf("\nlyrics:{");
   if (song >= 0) return body.slice(0, song).split("\n").slice(0, 2).join(" · ");

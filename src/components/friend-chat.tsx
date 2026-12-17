@@ -33,7 +33,7 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -102,6 +102,9 @@ function blurb(row: ChatMessage) {
   if (row.kind === "where") return "Where am I?";
   if (row.kind === "ai") return row.ai ? `AI: ${row.ai.q}` : "An AI answer";
   if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
+  // A time capsule or geo-drop: its first line (the words are locked).
+  const capsule = row.body.lastIndexOf("\ncapsule:{");
+  if (capsule >= 0) return row.body.slice(0, capsule);
   // Lines from a song: the song and its first line, not the card's details on the last line.
   const song = row.body.lastIndexOf("\nlyrics:{");
   if (song >= 0) return row.body.slice(0, song).split("\n").slice(0, 2).join(" · ");
@@ -207,9 +210,12 @@ function linkParts(text: string) {
 const ChatTicker = lazy(() => import("@/components/chat-ticker"));
 const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
 const ChatLyricCard = lazy(() => import("@/components/chat-lyric-card"));
+const ChatCapsuleCard = lazy(() => import("@/components/chat-capsule"));
+const CapsuleMaker = lazy(() => import("@/components/chat-capsule").then((m) => ({ default: m.CapsuleMaker })));
 /** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
 const isCritterShare = (body: string) => body.includes("\ncritter:{");
 const isLyricShare = (body: string) => body.includes("\nlyrics:{");
+const isCapsuleBody = (body: string) => body.includes("\ncapsule:{");
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -368,6 +374,7 @@ export function ChatThread({
   const [trailsOpen, setTrailsOpen] = useState(false);
   const [boardsOpen, setBoardsOpen] = useState<boolean | "games">(false);
   const [pollOpen, setPollOpen] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
   const [stickersOpen, setStickersOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const markerIcon = useSettings((state) => state.markerIcon);
@@ -974,7 +981,7 @@ export function ChatThread({
 
   // Back closes whatever is on top: the photo, a picker, the menu.
   useEffect(() => {
-    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !stickersOpen) return;
+    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !capsuleOpen && !stickersOpen) return;
     return pushBack(() => {
       if (viewing) setViewing(null);
       else if (stickersOpen) setStickersOpen(false);
@@ -983,12 +990,13 @@ export function ChatThread({
       else if (trailsOpen) setTrailsOpen(false);
       else if (boardsOpen) setBoardsOpen(false);
       else if (pollOpen) setPollOpen(false);
+      else if (capsuleOpen) setCapsuleOpen(false);
       else if (captionFor) setCaptionFor(null);
       else if (attach) setAttach(false);
       else setMenu(null);
       return true;
     });
-  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, stickersOpen]);
+  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, capsuleOpen, stickersOpen]);
 
   const sendChain = useRef<Promise<unknown>>(Promise.resolve());
   function optimistic(row: Omit<ChatMessage, "fromId" | "fromName" | "at">) {
@@ -1486,6 +1494,33 @@ export function ChatThread({
     const id = newId();
     const message = optimistic({ id, kind: "ai", body: "", thumb: "", lat: null, lon: null, takenAt: null, place: null, ai: { q: answer.q, a: answer.a, s: answer.sources } });
     await deliver(message, { thread, id, kind: "ai", ask: answer.id }, setNote);
+  }
+
+  async function sendCapsule(draft: import("@/components/chat-capsule").CapsuleDraft) {
+    setCapsuleOpen(false);
+    setNote(null);
+    try {
+      const [{ capsuleBody, lockWords, sealCapsule }, { keepCapsuleWords }] = await Promise.all([import("@/lib/capsules"), import("@/components/chat-capsule")]);
+      const capId = `cap_${newId().replace(/[^A-Za-z0-9_-]/g, "").slice(-24)}`;
+      const { cipher, key } = await lockWords(draft.words);
+      // The key goes to the server first: the message never goes out without a way to open it.
+      await sealCapsule({
+        data:
+          draft.kind === "time"
+            ? { id: capId, key, kind: "time", thread, unlockAt: draft.unlockAt }
+            : { id: capId, key, kind: "place", thread, lat: draft.lat, lon: draft.lon, radius: draft.radius, place: draft.place },
+      });
+      keepCapsuleWords(capId, draft.words);
+      const body =
+        draft.kind === "time"
+          ? capsuleBody({ id: capId, k: "time", u: draft.unlockAt, c: cipher })
+          : capsuleBody({ id: capId, k: "place", lat: Math.round(draft.lat * 1000) / 1000, lon: Math.round(draft.lon * 1000) / 1000, r: draft.radius, n: draft.place, c: cipher });
+      const id = newId();
+      const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+      await deliver(message, { thread, id, kind: "text", body }, setNote);
+    } catch (err) {
+      setNote(err instanceof Error && err.message.length < 80 ? err.message : "Couldn't seal that one. Try again.");
+    }
   }
 
   async function sendPoll(q: string, options: string[]) {
@@ -2118,7 +2153,11 @@ export function ChatThread({
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? (
-                  isLyricShare(row.body) ? (
+                  isCapsuleBody(row.body) ? (
+                    <Suspense fallback={<p className="break-words">{row.body.split("\n")[0]}</p>}>
+                      <ChatCapsuleCard body={row.body} mine={mine} />
+                    </Suspense>
+                  ) : isLyricShare(row.body) ? (
                     <Suspense fallback={<p className="break-words whitespace-pre-line">{blurb(row)}</p>}>
                       <ChatLyricCard body={row.body} />
                     </Suspense>
@@ -2463,6 +2502,13 @@ export function ChatThread({
       ) : null}
       {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
 
+      {capsuleOpen ? (
+        <Sheet label="Time capsule" onClose={() => setCapsuleOpen(false)}>
+          <Suspense fallback={null}>
+            <CapsuleMaker onSend={(draft) => void sendCapsule(draft)} />
+          </Suspense>
+        </Sheet>
+      ) : null}
       {pollOpen ? (
         <Sheet label="Quick poll" onClose={() => setPollOpen(false)}>
           <PollMaker onSend={(q, options) => void sendPoll(q, options)} />
@@ -2594,6 +2640,14 @@ export function ChatThread({
                   },
                 ],
                 ["Where am I?", <HelpCircle key="i" className="size-5" />, () => void sendWhere()],
+                [
+                  "Time capsule",
+                  <Hourglass key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setCapsuleOpen(true);
+                  },
+                ],
               ] as const
             ).map(([label, icon, onClick]) => (
               <button
@@ -2787,7 +2841,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) ? (
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
@@ -2809,7 +2863,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" || menu.kind === "link" ? (
+            {(menu.kind === "text" && !isCapsuleBody(menu.body)) || menu.kind === "link" ? (
               <MenuRow
                 icon={<Copy className="size-[18px]" />}
                 label="Copy"
