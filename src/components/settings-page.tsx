@@ -94,6 +94,8 @@ export function SettingsPage({
   const tuckOnMove = useSettings((s) => s.tuckOnMove);
   const tuckWithCard = useSettings((s) => s.tuckWithCard);
   const voiceTranscripts = useSettings((s) => s.voiceTranscripts);
+  const livingSky = useSettings((s) => s.livingSky);
+  const setLivingSky = useSettings((s) => s.setLivingSky);
   const setVoiceTranscripts = useSettings((s) => s.setVoiceTranscripts);
   const setTuckOnMove = useSettings((s) => s.setTuckOnMove);
   const setTuckWithCard = useSettings((s) => s.setTuckWithCard);
@@ -233,6 +235,12 @@ export function SettingsPage({
             hint="Written out on this phone, so the audio stays private. The first one needs a one-time download (about 100 MB), on Wi-Fi."
             on={voiceTranscripts}
             onToggle={() => setVoiceTranscripts(!voiceTranscripts)}
+          />
+          <SwitchRow
+            label="Living sky"
+            hint="Behind chats without a wallpaper: the real time of day, weather and moon where you are (and where they are, when they share their location)."
+            on={livingSky}
+            onToggle={() => setLivingSky(!livingSky)}
           />
           <ReactionRow />
           <ChatLooks meId={meId} />

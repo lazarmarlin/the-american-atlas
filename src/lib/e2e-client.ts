@@ -344,11 +344,8 @@ export async function openPreview(userId: string, friendId: string, body: string
     const k = await keyFor(userId, friendId, { body });
     if (!k) return null;
     const raw = ((JSON.parse(td.decode(await openBytes(k.key, unb64(k.env.d)))) as { t?: string }).t ?? "").trim();
-    // A shared Critter post: its words, not the card's details on the last line.
-    const tag = raw.lastIndexOf("\ncritter:{");
-    const song = raw.lastIndexOf("\nlyrics:{");
-    const capsule = raw.lastIndexOf("\ncapsule:{");
-    const t = capsule >= 0 ? raw.slice(0, capsule) : song >= 0 ? raw.slice(0, song).split("\n").slice(0, 2).join(" · ") : tag >= 0 ? raw.slice(0, tag) : raw;
+    const { shownText } = await import("@/lib/chat-tags");
+    const t = shownText(raw);
     const label = kind === "photo" ? "Photo" : kind === "voice" ? "Voice note" : kind === "video" ? "Video" : kind === "file" ? "File" : "";
     return label ? (t ? `${label}: ${t}` : label) : t;
   } catch {

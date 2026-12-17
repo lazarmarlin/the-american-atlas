@@ -3285,6 +3285,10 @@ function AtlasShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [livePins, friendFix, user?.id, lookVersion]);
 
+  useEffect(() => {
+    void import("@/lib/friend-spots").then(({ setFriendSpots }) => setFriendSpots(shownPins));
+  }, [shownPins]);
+
   // A board (the Place finder) showing a place on the map, and which places you've been to.
   const boardPlaces = useMemo(
     () => ({

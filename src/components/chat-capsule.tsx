@@ -2,6 +2,7 @@
 // its time comes, or when you're standing where it was left. The maker is in the + menu.
 import { useEffect, useState } from "react";
 import { Clock, Lock, MapPin, Navigation } from "lucide-react";
+import { LetterCard } from "@/components/chat-letter";
 import { CAPSULE_MAX, openCapsule, readCapsule, unlockWords } from "@/lib/capsules";
 
 // ---------------------------------------------------------------- words already opened (this phone)
@@ -70,6 +71,18 @@ export default function ChatCapsuleCard({ body, mine }: { body: string; mine: bo
   }, [tag?.id, mine]);
 
   if (!tag) return <p className="break-words">{body.split("\n")[0]}</p>;
+  if (tag.k === "letter")
+    return (
+      <LetterCard
+        tag={tag}
+        mine={mine}
+        words={words}
+        onOpened={(text) => {
+          keepCapsuleWords(tag.id, text);
+          setWords(text);
+        }}
+      />
+    );
 
   async function open(here: boolean) {
     if (!tag || busy) return;

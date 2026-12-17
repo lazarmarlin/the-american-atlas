@@ -7,7 +7,7 @@ create table if not exists capsules (
   -- The chat, as the sender sees it: a friend's id, or a group's.
   thread_kind text not null check (thread_kind in ('friend', 'group')),
   thread_id text not null,
-  kind text not null check (kind in ('time', 'place')),
+  kind text not null check (kind in ('time', 'place', 'letter')),
   unlock_at timestamptz,
   lat double precision,
   lon double precision,

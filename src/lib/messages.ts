@@ -5,6 +5,7 @@
  * so the app can suggest the place.
  */
 import { isEmoji, markOf } from "@/lib/reaction-emoji";
+import { shownText } from "@/lib/chat-tags";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { TripCard } from "@/lib/trips";
@@ -412,7 +413,7 @@ const isSealedBody = (body: string) => body.startsWith('{"e":1,"s":');
 
 function quoteOf(kind: ChatMessage["kind"], body: string) {
   if (isSealedBody(body)) return kind === "sticker" ? "Sticker" : kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
-  if (kind === "photo") return body.trim().slice(0, 80) || "Photo";
+  if (kind === "photo") return shownText(body).trim().slice(0, 80) || "Photo";
   if (kind === "voice") return "Voice note";
   if (kind === "video") return "Video";
   if (kind === "file") return readMedia(body)?.name || "A file";
@@ -966,7 +967,7 @@ function parseSend(input: unknown) {
       lat: num(row.lat, 90),
       lon: num(row.lon, 180),
       takenAt: taken && taken > 0 ? Math.round(taken) : null,
-      body: String(row.body ?? "").trim().slice(0, 140),
+      body: photoCaption(row.body),
     };
   }
   if (kind === "video" || kind === "file") {
@@ -1458,24 +1459,26 @@ export type UnreadSummary = {
 };
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
-/** A text's words: up to 500 letters, or a time capsule (its locked words take more room). */
+/** A text's words: up to 500 letters; a time capsule, letter or margin doodle carries more (locked words, a drawing). */
 const textBody = (raw: unknown) => {
   const body = String(raw ?? "").trim();
-  const cap = body.lastIndexOf("\ncapsule:{");
-  if (cap >= 0 && cap < 120 && body.length <= 3200) return body;
+  const big = Math.max(body.lastIndexOf("\ncapsule:{"), body.lastIndexOf("\ndoodle:{"));
+  if (big >= 0 && big < 120 && body.length <= 8000) return body;
+  // An effect on the last line survives a long text.
+  const fx = /\nfx:[a-z]+$/.exec(body);
+  if (fx) return body.slice(0, fx.index).slice(0, 500) + fx[0];
   return body.slice(0, 500);
 };
 
-export const withoutShareTag = (body: string) => {
-  // A time capsule or geo-drop: just its first line (the words are locked).
-  const capsule = body.lastIndexOf("\ncapsule:{");
-  if (capsule >= 0) return body.slice(0, capsule);
-  // …and a song's lines (lyrics-share.ts): the song and its first line.
-  const song = body.lastIndexOf("\nlyrics:{");
-  if (song >= 0) return body.slice(0, song).split("\n").slice(0, 2).join(" · ");
-  const at = body.lastIndexOf("\ncritter:{");
-  return at >= 0 ? body.slice(0, at) : body;
+/** A photo's caption, keeping a "scratch to reveal" mark on its last line (chat-reveal.tsx). */
+const photoCaption = (raw: unknown) => {
+  const text = String(raw ?? "");
+  const reveal = /(^|\n)reveal:scratch\s*$/.test(text);
+  const words = text.replace(/(^|\n)reveal:scratch\s*$/, "").trim().slice(0, 140);
+  return reveal ? `${words}\nreveal:scratch` : words;
 };
+
+export const withoutShareTag = (body: string) => shownText(body);
 
 const preview = (kind: string, body: string) =>
   isSealedBody(body) ? quoteOf(kindOf(kind), body) :

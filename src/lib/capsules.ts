@@ -22,7 +22,7 @@ export const RADII = [50, 200, 1000] as const;
 
 export type CapsuleTag = {
   id: string;
-  k: "time" | "place";
+  k: "time" | "place" | "letter";
   /** Opens at (ms). */
   u?: number;
   lat?: number;
@@ -33,7 +33,31 @@ export type CapsuleTag = {
   n?: string;
   /** The locked words (base64: 12-byte iv, then the cipher). */
   c: string;
+  /** A letter: how it travels, when it was sent, where from and to (roughly, for its little map), the postmark and the stamp. */
+  sp?: Speed;
+  t?: number;
+  f?: [number, number];
+  to?: [number, number];
+  pm?: string;
+  st?: string;
 };
+
+/** How a letter travels: miles an hour, and the shortest and longest trip (minutes). */
+export const SPEEDS = {
+  pigeon: { label: "Carrier pigeon", mph: 60, min: 30, max: 3 * 24 * 60 },
+  pony: { label: "Pony Express", mph: 150, min: 20, max: 2 * 24 * 60 },
+  air: { label: "Airmail", mph: 600, min: 10, max: 12 * 60 },
+} as const;
+export type Speed = keyof typeof SPEEDS;
+/** Not knowing where they are: as if 300 miles away. */
+const UNKNOWN_MILES = 300;
+
+/** How long a letter takes, in minutes. */
+export function travelMinutes(speed: Speed, miles: number | null) {
+  const s = SPEEDS[speed];
+  return Math.round(Math.max(s.min, Math.min(s.max, ((miles ?? UNKNOWN_MILES) / s.mph) * 60)));
+}
+export const milesBetween = (a: [number, number], b: [number, number]) => meters(a[0], a[1], b[0], b[1]) / 1609.34;
 
 export const isCapsule = (body: string) => body.includes(`\n${TAG}{`);
 
@@ -42,7 +66,7 @@ export function readCapsule(body: string): CapsuleTag | null {
   if (at < 0) return null;
   try {
     const tag = JSON.parse(body.slice(at + 1 + TAG.length)) as CapsuleTag;
-    if (!tag || typeof tag.id !== "string" || typeof tag.c !== "string" || (tag.k !== "time" && tag.k !== "place")) return null;
+    if (!tag || typeof tag.id !== "string" || typeof tag.c !== "string" || (tag.k !== "time" && tag.k !== "place" && tag.k !== "letter")) return null;
     return tag;
   } catch {
     return null;
@@ -50,7 +74,8 @@ export function readCapsule(body: string): CapsuleTag | null {
 }
 
 /** The line shown above the card (and in the chat list): what it is and when or where it opens. */
-export function capsuleHeadline(tag: Pick<CapsuleTag, "k" | "u" | "n">) {
+export function capsuleHeadline(tag: Pick<CapsuleTag, "k" | "u" | "n" | "pm">) {
+  if (tag.k === "letter") return `✉️ A letter${tag.pm ? ` from ${tag.pm}` : ""}`;
   if (tag.k === "place") return `📍 A geo-drop: opens at ${tag.n || "a spot on the map"}`;
   const when = tag.u ? new Date(tag.u).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "later";
   return `🔒 A time capsule: opens ${when}`;
@@ -112,8 +137,19 @@ export const sealCapsule = createServerFn({ method: "POST" })
     if (!CAP_ID.test(id)) throw new Error("That capsule isn't right.");
     const key = String(row.key ?? "");
     if (!KEY_RE.test(key)) throw new Error("That capsule isn't right.");
-    const kind = row.kind === "place" ? "place" : "time";
+    const kind = row.kind === "place" ? "place" : row.kind === "letter" ? "letter" : "time";
     const thread = parseThread(row.thread);
+    if (kind === "letter") {
+      const speed = (["pigeon", "pony", "air"] as const).find((s) => s === row.speed) ?? "pony";
+      const pt = (v: unknown): [number, number] | null => {
+        const a = Array.isArray(v) ? v.map(Number) : [];
+        return a.length === 2 && Math.abs(a[0]!) <= 90 && Math.abs(a[1]!) <= 180 ? [a[0]!, a[1]!] : null;
+      };
+      const from = pt(row.from);
+      const to = pt(row.to);
+      const minutes = travelMinutes(speed, from && to ? milesBetween(from, to) : null);
+      return { id, key, kind, thread, unlockAt: Date.now() + minutes * 60_000, lat: null, lon: null, radius: null, place: "" };
+    }
     if (kind === "time") {
       const at = Number(row.unlockAt);
       if (!Number.isFinite(at) || at < Date.now() - 60_000 || at > Date.now() + 20 * 365 * 86400_000) throw new Error("Pick when it opens.");
@@ -133,7 +169,8 @@ export const sealCapsule = createServerFn({ method: "POST" })
         ${data.unlockAt ? new Date(data.unlockAt) : null}, ${data.lat}, ${data.lon}, ${data.radius}, ${data.place}, ${data.key})
       on conflict (id) do nothing
     `;
-    return { ok: true };
+    // A letter's arrival is worked out here, so the card shows the real one.
+    return { ok: true, unlockAt: data.unlockAt };
   });
 
 export type CapsuleOpen =
@@ -163,7 +200,7 @@ export const openCapsule = createServerFn({ method: "POST" })
       from_id: string;
       thread_kind: "friend" | "group";
       thread_id: string;
-      kind: "time" | "place";
+      kind: "time" | "place" | "letter";
       unlock_at: string | Date | null;
       lat: number | null;
       lon: number | null;
@@ -180,7 +217,7 @@ export const openCapsule = createServerFn({ method: "POST" })
     if (cap.thread_kind === "friend") {
       if (cap.thread_id !== me) throw new Error("Unknown capsule");
     } else await openThread(me, { kind: "group", id: cap.thread_id });
-    if (cap.kind === "time") {
+    if (cap.kind === "time" || cap.kind === "letter") {
       const at = cap.unlock_at ? new Date(cap.unlock_at).getTime() : 0;
       if (Date.now() < at) return { open: false, reason: "time", unlockAt: at };
     } else {
