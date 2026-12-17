@@ -22,11 +22,11 @@ import { nameHere } from "@/lib/here";
 import { FxPicker, FxText } from "@/components/chat-fx";
 import { ChatWeatherChip } from "@/components/chat-weather";
 import { ChatSky } from "@/components/chat-sky";
-import { DoodleMargin } from "@/components/chat-doodles";
+import { ChatInk, InkToolbar, inkBody, markUp, useInk, type InkTag } from "@/components/chat-ink";
 import { isRevealed, revealLine, ScratchCover, useReveals } from "@/components/chat-reveal";
 import { guessSpot } from "@/lib/sky";
 import { friendSpot } from "@/lib/friend-spots";
-import { fxOf, isDoodleBody, isRevealBody, shownText, splitTag } from "@/lib/chat-tags";
+import { fxOf, isOverlayBody, isInkBody, isRevealBody, shownText, splitTag } from "@/lib/chat-tags";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
 import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread, forgetPhoto } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
@@ -41,7 +41,7 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, PenLine, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -1038,9 +1038,37 @@ export function ChatThread({
   const loaded = rows !== null;
   // Boards that changed since they were sent come down to where that change was (usually the bottom).
   // Margin doodles are messages too, but drawn in the margin, never as messages.
-  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows))?.filter((row) => !isDoodleBody(row.body)) ?? null, [history, rows, shownCount]);
-  const doodleRows = useMemo(() => (history ?? rows ?? []).filter((row) => row.kind === "text" && isDoodleBody(row.body)), [history, rows]);
-  const [marginW, setMarginW] = useState(0);
+  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows))?.filter((row) => !isOverlayBody(row.body)) ?? null, [history, rows, shownCount]);
+  // Drawing on the chat: messages too, drawn over the others instead of as messages.
+  const inkRows = useMemo(() => (history ?? rows ?? []).filter((row) => row.kind === "text" && isInkBody(row.body)), [history, rows]);
+  const inkDrawing = useInk((s) => s.drawing);
+  // Leaving this chat: stop drawing.
+  useEffect(() => () => useInk.setState({ drawing: false }), [thread.kind, thread.id]);
+  // Someone else drawing right now (their live pointer, opened in a friend chat).
+  const [pointers, setPointers] = useState<{ id: string; name: string; text: string }[]>([]);
+  const pointerKey = (pulse?.here ?? []).map((p) => p.pointer ?? "").join("|");
+  useEffect(() => {
+    let dead = false;
+    const drawing = (pulse?.here ?? []).filter((p) => p.pointer);
+    if (!drawing.length) {
+      setPointers((cur) => (cur.length ? [] : cur));
+      return;
+    }
+    void Promise.all(
+      drawing.map(async (p) => {
+        // Sealed (an encrypted chat): opened here; plain otherwise.
+        const sealed = p.pointer!.startsWith('{"e":1');
+        const text = sealed ? await import("@/lib/e2e-client").then(({ openPreview }) => openPreview(meId, thread.id, p.pointer!, "text")).catch(() => null) : p.pointer!;
+        return text ? { id: p.id, name: p.name, text } : null;
+      }),
+    ).then((got) => {
+      if (!dead) setPointers(got.filter((x): x is { id: string; name: string; text: string } => x !== null));
+    });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointerKey]);
   // Where the chat's tools go in the header (the full-screen chat has one).
   const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -1568,12 +1596,12 @@ export function ChatThread({
     }
   }
 
-  async function sendDoodle(tag: import("@/components/chat-doodles").DoodleTag) {
-    const { doodleBody } = await import("@/components/chat-doodles");
-    const body = doodleBody(tag);
+  async function sendInk(tag: InkTag) {
+    const body = inkBody(tag);
     const id = newId();
     const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
-    await deliver(message, { thread, id, kind: "text", body }, setNote);
+    // Quiet: no notification for a drawing (it shows when they look).
+    await deliver(message, { thread, id, kind: "text", body, quiet: true }, setNote);
   }
 
   async function sendCapsule(draft: import("@/components/chat-capsule").CapsuleDraft) {
@@ -1857,7 +1885,7 @@ export function ChatThread({
   }
 
   // When messages came and how long: the conversation's weather (never the words).
-  const beats = useMemo(() => (rows ?? []).filter((r) => !isDoodleBody(r.body)).map((r) => ({ at: r.at, from: r.fromId, len: r.kind === "text" ? shownText(r.body).length : 20 })), [rows]);
+  const beats = useMemo(() => (rows ?? []).filter((r) => !isOverlayBody(r.body)).map((r) => ({ at: r.at, from: r.fromId, len: r.kind === "text" ? shownText(r.body).length : 20 })), [rows]);
   // The living sky: only behind a plain chat (no wallpaper or color of its own).
   const livingSky = useSettings((s) => s.livingSky);
   const skyOn = fill && livingSky && !look.plain && !wallpaper;
@@ -1915,20 +1943,19 @@ export function ChatThread({
       {skyOn ? <ChatSky me={skyMe} them={skyThem} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
-        <DoodleMargin
-          toolSlot={toolSlot}
-          threadKey={`${thread.kind}:${thread.id}`}
-          rows={doodleRows}
+        <ChatInk
+          thread={thread}
           meId={meId}
-          color={markerColor}
+          rows={inkRows}
           scroller={scroller}
-          onWidth={setMarginW}
+          toolSlot={toolSlot}
+          pointers={pointers}
           nameOf={(row) => nickOf(meId, "friend", row.fromId, row.fromName)}
           onErase={(id) => {
-            const row = doodleRows.find((r) => r.id === id);
-            if (row) void remove(row as ChatMessage);
+            const row = inkRows.find((r) => r.id === id);
+            if (row) void remove(row);
           }}
-          onSend={(tag) => void sendDoodle(tag)}
+          onSend={(tag) => void sendInk(tag)}
         />
       ) : null}
       {dropping ? (
@@ -1998,7 +2025,6 @@ export function ChatThread({
         }}
         // Long-pressing a message opens our menu, never the system's copy / select / save-image menu.
         onContextMenu={(event) => event.preventDefault()}
-        style={marginW ? { paddingRight: marginW + 6 } : undefined}
         className={"chat-messages relative flex flex-col overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
       >
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
@@ -2073,6 +2099,7 @@ export function ChatThread({
                   holdEnd();
                   swipeEnd(false);
                 }}
+                data-bubble={row.id}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.
@@ -2466,8 +2493,9 @@ export function ChatThread({
       {recording ? <p className="px-3 pt-2 text-center text-xs text-accent">Recording… release to send. Up to 30 seconds.</p> : null}
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
+      {fill && inkDrawing ? <InkToolbar /> : null}
       <form
-        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2")}
+        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && inkDrawing ? " hidden" : "")}
         onSubmit={(event) => {
           event.preventDefault();
           // Let go after holding Send: the effects are open, nothing goes yet.
@@ -2952,6 +2980,17 @@ export function ChatThread({
                 raiseKeyboard();
               }}
             />
+            {fill ? (
+              <MenuRow
+                icon={<PenLine className="size-[18px]" />}
+                label="Mark up"
+                onClick={() => {
+                  const id = menu.id;
+                  setMenu(null);
+                  markUp(id);
+                }}
+              />
+            ) : null}
             <MenuRow
               icon={<Pin className="size-[18px]" />}
               label={menu.pinned ? "Unpin" : "Pin to the top"}

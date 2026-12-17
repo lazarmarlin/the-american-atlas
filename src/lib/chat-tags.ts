@@ -2,14 +2,15 @@
  * Extras that ride on a chat text's hidden last line (the words above it are what people read):
  *
  *   capsule:{…}   a time capsule, geo-drop or letter (capsules.ts)
- *   doodle:{…}    a scribble in the margin (chat-doodles.tsx); never shown as a message
+ *   ink:{…}       drawing on the chat (chat-ink.tsx); drawn over the messages, never shown as one
+ *   doodle:{…}    the old margin doodles (retired): hidden
  *   lyrics:{…}    lines from a song;  critter:{…}  a shared Critter post
  *   fx:slam       how the message arrives (chat-fx.tsx)
  *   reveal:scratch  on a photo's caption: scratch it to see it (chat-reveal.tsx)
  */
-const TAGS = ["capsule", "doodle", "lyrics", "critter", "fx", "reveal"] as const;
+const TAGS = ["capsule", "doodle", "ink", "lyrics", "critter", "fx", "reveal"] as const;
 // Only well-formed tags count, so someone typing "lyrics: la la" still sees their words.
-const LAST = /(?:^|\n)(?:(capsule|doodle|lyrics|critter):(\{[^\n]*\})|(fx):([a-z]+)|(reveal):(scratch))$/;
+const LAST = /(?:^|\n)(?:(capsule|doodle|ink|lyrics|critter):(\{[^\n]*\})|(fx):([a-z]+)|(reveal):(scratch))$/;
 
 export function splitTag(body: string): { text: string; tag: (typeof TAGS)[number] | null; value: string } {
   const m = LAST.exec(body);
@@ -32,4 +33,10 @@ export function fxOf(body: string): Fx | null {
   return tag === "fx" && (FX as readonly string[]).includes(value) ? (value as Fx) : null;
 }
 export const isDoodleBody = (body: string) => splitTag(body).tag === "doodle";
+export const isInkBody = (body: string) => splitTag(body).tag === "ink";
+/** Not shown as a message: ink on the chat, and the old margin doodles. */
+export const isOverlayBody = (body: string) => {
+  const tag = splitTag(body).tag;
+  return tag === "ink" || tag === "doodle";
+};
 export const isRevealBody = (body: string) => /(^|\n)reveal:scratch$/.test(body);

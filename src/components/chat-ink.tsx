@@ -1,0 +1,486 @@
+// Drawing on the chat: ink right over the messages. Tap the pen (in the chat's header) and the chat
+// turns to glass: draw with one finger, scroll with two. Or long-press a message → Mark up, to draw
+// on that one message exactly. Each drawing is a sealed message of its own, never shown as one:
+// every stroke is pinned to the message it started on (or, marking up, to that bubble), so it lands
+// in the same place on any phone. Pick any color; a small badge with the artist's initial (in their
+// own color) says who drew what. Ink stays, fading as it gets older. While someone draws, the
+// others watch it appear (the live pointer, carried by the chat's presence beat).
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { Eye, EyeOff, PenLine, Undo2 } from "lucide-react";
+import { create } from "zustand";
+import { splitTag } from "@/lib/chat-tags";
+import type { Thread } from "@/lib/messages";
+
+/** [the message it's pinned to, color, points "x y x y …"] */
+export type Stroke = [string, string, string];
+/** m: "c" pinned to a message's row (x in thousandths of the chat's width, y in pixels below the
+ *  row's top); "b" on one bubble (x and y in thousandths of the bubble). */
+export type InkTag = { m: "c" | "b"; s: Stroke[] };
+
+export const INK_COLORS = ["#e03131", "#f08c00", "#fab005", "#2f9e44", "#1c7ed6", "#7048e8", "#e64980", "#212529", "#f8f9fa"];
+const WIDTH = 3;
+
+export function readInk(body: string): InkTag | null {
+  const { tag, value } = splitTag(body);
+  if (tag !== "ink") return null;
+  return parseInk(value);
+}
+function parseInk(value: string): InkTag | null {
+  try {
+    const t = JSON.parse(value) as InkTag;
+    if ((t.m !== "c" && t.m !== "b") || !Array.isArray(t.s)) return null;
+    const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])));
+    return s.length ? { m: t.m, s } : null;
+  } catch {
+    return null;
+  }
+}
+export const inkBody = (tag: InkTag) => `✏️ Drew on the chat\nink:${JSON.stringify(tag)}`;
+
+/** Each person's own color for their badge (the ink can be any color; this says who). */
+const BADGE = ["#c2410c", "#0f766e", "#7c3aed", "#be185d", "#1d4ed8", "#15803d", "#a16207", "#475569"];
+export function badgeColor(id: string) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return BADGE[h % BADGE.length]!;
+}
+
+type Drawing = false | { mode: "c" } | { mode: "b"; id: string };
+type InkState = { drawing: Drawing; color: string; hidden: Record<string, boolean>; undo: number };
+export const useInk = create<InkState>(() => ({ drawing: false, color: INK_COLORS[0]!, hidden: readHidden(), undo: 0 }));
+function readHidden(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem("atlas-ink-hidden") || "{}") as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+function setHidden(key: string, on: boolean) {
+  const hidden = { ...useInk.getState().hidden, [key]: on };
+  useInk.setState({ hidden });
+  try {
+    localStorage.setItem("atlas-ink-hidden", JSON.stringify(hidden));
+  } catch {
+    /* fine */
+  }
+}
+/** Long-press → Mark up: draw on that one message. */
+export const markUp = (id: string) => useInk.setState({ drawing: { mode: "b", id } });
+
+type InkRow = { id: string; fromId: string; fromName: string; at: number; body: string };
+type Box = { x: number; y: number; w: number; h: number };
+
+/** Where things are inside the scrolling messages (content coordinates, so ink scrolls with them). */
+function within(box: HTMLElement, el: Element): Box {
+  const r = el.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  return { x: r.left - b.left + box.scrollLeft, y: r.top - b.top + box.scrollTop, w: r.width, h: r.height };
+}
+const rowEl = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`#chat-${CSS.escape(id)}`);
+const bubbleEl = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`[data-bubble="${CSS.escape(id)}"]`);
+
+/** A stroke's points on screen (content coordinates), or null when its message isn't drawn. */
+function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke): [number, number][] | null {
+  const nums = stroke[2].trim().split(/\s+/).map(Number);
+  const pts: [number, number][] = [];
+  if (mode === "c") {
+    const row = rowEl(box, stroke[0]);
+    if (!row) return null;
+    const top = within(box, row).y;
+    const w = box.clientWidth;
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([(nums[i]! / 1000) * w, top + nums[i + 1]!]);
+  } else {
+    const bubble = bubbleEl(box, stroke[0]);
+    if (!bubble) return null;
+    const b = within(box, bubble);
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([b.x + (nums[i]! / 1000) * b.w, b.y + (nums[i + 1]! / 1000) * b.h]);
+  }
+  return pts.length ? pts : null;
+}
+
+/** Screen points (content coordinates) → a stroke pinned the way `mode` says. */
+function pinStroke(box: HTMLElement, drawing: Exclude<Drawing, false>, color: string, pts: [number, number][]): Stroke | null {
+  if (pts.length < 2) return null;
+  if (drawing.mode === "b") {
+    const bubble = bubbleEl(box, drawing.id);
+    if (!bubble) return null;
+    const b = within(box, bubble);
+    const enc = pts.map(([x, y]) => `${Math.round(Math.max(-600, Math.min(1600, ((x - b.x) / b.w) * 1000)))} ${Math.round(Math.max(-600, Math.min(1600, ((y - b.y) / b.h) * 1000)))}`);
+    return [drawing.id, color, enc.join(" ")];
+  }
+  // The message whose row the stroke started on (the last row starting above it).
+  const startY = pts[0]![1];
+  let anchor: HTMLElement | null = null;
+  for (const el of Array.from(box.querySelectorAll<HTMLElement>(":scope > [id^='chat-']"))) {
+    if (within(box, el).y <= startY + 2) anchor = el;
+  }
+  anchor ??= box.querySelector<HTMLElement>(":scope > [id^='chat-']");
+  if (!anchor) return null;
+  const top = within(box, anchor).y;
+  const w = box.clientWidth;
+  const enc = pts.map(([x, y]) => `${Math.round((x / w) * 1000)} ${Math.round(y - top)}`);
+  return [anchor.id.slice(5), color, enc.join(" ")];
+}
+
+const pathOf = (pts: [number, number][]) => "M" + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" L");
+
+/** Older ink fades: full for a day, down to a fifth after two weeks. */
+function fade(age: number) {
+  const days = age / 86400_000;
+  return days < 1 ? 1 : Math.max(0.2, 1 - (days - 1) / 13 * 0.8);
+}
+
+type Placed = { row: InkRow; paths: { d: string; color: string }[]; badge: [number, number] };
+type LiveInk = { id: string; name: string; tag: InkTag };
+
+export function ChatInk({
+  thread,
+  meId,
+  rows,
+  scroller,
+  toolSlot,
+  pointers,
+  nameOf,
+  onSend,
+  onErase,
+}: {
+  thread: Thread;
+  meId: string;
+  rows: InkRow[];
+  scroller: RefObject<HTMLDivElement | null>;
+  toolSlot: HTMLElement | null;
+  /** Others drawing right now: their (opened) pointer text. */
+  pointers: { id: string; name: string; text: string }[];
+  nameOf: (row: InkRow) => string;
+  onSend: (tag: InkTag) => void;
+  onErase: (id: string) => void;
+}) {
+  const key = `${thread.kind}:${thread.id}`;
+  const drawing = useInk((s) => s.drawing);
+  const color = useInk((s) => s.color);
+  const hidden = useInk((s) => s.hidden[key] === true);
+  const inks = useMemo(() => rows.flatMap((row) => {
+    const tag = readInk(row.body);
+    return tag ? [{ row, tag }] : [];
+  }), [rows]);
+  const live = useMemo<LiveInk[]>(() => pointers.flatMap((p) => {
+    const tag = parseInk(p.text);
+    return tag ? [{ id: p.id, name: p.name, tag }] : [];
+  }), [pointers]);
+
+  // Where everything sits now (again whenever messages move or resize).
+  const [placed, setPlaced] = useState<Placed[]>([]);
+  const [livePlaced, setLivePlaced] = useState<{ id: string; name: string; paths: { d: string; color: string }[]; tip: [number, number] | null }[]>([]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [spot, setSpot] = useState<Box | null>(null);
+  const place = useCallback(() => {
+    const box = scroller.current;
+    if (!box) return;
+    setSize({ w: box.clientWidth, h: box.scrollHeight });
+    setPlaced(
+      inks.flatMap(({ row, tag }) => {
+        const paths: { d: string; color: string }[] = [];
+        let badge: [number, number] | null = null;
+        for (const stroke of tag.s) {
+          const pts = placeStroke(box, tag.m, stroke);
+          if (!pts) continue;
+          badge ??= pts[0]!;
+          paths.push({ d: pathOf(pts), color: stroke[1] });
+        }
+        return badge ? [{ row, paths, badge }] : [];
+      }),
+    );
+    setLivePlaced(
+      live.map((l) => {
+        const paths: { d: string; color: string }[] = [];
+        let tip: [number, number] | null = null;
+        for (const stroke of l.tag.s) {
+          const pts = placeStroke(box, l.tag.m, stroke);
+          if (!pts) continue;
+          tip = pts.at(-1)!;
+          paths.push({ d: pathOf(pts), color: stroke[1] });
+        }
+        return { id: l.id, name: l.name, paths, tip };
+      }),
+    );
+    setSpot(drawing && drawing.mode === "b" ? (bubbleEl(box, drawing.id) ? within(box, bubbleEl(box, drawing.id)!) : null) : null);
+  }, [inks, live, scroller, drawing]);
+  useLayoutEffect(() => {
+    place();
+    const box = scroller.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => place());
+    watch.observe(box);
+    for (const child of Array.from(box.children)) watch.observe(child);
+    return () => watch.disconnect();
+  }, [place, scroller, rows]);
+
+  // Marking up a message: bring it to the middle of the screen.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !drawing || drawing.mode !== "b") return;
+    bubbleEl(box, drawing.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const t = window.setTimeout(place, 450);
+    return () => window.clearTimeout(t);
+  }, [drawing, scroller, place]);
+
+  // ---------------------------------------------------------------- drawing
+  const pending = useRef<Stroke[]>([]);
+  const current = useRef<[number, number][] | null>(null);
+  const fingers = useRef(new Map<number, number>());
+  const [ink, setInk] = useState<{ strokes: Stroke[]; now: [number, number][] | null }>({ strokes: [], now: null });
+  const idle = useRef<number | undefined>(undefined);
+
+  const shareLive = useCallback(() => {
+    if (!drawing) return;
+    const box = scroller.current;
+    const now = current.current && box ? pinStroke(box, drawing, color, current.current) : null;
+    const strokes = [...pending.current, ...(now ? [now] : [])];
+    void import("@/lib/chat-pulse-live").then(({ setLivePointer }) =>
+      setLivePointer(strokes.length ? thread : null, meId, strokes.length ? JSON.stringify({ m: drawing.mode, s: strokes.slice(-6) }).slice(0, 8000) : null),
+    );
+  }, [drawing, color, scroller, thread, meId]);
+
+  // The mode the waiting strokes were drawn in (still known once drawing has ended).
+  const mode = useRef<"c" | "b">("c");
+  if (drawing) mode.current = drawing.mode;
+  const flush = useCallback(() => {
+    window.clearTimeout(idle.current);
+    const strokes = pending.current;
+    pending.current = [];
+    setInk({ strokes: [], now: null });
+    void import("@/lib/chat-pulse-live").then(({ setLivePointer }) => setLivePointer(null));
+    if (strokes.length) onSend({ m: mode.current, s: strokes });
+  }, [onSend]);
+
+  // Undo (the toolbar): the last stroke not yet sent.
+  const undo = useInk((s) => s.undo);
+  useEffect(() => {
+    if (!undo) return;
+    pending.current.pop();
+    setInk({ strokes: [...pending.current], now: null });
+    shareLive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [undo]);
+
+  // Leaving drawing (Done, or the chat closing): send what's drawn.
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => () => flushRef.current(), []);
+  useEffect(() => {
+    if (!drawing) flushRef.current();
+  }, [drawing]);
+
+  const at = (e: React.PointerEvent): [number, number] => {
+    const box = scroller.current!;
+    const b = box.getBoundingClientRect();
+    return [e.clientX - b.left + box.scrollLeft, e.clientY - b.top + box.scrollTop];
+  };
+
+  const pad = drawing ? (
+    <div
+      className="pointer-events-auto absolute top-0 left-0 z-[6] touch-none"
+      style={{ width: size.w, height: Math.max(size.h, scroller.current?.clientHeight ?? 0), cursor: "crosshair" }}
+      data-testid="ink-pad"
+      onPointerDown={(e) => {
+        window.clearTimeout(idle.current);
+        fingers.current.set(e.pointerId, e.clientY);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        // A second finger: scrolling, not drawing.
+        if (fingers.current.size > 1) {
+          current.current = null;
+          setInk((s) => ({ ...s, now: null }));
+          return;
+        }
+        current.current = [at(e)];
+        setInk((s) => ({ ...s, now: current.current }));
+      }}
+      onPointerMove={(e) => {
+        if (fingers.current.size > 1) {
+          const was = fingers.current.get(e.pointerId);
+          if (was != null && scroller.current) scroller.current.scrollTop -= (e.clientY - was) / fingers.current.size;
+          fingers.current.set(e.pointerId, e.clientY);
+          return;
+        }
+        const now = current.current;
+        if (!now || (e.pointerType === "mouse" && e.buttons === 0)) return;
+        const p = at(e);
+        const q = now.at(-1)!;
+        if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 2.5) return;
+        now.push(p);
+        setInk((s) => ({ ...s, now: [...now] }));
+        shareLive();
+      }}
+      onPointerUp={(e) => {
+        fingers.current.delete(e.pointerId);
+        const box = scroller.current;
+        const now = current.current;
+        current.current = null;
+        if (box && now && drawing) {
+          const stroke = pinStroke(box, drawing, color, now);
+          if (stroke) pending.current.push(stroke);
+        }
+        setInk({ strokes: [...pending.current], now: null });
+        shareLive();
+        // A moment without drawing: it goes to the chat (still drawing: you can keep going).
+        idle.current = window.setTimeout(() => flushRef.current(), 2500);
+      }}
+      onPointerCancel={(e) => {
+        fingers.current.delete(e.pointerId);
+        current.current = null;
+        setInk((s) => ({ ...s, now: null }));
+      }}
+    />
+  ) : null;
+
+  const [picked, setPicked] = useState<Placed | null>(null);
+  const box = scroller.current;
+  const now = Date.now();
+  const pendingPaths = box && drawing ? ink.strokes.map((s) => ({ pts: placeStroke(box, drawing.mode, s), color: s[1] })) : [];
+
+  return (
+    <>
+      {/* The pen and the eye, in the chat's header. */}
+      {toolSlot
+        ? createPortal(
+            <>
+              {inks.length && !drawing ? (
+                <button type="button" aria-label={hidden ? "Show drawings" : "Hide drawings"} aria-pressed={hidden} onClick={() => setHidden(key, !hidden)} className="grid size-9 place-items-center rounded-full text-muted active:bg-elevated">
+                  {hidden ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="ink-pen"
+                aria-pressed={!!drawing}
+                aria-label={drawing ? "Stop drawing" : "Draw on the chat"}
+                onClick={() => {
+                  if (drawing) useInk.setState({ drawing: false });
+                  else {
+                    if (hidden) setHidden(key, false);
+                    useInk.setState({ drawing: { mode: "c" } });
+                  }
+                }}
+                className={"grid size-9 place-items-center rounded-full " + (drawing ? "bg-ink text-bg" : "text-muted active:bg-elevated")}
+              >
+                <PenLine className="size-[18px]" />
+              </button>
+            </>,
+            toolSlot,
+          )
+        : null}
+      {box
+        ? createPortal(
+            <div className="pointer-events-none absolute top-0 left-0 z-[5]" style={{ width: size.w, height: size.h }} data-testid="ink-layer">
+              {/* Marking up one message: the rest of the chat dims around it. */}
+              {spot ? <div className="absolute rounded-2xl" style={{ left: spot.x - 4, top: spot.y - 4, width: spot.w + 8, height: spot.h + 8, boxShadow: "0 0 0 200vmax rgba(0,0,0,0.42)" }} /> : null}
+              <svg width={size.w} height={size.h} className="absolute inset-0 overflow-visible">
+                {hidden
+                  ? null
+                  : placed.map((p) => (
+                      <g key={p.row.id} data-testid="ink" data-from={p.row.fromId} style={{ opacity: fade(now - p.row.at) }}>
+                        {p.paths.map((path, i) => (
+                          <path key={i} d={path.d} fill="none" stroke={path.color} strokeWidth={WIDTH} strokeLinecap="round" strokeLinejoin="round" style={path.color === "#f8f9fa" ? { filter: "drop-shadow(0 0 1px rgba(0,0,0,0.6))" } : undefined} />
+                        ))}
+                      </g>
+                    ))}
+                {pendingPaths.map((p, i) => (p.pts ? <path key={`p${i}`} d={pathOf(p.pts)} fill="none" stroke={p.color} strokeWidth={WIDTH} strokeLinecap="round" strokeLinejoin="round" /> : null))}
+                {ink.now && ink.now.length > 1 ? <path d={pathOf(ink.now)} fill="none" stroke={color} strokeWidth={WIDTH} strokeLinecap="round" strokeLinejoin="round" /> : null}
+                {/* Someone else drawing right now. */}
+                {livePlaced.map((l) => (
+                  <g key={l.id} data-testid="ink-live" opacity={0.75}>
+                    {l.paths.map((path, i) => (
+                      <path key={i} d={path.d} fill="none" stroke={path.color} strokeWidth={WIDTH} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1 0" />
+                    ))}
+                    {l.tip ? <circle cx={l.tip[0]} cy={l.tip[1]} r={7} fill={badgeColor(l.id)} className="ink-tip" /> : null}
+                  </g>
+                ))}
+              </svg>
+              {/* Who drew what: their initial, in their own color, where each drawing starts. */}
+              {hidden
+                ? null
+                : placed.map((p) => (
+                    <button
+                      key={p.row.id}
+                      type="button"
+                      data-testid="ink-badge"
+                      aria-label={`${p.row.fromId === meId ? "Your drawing" : `Drawn by ${nameOf(p.row)}`}`}
+                      onClick={() => setPicked(p)}
+                      className={"absolute grid size-[18px] place-items-center rounded-full border border-white text-[9px] font-bold text-white shadow " + (drawing ? "" : "pointer-events-auto")}
+                      style={{ left: p.badge[0] - 9, top: p.badge[1] - 9, background: badgeColor(p.row.fromId), opacity: Math.max(0.5, fade(now - p.row.at)) }}
+                    >
+                      {(p.row.fromId === meId ? "Me" : nameOf(p.row)).slice(0, 1).toUpperCase()}
+                    </button>
+                  ))}
+              {livePlaced.map((l) =>
+                l.tip ? (
+                  <span key={l.id} className="absolute rounded-full px-1.5 py-0.5 text-[10px] text-white shadow" style={{ left: l.tip[0] + 9, top: l.tip[1] - 22, background: badgeColor(l.id) }}>
+                    {l.name}
+                  </span>
+                ) : null,
+              )}
+              {pad}
+            </div>,
+            box,
+          )
+        : null}
+      {picked ? (
+        <>
+          <button type="button" aria-label="Close" className="fixed inset-0 z-30 cursor-default" onClick={() => setPicked(null)} />
+          <div role="dialog" aria-label="Drawing" className="absolute top-3 right-3 z-40 w-56 rounded-xl border border-line bg-bg p-3 text-sm shadow-xl">
+            <p className="flex items-center gap-2">
+              <span className="grid size-5 place-items-center rounded-full text-[10px] font-bold text-white" style={{ background: badgeColor(picked.row.fromId) }}>
+                {(picked.row.fromId === meId ? "Me" : nameOf(picked.row)).slice(0, 1).toUpperCase()}
+              </span>
+              {picked.row.fromId === meId ? "You drew this" : `${nameOf(picked.row)} drew this`}
+            </p>
+            <p className="mt-0.5 text-xs text-faint">{new Date(picked.row.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p>
+            {picked.row.fromId === meId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onErase(picked.row.id);
+                  setPicked(null);
+                }}
+                className="mt-2 h-9 w-full rounded-lg border border-line text-sm active:bg-elevated"
+              >
+                Erase
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** In place of the message box while drawing: colors, undo, done. */
+export function InkToolbar() {
+  const drawing = useInk((s) => s.drawing);
+  const color = useInk((s) => s.color);
+  if (!drawing) return null;
+  return (
+    <div className="flex items-center gap-2 border-t border-line bg-surface px-3 pt-2 safe-bottom" role="toolbar" aria-label="Drawing">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-1">
+        {INK_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={`Ink ${c}`}
+            aria-pressed={color === c}
+            onClick={() => useInk.setState({ color: c })}
+            className={"size-7 shrink-0 rounded-full border-2 " + (color === c ? "border-ink scale-110" : "border-line")}
+            style={{ background: c }}
+          />
+        ))}
+      </div>
+      <button type="button" aria-label="Undo" onClick={() => useInk.setState((s) => ({ undo: s.undo + 1 }))} className="grid size-9 place-items-center rounded-full text-muted active:bg-elevated">
+        <Undo2 className="size-[18px]" />
+      </button>
+      <button type="button" onClick={() => useInk.setState({ drawing: false })} className="h-9 shrink-0 rounded-full bg-ink px-4 text-sm font-medium text-bg">
+        {drawing.mode === "b" ? "Done" : "Done drawing"}
+      </button>
+    </div>
+  );
+}

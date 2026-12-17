@@ -68,29 +68,56 @@ const letterCap = (all.match(/cap_[A-Za-z0-9_-]{8,40}/) || [])[0];
 const early = letterCap ? await B.call("/src/lib/capsules.ts", "openCapsule", { id: letterCap }) : null;
 check("not openable before it lands", !letterCap || (early?.ok && early.ok.open === false), [capId, letterCap, early]);
 
-// 4. The doodle margin.
-await p.getByTestId("doodle-pen").click(); await p.waitForTimeout(400);
-const pad = await p.getByTestId("doodle-pad").boundingBox();
-const vis = await p.locator(".chat-messages").boundingBox();
-const y0 = vis.y + vis.height - 160;
-await p.mouse.move(pad.x + 10, y0); await p.mouse.down();
-for (let i = 1; i <= 12; i++) await p.mouse.move(pad.x + 10 + (i % 4) * 8, y0 + i * 6);
-await p.mouse.up(); await p.waitForTimeout(2500);
-check("my doodle sits in the margin", (await p.getByTestId("doodle").count()) === 1);
-check("…not as a message", (await p.getByText("Drew in the margin").count()) === 0);
-await p.getByTestId("doodle-pen").click(); await p.waitForTimeout(300);
-await q.getByTestId("doodle").first().waitFor({ timeout: 20000 }).catch(() => {});
-check("the friend sees it in their margin", (await q.getByTestId("doodle").count()) === 1);
-await q.getByTestId("doodle").first().click({ force: true }); await q.waitForTimeout(400);
-check("tap it: who drew it", /ana drew this/i.test(await q.getByRole("dialog", { name: "Doodle" }).textContent().catch(() => "")));
+// 4. Drawing on the chat.
+await p.getByTestId("ink-pen").click(); await p.waitForTimeout(400);
+check("drawing: the message box gives way to the colors", (await p.getByRole("toolbar", { name: "Drawing" }).count()) === 1 && (await p.getByPlaceholder("Message").isVisible()) === false);
+await p.getByRole("button", { name: "Ink #1c7ed6" }).click();
+const target = await p.getByText("Plain one after").boundingBox();
+// A circle around a message, held a moment mid-stroke so the friend sees it live.
+await p.mouse.move(target.x - 10, target.y + target.height / 2); await p.mouse.down();
+for (let i = 0; i <= 10; i++) { const a = (i / 20) * Math.PI * 2; await p.mouse.move(target.x + target.width / 2 - Math.cos(a) * (target.width / 2 + 10), target.y + target.height / 2 - Math.sin(a) * 26); }
+let sawLive = false;
+for (let i = 0; i < 12 && !sawLive; i++) { await q.waitForTimeout(500); sawLive = (await q.getByTestId("ink-live").count()) > 0; }
+check("live: the friend watches it being drawn", sawLive);
+for (let i = 11; i <= 20; i++) { const a = (i / 20) * Math.PI * 2; await p.mouse.move(target.x + target.width / 2 - Math.cos(a) * (target.width / 2 + 10), target.y + target.height / 2 - Math.sin(a) * 26); }
+await p.mouse.up(); await p.waitForTimeout(3500);
+check("my drawing is on the chat", (await p.getByTestId("ink").count()) === 1 && (await p.getByTestId("ink-badge").count()) === 1);
+check("…not as a message", (await p.getByText("Drew on the chat").count()) === 0);
+await p.getByRole("button", { name: "Done drawing" }).click(); await p.waitForTimeout(400);
+check("done: the message box is back", await p.getByPlaceholder("Message").isVisible());
+await q.getByTestId("ink").first().waitFor({ timeout: 20000 }).catch(() => {});
+check("the friend sees it, with a badge saying who", (await q.getByTestId("ink").count()) === 1 && (await q.getByRole("button", { name: "Drawn by ana" }).count()) === 1);
+// It sits around the same message on their phone.
+const theirs = await q.getByText("Plain one after").boundingBox();
+const inkBox = await q.getByTestId("ink").first().boundingBox();
+check("…around the same message", inkBox && theirs && Math.abs(inkBox.y + inkBox.height / 2 - (theirs.y + theirs.height / 2)) < 20, [inkBox, theirs]);
+check("the stroke is the color picked", (await q.locator('[data-testid="ink"] path').first().getAttribute("stroke")) === "#1c7ed6");
+await q.getByRole("button", { name: "Drawn by ana" }).click(); await q.waitForTimeout(300);
+check("tap the badge: who drew it", /ana drew this/i.test(await q.getByRole("dialog", { name: "Drawing" }).textContent().catch(() => "")));
 await q.mouse.click(30, 300); await q.waitForTimeout(300);
-await q.getByRole("button", { name: "Hide the doodle margin" }).click(); await q.waitForTimeout(400);
-check("hidden: a thin line", (await q.getByTestId("doodle-line").count()) === 1 && (await q.getByTestId("doodle-margin").count()) === 0);
-await q.getByTestId("doodle-line").click(); await q.waitForTimeout(400);
-check("shown again", (await q.getByTestId("doodle-margin").count()) === 1);
-await p.getByTestId("doodle").first().click({ force: true }); await p.waitForTimeout(400);
-await p.getByRole("dialog", { name: "Doodle" }).getByRole("button", { name: "Erase" }).click(); await p.waitForTimeout(1500);
-check("erase my own", (await p.getByTestId("doodle").count()) === 0);
+await q.getByRole("button", { name: "Hide drawings" }).click(); await q.waitForTimeout(300);
+check("hide drawings", (await q.getByTestId("ink").count()) === 0);
+await q.getByRole("button", { name: "Show drawings" }).click(); await q.waitForTimeout(300);
+check("show them again", (await q.getByTestId("ink").count()) === 1);
+// Mark up one message (Ben, on Ana's message).
+await q.getByText("Gloptastic wumble incoming").click({ button: "right" }); await q.waitForTimeout(500);
+await q.getByRole("button", { name: "Mark up" }).click(); await q.waitForTimeout(900);
+const g = await q.getByText("Gloptastic wumble incoming").boundingBox();
+await q.mouse.move(g.x, g.y + g.height + 2); await q.mouse.down();
+for (let i = 1; i <= 8; i++) await q.mouse.move(g.x + (i * g.width) / 8, g.y + g.height + 2);
+await q.mouse.up(); await q.waitForTimeout(300);
+await q.getByRole("button", { name: "Done", exact: true }).click(); await q.waitForTimeout(2500);
+check("marked up: an underline on that message", (await q.getByTestId("ink").count()) === 2);
+await p.getByRole("button", { name: "Drawn by ben" }).waitFor({ timeout: 20000 }).catch(() => {});
+const under = await p.locator('[data-testid="ink"][data-from="' + bId + '"]').boundingBox().catch(() => null);
+const gl = await p.getByText("Gloptastic wumble incoming").boundingBox();
+check("…and it lands under the same words on her phone", under && gl && Math.abs(under.y - (gl.y + gl.height)) < 16 && Math.abs(under.x - gl.x) < 30, [under, gl]);
+check("two artists, two badges", (await p.getByTestId("ink-badge").count()) === 2);
+await p.getByRole("button", { name: "Your drawing" }).click(); await p.waitForTimeout(300);
+await p.getByRole("dialog", { name: "Drawing" }).getByRole("button", { name: "Erase" }).click(); await p.waitForTimeout(1500);
+check("erase my own", (await p.getByTestId("ink").count()) === 1 && (await p.getByRole("button", { name: "Your drawing" }).count()) === 0);
+await p.screenshot({ path: "tests/browser/.run/sc/ink-ana.png" });
+await q.screenshot({ path: "tests/browser/.run/sc/ink-ben.png" });
 
 // 5. Scratch to reveal.
 const pic = await p.evaluate(() => { const k = document.createElement("canvas"); k.width = 400; k.height = 300; const g = k.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(0, 0, 400, 300); return k.toDataURL("image/jpeg").split(",")[1]; });

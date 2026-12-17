@@ -12,7 +12,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { namesFor, openThread, parseThread, readKey } from "@/lib/messages";
 import { DEFAULT_MARKER_COLOR, DEFAULT_MARKER_ICON, isMarkerColor, isMarkerIcon } from "@/lib/you-marker";
 
-export type ChatPresent = { id: string; name: string; icon: string; color: string; typing: boolean };
+export type ChatPresent = { id: string; name: string; icon: string; color: string; typing: boolean; /** What they're drawing on the chat right now (sealed in a friend chat). */ pointer?: string };
 
 export type Streak = {
   /** Days in a row you've both sent something, through today or yesterday. */
@@ -38,6 +38,8 @@ export const STREAK_HURRY_MS = 4 * 60 * 60 * 1000;
 /** Someone counts as in the chat if they checked in this recently. */
 const HERE_SECONDS = 12;
 const TYPING_SECONDS = 6;
+/** A live pointer shows this long after its last beat. */
+const POINTER_SECONDS = 4;
 
 function cleanZone(value: unknown) {
   const zone = String(value ?? "");
@@ -129,7 +131,9 @@ export const chatPulse = createServerFn({ method: "POST" })
     const row = (input ?? {}) as Record<string, unknown>;
     // `streak: false`: only who's here and typing (the streak reads months of the chat, and it
     // changes once a day at most, so the phone asks for it only now and then).
-    return { thread: parseThread(row.thread), typing: row.typing === true, gone: row.gone === true, zone: cleanZone(row.zone), streak: row.streak !== false };
+    // `pointer`: what you're drawing on the chat right now (live, a few seconds), sealed in a friend chat.
+    const pointer = typeof row.pointer === "string" && row.pointer.length <= 12000 ? row.pointer : null;
+    return { thread: parseThread(row.thread), typing: row.typing === true, gone: row.gone === true, zone: cleanZone(row.zone), streak: row.streak !== false, pointer };
   })
   .handler(async ({ context, data }): Promise<ChatPulse> => {
     const me = context.userId;
@@ -140,19 +144,21 @@ export const chatPulse = createServerFn({ method: "POST" })
       return { here: [], streak: null };
     }
     await sql`
-      insert into chat_presence (user_id, thread, seen_at, typing_at)
-      values (${me}, ${key}, now(), case when ${data.typing} then now() else null end)
-      on conflict (user_id, thread) do update set seen_at = now(), typing_at = excluded.typing_at
+      insert into chat_presence (user_id, thread, seen_at, typing_at, pointer, pointer_at)
+      values (${me}, ${key}, now(), case when ${data.typing} then now() else null end, ${data.pointer}, case when ${data.pointer}::text is null then null else now() end)
+      on conflict (user_id, thread) do update set seen_at = now(), typing_at = excluded.typing_at, pointer = excluded.pointer, pointer_at = excluded.pointer_at
     `;
     const present =
       data.thread.kind === "friend"
-        ? await sql<{ user_id: string; typing: boolean }>`
-            select user_id, coalesce(typing_at > now() - make_interval(secs => ${TYPING_SECONDS}), false) as typing
+        ? await sql<{ user_id: string; typing: boolean; pointer: string | null }>`
+            select user_id, coalesce(typing_at > now() - make_interval(secs => ${TYPING_SECONDS}), false) as typing,
+              case when pointer_at > now() - make_interval(secs => ${POINTER_SECONDS}) then pointer end as pointer
             from chat_presence
             where user_id = ${data.thread.id} and thread = ${me} and seen_at > now() - make_interval(secs => ${HERE_SECONDS})
           `
-        : await sql<{ user_id: string; typing: boolean }>`
-            select p.user_id, coalesce(p.typing_at > now() - make_interval(secs => ${TYPING_SECONDS}), false) as typing
+        : await sql<{ user_id: string; typing: boolean; pointer: string | null }>`
+            select p.user_id, coalesce(p.typing_at > now() - make_interval(secs => ${TYPING_SECONDS}), false) as typing,
+              case when p.pointer_at > now() - make_interval(secs => ${POINTER_SECONDS}) then p.pointer end as pointer
             from chat_presence p
             join chat_group_members m on m.group_id = ${data.thread.id} and m.user_id = p.user_id
             where p.thread = ${key} and p.user_id <> ${me} and p.seen_at > now() - make_interval(secs => ${HERE_SECONDS})
@@ -174,6 +180,7 @@ export const chatPulse = createServerFn({ method: "POST" })
         icon: isMarkerIcon(look?.marker_icon) ? look.marker_icon : DEFAULT_MARKER_ICON,
         color: isMarkerColor(look?.marker_color) ? look.marker_color.toLowerCase() : DEFAULT_MARKER_COLOR,
         typing: Boolean(row.typing),
+        ...(row.pointer ? { pointer: row.pointer } : {}),
       };
     });
     const streak = data.thread.kind === "friend" && data.streak ? await streakBetween(sql, me, data.thread.id, data.zone) : null;
