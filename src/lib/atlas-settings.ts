@@ -44,6 +44,8 @@ type Saved = {
   tuckOnMove: boolean;
   /** …and while a place's card is open. */
   tuckWithCard: boolean;
+  /** Voice notes get a transcript under them, made on this phone (transcribe.ts). */
+  voiceTranscripts: boolean;
   showTowns: boolean;
   showReservations: boolean;
   /** Your own photo pins on the map. */
@@ -77,6 +79,7 @@ type Settings = Saved & {
   setShowBestiary: (showBestiary: boolean) => void;
   setTuckOnMove: (tuckOnMove: boolean) => void;
   setTuckWithCard: (tuckWithCard: boolean) => void;
+  setVoiceTranscripts: (voiceTranscripts: boolean) => void;
   setShowTowns: (showTowns: boolean) => void;
   setShowReservations: (showReservations: boolean) => void;
   setFollowState: (followState: boolean) => void;
@@ -106,6 +109,7 @@ const DEFAULTS: Saved = {
   showBestiary: false,
   tuckOnMove: false,
   tuckWithCard: false,
+  voiceTranscripts: true,
   showTowns: true,
   showReservations: true,
   followState: false,
@@ -143,6 +147,7 @@ function readSaved(): Saved {
       showBestiary: raw.showBestiary === true,
       tuckOnMove: raw.tuckOnMove === true,
       tuckWithCard: raw.tuckWithCard === true,
+      voiceTranscripts: raw.voiceTranscripts !== false,
       showTowns: raw.showTowns !== false,
       showReservations: raw.showReservations !== false,
       followState: raw.followState === true,
@@ -226,6 +231,10 @@ export const useSettings = create<Settings>((set) => ({
     write({ tuckOnMove });
     set({ tuckOnMove });
   },
+  setVoiceTranscripts: (voiceTranscripts) => {
+    write({ voiceTranscripts });
+    set({ voiceTranscripts });
+  },
   setTuckWithCard: (tuckWithCard) => {
     write({ tuckWithCard });
     set({ tuckWithCard });
@@ -301,6 +310,7 @@ export const useSettings = create<Settings>((set) => ({
     if (typeof saved.showBestiary === "boolean") next.showBestiary = saved.showBestiary;
     if (typeof saved.tuckOnMove === "boolean") next.tuckOnMove = saved.tuckOnMove;
     if (typeof saved.tuckWithCard === "boolean") next.tuckWithCard = saved.tuckWithCard;
+    if (typeof saved.voiceTranscripts === "boolean") next.voiceTranscripts = saved.voiceTranscripts;
     if (typeof saved.showTowns === "boolean") next.showTowns = saved.showTowns;
     if (typeof saved.showReservations === "boolean") next.showReservations = saved.showReservations;
     if (typeof saved.showPhotos === "boolean") next.showPhotos = saved.showPhotos;

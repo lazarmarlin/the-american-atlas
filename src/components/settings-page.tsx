@@ -93,6 +93,8 @@ export function SettingsPage({
   const setShowBestiary = useSettings((s) => s.setShowBestiary);
   const tuckOnMove = useSettings((s) => s.tuckOnMove);
   const tuckWithCard = useSettings((s) => s.tuckWithCard);
+  const voiceTranscripts = useSettings((s) => s.voiceTranscripts);
+  const setVoiceTranscripts = useSettings((s) => s.setVoiceTranscripts);
   const setTuckOnMove = useSettings((s) => s.setTuckOnMove);
   const setTuckWithCard = useSettings((s) => s.setTuckWithCard);
   const setShowTowns = useSettings((s) => s.setShowTowns);
@@ -226,6 +228,12 @@ export function SettingsPage({
       {page === "chats" ? (
         <>
           {nativeApp ? <ListeningSetting /> : null}
+          <SwitchRow
+            label="Voice note transcripts"
+            hint="Written out on this phone, so the audio stays private. The first one needs a one-time download (about 100 MB), on Wi-Fi."
+            on={voiceTranscripts}
+            onToggle={() => setVoiceTranscripts(!voiceTranscripts)}
+          />
           <ReactionRow />
           <ChatLooks meId={meId} />
           <ChatBackups meId={meId} meName={profile.name} />
