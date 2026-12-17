@@ -78,7 +78,7 @@ v = p2.ok;
 const toList = v.sellable[0];
 await p.getByRole("tab", { name: "Packs" }).click(); await p.waitForTimeout(300);
 await p.getByRole("tab", { name: "Market" }).click(); await p.getByTestId("sg-market").waitFor(); await p.waitForTimeout(800);
-await p.getByTestId("sg-sell").getByRole("button", { name: /^List / }).first().click(); await p.waitForTimeout(400);
+await p.getByTestId("sg-sellable").first().getByRole("button", { name: /^List / }).first().click(); await p.waitForTimeout(400);
 await p.getByTestId("sg-list-price").fill("37");
 await p.getByTestId("sg-list-go").click(); await p.waitForTimeout(1500);
 v = (await A.call(M, "cardMarket")).ok;
@@ -92,7 +92,7 @@ await B.call("/src/lib/bounty.ts", "devCash", { cash: 50 });
 const anaCash = v.cash;
 const bought = await B.call(M, "buyListing", { id: mine.id });
 check("Ben buys it", bought.ok && bought.ok.cash === 50 - 37, bought);
-check("…it's his now", (await B.call(C, "myCollection")).ok.from.packs[mine.card] >= 1);
+{ const bc = await B.call(C, "myCollection"); check("…it's his now", bc.ok?.from.packs[mine.card] >= 1, { err: bc.err, card: mine.card, n: bc.ok?.from.packs[mine.card] }); }
 v = (await A.call(M, "cardMarket")).ok;
 check("Ana is paid the price less 5% ($35.15)", Math.abs(v.cash - (anaCash + 35.15)) < 0.01, { was: anaCash, now: v.cash });
 check("…and sees who bought it", /ben/i.test(v.mine.find((l) => l.id === mine.id)?.soldTo ?? ""));
@@ -119,12 +119,46 @@ check("townsfolk buy a fairly priced card", sold && sold.soldTo && !/ana|ben/i.t
 check("…but not an overpriced one", t.mine.some((l) => l.price === 1999 && !l.soldTo));
 check("…and Ana is paid for it", Math.abs(t.cash - (cashT + Math.round(prices.town * 95) / 100)) < 0.011, { was: cashT, now: t.cash });
 
+// Unopened packs: sold to the counter, listed, bought by another hunter, taken down.
+{
+  let pv = (await B.call(M, "cardMarket")).ok;
+  const have = pv.packs.have;
+  check("the market counts Ben's unopened packs", have >= 2 && have === (await B.call(C, "myCollection")).ok.packs.left, { have });
+  const sold = (await B.call(M, "sellPack")).ok;
+  check(`selling an unopened pack pays $${pv.packs.sell}`, Math.abs(sold.cash - (pv.cash + pv.packs.sell)) < 0.01 && sold.packs.have === have - 1, { was: pv.cash, now: sold.cash });
+  check("…cheaper than buying one (no loop)", pv.packs.sell < pv.pack.price && pv.packs.town < pv.pack.price);
+  const listed = (await B.call(M, "listCard", { card: "pack", price: 25 })).ok;
+  const packListing = listed.mine.find((l) => l.card === "pack" && !l.soldTo && !l.closed);
+  check("a pack can be listed (it leaves Ben's packs)", packListing && listed.packs.have === have - 2, listed.mine);
+  await A.call("/src/lib/bounty.ts", "devCash", { cash: 30 });
+  const anaPacks = (await A.call(C, "myCollection")).ok.packs.left;
+  const got = await A.call(M, "buyListing", { id: packListing.id });
+  check("Ana buys the pack", got.ok && /Packs tab/.test(got.ok.note), got);
+  check("…and has one more to open", (await A.call(C, "myCollection")).ok.packs.left === anaPacks + 1);
+  const again = (await B.call(M, "listCard", { card: "pack", price: 999 })).ok;
+  const back = (await B.call(M, "unlistCard", { id: again.mine.find((l) => l.card === "pack" && !l.soldTo && !l.closed).id })).ok;
+  check("taking a pack listing down returns the pack", back.packs.have === have - 2);
+  // The screen.
+  await p.getByRole("tab", { name: "Packs" }).click(); await p.waitForTimeout(300);
+  await p.getByRole("tab", { name: "Market" }).click(); await p.getByTestId("sg-market").waitFor(); await p.waitForTimeout(800);
+  const anaView = (await A.call(M, "cardMarket")).ok;
+  if (anaView.packs.have) {
+    const cashNow = anaView.cash;
+    await p.getByTestId("sg-sell-pack").click(); await p.waitForTimeout(1500);
+    const after = (await A.call(M, "cardMarket")).ok;
+    check("Sell a pack from the screen", after.packs.have === anaView.packs.have - 1 && after.cash > cashNow);
+    await p.screenshot({ path: "tests/browser/.run/sc/sg-market-packs.png" });
+  }
+  while ((await B.call(M, "cardMarket")).ok.packs.have > 0) await B.call(M, "sellPack");
+  check("with no packs left, selling one is refused", /No unopened packs/.test((await B.call(M, "sellPack")).err ?? ""));
+}
+
 // Packs from wins: the first win against each computer opponent.
 const w1 = (await A.call(M, "claimSoloWin", { level: "rookie" })).ok;
 const w2 = (await A.call(M, "claimSoloWin", { level: "rookie" })).ok;
 check("a first win against the Junior Ranger earns a pack, once", w1.pack === true && w2.pack === false);
 const colA = (await A.call(C, "myCollection")).ok;
-check("…counted in the packs", colA.packs.bonus.solo === 1 && colA.packs.bonus.bought === 2);
+check("…counted in the packs", colA.packs.bonus.solo === 1 && colA.packs.bonus.bought === 3); // two at the counter, one from Ben
 
 // A win against a friend counts toward a pack.
 const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
