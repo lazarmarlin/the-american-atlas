@@ -7,9 +7,9 @@ import { nativeApp } from "@/lib/native";
 import { TownTab } from "@/components/hunt-town";
 import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Cctv, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
+import { Backpack, BookOpen, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -117,6 +117,8 @@ type KeptTile = { at: number; tile: HuntTile };
 const SUPPLY_MILES = 0.5;
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
+const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
+
 export function CryptidHunt({
   onMarks,
   onFirstFix,
@@ -246,6 +248,7 @@ export function CryptidHunt({
   const [eventOpen, setEventOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [cardsOpen, setCardsOpen] = useState(false);
   // The field manual, and a one-time nudge to read it.
   const [manualOpen, setManualOpen] = useState(false);
   const [manualHint, setManualHint] = useState(() => {
@@ -1120,6 +1123,9 @@ export function CryptidHunt({
             <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
               <FlaskRound className="size-4" /> Shelf
             </BadgeButton>
+            <BadgeButton label="Sightings cards" count={0} onClick={() => setCardsOpen(true)}>
+              <GalleryHorizontalEnd className="size-4" /> Cards
+            </BadgeButton>
             <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
               <Newspaper className="size-4" /> Papers
             </BadgeButton>
@@ -1384,6 +1390,11 @@ export function CryptidHunt({
       ) : null}
       {manualOpen ? <HuntManual onClose={() => setManualOpen(false)} /> : null}
       {shelfOpen ? <ShelfScreen onClose={() => setShelfOpen(false)} /> : null}
+      {cardsOpen ? (
+        <Suspense fallback={null}>
+          <SightingsScreen onClose={() => setCardsOpen(false)} />
+        </Suspense>
+      ) : null}
       {levelOpen ? <LevelSheet info={level} onManual={() => setManualOpen(true)} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {bagOpen ? (

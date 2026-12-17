@@ -197,6 +197,12 @@ export const playGame = createServerFn({ method: "POST" })
     // Two people moving at once: try again on top of what the other one saved.
     for (let attempt = 0; attempt < 4; attempt++) {
       const game = await load(sql, context.userId, data.id);
+      // Sightings: a deck from your collection has to be cards you own (open play: any cards).
+      if (game.state.k === "sightings" && move.t === "sg-deck" && !game.state.open && Array.isArray(move.cards)) {
+        const { deckShortfall } = await import("@/lib/sightings/collection");
+        const short = await deckShortfall(sql, context.userId, move.cards.map(String));
+        if (short.length) return { ...out(data.id, context.userId, game), error: `You don't have enough of: ${short.slice(0, 3).join(", ")}${short.length > 3 ? "…" : ""}. (Open play allows any cards.)` };
+      }
       let next: GameState;
       try {
         next = applyMove(game.state, move, context.userId, game.people.map((p) => p.id));

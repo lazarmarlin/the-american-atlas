@@ -915,3 +915,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* Someone drawing on the chat right now: the tip of their pen (chat-ink.tsx). */
 @keyframes ink-tip { 50% { r: 9; opacity: 0.6; } }
 .ink-tip { animation: ink-tip 1s ease-in-out infinite; }
+
+/* SIGHTINGS: what just happened, popping up over the table (sightings-table.tsx). */
+@keyframes sg-toast { 0% { opacity: 0; transform: translateY(8px) scale(0.96); } 12% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
+.sg-toast { animation: sg-toast 2.6s ease-out forwards; }

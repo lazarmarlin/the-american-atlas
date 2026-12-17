@@ -3,7 +3,7 @@
  * sent to (the same game, kept up to date while it's in view). The rules are
  * src/lib/game-rules.ts; moves go through src/lib/board-play.ts.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Eraser, Flag, Maximize2, Play, RotateCcw, Send, Shuffle, Undo2 } from "lucide-react";
 import { playGame, type GamePlay } from "@/lib/board-play";
 import { freshGame, keepGame } from "@/lib/game-cache";
@@ -51,6 +51,8 @@ import { ClassicGame } from "@/components/classic-games";
 const SIDE = ["#e8705f", "#3d8fd4"] as const;
 
 export type GameCtx = Ctx;
+const SightingsGame = lazy(() => import("@/components/sightings/sightings-game"));
+
 type Ctx = {
   play: GamePlay;
   me: string;
@@ -60,6 +62,8 @@ type Ctx = {
   compact: boolean;
   /** The server's clock (the phone's can be off). */
   clock: () => number;
+  /** Why the last move didn't go (for games that cover the screen, like Sightings). */
+  note: string | null;
 };
 
 /**
@@ -157,7 +161,7 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
       .finally(() => setBusy(false));
   }
 
-  const ctx: Ctx | null = play ? { play, me: play.me, name, busy, send, compact, clock: () => Date.now() + skew.current } : null;
+  const ctx: Ctx | null = play ? { play, me: play.me, name, busy, send, compact, clock: () => Date.now() + skew.current, note } : null;
   // A Mad Libs story sent on from another chat is its own card: no game frame around it.
   const card = play?.state.k === "madlibs" && play.state.shared && play.state.done;
   return (
@@ -209,6 +213,12 @@ function Game({ ctx }: { ctx: Ctx }) {
       return <Ships ctx={ctx} game={s} />;
     case "madlibs":
       return <MadLibs ctx={ctx} game={s} />;
+    case "sightings":
+      return (
+        <Suspense fallback={null}>
+          <SightingsGame game={s} me={ctx.me} busy={ctx.busy} name={ctx.name} send={ctx.send} note={ctx.note} />
+        </Suspense>
+      );
     default:
       return <ClassicGame ctx={ctx} game={s} />;
   }

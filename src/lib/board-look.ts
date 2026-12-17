@@ -1,5 +1,5 @@
 /** Each board kind's look (icon, colour, words), and board dates and money in words. */
-import { CaseSensitive, CircleDot, Crown, Dices, Ellipsis, KeyRound, Layers, LayoutGrid, Link2, ListChecks, SquareDashed, Ghost, Music, Brush, CloudSun, Compass, Medal, Route, Target, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
+import { Eye, CaseSensitive, CircleDot, Crown, Dices, Ellipsis, KeyRound, Layers, LayoutGrid, Link2, ListChecks, SquareDashed, Ghost, Music, Brush, CloudSun, Compass, Medal, Route, Target, Ship, ScrollText, Lightbulb, Milestone, Columns4, Hash, MessageCircleQuestion, Scale, Signpost, Swords, Thermometer, Beef, ClipboardCheck, Fuel, Grid2x2Check, Grid3x3, HelpCircle, ListTodo, Luggage, Mail, Map as MapIcon, MapPinned, NotebookPen, Receipt, RectangleHorizontal, Star, Store, Timer, Trophy, Type, UtensilsCrossed, Wallet, Wrench } from "lucide-react";
 import type { BoardKind } from "@/lib/boards";
 
 type Look = { icon: typeof ListTodo; tint: string; label: string; done: string; doneSection: string; empty: string; add: string };
@@ -58,6 +58,7 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   categories: { icon: ListChecks, tint: "#d98fb0", label: "Categories", done: "played", doneSection: "Played", empty: "", add: "" },
   wordgrid: { icon: LayoutGrid, tint: "#74aee0", label: "Word grid", done: "played", doneSection: "Played", empty: "", add: "" },
   dice: { icon: Dices, tint: "#e8705f", label: "Road dice", done: "played", doneSection: "Played", empty: "", add: "" },
+  sightings: { icon: Eye, tint: "#2d4b37", label: "Sightings", done: "played", doneSection: "Played", empty: "", add: "" },
 };
 
 export function itemId() {
