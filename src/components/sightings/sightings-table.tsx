@@ -107,36 +107,52 @@ export function SightingsTable({
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [fx, setFx] = useState<Fx[]>([]);
-  const lastKey = useRef<string>("");
-  useEffect(() => {
-    const key = JSON.stringify([view.turn, view.log.length, view.last]);
-    if (key === lastKey.current) return;
-    const first = !lastKey.current;
-    lastKey.current = key;
-    if (first || !view.last.length) return;
-    const lines = view.last.map((e) => eventText(e, me, (s) => (s === me ? "You" : name(view.players[s].id)))).filter((t): t is string => !!t);
+  const alive = useRef(true);
+  /** One move's events: toasts, rings, animations. Each clears itself (a cancelled timer left toasts piling up). */
+  const show = (events: Event[]) => {
+    const lines = events.map((e) => eventText(e, me, (s) => (s === me ? "You" : name(view.players[s].id)))).filter((t): t is string => !!t);
     const spots = new Set<string>();
-    for (const e of view.last) if ("slot" in e) spots.add(`${e.side}:${e.slot}`);
-    for (const e of view.last) if ("at" in e) spots.add(`${"side" in e && (e.e === "hoax" || e.e === "bluff") ? (e.e === "bluff" ? e.side : other(e.side)) : other(e.side)}:${e.at}`);
+    for (const e of events) if ("slot" in e) spots.add(`${e.side}:${e.slot}`);
+    for (const e of events) if ("at" in e) spots.add(`${"side" in e && (e.e === "hoax" || e.e === "bluff") ? (e.e === "bluff" ? e.side : other(e.side)) : other(e.side)}:${e.at}`);
     setFlash(spots);
-    const made = effectsOf(view.last);
+    const made = effectsOf(events);
     setFx(made);
-    const id = Date.now();
-    setToasts((t) => [...t, ...lines.slice(0, 3).map((text, i) => ({ id: id + i, text }))]);
-    // Each clears itself, even if the next move lands first (the computer moves faster than a toast
-    // lasts): cancelling these on the next move left toasts piling up.
-    const ids = new Set(lines.slice(0, 3).map((_, i) => id + i));
+    const id = Date.now() + Math.random();
+    const mine = lines.slice(0, 3).map((text, i) => ({ id: id + i / 10, text }));
+    setToasts((t) => [...t, ...mine]);
+    const ids = new Set(mine.map((x) => x.id));
     window.setTimeout(() => alive.current && setToasts((t) => t.filter((x) => !ids.has(x.id))), 4000);
     window.setTimeout(() => alive.current && setFx((f) => (f === made ? [] : f)), 1900);
     window.setTimeout(() => alive.current && setFlash((f) => (f === spots ? new Set() : f)), 2600);
-  }, [view.turn, view.log.length, view.last, me, name, view.players]);
-  const alive = useRef(true);
-  useEffect(
-    () => () => {
+  };
+  // Every move since the table last looked, in order, one every 1.7s: a friend's whole turn can
+  // arrive at once, and each move still plays out. (Nothing plays for what was there on opening.)
+  const seenSeq = useRef<number | null>(null);
+  const queued = useRef(0);
+  useEffect(() => {
+    const top = view.seq ?? 0;
+    if (seenSeq.current === null) {
+      // Opening the table: start from here.
+      seenSeq.current = top;
+      return;
+    }
+    // A new game in the same place (its moves count from 1 again).
+    if (top < seenSeq.current) seenSeq.current = 0;
+    const since = seenSeq.current;
+    const fresh = (view.recent ?? []).filter((r) => r.seq > since);
+    seenSeq.current = Math.max(since, top);
+    // Moves already waiting their turn to show go first.
+    const start = Math.max(0, queued.current - Date.now());
+    fresh.forEach((r, i) => window.setTimeout(() => alive.current && show(r.ev), start + i * 1700));
+    if (fresh.length) queued.current = Date.now() + start + fresh.length * 1700;
+  }, [view.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // (Set again on mount: React's dev double-mount runs the cleanup once in between.)
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ---------------------------------------------------------------- what can be targeted
   const enemyCryptids = [0, 1, 2].filter((i) => theirs.slots[i]?.kind === "cryptid").map((slot) => ({ side: foe, slot }));

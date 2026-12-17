@@ -72,6 +72,9 @@ export type Sightings = {
   log: LogEntry[];
   /** What just happened, for the screen to show (a Clash, an Ambush…). */
   last: Event[];
+  /** The newest moves' events, numbered (applySightings), for playing back what a table missed. */
+  seq?: number;
+  recent?: { seq: number; ev: Event[] }[];
   nextUid: number;
 };
 
@@ -346,8 +349,22 @@ function endTurn(game: Sightings) {
 
 // ---------------------------------------------------------------- moves
 
+/** How many recent moves' events a game keeps (for a table that missed some to play them back). */
+const RECENT = 12;
+
 /** Applies one move by `side` (throws RuleError if it isn't allowed). Returns a new game object. */
 export function applySightings(prev: Sightings, side: Side, move: Move): Sightings {
+  const game = applyMove(prev, side, move);
+  // Numbered, so a table that last saw move n can play back n+1, n+2… (a friend's turn arriving at once).
+  if (game.last.length) {
+    const seq = (prev.seq ?? 0) + 1;
+    game.seq = seq;
+    game.recent = [...(prev.recent ?? []), { seq, ev: game.last }].slice(-RECENT);
+  }
+  return game;
+}
+
+function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
   const game = structuredClone(prev);
   game.last = [];
   if (move.t === "concede") {
