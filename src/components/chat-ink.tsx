@@ -16,12 +16,16 @@ import type { Thread } from "@/lib/messages";
  * [the message it's pinned to, color, points "x y x y …", how (else the drawing's `m`)]:
  *  "p" drawn on or around a bubble: pixels from the bubble's top-left corner, so a circle stays
  *      around its message on any phone, whichever side the bubble sits on;
- *  "c" drawn in the open: x in thousandths of the chat's width, y in pixels below the row's top;
+ *  "c" drawn in the open: x in thousandths of the chat's width when drawn (the tag's `w`; older ones
+ *      have none and are read as drawn on a phone), y in pixels below the row's top. Shown at the
+ *      size it was drawn, centered, so it never stretches;
  *  "b" marking up one bubble: x and y in thousandths of the bubble.
  */
 export type StrokeKind = "p" | "c" | "b";
 export type Stroke = [string, string, string] | [string, string, string, StrokeKind];
-export type InkTag = { m: "c" | "b"; s: Stroke[] };
+export type InkTag = { m: "c" | "b"; s: Stroke[]; w?: number };
+/** The width older open drawings are read at. */
+const PHONE_W = 400;
 
 export const INK_COLORS = ["#e03131", "#f08c00", "#fab005", "#2f9e44", "#1c7ed6", "#7048e8", "#e64980", "#212529", "#f8f9fa"];
 const WIDTH = 3;
@@ -36,7 +40,8 @@ function parseInk(value: string): InkTag | null {
     const t = JSON.parse(value) as InkTag;
     if ((t.m !== "c" && t.m !== "b") || !Array.isArray(t.s)) return null;
     const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])) && (k[3] === undefined || k[3] === "p" || k[3] === "c" || k[3] === "b"));
-    return s.length ? { m: t.m, s } : null;
+    const w = typeof t.w === "number" && t.w >= 200 && t.w <= 4000 ? Math.round(t.w) : undefined;
+    return s.length ? { m: t.m, s, ...(w ? { w } : {}) } : null;
   } catch {
     return null;
   }
@@ -114,7 +119,16 @@ const rowEl = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`
 const bubbleEl = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`[data-bubble="${CSS.escape(id)}"]`);
 
 /** A stroke's points on screen (content coordinates), or null when its message isn't drawn. */
-function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke): [number, number][] | null {
+/** Where a drawing's open strokes go across: the width they were drawn at, centered on this chat.
+ *  Always from the middle, so a drawing sent in pieces (a pause sends what's drawn) stays together. */
+type Frame = { drawn: number; shift: number };
+function frameOf(box: HTMLElement, tag: Pick<InkTag, "w">): Frame {
+  const w = box.clientWidth;
+  const drawn = tag.w ?? Math.min(w, PHONE_W);
+  return { drawn, shift: (w - drawn) / 2 };
+}
+
+function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke, frame: Frame): [number, number][] | null {
   const nums = stroke[2].trim().split(/\s+/).map(Number);
   const pts: [number, number][] = [];
   const kind = stroke[3] ?? mode;
@@ -127,8 +141,7 @@ function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke): [number
     const row = rowEl(box, stroke[0]);
     if (!row) return null;
     const top = within(box, row).y;
-    const w = box.clientWidth;
-    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([(nums[i]! / 1000) * w, top + nums[i + 1]!]);
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([(nums[i]! / 1000) * frame.drawn + frame.shift, top + nums[i + 1]!]);
   } else {
     const bubble = bubbleEl(box, stroke[0]);
     if (!bubble) return null;
@@ -179,6 +192,21 @@ function pinStroke(box: HTMLElement, drawing: Exclude<Drawing, false>, color: st
   const w = box.clientWidth;
   const enc = pts.map(([x, y]) => `${Math.round((x / w) * 1000)} ${Math.round(y - top)}`);
   return [anchor.id.slice(5), color, enc.join(" "), "c"];
+}
+
+/** The artist's dot: just off the drawing's top corner (left, or right when it's at the left edge), never on the ink. */
+function badgeSpot(pts: [number, number][], w: number): [number, number] {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  for (const [x, y] of pts) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+  }
+  const gap = 10;
+  const x = x0 - gap >= 8 ? x0 - gap : Math.min(w - 8, x1 + gap);
+  return [x, Math.max(8, y0 - gap)];
 }
 
 const pathOf = (pts: [number, number][]) => "M" + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" L");
@@ -242,23 +270,24 @@ export function ChatInk({
       inks.flatMap(({ row, tag }) => {
         const paths: { d: string; color: string }[] = [];
         const all: [number, number][][] = [];
-        let badge: [number, number] | null = null;
+        const frame = frameOf(box, tag);
         for (const stroke of tag.s) {
-          const pts = placeStroke(box, tag.m, stroke);
+          const pts = placeStroke(box, tag.m, stroke, frame);
           if (!pts) continue;
-          badge ??= pts[0]!;
           all.push(pts);
           paths.push({ d: pathOf(pts), color: stroke[1] });
         }
-        return badge ? [{ row, paths, pts: all, badge }] : [];
+        if (!all.length) return [];
+        return [{ row, paths, pts: all, badge: badgeSpot(all.flat(), box.clientWidth) }];
       }),
     );
     setLivePlaced(
       live.map((l) => {
         const paths: { d: string; color: string }[] = [];
         let tip: [number, number] | null = null;
+        const frame = frameOf(box, l.tag);
         for (const stroke of l.tag.s) {
-          const pts = placeStroke(box, l.tag.m, stroke);
+          const pts = placeStroke(box, l.tag.m, stroke, frame);
           if (!pts) continue;
           tip = pts.at(-1)!;
           paths.push({ d: pathOf(pts), color: stroke[1] });
@@ -313,7 +342,7 @@ export function ChatInk({
     const now = current.current && box ? pinStroke(box, drawing, color, current.current) : null;
     const strokes = [...pending.current, ...(now ? [now] : [])];
     void import("@/lib/chat-pulse-live").then(({ setLivePointer }) =>
-      setLivePointer(strokes.length ? thread : null, meId, strokes.length ? JSON.stringify({ m: drawing.mode, s: strokes.slice(-6) }).slice(0, 8000) : null),
+      setLivePointer(strokes.length ? thread : null, meId, strokes.length ? JSON.stringify({ m: drawing.mode, s: strokes.slice(-6), w: box?.clientWidth }).slice(0, 8000) : null),
     );
   }, [drawing, color, scroller, thread, meId]);
 
@@ -326,8 +355,9 @@ export function ChatInk({
     pending.current = [];
     setInk({ strokes: [], now: null });
     void import("@/lib/chat-pulse-live").then(({ setLivePointer }) => setLivePointer(null));
-    if (strokes.length) onSend({ m: mode.current, s: strokes });
-  }, [onSend]);
+    const w = scroller.current?.clientWidth;
+    if (strokes.length) onSend({ m: mode.current, s: strokes, ...(w ? { w: Math.round(w) } : {}) });
+  }, [onSend, scroller]);
 
   // Undo (the toolbar): the last stroke not yet sent.
   const undo = useInk((s) => s.undo);
@@ -435,7 +465,7 @@ export function ChatInk({
   const [picked, setPicked] = useState<Placed | null>(null);
   const box = scroller.current;
   const now = Date.now();
-  const pendingPaths = box && drawing ? ink.strokes.map((s) => ({ pts: placeStroke(box, drawing.mode, s), color: s[1] })) : [];
+  const pendingPaths = box && drawing ? ink.strokes.map((s) => ({ pts: placeStroke(box, drawing.mode, s, { drawn: box.clientWidth, shift: 0 }), color: s[1] })) : [];
 
   return (
     <>
