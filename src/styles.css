@@ -846,3 +846,68 @@ html.real-ar body > *:not(.real-ar-layer) {
   margin: -3.5rem -1rem 0;
   background: linear-gradient(to top, var(--color-surface), color-mix(in srgb, var(--color-surface) 75%, transparent) 35%, color-mix(in srgb, var(--color-surface) 30%, transparent) 70%, transparent);
 }
+
+/* A time capsule or geo-drop just opened (chat-capsule.tsx). */
+@keyframes capsule-open {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.97); filter: blur(3px); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+
+/* Message effects (chat-fx.tsx). */
+@keyframes fx-slam { 0% { transform: scale(3.2); opacity: 0; } 55% { transform: scale(0.92); opacity: 1; } 100% { transform: none; } }
+@keyframes fx-shake { 0%, 100% { transform: none; } 20% { transform: translate(-6px, 2px); } 40% { transform: translate(5px, -3px); } 60% { transform: translate(-4px, 1px); } 80% { transform: translate(3px, 0); } }
+@keyframes fx-bounce { 0% { transform: translateY(-40px); } 30% { transform: none; } 45% { transform: translateY(-18px); } 60% { transform: none; } 72% { transform: translateY(-7px); } 84%, 100% { transform: none; } }
+@keyframes fx-whisper { 0% { transform: scale(0.35); opacity: 0.4; letter-spacing: 0.2em; } 100% { transform: none; opacity: 1; } }
+@keyframes fx-rise { 0% { transform: translateY(60px) rotate(-4deg); opacity: 0; } 40% { opacity: 1; } 70% { transform: translateY(-4px) rotate(2deg); } 100% { transform: none; } }
+@keyframes fx-balloon-up { 0% { transform: translateY(20px); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(20px, -260px) rotate(12deg); opacity: 0.9; } }
+@keyframes fx-unfold { 0%, 55% { opacity: 0; transform: scaleY(0.1); } 100% { opacity: 1; transform: none; } }
+@keyframes fx-plane { 0% { transform: translate(-220px, 40px) rotate(-15deg); opacity: 0; } 20% { opacity: 1; } 60% { transform: translate(0, -10px) rotate(5deg); } 100% { transform: translate(220px, -60px) rotate(-10deg); opacity: 0; } }
+@keyframes fx-hide-then-show { 0%, 70% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fx-shard { 0% { transform: none; opacity: 1; } 15% { transform: none; } 100% { transform: translate(var(--sx), 120px) rotate(var(--sr)); opacity: 0; } }
+@keyframes fx-confetti { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--dx), calc(var(--dy) + 160px)) rotate(var(--r)); opacity: 0; } }
+@keyframes fx-heart { 0% { transform: translateY(0) rotate(-10deg); opacity: 0; } 10% { opacity: 1; } 100% { transform: translateY(110vh) rotate(25deg); opacity: 0.6; } }
+@keyframes fx-gravity { 0% { transform: translateY(-120px); opacity: 0; } 50% { transform: none; opacity: 1; } 65% { transform: translateY(-14px) scaleY(1.05); } 80% { transform: translateY(0) scaleY(0.94); } 100% { transform: none; } }
+@keyframes fx-boomerang { 0% { transform: none; } 45% { transform: translateX(160px) rotate(10deg); opacity: 0.2; } 100% { transform: none; opacity: 1; } }
+@keyframes fx-boomerang-toy { 0% { transform: translateX(0) rotate(0); opacity: 0; } 10% { opacity: 1; } 50% { transform: translateX(170px) rotate(540deg); } 100% { transform: translateX(-10px) rotate(1080deg); opacity: 0; } }
+@keyframes fx-melt { 0% { transform: none; filter: none; } 45% { transform: translateY(6px) scaleY(1.25) skewX(4deg); filter: blur(1.5px); } 70% { transform: translateY(10px) scaleY(1.4); filter: blur(2px); opacity: 0.6; } 100% { transform: none; filter: none; opacity: 1; } }
+@keyframes fx-pop { 0% { transform: scale(0.4); opacity: 1; } 100% { transform: scale(2); opacity: 0; } }
+@keyframes fx-blink { 50% { opacity: 0; } }
+.fx-slam { animation: fx-slam 520ms cubic-bezier(.2,.9,.3,1.2); }
+.fx-shake { animation: fx-shake 420ms ease-out; }
+.fx-bounce { animation: fx-bounce 1100ms ease-out; }
+.fx-whisper { animation: fx-whisper 1700ms ease-out; transform-origin: left center; }
+.fx-balloon { animation: fx-rise 1100ms ease-out; }
+.fx-balloon-up { animation: fx-balloon-up 2600ms ease-in forwards; }
+.fx-airplane { animation: fx-unfold 1700ms ease-out; transform-origin: top; }
+.fx-plane { animation: fx-plane 1500ms ease-in-out forwards; }
+.fx-shatter { animation: fx-hide-then-show 1800ms linear; }
+.fx-shard { animation: fx-shard 1100ms ease-in both; }
+.fx-confetti { animation: fx-confetti 1400ms cubic-bezier(.15,.7,.4,1) forwards; }
+.fx-heart { animation: fx-heart linear forwards; }
+.fx-gravity { animation: fx-gravity 1000ms ease-in; }
+.fx-boomerang { animation: fx-boomerang 1400ms ease-in-out; }
+.fx-boomerang-toy { animation: fx-boomerang-toy 1400ms ease-in-out forwards; }
+.fx-melt { animation: fx-melt 2100ms ease-in-out; transform-origin: top; }
+.fx-pop { animation: fx-pop 500ms ease-out forwards; }
+.fx-caret { animation: fx-blink 700ms steps(1) infinite; }
+
+/* The living sky behind chats (chat-sky.tsx): soft, so messages stay easy to read. */
+.chat-sky { opacity: 0.42; }
+:root[data-theme="dark"] .chat-sky { opacity: 0.62; }
+@keyframes sky-twinkle { 50% { opacity: 0.25; } }
+.sky-twinkle { animation: sky-twinkle 3.4s ease-in-out infinite; }
+@keyframes sky-drift { from { transform: translateX(-8%); } to { transform: translateX(12%); } }
+.sky-drift { animation: sky-drift 40s ease-in-out infinite alternate; }
+.sky-drift-fast { animation: sky-drift 12s ease-in-out infinite alternate; }
+@keyframes sky-rain { from { background-position: 0 0; } to { background-position: -40px 400px; } }
+.sky-rain { background-image: repeating-linear-gradient(100deg, transparent 0 14px, rgba(220,230,255,0.55) 14px 15px, transparent 15px 31px); background-size: 120px 200px; animation: sky-rain 0.7s linear infinite; }
+.sky-rain-wind { transform: skewX(-14deg) scale(1.3); }
+@keyframes sky-lightning { 0%, 93%, 96%, 100% { opacity: 0; } 94%, 97% { opacity: 0.55; } }
+.sky-lightning { animation: sky-lightning 9s linear infinite; }
+@keyframes sky-flake { from { transform: translate(0, -20px); } to { transform: translate(24px, 110vh); } }
+.sky-flake { top: 0; opacity: 0.9; animation: sky-flake linear infinite; }
+@keyframes sky-leaf { from { transform: translate(0, -30px) rotate(0); } to { transform: translate(60px, 110vh) rotate(540deg); } }
+.sky-leaf { top: 0; animation: sky-leaf 11s linear infinite; }
+@keyframes sky-meteor { 0%, 88% { opacity: 0; transform: translate(0, 0) rotate(-25deg); } 90% { opacity: 1; } 100% { opacity: 0; transform: translate(-160px, 70px) rotate(-25deg); } }
+.sky-meteor { background: linear-gradient(90deg, rgba(255,255,255,0.95), transparent); animation: sky-meteor 7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sky-twinkle, .sky-drift, .sky-drift-fast, .sky-rain, .sky-lightning, .sky-flake, .sky-leaf, .sky-meteor { animation: none; } }

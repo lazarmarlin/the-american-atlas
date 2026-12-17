@@ -5,6 +5,7 @@
  * so the app can suggest the place.
  */
 import { isEmoji, markOf } from "@/lib/reaction-emoji";
+import { shownText } from "@/lib/chat-tags";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { TripCard } from "@/lib/trips";
@@ -412,7 +413,7 @@ const isSealedBody = (body: string) => body.startsWith('{"e":1,"s":');
 
 function quoteOf(kind: ChatMessage["kind"], body: string) {
   if (isSealedBody(body)) return kind === "sticker" ? "Sticker" : kind === "photo" ? "Encrypted photo" : kind === "voice" ? "Encrypted voice note" : kind === "video" ? "Encrypted video" : kind === "file" ? "Encrypted file" : "Encrypted message";
-  if (kind === "photo") return body.trim().slice(0, 80) || "Photo";
+  if (kind === "photo") return shownText(body).trim().slice(0, 80) || "Photo";
   if (kind === "voice") return "Voice note";
   if (kind === "video") return "Video";
   if (kind === "file") return readMedia(body)?.name || "A file";
@@ -966,7 +967,7 @@ function parseSend(input: unknown) {
       lat: num(row.lat, 90),
       lon: num(row.lon, 180),
       takenAt: taken && taken > 0 ? Math.round(taken) : null,
-      body: String(row.body ?? "").trim().slice(0, 140),
+      body: photoCaption(row.body),
     };
   }
   if (kind === "video" || kind === "file") {
@@ -1047,7 +1048,7 @@ function parseSend(input: unknown) {
     const card: ChatPlace = { id: poiId, name: "", category: "", state, lat: num(place.lat, 90), lon: num(place.lon, 180), points: 0, visitedOn, visited: false };
     return { ...base, body: JSON.stringify(card), lat: card.lat, lon: card.lon };
   }
-  const body = String(row.body ?? "").trim().slice(0, 500);
+  const body = textBody(row.body);
   if (!body) throw new Error("Write something first.");
   if (kind === "link" && !PHOTO_LINK.test(body)) throw new Error("That isn't a Google Photos link.");
   return { ...base, body };
@@ -1279,7 +1280,7 @@ export const editMessage = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as Record<string, unknown>;
     const enc = row.enc === true;
-    const body = enc ? String(row.body ?? "") : String(row.body ?? "").trim().slice(0, 500);
+    const body = enc ? String(row.body ?? "") : textBody(row.body);
     if (!body) throw new Error("Write something first.");
     if (enc && (!SEALED_BODY.test(body) || body.length > 20000)) throw new Error("That encrypted message isn't right.");
     return { thread: parseThread(row.thread), id: parseMessageId(row.id), body, enc };
@@ -1458,13 +1459,26 @@ export type UnreadSummary = {
 };
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
-export const withoutShareTag = (body: string) => {
-  // …and a song's lines (lyrics-share.ts): the song and its first line.
-  const song = body.lastIndexOf("\nlyrics:{");
-  if (song >= 0) return body.slice(0, song).split("\n").slice(0, 2).join(" · ");
-  const at = body.lastIndexOf("\ncritter:{");
-  return at >= 0 ? body.slice(0, at) : body;
+/** A text's words: up to 500 letters; a time capsule, letter or margin doodle carries more (locked words, a drawing). */
+const textBody = (raw: unknown) => {
+  const body = String(raw ?? "").trim();
+  const big = Math.max(body.lastIndexOf("\ncapsule:{"), body.lastIndexOf("\ndoodle:{"));
+  if (big >= 0 && big < 120 && body.length <= 8000) return body;
+  // An effect on the last line survives a long text.
+  const fx = /\nfx:[a-z]+$/.exec(body);
+  if (fx) return body.slice(0, fx.index).slice(0, 500) + fx[0];
+  return body.slice(0, 500);
 };
+
+/** A photo's caption, keeping a "scratch to reveal" mark on its last line (chat-reveal.tsx). */
+const photoCaption = (raw: unknown) => {
+  const text = String(raw ?? "");
+  const reveal = /(^|\n)reveal:scratch\s*$/.test(text);
+  const words = text.replace(/(^|\n)reveal:scratch\s*$/, "").trim().slice(0, 140);
+  return reveal ? `${words}\nreveal:scratch` : words;
+};
+
+export const withoutShareTag = (body: string) => shownText(body);
 
 const preview = (kind: string, body: string) =>
   isSealedBody(body) ? quoteOf(kindOf(kind), body) :

@@ -46,6 +46,8 @@ type Saved = {
   tuckWithCard: boolean;
   /** Voice notes get a transcript under them, made on this phone (transcribe.ts). */
   voiceTranscripts: boolean;
+  /** Chats show the real sky behind them (time of day, weather, moon). */
+  livingSky: boolean;
   showTowns: boolean;
   showReservations: boolean;
   /** Your own photo pins on the map. */
@@ -80,6 +82,7 @@ type Settings = Saved & {
   setTuckOnMove: (tuckOnMove: boolean) => void;
   setTuckWithCard: (tuckWithCard: boolean) => void;
   setVoiceTranscripts: (voiceTranscripts: boolean) => void;
+  setLivingSky: (livingSky: boolean) => void;
   setShowTowns: (showTowns: boolean) => void;
   setShowReservations: (showReservations: boolean) => void;
   setFollowState: (followState: boolean) => void;
@@ -110,6 +113,7 @@ const DEFAULTS: Saved = {
   tuckOnMove: false,
   tuckWithCard: false,
   voiceTranscripts: true,
+  livingSky: true,
   showTowns: true,
   showReservations: true,
   followState: false,
@@ -148,6 +152,7 @@ function readSaved(): Saved {
       tuckOnMove: raw.tuckOnMove === true,
       tuckWithCard: raw.tuckWithCard === true,
       voiceTranscripts: raw.voiceTranscripts !== false,
+      livingSky: raw.livingSky !== false,
       showTowns: raw.showTowns !== false,
       showReservations: raw.showReservations !== false,
       followState: raw.followState === true,
@@ -231,6 +236,10 @@ export const useSettings = create<Settings>((set) => ({
     write({ tuckOnMove });
     set({ tuckOnMove });
   },
+  setLivingSky: (livingSky) => {
+    write({ livingSky });
+    set({ livingSky });
+  },
   setVoiceTranscripts: (voiceTranscripts) => {
     write({ voiceTranscripts });
     set({ voiceTranscripts });
@@ -311,6 +320,7 @@ export const useSettings = create<Settings>((set) => ({
     if (typeof saved.tuckOnMove === "boolean") next.tuckOnMove = saved.tuckOnMove;
     if (typeof saved.tuckWithCard === "boolean") next.tuckWithCard = saved.tuckWithCard;
     if (typeof saved.voiceTranscripts === "boolean") next.voiceTranscripts = saved.voiceTranscripts;
+    if (typeof saved.livingSky === "boolean") next.livingSky = saved.livingSky;
     if (typeof saved.showTowns === "boolean") next.showTowns = saved.showTowns;
     if (typeof saved.showReservations === "boolean") next.showReservations = saved.showReservations;
     if (typeof saved.showPhotos === "boolean") next.showPhotos = saved.showPhotos;

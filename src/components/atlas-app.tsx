@@ -122,6 +122,7 @@ import { clearLiveTrail, incomingLive, LIVE_SHARE_HOURS, pingLive, pullLiveTrail
 import { loadAccountSettings, saveAccountSettings, type AccountSettings } from "@/lib/account-settings";
 import { clearGhostCache, pullGhostCache, pushGhostCache } from "@/lib/ghost-cache";
 import { setTripRecording } from "@/lib/trips";
+import type { DropPin } from "@/lib/capsules";
 import { friendPhotoPinsSince, listPhotos, savePhoto, deletePhoto, type FriendPhotoPin, type PhotoInfo } from "@/lib/photos";
 import { deleteLocalPhoto } from "@/lib/photo-local";
 import { readPhotoFile } from "@/lib/photo-file";
@@ -616,6 +617,7 @@ function AtlasShell() {
     return trip ? { id: trip.id, places: trip.stops.map((stop) => stop.poiId) } : null;
   }, [trips, recordingId]);
   const [sharedShots, setSharedShots] = useState<FriendPhotoPin[]>([]);
+  const [drops, setDrops] = useState<DropPin[]>([]);
   const [roads, setRoads] = useState<RoadRec[]>([]);
   const [catalog, setCatalog] = useState<CatalogPlace[]>([]);
   const [stateRoads, setStateRoads] = useState<RoadRec[]>([]);
@@ -3092,6 +3094,34 @@ function AtlasShell() {
     };
   }, [user?.id]);
 
+  // Geo-drops left for you: when the app opens, when you come back to it, and every 10 minutes.
+  useEffect(() => {
+    if (!user?.id) return;
+    let dead = false;
+    const pull = () => {
+      if (document.visibilityState === "hidden") return;
+      void import("@/lib/capsules")
+        .then(({ myDrops }) => myDrops())
+        .then((rows) => {
+          if (!dead) setDrops((cur) => (JSON.stringify(cur) === JSON.stringify(rows) ? cur : rows));
+        })
+        .catch(() => {});
+    };
+    pull();
+    const timer = window.setInterval(pull, 600_000);
+    const onShow = () => {
+      if (document.visibilityState === "visible") pull();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("atlas-capsule-opened", pull);
+    return () => {
+      dead = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("atlas-capsule-opened", pull);
+    };
+  }, [user?.id]);
+
   // Friends' shared photos on the map: fetched when the app opens, every two
   // minutes while it's on screen, and whenever you come back to it, so a photo
   // a friend shares (or stops sharing) shows up without restarting.
@@ -3255,6 +3285,10 @@ function AtlasShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [livePins, friendFix, user?.id, lookVersion]);
 
+  useEffect(() => {
+    void import("@/lib/friend-spots").then(({ setFriendSpots }) => setFriendSpots(shownPins));
+  }, [shownPins]);
+
   // A board (the Place finder) showing a place on the map, and which places you've been to.
   const boardPlaces = useMemo(
     () => ({
@@ -3404,6 +3438,11 @@ function AtlasShell() {
               friendLook={friendLook}
               friendLive={friendLive != null}
               friendPins={shownPins}
+              drops={drops}
+              onDrop={(thread) => {
+                setMailThread(thread);
+                setMailOpen(true);
+              }}
               onLook={setLookAt}
               squares={squaresShapes}
               gameMode={gameOn}

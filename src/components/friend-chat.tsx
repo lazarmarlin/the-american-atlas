@@ -19,6 +19,14 @@ import { readGps } from "@/lib/photo-file";
 import { categoryName } from "@/lib/place-kinds";
 import { pushBack, useBackClose } from "@/lib/sheet-back";
 import { nameHere } from "@/lib/here";
+import { FxPicker, FxText } from "@/components/chat-fx";
+import { ChatWeatherChip } from "@/components/chat-weather";
+import { ChatSky } from "@/components/chat-sky";
+import { DoodleMargin } from "@/components/chat-doodles";
+import { isRevealed, revealLine, ScratchCover, useReveals } from "@/components/chat-reveal";
+import { guessSpot } from "@/lib/sky";
+import { friendSpot } from "@/lib/friend-spots";
+import { fxOf, isDoodleBody, isRevealBody, shownText, splitTag } from "@/lib/chat-tags";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
 import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread, forgetPhoto } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
@@ -33,7 +41,7 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -102,12 +110,7 @@ function blurb(row: ChatMessage) {
   if (row.kind === "where") return "Where am I?";
   if (row.kind === "ai") return row.ai ? `AI: ${row.ai.q}` : "An AI answer";
   if (row.kind === "sticker") return stickerText(row.sticker?.id ?? "");
-  // Lines from a song: the song and its first line, not the card's details on the last line.
-  const song = row.body.lastIndexOf("\nlyrics:{");
-  if (song >= 0) return row.body.slice(0, song).split("\n").slice(0, 2).join(" · ");
-  // A shared Critter post: its words, not the card's details on the last line.
-  const tag = row.body.lastIndexOf("\ncritter:{");
-  return tag >= 0 ? row.body.slice(0, tag) : row.body;
+  return shownText(row.body);
 }
 
 /** The reactions on a message, built-ins first: [stored mark, emoji, count]. */
@@ -207,9 +210,13 @@ function linkParts(text: string) {
 const ChatTicker = lazy(() => import("@/components/chat-ticker"));
 const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
 const ChatLyricCard = lazy(() => import("@/components/chat-lyric-card"));
+const ChatCapsuleCard = lazy(() => import("@/components/chat-capsule"));
+const LetterMaker = lazy(() => import("@/components/chat-letter").then((m) => ({ default: m.LetterMaker })));
+const CapsuleMaker = lazy(() => import("@/components/chat-capsule").then((m) => ({ default: m.CapsuleMaker })));
 /** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
 const isCritterShare = (body: string) => body.includes("\ncritter:{");
 const isLyricShare = (body: string) => body.includes("\nlyrics:{");
+const isCapsuleBody = (body: string) => body.includes("\ncapsule:{");
 
 const shortDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -364,10 +371,20 @@ export function ChatThread({
   const [sharing, setSharing] = useState(false);
   /** Photos picked to send (several go as one album), waiting for a caption. */
   const [captionFor, setCaptionFor] = useState<File[] | null>(null);
+  // Photos sent covered (scratch to reveal): chosen in the caption sheet, cleared after sending.
+  const [scratchNext, setScratchNext] = useState(false);
+  const scratchRef = useRef(false);
+  scratchRef.current = scratchNext;
+  const [uncovered, setUncovered] = useState(0);
   const [caption, setCaption] = useState("");
   const [trailsOpen, setTrailsOpen] = useState(false);
   const [boardsOpen, setBoardsOpen] = useState<boolean | "games">(false);
   const [pollOpen, setPollOpen] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
+  const [fxOpen, setFxOpen] = useState(false);
+  const [letterOpen, setLetterOpen] = useState<{ miles: number | null; from: string | null } | null>(null);
+  const fxTimer = useRef<number | undefined>(undefined);
+  const fxHeld = useRef(false);
   const [stickersOpen, setStickersOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const markerIcon = useSettings((state) => state.markerIcon);
@@ -974,7 +991,7 @@ export function ChatThread({
 
   // Back closes whatever is on top: the photo, a picker, the menu.
   useEffect(() => {
-    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !stickersOpen) return;
+    if (!viewing && !picking && !menu && !attach && !sharing && !trailsOpen && !captionFor && !boardsOpen && !pollOpen && !capsuleOpen && !letterOpen && !stickersOpen) return;
     return pushBack(() => {
       if (viewing) setViewing(null);
       else if (stickersOpen) setStickersOpen(false);
@@ -983,12 +1000,14 @@ export function ChatThread({
       else if (trailsOpen) setTrailsOpen(false);
       else if (boardsOpen) setBoardsOpen(false);
       else if (pollOpen) setPollOpen(false);
+      else if (capsuleOpen) setCapsuleOpen(false);
+      else if (letterOpen) setLetterOpen(null);
       else if (captionFor) setCaptionFor(null);
       else if (attach) setAttach(false);
       else setMenu(null);
       return true;
     });
-  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, stickersOpen]);
+  }, [viewing, picking, menu, attach, sharing, trailsOpen, captionFor, boardsOpen, pollOpen, capsuleOpen, letterOpen, stickersOpen]);
 
   const sendChain = useRef<Promise<unknown>>(Promise.resolve());
   function optimistic(row: Omit<ChatMessage, "fromId" | "fromName" | "at">) {
@@ -1018,7 +1037,15 @@ export function ChatThread({
   const waiting = useOutbox((state) => state.entries);
   const loaded = rows !== null;
   // Boards that changed since they were sent come down to where that change was (usually the bottom).
-  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows)), [history, rows, shownCount]);
+  // Margin doodles are messages too, but drawn in the margin, never as messages.
+  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows))?.filter((row) => !isDoodleBody(row.body)) ?? null, [history, rows, shownCount]);
+  const doodleRows = useMemo(() => (history ?? rows ?? []).filter((row) => row.kind === "text" && isDoodleBody(row.body)), [history, rows]);
+  const [marginW, setMarginW] = useState(0);
+  // Where the chat's tools go in the header (the full-screen chat has one).
+  const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (fill) setToolSlot(document.querySelector<HTMLElement>("[data-chat-tools]"));
+  }, [fill]);
   const viewRows = history ?? rows;
   const lastMineId = useMemo(() => (rows ? [...rows].reverse().find((item) => item.fromId === meId)?.id : undefined), [rows, meId]);
   const waitingHere = useMemo(() => new Map(waiting.filter((e) => e.thread.kind === thread.kind && e.thread.id === thread.id).map((e) => [e.id, e])), [waiting, thread.kind, thread.id]);
@@ -1048,7 +1075,7 @@ export function ChatThread({
     setMenu(null);
     setReplyTo(null);
     setEditing({ row, before: draftText.current });
-    setDraft(row.body);
+    setDraft(shownText(row.body));
     window.setTimeout(() => {
       const box = draftBox.current;
       if (!box) return;
@@ -1062,8 +1089,11 @@ export function ChatThread({
   }
   async function saveEdit() {
     const target = editing;
-    const body = draftText.current.trim();
-    if (!target || !body || busy) return;
+    const words = draftText.current.trim();
+    if (!target || !words || busy) return;
+    // An effect stays with the message (it already played).
+    const keptFx = fxOf(target.row.body);
+    const body = keptFx ? `${words}\nfx:${keptFx}` : words;
     setEditing(null);
     setDraft(target.before);
     if (body === target.row.body) return;
@@ -1081,17 +1111,18 @@ export function ChatThread({
     }
   }
 
-  async function sendText() {
+  async function sendText(fx: import("@/lib/chat-tags").Fx | null = null) {
     if (historyRef.current) backToNewest();
     if (editing) return saveEdit();
-    const body = draftText.current.trim();
+    const words = draftText.current.trim();
     // Not waiting for the last one to go: you can send the next straight away.
-    if (!body) return;
-    const kind = PHOTO_LINK.test(body) ? "link" : "text";
+    if (!words) return;
+    const kind = PHOTO_LINK.test(words) ? "link" : "text";
+    const body = fx && kind === "text" ? `${words.slice(0, 490)}\nfx:${fx}` : words;
     const id = newId();
     const quoting = replyTo;
     setNote(null);
-    clearAfterSend(body);
+    clearAfterSend(words);
     setReplyTo(null);
     const message = optimistic({
       id,
@@ -1106,7 +1137,7 @@ export function ChatThread({
     });
     try {
       await deliver(message, { thread, id, kind, body, replyTo: quoting?.id }, (reason) => {
-        setDraft(body);
+        setDraft(words);
         setNote(reason);
       });
     } finally {
@@ -1132,7 +1163,7 @@ export function ChatThread({
       const { image, thumb } = await chatPhotoData(file);
       const id = newId();
       const extra = { lat: gps?.lat ?? null, lon: gps?.lon ?? null, takenAt: gps?.takenAt ?? file.lastModified ?? null };
-      const words = text.slice(0, 140);
+      const words = text.slice(0, 140) + (scratchRef.current ? "\nreveal:scratch" : "");
       const message = optimistic({ id, kind: "photo", body: words, thumb, place: null, album: album || null, ...extra });
       await deliver(message, { thread, id, kind: "photo", body: words, thumb, image, ...(album ? { album } : {}), ...extra }, setNote);
     } catch (err) {
@@ -1488,6 +1519,90 @@ export function ChatThread({
     await deliver(message, { thread, id, kind: "ai", ask: answer.id }, setNote);
   }
 
+  /** Where a letter's coming from (the postmark) and how far it goes. */
+  const letterFrom = useRef<{ at: [number, number] | null; to: [number, number] | null; pm: string; st: string }>({ at: null, to: null, pm: "", st: "" });
+  async function openLetter() {
+    const at: [number, number] | null = you ? [Math.round(you.lat * 10) / 10, Math.round(you.lon * 10) / 10] : null;
+    const spot = thread.kind === "friend" ? friendSpot(thread.id) : null;
+    const to: [number, number] | null = spot ? [Math.round(spot.lat * 10) / 10, Math.round(spot.lon * 10) / 10] : null;
+    letterFrom.current = { at, to, pm: "", st: "" };
+    const { milesBetween } = await import("@/lib/capsules");
+    setLetterOpen({ miles: at && to ? milesBetween(at, to) : null, from: null });
+    if (!you) return;
+    // The postmark (the town) and the stamp (the county), looked up while you write.
+    const { countyHere } = await import("@/lib/here");
+    const [named, county] = await Promise.all([hereName ? Promise.resolve(hereName) : nameHere(you, places).catch(() => null), countyHere(you.lat, you.lon).catch(() => null)]);
+    const town = named?.label && !named.label.startsWith("Near ") ? named.label.split(",").at(-1)!.trim() : named?.label?.replace(/^Near /, "") ?? "";
+    const pm = town ? `${town}${named?.state ? `, ${named.state}` : ""}` : "";
+    letterFrom.current = { ...letterFrom.current, pm, st: county ? `${county.name}|${county.state}` : "" };
+    setLetterOpen((cur) => (cur ? { ...cur, from: pm || null } : cur));
+  }
+
+  async function sendLetter(draft: import("@/components/chat-letter").LetterDraft) {
+    setLetterOpen(null);
+    setNote(null);
+    try {
+      const [{ capsuleBody, lockWords, sealCapsule }, { keepCapsuleWords }] = await Promise.all([import("@/lib/capsules"), import("@/components/chat-capsule")]);
+      const capId = `cap_${newId().replace(/[^A-Za-z0-9_-]/g, "").slice(-24)}`;
+      const { cipher, key } = await lockWords(draft.words);
+      const from = letterFrom.current;
+      const sealed = await sealCapsule({ data: { id: capId, key, kind: "letter", thread, speed: draft.speed, from: from.at, to: from.to } });
+      keepCapsuleWords(capId, draft.words);
+      const body = capsuleBody({
+        id: capId,
+        k: "letter",
+        u: sealed.unlockAt ?? Date.now(),
+        t: Date.now(),
+        sp: draft.speed,
+        ...(from.at ? { f: from.at } : {}),
+        ...(from.to ? { to: from.to } : {}),
+        ...(from.pm ? { pm: from.pm } : {}),
+        ...(from.st ? { st: from.st } : {}),
+        c: cipher,
+      });
+      const id = newId();
+      const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+      await deliver(message, { thread, id, kind: "text", body }, setNote);
+    } catch (err) {
+      setNote(err instanceof Error && err.message.length < 80 ? err.message : "Couldn't post that letter. Try again.");
+    }
+  }
+
+  async function sendDoodle(tag: import("@/components/chat-doodles").DoodleTag) {
+    const { doodleBody } = await import("@/components/chat-doodles");
+    const body = doodleBody(tag);
+    const id = newId();
+    const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+    await deliver(message, { thread, id, kind: "text", body }, setNote);
+  }
+
+  async function sendCapsule(draft: import("@/components/chat-capsule").CapsuleDraft) {
+    setCapsuleOpen(false);
+    setNote(null);
+    try {
+      const [{ capsuleBody, lockWords, sealCapsule }, { keepCapsuleWords }] = await Promise.all([import("@/lib/capsules"), import("@/components/chat-capsule")]);
+      const capId = `cap_${newId().replace(/[^A-Za-z0-9_-]/g, "").slice(-24)}`;
+      const { cipher, key } = await lockWords(draft.words);
+      // The key goes to the server first: the message never goes out without a way to open it.
+      await sealCapsule({
+        data:
+          draft.kind === "time"
+            ? { id: capId, key, kind: "time", thread, unlockAt: draft.unlockAt }
+            : { id: capId, key, kind: "place", thread, lat: draft.lat, lon: draft.lon, radius: draft.radius, place: draft.place },
+      });
+      keepCapsuleWords(capId, draft.words);
+      const body =
+        draft.kind === "time"
+          ? capsuleBody({ id: capId, k: "time", u: draft.unlockAt, c: cipher })
+          : capsuleBody({ id: capId, k: "place", lat: Math.round(draft.lat * 1000) / 1000, lon: Math.round(draft.lon * 1000) / 1000, r: draft.radius, n: draft.place, c: cipher });
+      const id = newId();
+      const message = optimistic({ id, kind: "text", body, thumb: "", lat: null, lon: null, takenAt: null, place: null });
+      await deliver(message, { thread, id, kind: "text", body }, setNote);
+    } catch (err) {
+      setNote(err instanceof Error && err.message.length < 80 ? err.message : "Couldn't seal that one. Try again.");
+    }
+  }
+
   async function sendPoll(q: string, options: string[]) {
     setPollOpen(false);
     const id = newId();
@@ -1584,7 +1699,10 @@ export function ChatThread({
   }
 
   // The chat's photos, to swipe through in the viewer (oldest first, as in the chat).
-  const chatPhotos = useMemo(() => (viewRows ?? []).filter((row) => row.kind === "photo"), [viewRows]);
+  const covered = (row: ChatMessage) => row.kind === "photo" && row.fromId !== meId && isRevealBody(row.body) && !isRevealed(row.id);
+  const chatPhotos = useMemo(() => (viewRows ?? []).filter((row) => row.kind === "photo" && !covered(row)), [viewRows, uncovered]);
+  const myCovered = useMemo(() => (shownRows ?? []).filter((row) => row.kind === "photo" && row.fromId === meId && isRevealBody(row.body)).map((row) => row.id).slice(-60), [shownRows, meId]);
+  const reveals = useReveals(thread, myCovered);
   const photoAt = viewing ? chatPhotos.findIndex((row) => row.id === viewing.id) : -1;
   const photoSwipe = useRef<{ x: number; y: number } | null>(null);
   function stepPhoto(by: number) {
@@ -1592,6 +1710,8 @@ export function ChatThread({
     if (next) view(next);
   }
   function view(message: ChatMessage) {
+    // Still covered: scratch it first.
+    if (covered(message)) return;
     setMenu(null);
     setViewing({ id: message.id, thumb: message.thumb, image: null });
     getFile((link) => loadThreadPhoto({ data: { thread, id: message.id, link } }))
@@ -1736,6 +1856,21 @@ export function ChatThread({
     setSwipe(null);
   }
 
+  // When messages came and how long: the conversation's weather (never the words).
+  const beats = useMemo(() => (rows ?? []).filter((r) => !isDoodleBody(r.body)).map((r) => ({ at: r.at, from: r.fromId, len: r.kind === "text" ? shownText(r.body).length : 20 })), [rows]);
+  // The living sky: only behind a plain chat (no wallpaper or color of its own).
+  const livingSky = useSettings((s) => s.livingSky);
+  const skyOn = fill && livingSky && !look.plain && !wallpaper;
+  const skyMe = useMemo(() => (you ? { lat: Math.round(you.lat * 10) / 10, lon: Math.round(you.lon * 10) / 10 } : guessSpot()), [you ? Math.round(you.lat * 10) : null, you ? Math.round(you.lon * 10) : null]);
+  const friendName = useMemo(() => rows?.find((r) => r.fromId === thread.id)?.fromName ?? "Their", [rows, thread.id]);
+  const skyThem = useMemo(() => {
+    if (!skyOn || thread.kind !== "friend") return null;
+    const spot = friendSpot(thread.id);
+    if (!spot || !you) return null;
+    // Far enough apart for the skies to differ.
+    if (Math.hypot((spot.lat - you.lat) * 69, (spot.lon - you.lon) * 53) < 150) return null;
+    return { lat: Math.round(spot.lat * 10) / 10, lon: Math.round(spot.lon * 10) / 10, name: friendName };
+  }, [skyOn, thread.kind, thread.id, you, friendName]);
   const veil = wallVeil(look.dim);
   const textClass = look.text === "lg" ? "text-lg" : look.text === "sm" ? "text-[13px]" : "text-[15px]";
   const ground = look.plain
@@ -1750,7 +1885,7 @@ export function ChatThread({
 
   return (
     <div
-      className={fill ? "relative flex min-h-0 flex-1 flex-col" : "relative mt-4"}
+      className={fill ? "relative isolate flex min-h-0 flex-1 flex-col" : "relative mt-4"}
       style={ground}
       // A picture dragged in from the computer (a screenshot, a photo): drop it anywhere on the chat.
       onDragEnter={(event) => {
@@ -1777,6 +1912,25 @@ export function ChatThread({
         if (!takePictures(picturesIn(event.dataTransfer))) setNote("Only pictures can be dropped here.");
       }}
     >
+      {skyOn ? <ChatSky me={skyMe} them={skyThem} /> : null}
+      {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
+      {fill ? (
+        <DoodleMargin
+          toolSlot={toolSlot}
+          threadKey={`${thread.kind}:${thread.id}`}
+          rows={doodleRows}
+          meId={meId}
+          color={markerColor}
+          scroller={scroller}
+          onWidth={setMarginW}
+          nameOf={(row) => nickOf(meId, "friend", row.fromId, row.fromName)}
+          onErase={(id) => {
+            const row = doodleRows.find((r) => r.id === id);
+            if (row) void remove(row as ChatMessage);
+          }}
+          onSend={(tag) => void sendDoodle(tag)}
+        />
+      ) : null}
       {dropping ? (
         <div className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-bg/80 text-sm font-medium" data-testid="chat-drop">
           Drop to send the picture
@@ -1844,7 +1998,8 @@ export function ChatThread({
         }}
         // Long-pressing a message opens our menu, never the system's copy / select / save-image menu.
         onContextMenu={(event) => event.preventDefault()}
-        className={"chat-messages flex flex-col overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
+        style={marginW ? { paddingRight: marginW + 6 } : undefined}
+        className={"chat-messages relative flex flex-col overflow-y-auto px-3 " + (fill ? "min-h-0 flex-1 py-3" : "mt-2 max-h-[46dvh]") + (here.length ? " pb-16" : "")}
       >
         {rows === null ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? (
@@ -1876,6 +2031,7 @@ export function ChatThread({
               look={look}
               textClass={textClass}
               group={group}
+              extra={row.kind === "photo" && row.fromId === meId ? reveals[row.id] : undefined}
               render={() => {
           // An album (photos sent together): one bubble, drawn at its first photo.
           const album = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
@@ -1958,19 +2114,28 @@ export function ChatThread({
                 {album && album.length > 1 ? (
                   <div className={"grid gap-1 " + (album.length === 2 ? "grid-cols-2" : "grid-cols-3")} aria-label={`${album.length} photos`}>
                     {album.map((r) => (
-                      <button key={r.id} type="button" onClick={() => view(r)} className="block aspect-square w-20 overflow-hidden rounded-lg" aria-label="See the photo">
+                      <button key={r.id} type="button" onClick={() => view(r)} className="relative block aspect-square w-20 overflow-hidden rounded-lg" aria-label="See the photo">
                         <ChatImage thread={thread} meId={meId} id={r.id} thumb={r.thumb} tile />
+                        {covered(r) ? <ScratchCover id={r.id} thread={thread} onDone={() => setUncovered((n) => n + 1)} /> : null}
                       </button>
                     ))}
                   </div>
                 ) : row.kind === "photo" ? (
-                  <button type="button" onClick={() => view(row)} className="block w-full" aria-label="See the photo">
-                    <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
-                  </button>
+                  <div className="relative overflow-hidden rounded-lg">
+                    <button type="button" onClick={() => view(row)} className="block w-full" aria-label="See the photo">
+                      <ChatImage thread={thread} meId={meId} id={row.id} thumb={row.thumb} />
+                    </button>
+                    {covered(row) ? <ScratchCover id={row.id} thread={thread} onDone={() => setUncovered((n) => n + 1)} /> : null}
+                  </div>
+                ) : null}
+                {row.kind === "photo" && mine && isRevealBody(row.body) ? (
+                  <span className="mt-1 block text-xs text-faint" data-testid="reveal-line">
+                    {revealLine(reveals[row.id])}
+                  </span>
                 ) : null}
                 {row.kind === "video" ? <VideoBubble thumb={row.thumb} media={row.media} onPlay={() => setPlaying({ id: row.id, thumb: row.thumb })} /> : null}
                 {row.kind === "file" ? <FileBubble media={row.media} busy={opening === row.id} onOpen={() => void openFile(row)} /> : null}
-                {albumCaption != null ? (albumCaption ? <span className="mt-1 block text-sm">{albumCaption}</span> : null) : row.kind === "photo" && row.body ? <span className="mt-1 block text-sm">{row.body}</span> : null}
+                {albumCaption != null ? (shownText(albumCaption) ? <span className="mt-1 block text-sm">{shownText(albumCaption)}</span> : null) : row.kind === "photo" && shownText(row.body) ? <span className="mt-1 block text-sm">{shownText(row.body)}</span> : null}
                 {row.kind === "photo" && row.lat != null ? <span className="mt-1 block text-xs text-faint">Has a location</span> : null}
                 {row.kind === "link" ? (
                   <a href={row.body} target="_blank" rel="noopener noreferrer" className="block">
@@ -2118,7 +2283,11 @@ export function ChatThread({
                 {row.kind === "where" && row.where ? <WhereCard where={row.where} mine={mine} from={row.fromName} onGuess={(state) => guess(row, state)} onOpen={(lat, lon, label) => onOpenHere?.(lat, lon, label, thread)} /> : null}
                 {row.kind === "poll" && row.poll ? <PollCard poll={row.poll} mine={mine} pending={sending.current.has(row.id)} onVote={(choice) => void vote(row, choice)} /> : null}
                 {row.kind === "text" ? (
-                  isLyricShare(row.body) ? (
+                  isCapsuleBody(row.body) ? (
+                    <Suspense fallback={<p className="break-words">{row.body.split("\n")[0]}</p>}>
+                      <ChatCapsuleCard body={row.body} mine={mine} />
+                    </Suspense>
+                  ) : isLyricShare(row.body) ? (
                     <Suspense fallback={<p className="break-words whitespace-pre-line">{blurb(row)}</p>}>
                       <ChatLyricCard body={row.body} />
                     </Suspense>
@@ -2126,6 +2295,12 @@ export function ChatThread({
                     <Suspense fallback={<p className="break-words">{blurb(row)}</p>}>
                       <ChatCritterCard body={row.body} />
                     </Suspense>
+                  ) : fxOf(row.body) ? (
+                    <p className="break-words">
+                      <FxText id={row.id} effect={fxOf(row.body)!} text={shownText(row.body)}>
+                        {linkParts(shownText(row.body))}
+                      </FxText>
+                    </p>
                   ) : (
                     <p className="break-words">{linkParts(row.body)}</p>
                   )
@@ -2295,6 +2470,11 @@ export function ChatThread({
         className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2")}
         onSubmit={(event) => {
           event.preventDefault();
+          // Let go after holding Send: the effects are open, nothing goes yet.
+          if (fxHeld.current) {
+            fxHeld.current = false;
+            return;
+          }
           void sendText();
           draftBox.current?.focus();
         }}
@@ -2395,11 +2575,39 @@ export function ChatThread({
           </button>
         </div>
         {hasText ? (
+          <div className="relative ml-1.5 shrink-0">
+          {fxOpen ? (
+            <FxPicker
+              onClose={() => {
+                fxHeld.current = false;
+                setFxOpen(false);
+              }}
+              onPick={(fx) => {
+                fxHeld.current = false;
+                setFxOpen(false);
+                void sendText(fx);
+                draftBox.current?.focus();
+              }}
+            />
+          ) : null}
           <button
             type="submit"
             aria-label={editing ? "Save the edit" : "Send"}
-            onPointerDown={(event) => event.preventDefault()}
-            className="relative z-10 ml-1.5 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
+            onPointerDown={(event) => {
+              event.preventDefault();
+              // Hold Send for effects (not when saving an edit).
+              if (editing) return;
+              window.clearTimeout(fxTimer.current);
+              fxTimer.current = window.setTimeout(() => {
+                fxHeld.current = true;
+                haptic("press");
+                setFxOpen(true);
+              }, 420);
+            }}
+            onPointerUp={() => window.clearTimeout(fxTimer.current)}
+            onPointerLeave={() => window.clearTimeout(fxTimer.current)}
+            onContextMenu={(event) => event.preventDefault()}
+            className="relative z-10 grid size-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-50"
           >
             {/* A bigger place to tap than the button: up into the chat a little, out to the edge and down to
                 the bottom of the bar (not over the sticker button, nor a reply or edit bar's X above). */}
@@ -2410,6 +2618,7 @@ export function ChatThread({
             />
             {editing ? <Check className="size-[18px]" strokeWidth={2.5} /> : <ArrowUp className="size-[18px]" strokeWidth={2.25} />}
           </button>
+          </div>
         ) : (
           <>
           <button
@@ -2463,6 +2672,20 @@ export function ChatThread({
       ) : null}
       {playing ? <VideoViewer thread={thread} id={playing.id} thumb={playing.thumb} meId={meId} onClose={() => setPlaying(null)} /> : null}
 
+      {letterOpen ? (
+        <Sheet label="Write a letter" onClose={() => setLetterOpen(null)}>
+          <Suspense fallback={null}>
+            <LetterMaker miles={letterOpen.miles} from={letterOpen.from} onSend={(draft) => void sendLetter(draft)} />
+          </Suspense>
+        </Sheet>
+      ) : null}
+      {capsuleOpen ? (
+        <Sheet label="Time capsule" onClose={() => setCapsuleOpen(false)}>
+          <Suspense fallback={null}>
+            <CapsuleMaker onSend={(draft) => void sendCapsule(draft)} />
+          </Suspense>
+        </Sheet>
+      ) : null}
       {pollOpen ? (
         <Sheet label="Quick poll" onClose={() => setPollOpen(false)}>
           <PollMaker onSend={(q, options) => void sendPoll(q, options)} />
@@ -2594,6 +2817,22 @@ export function ChatThread({
                   },
                 ],
                 ["Where am I?", <HelpCircle key="i" className="size-5" />, () => void sendWhere()],
+                [
+                  "Letter",
+                  <Mail key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    void openLetter();
+                  },
+                ],
+                [
+                  "Time capsule",
+                  <Hourglass key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setCapsuleOpen(true);
+                  },
+                ],
               ] as const
             ).map(([label, icon, onClick]) => (
               <button
@@ -2624,13 +2863,18 @@ export function ChatThread({
             placeholder={captionFor.length > 1 ? "A line about these photos" : "A line about this photo"}
             className="h-11 w-full rounded-lg border border-line bg-bg px-3 text-base text-ink outline-none placeholder:text-faint"
           />
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={scratchNext} onChange={(e) => setScratchNext(e.target.checked)} className="size-4 accent-current" />
+            Scratch to reveal
+            <span className="text-xs text-faint">they rub it off to see it</span>
+          </label>
           <button
             type="button"
             disabled={busy}
             onClick={() => {
               const files = captionFor;
               setCaptionFor(null);
-              void sendPhotos(files);
+              void sendPhotos(files).finally(() => setScratchNext(false));
             }}
             className="mt-2 h-11 w-full rounded-lg border border-ink bg-elevated text-sm"
           >
@@ -2787,7 +3031,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) ? (
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
@@ -2809,12 +3053,12 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" || menu.kind === "link" ? (
+            {(menu.kind === "text" && !isCapsuleBody(menu.body)) || menu.kind === "link" ? (
               <MenuRow
                 icon={<Copy className="size-[18px]" />}
                 label="Copy"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(menu.body).catch(() => {});
+                  void navigator.clipboard?.writeText(shownText(menu.body)).catch(() => {});
                   setMenu(null);
                   setNote("Copied.");
                 }}
@@ -3366,9 +3610,13 @@ export function ChatScreen({
         subtitle={subtitle || undefined}
         onBack={onClose}
         right={
-          <button type="button" onClick={() => setMore(true)} aria-label="More" className="grid h-11 w-11 place-items-center rounded-full text-[1.7rem] leading-none tracking-widest text-ink active:bg-elevated">
-            ···
-          </button>
+          <span className="flex items-center">
+            {/* The chat's own tools (its weather, the doodle pen) are put here by ChatThread. */}
+            <span data-chat-tools className="flex items-center gap-1" />
+            <button type="button" onClick={() => setMore(true)} aria-label="More" className="grid h-11 w-11 place-items-center rounded-full text-[1.7rem] leading-none tracking-widest text-ink active:bg-elevated">
+              ···
+            </button>
+          </span>
         }
       />
       {note ? <p className="shrink-0 border-b border-line px-3 py-2 text-sm text-muted">{note}</p> : null}
@@ -3995,6 +4243,8 @@ type MemoRowProps = {
   look: unknown;
   textClass: string;
   group: boolean;
+  /** Anything else the row shows that can change on its own (how much of a covered photo is scratched off). */
+  extra?: unknown;
   render: () => ReactNode;
 };
 /**
@@ -4019,6 +4269,7 @@ const MemoRow = memo(
     a.look === b.look &&
     a.textClass === b.textClass &&
     a.group === b.group &&
+    a.extra === b.extra &&
     (a.album === b.album || (!!a.album && !!b.album && a.album.length === b.album.length && a.album.every((r, i) => r === b.album![i]))),
 );
 
