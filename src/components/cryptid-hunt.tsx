@@ -46,9 +46,9 @@ import { chatPhotoData } from "@/lib/chat-photo";
 import { sendToThread } from "@/lib/messages";
 import { Glyph } from "@/components/glyph";
 import { PART_GLYPH_NAME, strangeGlyph, supplyGlyphName } from "@/lib/glyph-map";
-import { ShelfScreen } from "@/components/hunt-shelf";
+import { Jar, ShelfScreen } from "@/components/hunt-shelf";
 import { PickupScene } from "@/components/hunt-pickup-scene";
-import { refreshShelf, useShelf } from "@/lib/hunt-shelf";
+import { refreshShelf, setShelfLab, useShelf } from "@/lib/hunt-shelf";
 import { PART_GLYPH, partName, wornEffects } from "@/lib/hunt-charms";
 import { NewspapersScreen, PlaceCam, TrailCamsScreen } from "@/components/hunt-papers-cams";
 import { onHuntOpen, setCritterOpen, takeHuntOpen, type HuntOpen } from "@/lib/hunt-notify";
@@ -99,6 +99,7 @@ import {
 import { MIGRATION, type MigrationLeg } from "@/lib/cryptid-migration";
 import { COOK_MS, INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, INGREDIENT_WHERE, RECIPES, SECRET_RECIPES, type Ingredient, type Recipe } from "@/lib/hunt-recipes";
 import { useBackClose } from "@/lib/sheet-back";
+import { HUNT_LAB, LAB_REANCHOR_FEET, LAB_SPOTS, LAB_STORES, LAB_VISIT_SECONDS } from "@/lib/hunt-lab";
 import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { STRANGE_DAYS, type StrangeDay } from "@/lib/strange-days";
 import type { Clipping, StrangeToday } from "@/lib/strange";
@@ -115,6 +116,13 @@ type KeptTile = { at: number; tile: HuntTile };
 
 /** Supplies within this far show on the map and in the status. */
 const SUPPLY_MILES = 0.5;
+
+// The lab shows its own jars on the Shelf too.
+if (HUNT_LAB) {
+  setShelfLab(true);
+  // The real AR camera's readout (what the phone thinks is going on).
+  (window as unknown as { __arDebug?: boolean }).__arDebug = true;
+}
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
 const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
@@ -222,6 +230,10 @@ export function CryptidHunt({
     return () => window.clearTimeout(t);
   }, [levelUp]);
   const [mapping, setMapping] = useState(false);
+  // The lab: where its practice spots are, and which creature is next on them ("" = each in turn).
+  const [labAnchor, setLabAnchor] = useState<{ lat: number; lon: number } | null>(null);
+  const [labPick, setLabPick] = useState("");
+  const [labTurn, setLabTurn] = useState(0);
   useBackClose(onClose, !guide && !caught);
   // The hunt card's height, so the map's buttons can sit just above it.
   const cardRef = useRef<HTMLDivElement>(null);
@@ -262,6 +274,41 @@ export function CryptidHunt({
       live = false;
     };
   }, [cardsOpen]);
+  // The lab: visit any store (the pickup pop-up, nothing added to your bag), and find specimens.
+  const [labVisit, setLabVisit] = useState<{ sup: Supply; at: number; got: string | null } | null>(null);
+  const [labFound, setLabFound] = useState<Creature | null>(null);
+  useEffect(() => {
+    if (!labVisit || labVisit.got) return;
+    const t = window.setInterval(() => {
+      setLabVisit((cur) => {
+        if (!cur || cur.got) return cur;
+        if (Date.now() - cur.at < LAB_VISIT_SECONDS * 1000) return { ...cur };
+        const k = cur.sup[1];
+        const got = (isIngredient(k) ? INGREDIENT_NAMES[k] : GEAR_NAMES[k as GearKind]).toLowerCase();
+        window.setTimeout(() => setLabVisit(null), 2400);
+        return { ...cur, got };
+      });
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [labVisit]);
+  function visitLabStore(plate: string) {
+    const store = LAB_STORES.find((x) => x.plate === plate);
+    if (!store) return;
+    setLabVisit({ sup: [`lab:store:${plate}`, store.kind as Supply[1], `Lab ${store.name}`, 0, 0, null, plate], at: Date.now(), got: null });
+  }
+  async function findLabSpecimen(kind: string) {
+    const pool = SHOWN_CREATURES.filter((c) => !c.sacred);
+    const c = kind === "random" ? pool[Math.floor(Math.random() * pool.length)]! : creatureById.get(kind);
+    if (!c) return;
+    try {
+      const { labSpecimen } = await import("@/lib/hunt");
+      await labSpecimen({ data: { kind: c.id } });
+      void refreshShelf().catch(() => {});
+      setLabFound(c);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't find one.");
+    }
+  }
   // The field manual, and a one-time nudge to read it.
   const [manualOpen, setManualOpen] = useState(false);
   const [manualHint, setManualHint] = useState(() => {
@@ -386,7 +433,7 @@ export function CryptidHunt({
   }, []);
 
   useEffect(() => {
-    import("@/lib/hunt").then(({ mySpecimens }) => mySpecimens()).then(setMine).catch(() => setMine([]));
+    import("@/lib/hunt").then(({ mySpecimens }) => mySpecimens({ data: { lab: HUNT_LAB } })).then(setMine).catch(() => setMine([]));
   }, []);
 
   // Hunt spots for the tiles within a mile (looked up the first time, then kept).
@@ -652,17 +699,34 @@ export function CryptidHunt({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tiles, win, tick, huntStateOf, level.level, skyTick, skyHere, corridors]);
 
+  // The lab's practice spots, placed around you (and moved along once you're far from them).
+  useEffect(() => {
+    if (!HUNT_LAB || !fix) return;
+    if (!labAnchor || feetBetween(fix.lat, fix.lon, labAnchor.lat, labAnchor.lon) > LAB_REANCHOR_FEET) setLabAnchor({ lat: fix.lat, lon: fix.lon });
+  }, [fix, labAnchor]);
+  const labCreature = (i: number) => (labPick ? creatureById.get(labPick)! : SHOWN_CREATURES[(labTurn + i) % SHOWN_CREATURES.length]!);
+  const labSpawns = useMemo(() => {
+    if (!HUNT_LAB || !labAnchor) return [] as (Spawn & { tile: string })[];
+    return LAB_SPOTS.map((p, i) => {
+      const rad = (p.bearing * Math.PI) / 180;
+      const lat = labAnchor.lat + (p.feet * Math.cos(rad)) / 364_000;
+      const lon = labAnchor.lon + (p.feet * Math.sin(rad)) / (364_000 * Math.cos((labAnchor.lat * Math.PI) / 180));
+      return { creature: labCreature(i), spot: [p.id, p.kind, p.name, lat, lon] as HuntSpot, window: win, tile: "lab" };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labAnchor, labPick, labTurn, win]);
+
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
     if (!fix) return [];
-    return spawns
-      .filter((s) => !caughtHere.has(`${s.spot[0]}|${s.window}`))
+    return [...labSpawns, ...spawns]
+      .filter((s) => s.tile === "lab" || !caughtHere.has(`${s.spot[0]}|${s.window}`))
       .map((s) => ({ ...s, feet: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) }))
       // A little brown bat along (fed): tracks from farther.
       // Snow on the ground: tracks show farther.
       .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (snowOnGround(skyHere) ? SNOW_TRACKS_X : 1) * (onTurf ? TURF_TRACKS_X : 1) * (knows("mastery") ? MASTERY_TRACKS_X : 1) * (kitQ("emf-meter") ? EMF_X(kitQ("emf-meter")) : 1))
       .sort((a, b) => a.feet - b.feet);
-  }, [spawns, fix, caughtHere, skyHere, onTurf]);
+  }, [spawns, labSpawns, fix, caughtHere, skyHere, onTurf]);
 
   // Critter's "near you" clues: the spots around you and what's at them (hunt-local.ts).
   useEffect(() => {
@@ -966,7 +1030,8 @@ export function CryptidHunt({
       setNote(err instanceof Error ? err.message : "Couldn't search here.");
     }
   }
-  const needGear = here ? gearFor(here.creature) : [];
+  // Lab practice catches (test app) take no gear.
+  const needGear = here && here.tile !== "lab" ? gearFor(here.creature) : [];
   // Not known yet (bag still loading): let the server say.
   const missingGear = bag ? needGear.filter((k) => !(bag.gear[k] ?? 0)) : [];
   // What came to your bait.
@@ -1031,9 +1096,15 @@ export function CryptidHunt({
       const county = await countyName(lat, lon).catch(() => "");
       const { catchCryptid } = await import("@/lib/hunt");
       const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county, preview: TEST_APP };
-      const specimen = await catchCryptid({
-        data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile, saw: target.spawn.creature.id, far: target.far === true } : { ...where, bait: target.bait },
-      });
+      const spawn = "spawn" in target ? target.spawn : null;
+      const specimen =
+        spawn?.tile === "lab"
+          ? await catchCryptid({ data: { lab: true, kind: spawn.creature.id, lat: spawn.spot[3], lon: spawn.spot[4], county, seed: catchSeed(spawn.spot[0], windowOf(Date.now()), spawn.creature.id) } })
+          : await catchCryptid({
+              data: spawn ? { ...where, spot: spawn.spot[0], tile: spawn.tile, saw: spawn.creature.id, far: (target as { far?: boolean }).far === true } : { ...where, bait: (target as { bait: string }).bait },
+            });
+      // The lab's next creature, in turn.
+      if (spawn?.tile === "lab" && !labPick) setLabTurn((t) => t + 1);
       if (photo) {
         await saveHuntPhoto(specimen.id, photo);
         // Its hidden quality, kept on the server (photo-market.ts).
@@ -1104,7 +1175,7 @@ export function CryptidHunt({
               <Footprints className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
+              <p className="font-serif text-lg leading-tight">Cryptid Hunt{HUNT_LAB ? " · Lab" : ""}</p>
             </div>
             <button type="button" aria-label="Basecamp" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
               <Tent className="size-5" />
@@ -1311,6 +1382,76 @@ export function CryptidHunt({
             </div>
           ) : null}
           {note ? <p className="mt-2 text-sm text-accent">{note}</p> : null}
+          {HUNT_LAB ? (
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">On the practice trail:</span>
+              <select value={labPick} onChange={(e) => setLabPick(e.target.value)} aria-label="Lab creature" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink">
+                <option value="">Each in turn (next: {labCreature(0).name})</option>
+                {SHOWN_CREATURES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {HUNT_LAB ? (
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">Visit a store:</span>
+              <select value="" onChange={(e) => e.target.value && visitLabStore(e.target.value)} aria-label="Lab store" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink">
+                <option value="">Pick one…</option>
+                {LAB_STORES.map((st) => (
+                  <option key={st.plate} value={st.plate}>
+                    {st.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {HUNT_LAB ? (
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">Find a specimen:</span>
+              <select value="" onChange={(e) => e.target.value && void findLabSpecimen(e.target.value)} aria-label="Lab specimen" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink">
+                <option value="">Pick one…</option>
+                <option value="random">A random one</option>
+                {SHOWN_CREATURES.filter((c) => !c.sacred).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {partName(c)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {HUNT_LAB ? (
+            // Strange Days on demand: its drift and clipping, not saved (the real ones come about one day in six).
+            <label className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs text-muted">
+              <span className="rounded bg-accent px-1.5 py-0.5 font-bold tracking-wide text-accent-ink">LAB</span>
+              <span className="shrink-0">Strange day:</span>
+              <select
+                value=""
+                onChange={(e) => {
+                  const event = STRANGE_DAYS.find((x) => x.id === e.target.value);
+                  if (!event) return;
+                  setDrift(null);
+                  window.setTimeout(() => setDrift(event.glyph), 0);
+                  window.setTimeout(() => setDrift(null), 5200);
+                  window.setTimeout(() => setClipping(event), 1600);
+                }}
+                aria-label="Lab strange day"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-1.5 py-1 text-xs text-ink"
+              >
+                <option value="">Preview one…</option>
+                {STRANGE_DAYS.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.glyph} {e.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {sky.length || (skyHere && skyHere.kind !== "clear" && skyHere.kind !== "cloud") || skyHere?.windy || skyHere?.snowCover || skyHere?.frozen || onTurf ? (
             <p className="mt-2 text-xs text-muted">
               {[
@@ -1401,6 +1542,10 @@ export function CryptidHunt({
           onHide={() => setScene(null)}
         />
       ) : null}
+      {labVisit ? (
+        <PickupScene sup={labVisit.sup} total={LAB_VISIT_SECONDS} left={Math.max(0, LAB_VISIT_SECONDS - (Date.now() - labVisit.at) / 1000)} got={labVisit.got} onHide={() => setLabVisit(null)} />
+      ) : null}
+      {labFound ? <LabFound creature={labFound} onShelf={() => (setLabFound(null), setShelfOpen(true))} onClose={() => setLabFound(null)} /> : null}
       {manualOpen ? <HuntManual onClose={() => setManualOpen(false)} /> : null}
       {shelfOpen ? <ShelfScreen onClose={() => setShelfOpen(false)} /> : null}
       {cardsOpen ? (
@@ -1429,7 +1574,15 @@ export function CryptidHunt({
           }}
         />
       ) : null}
-      {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onManual={() => setManualOpen(true)} onClose={() => setGuide(false)} /> : null}
+      {guide ? (
+        <FieldGuide
+          specimens={mine ?? []}
+          // The lab: every clipping readable, like every creature.
+          clippings={HUNT_LAB ? STRANGE_DAYS.map((e) => strange?.clippings.find((c) => c.id === e.id) ?? { id: e.id, count: 1, first: 0 }) : strange?.clippings ?? []}
+          onManual={() => setManualOpen(true)}
+          onClose={() => setGuide(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -1595,6 +1748,27 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
             </li>
           ))}
         </ol>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The lab: you found a specimen (a lab jar). */
+function LabFound({ creature, onShelf, onClose }: { creature: Creature; onShelf: () => void; onClose: () => void }) {
+  useBackClose(onClose);
+  return createPortal(
+    <div role="dialog" aria-label="You found a specimen" className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-6" onClick={onClose}>
+      <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border border-[#5a4330] bg-[#241a13] p-5 text-center text-[#f3e9d2] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <p className="text-xs font-semibold tracking-wide uppercase opacity-70">You found a specimen · lab</p>
+        <div className="mt-2 flex justify-center">
+          <Jar creature={creature} size={110} />
+        </div>
+        <p className="mt-2 font-serif text-2xl leading-tight">{partName(creature)}</p>
+        <p className="mt-1 text-sm opacity-75">It's on your Shelf (as a lab jar).</p>
+        <button type="button" onClick={onShelf} className="mt-4 h-11 w-full rounded-full bg-[#e2b15a] text-[15px] font-semibold text-[#1d1510]">
+          See it on the Shelf
+        </button>
       </div>
     </div>,
     document.body,
@@ -2165,7 +2339,7 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
     if (areaStates && where && !where.some((st) => areaStates.has(st))) return false;
     if (notYet && byKind.has(c.id)) return false;
     if (!q) return true;
-    if (byKind.has(c.id) && c.name.toLowerCase().includes(q)) return true;
+    if ((HUNT_LAB || byKind.has(c.id)) && c.name.toLowerCase().includes(q)) return true;
     return (where ?? []).some((st) => st.toLowerCase() === q || (STATE_NAMES[st] ?? "").toLowerCase().includes(q));
   };
   const groups: [string, Creature[]][] = (
@@ -2178,7 +2352,7 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
     .map(([title, list]) => [title, list.filter(shows)] as [string, Creature[]])
     .filter(([, list]) => list.length);
   const filtering = Boolean(q || area || notYet);
-  const seen = SHOWN_CREATURES.filter((c) => byKind.has(c.id)).length;
+  const seen = SHOWN_CREATURES.filter((c) => HUNT_LAB || byKind.has(c.id)).length;
   return createPortal(
     <div role="dialog" aria-label="Field guide" className="fixed inset-0 z-[65] flex flex-col bg-bg">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
@@ -2235,7 +2409,9 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
             <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
             <ul className="mt-2 grid grid-cols-3 gap-2">
               {list.map((c) => {
-                const have = byKind.get(c.id);
+                const caught = byKind.get(c.id);
+                // The lab: every creature unlocked.
+                const have = caught ?? (HUNT_LAB ? [] : undefined);
                 return (
                   <li key={c.id}>
                     <button type="button" onClick={() => setOpen(c)} aria-label={have ? c.name : `Unknown creature${c.states ? ` (${c.states.join(", ")})` : ""}`} className="flex w-full flex-col items-center rounded-xl border border-line bg-surface p-2">
@@ -2436,7 +2612,7 @@ function MigrationMap({ creature }: { creature: Creature }) {
 function CreaturePage({ creature, specimens, onClose }: { creature: Creature; specimens: Specimen[]; onClose: () => void }) {
   const [viewing, setViewing] = useState<number | null>(null);
   useBackClose(onClose, viewing === null);
-  const seen = specimens.length > 0;
+  const seen = HUNT_LAB || specimens.length > 0;
   const states = [...new Set(specimens.map((s) => s.state).filter(Boolean))];
   const counties = [...new Set(specimens.filter((s) => s.county).map((s) => `${s.county}, ${s.state}`))];
   return (
