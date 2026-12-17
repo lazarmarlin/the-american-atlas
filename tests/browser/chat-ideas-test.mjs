@@ -31,6 +31,11 @@ check("a weather chip", (await chip.count()) === 1, await chip.getAttribute("dat
 await chip.click(); await p.waitForTimeout(400);
 const card = p.getByRole("dialog", { name: "Conversation weather" });
 check("tap it: the weather and the week", /This week/.test(await card.textContent()) && /never what they say/.test(await card.textContent()));
+await card.getByRole("button", { name: "Got it" }).click(); await p.waitForTimeout(200);
+check("Got it hides how it works", !/never what they say/.test(await card.textContent()));
+await p.mouse.click(200, 400); await p.waitForTimeout(300);
+await chip.click(); await p.waitForTimeout(300);
+check("…and it stays hidden", !/never what they say/.test(await p.getByRole("dialog", { name: "Conversation weather" }).textContent()));
 await p.mouse.click(200, 400); await p.waitForTimeout(300);
 
 // 2. Message effects: hold Send, pick Slam.

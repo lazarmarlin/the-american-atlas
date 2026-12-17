@@ -12,10 +12,15 @@ import { create } from "zustand";
 import { splitTag } from "@/lib/chat-tags";
 import type { Thread } from "@/lib/messages";
 
-/** [the message it's pinned to, color, points "x y x y …"] */
-export type Stroke = [string, string, string];
-/** m: "c" pinned to a message's row (x in thousandths of the chat's width, y in pixels below the
- *  row's top); "b" on one bubble (x and y in thousandths of the bubble). */
+/**
+ * [the message it's pinned to, color, points "x y x y …", how (else the drawing's `m`)]:
+ *  "p" drawn on or around a bubble: pixels from the bubble's top-left corner, so a circle stays
+ *      around its message on any phone, whichever side the bubble sits on;
+ *  "c" drawn in the open: x in thousandths of the chat's width, y in pixels below the row's top;
+ *  "b" marking up one bubble: x and y in thousandths of the bubble.
+ */
+export type StrokeKind = "p" | "c" | "b";
+export type Stroke = [string, string, string] | [string, string, string, StrokeKind];
 export type InkTag = { m: "c" | "b"; s: Stroke[] };
 
 export const INK_COLORS = ["#e03131", "#f08c00", "#fab005", "#2f9e44", "#1c7ed6", "#7048e8", "#e64980", "#212529", "#f8f9fa"];
@@ -30,7 +35,7 @@ function parseInk(value: string): InkTag | null {
   try {
     const t = JSON.parse(value) as InkTag;
     if ((t.m !== "c" && t.m !== "b") || !Array.isArray(t.s)) return null;
-    const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])));
+    const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])) && (k[3] === undefined || k[3] === "p" || k[3] === "c" || k[3] === "b"));
     return s.length ? { m: t.m, s } : null;
   } catch {
     return null;
@@ -112,7 +117,13 @@ const bubbleEl = (box: HTMLElement, id: string) => box.querySelector<HTMLElement
 function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke): [number, number][] | null {
   const nums = stroke[2].trim().split(/\s+/).map(Number);
   const pts: [number, number][] = [];
-  if (mode === "c") {
+  const kind = stroke[3] ?? mode;
+  if (kind === "p") {
+    const bubble = bubbleEl(box, stroke[0]);
+    if (!bubble) return null;
+    const b = within(box, bubble);
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([b.x + nums[i]!, b.y + nums[i + 1]!]);
+  } else if (kind === "c") {
     const row = rowEl(box, stroke[0]);
     if (!row) return null;
     const top = within(box, row).y;
@@ -137,7 +148,26 @@ function pinStroke(box: HTMLElement, drawing: Exclude<Drawing, false>, color: st
     const enc = pts.map(([x, y]) => `${Math.round(Math.max(-600, Math.min(1600, ((x - b.x) / b.w) * 1000)))} ${Math.round(Math.max(-600, Math.min(1600, ((y - b.y) / b.h) * 1000)))}`);
     return [drawing.id, color, enc.join(" ")];
   }
-  // The message whose row the stroke started on (the last row starting above it).
+  // On or around a message: pinned to that bubble (in pixels from its corner), so it stays with it.
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const area = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  let best: { el: HTMLElement; b: Box; score: number } | null = null;
+  for (const el of Array.from(box.querySelectorAll<HTMLElement>("[data-bubble]"))) {
+    const b = within(box, el);
+    // How much the drawing and the bubble (with a little room around it) overlap.
+    const pad = 22;
+    const w = Math.min(area.x1, b.x + b.w + pad) - Math.max(area.x0, b.x - pad);
+    const h = Math.min(area.y1, b.y + b.h + pad) - Math.max(area.y0, b.y - pad);
+    if (w <= 0 || h <= 0) continue;
+    const score = w * h;
+    if (!best || score > best.score) best = { el, b, score };
+  }
+  if (best) {
+    const enc = pts.map(([x, y]) => `${Math.round(x - best!.b.x)} ${Math.round(y - best!.b.y)}`);
+    return [best.el.dataset.bubble!, color, enc.join(" "), "p"];
+  }
+  // In the open: the message whose row the stroke started on (the last row starting above it).
   const startY = pts[0]![1];
   let anchor: HTMLElement | null = null;
   for (const el of Array.from(box.querySelectorAll<HTMLElement>(":scope > [id^='chat-']"))) {
@@ -148,7 +178,7 @@ function pinStroke(box: HTMLElement, drawing: Exclude<Drawing, false>, color: st
   const top = within(box, anchor).y;
   const w = box.clientWidth;
   const enc = pts.map(([x, y]) => `${Math.round((x / w) * 1000)} ${Math.round(y - top)}`);
-  return [anchor.id.slice(5), color, enc.join(" ")];
+  return [anchor.id.slice(5), color, enc.join(" "), "c"];
 }
 
 const pathOf = (pts: [number, number][]) => "M" + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" L");
@@ -245,8 +275,20 @@ export function ChatInk({
     const watch = new ResizeObserver(() => place());
     watch.observe(box);
     // The messages (not this layer: measuring itself would make it grow and grow).
-    for (const child of Array.from(box.children) as HTMLElement[]) if (child.dataset.inkLayer === undefined) watch.observe(child);
-    return () => watch.disconnect();
+    const watchRows = () => {
+      for (const child of Array.from(box.children) as HTMLElement[]) if (child.dataset.inkLayer === undefined) watch.observe(child);
+    };
+    watchRows();
+    // Messages added or taken away (scrolling up shows older ones above): everything below moves.
+    const added = new MutationObserver(() => {
+      watchRows();
+      place();
+    });
+    added.observe(box, { childList: true });
+    return () => {
+      watch.disconnect();
+      added.disconnect();
+    };
   }, [place, scroller, rows]);
 
   // Marking up a message: bring it to the middle of the screen.
