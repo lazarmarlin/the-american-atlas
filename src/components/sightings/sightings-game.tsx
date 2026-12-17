@@ -1,6 +1,6 @@
 // SIGHTINGS in a chat (or on the Boards page): pick a deck, then play at the table (full screen).
-import { useEffect, useState } from "react";
-import { BookOpen, GraduationCap, Layers } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { BookOpen, Bot, GalleryHorizontalEnd, GraduationCap, Layers } from "lucide-react";
 import { STARTERS, cardOf } from "@/lib/sightings/cards";
 import type { SightingsBoard, SightingsMove } from "@/lib/sightings/game";
 import type { Collection } from "@/lib/sightings/collection";
@@ -10,6 +10,8 @@ import { TutorialMatch } from "@/components/sightings/sightings-solo";
 import { tutorialDone } from "@/lib/sightings/solo";
 import { lobbyArtUrl } from "@/lib/sightings/card-images";
 import { DeckStack, Fan, HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
+
+const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
 
 type Props = {
   game: SightingsBoard;
@@ -68,6 +70,7 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
   const n = (id: string | undefined) => (id ? name(id) : "");
   const [guide, setGuide] = useState(false);
   const [firstGame, setFirstGame] = useState(false);
+  const [screen, setScreen] = useState<null | "play" | "collection">(null);
   const top = (cards: string[], k = 3) =>
     [...new Set(cards)]
       .map(cardOf)
@@ -202,6 +205,12 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
             <button type="button" onClick={() => setGuide(true)} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(239,228,200,0.08)", color: SG.bone }} data-testid="sg-how">
               <BookOpen className="size-3.5" /> How to play
             </button>
+            <button type="button" onClick={() => setScreen("play")} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(239,228,200,0.08)", color: SG.bone }} data-testid="sg-play-computer">
+              <Bot className="size-3.5" /> Play the computer
+            </button>
+            <button type="button" onClick={() => setScreen("collection")} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(239,228,200,0.08)", color: SG.bone }} data-testid="sg-your-cards">
+              <GalleryHorizontalEnd className="size-3.5" /> Your cards
+            </button>
             {!playing && !tutorialDone() ? (
               <button type="button" onClick={() => setFirstGame(true)} className="flex h-9 items-center gap-1.5 rounded-full px-3 whitespace-nowrap" style={{ background: "rgba(216,184,106,0.16)", color: SG.brass }} data-testid="sg-try-first">
                 <GraduationCap className="size-3.5" /> New? Practice first
@@ -270,6 +279,11 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
 
       {guide ? <GuideSheet onClose={() => setGuide(false)} /> : null}
       {firstGame ? <TutorialMatch onClose={() => setFirstGame(false)} /> : null}
+      {screen ? (
+        <Suspense fallback={null}>
+          <SightingsScreen start={screen} onClose={() => setScreen(null)} />
+        </Suspense>
+      ) : null}
       {table && view ? <SightingsTable view={view} send={(m) => send({ t: "sg", m })} busy={busy} name={(id) => n(id)} note={note} onClose={() => setTable(false)} onHelp={() => setGuide(true)} /> : null}
     </div>
   );

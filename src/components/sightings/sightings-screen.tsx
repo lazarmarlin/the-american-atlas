@@ -83,10 +83,13 @@ function useColumns() {
 
 function CollectionTab({ col }: { col: Collection | null }) {
   const [kind, setKind] = useState(0);
-  const [mineOnly, setMineOnly] = useState(false);
+  const [have, setHave] = useState<"all" | "yours" | "missing">("all");
   const [zoom, setZoom] = useState<Card | null>(null);
   const { cardW } = useColumns();
-  const shown = CARDS.filter((c) => KINDS[kind]![1](c) && (!mineOnly || (col?.owned[c.id] ?? 0) > 0));
+  const owned = (id: string) => (col?.owned[id] ?? 0) > 0;
+  const inKind = CARDS.filter((c) => KINDS[kind]![1](c));
+  const yours = inKind.filter((c) => owned(c.id)).length;
+  const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
   const where = (id: string) => {
     if (!col) return "";
     const parts: string[] = [];
@@ -103,10 +106,22 @@ function CollectionTab({ col }: { col: Collection | null }) {
             {label}
           </button>
         ))}
-        <label className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted">
-          <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} /> Mine
-        </label>
       </div>
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-full bg-elevated p-1 text-sm" role="tablist" aria-label="Which cards">
+        {(
+          [
+            ["all", `All ${inKind.length}`],
+            ["yours", `Yours ${yours}`],
+            ["missing", `Missing ${inKind.length - yours}`],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={have === id} onClick={() => setHave(id)} className={"h-9 rounded-full " + (have === id ? "bg-ink font-medium text-bg" : "text-muted")} data-testid={`sg-have-${id}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {have === "missing" && shown.length ? <p className="mb-2 text-xs text-muted">Catch them in the Hunt or find them in packs. Tap one to see where it lives.</p> : null}
+      {have === "missing" && !shown.length ? <p className="py-8 text-center text-sm text-muted">You have every one of these.</p> : null}
       <div className="flex flex-wrap gap-2" data-testid="sg-collection">
         {shown.map((c) => {
           const n = col?.owned[c.id] ?? 0;
