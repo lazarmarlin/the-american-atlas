@@ -8,8 +8,10 @@ import { STEPS, TUTORIAL_DONE_TEXT, TUTORIAL_RIVAL_NAME, TUTORIAL_YOU, matches, 
 import { SightingsTable } from "@/components/sightings/sightings-table";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
 
-/** How long the computer takes over each move, so you can follow it. */
-const PACE = 850;
+/** How long the computer takes over each move, so you can follow it (each move's animation is about
+ * a second and a half), and a breath before the first move of its turn. */
+const PACE = 1700;
+const FIRST_MOVE = 1300;
 
 export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => void }) {
   const [save, setSave] = useState(start);
@@ -17,6 +19,8 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
   const [guide, setGuide] = useState(false);
   const g = save.game;
   const recorded = useRef(g.phase === "over");
+  /** The turn the computer's already started moving in. */
+  const turnStart = useRef(-1);
 
   const update = useCallback((game: Sightings) => {
     setSave((s) => {
@@ -39,7 +43,7 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
         if (err instanceof RuleError && g.phase === "play") update(applySightings(g, 1, { t: "end" }));
         else throw err;
       }
-    }, g.phase === "opening" ? 200 : PACE);
+    }, g.phase === "opening" ? 200 : turnStart.current === g.turn ? PACE : ((turnStart.current = g.turn), FIRST_MOVE));
     return () => window.clearTimeout(t);
   }, [g, save.level, update]);
 
@@ -124,7 +128,7 @@ export function TutorialMatch({ onClose, onNext }: { onClose: () => void; onNext
     const t = window.setTimeout(() => {
       setGame((g) => applySightings(g, 1, moveOf(g, 1, step.plans[rivalMove]!)));
       setRivalMove((n) => n + 1);
-    }, rivalMove === 0 ? 1100 : 1300);
+    }, rivalMove === 0 ? 1300 : 1700);
     return () => window.clearTimeout(t);
   }, [step, rivalMove]);
 
