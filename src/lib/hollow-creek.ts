@@ -18,7 +18,7 @@ export type HollowGo =
   | { to: "reveal"; text: string };
 
 /** Counts the Hunt already keeps, shown as red badges on the spots (and summed on the buildings). */
-export type HollowBadge = "papers" | "cams" | "cards" | "dish";
+export type HollowBadge = "papers" | "cams" | "cards" | "dish" | "repairs";
 export type HollowCounts = Partial<Record<HollowBadge, number>>;
 
 export type HollowAction = { label: string; note: string; go: HollowGo };
@@ -210,7 +210,7 @@ export const PLACES: HollowPlace[] = [
         { id: "shelves", name: "Gear shelves", x: 25.1, y: 27.6, ...HAL,
           says: "Trail cams on the left, lanterns on the right. The night-vision stuff is behind the counter, because people kept testing it in the bathroom.",
           actions: [{ label: "Buy gear", note: "Cameras, lights, traps and the rest", go: money("shops", "gear") }] },
-        { id: "bench", name: "Repair bench", x: 72.9, y: 35.9, ...HAL,
+        { id: "bench", name: "Repair bench", x: 72.9, y: 35.9, ...HAL, badge: "repairs",
           says: "Bring me what you broke. Whatever you dropped it on, don’t drop it on that again.",
           actions: [{ label: "Repairs", note: "Fix broken gear", go: money("shops", "bench") }] },
         { id: "counter", name: "The counter", x: 49, y: 68.2, ...HAL,

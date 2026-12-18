@@ -67,6 +67,7 @@ import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { HollowCreek } from "@/components/hollow-creek";
 import { hollowCreekOn, type HollowGo } from "@/lib/hollow-creek";
+import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
 import { MASTERY_TRACKS_X } from "@/lib/research";
@@ -691,6 +692,8 @@ export function CryptidHunt({
   const [hollowOn] = useState(() => hollowCreekOn(TEST_APP));
   const [townOpen, setTownOpen] = useState(false);
   const townCash = useWallet((st) => st.wallet?.cash ?? null);
+  /** Gear nearly worn out (under a fifth left): Hal's repair bench shows how many. */
+  const townRepairs = useWallet((st) => Object.values(st.wallet?.kitLife ?? {}).filter((l) => conditionOf(l) < 0.2).length);
   const townGo = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "basecamp") {
       // Hollow Creek has already pointed Basecamp's screens (goToScreen) before calling this.
@@ -1430,7 +1433,7 @@ export function CryptidHunt({
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {townOpen ? (
         <HollowCreek
-          counts={{ papers: unreadIssues(issues), cams: unseenShots(cams), cards: cardPacks, dish: bag?.cooking && bag.cooking.readyAt <= Date.now() ? 1 : 0 }}
+          counts={{ papers: unreadIssues(issues), cams: unseenShots(cams), cards: cardPacks, dish: bag?.cooking && bag.cooking.readyAt <= Date.now() ? 1 : 0, repairs: townRepairs }}
           cash={townCash}
           level={{ level: level.level, rank: level.rank }}
           onGo={townGo}
