@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, Grid3x3, Images, MapPin, MapPinOff, RefreshCw, Send, Smile, Sparkles, Sun, Timer, Type, X, Zap, ZapOff } from "lucide-react";
-import { autoEverything, flashModes, focusOn, previewInPhoto, readCaps, setBrightness, setTorch, takeStill, tapToFrame, type CameraCaps } from "@/lib/camera-controls";
+import { autoEverything, findMainBack, flashModes, focusOn, forgetMainBack, rememberedMainBack, previewInPhoto, readCaps, setBrightness, setTorch, takeStill, tapToFrame, type CameraCaps } from "@/lib/camera-controls";
 import { StickerArt, StickerTray } from "@/components/chat-stickers";
 import { allowCamera, allowMic } from "@/lib/mic";
 import { useSettings } from "@/lib/atlas-settings";
@@ -114,6 +114,8 @@ export function ChatCamera({
   const tap = useRef<{ x: number; y: number; at: number; two: boolean } | null>(null);
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
+  /** The main back camera, once known (not the ultra-wide the phone may offer first). */
+  const mainBack = useRef<string | null>(rememberedMainBack());
   const [live, setLive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Bumped by "Try again". */
@@ -251,7 +253,9 @@ export function ChatCamera({
         });
         // A sharp picture first; if this phone's camera won't start that way, plainer.
         // (zoom: true asks for the camera's own zoom; a phone without it ignores that.)
+        const lens = facing === "environment" ? mainBack.current : null;
         const tries: (MediaTrackConstraints | true)[] = [
+          ...(lens ? [{ deviceId: { exact: lens }, width: { ideal: 1920 }, height: { ideal: 1080 }, zoom: true } as MediaTrackConstraints] : []),
           { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 }, zoom: true } as MediaTrackConstraints,
           { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
           { facingMode: { ideal: facing } },
@@ -269,8 +273,27 @@ export function ChatCamera({
             void node.play().catch(() => undefined);
             if (await showing(node, 4000)) {
               if (dead) return;
-              // The camera's own zoom, if it has one (sharper than cropping).
               const track = media.getVideoTracks()[0];
+              // The back camera: make sure it's the main one, not the ultra-wide (once; then it's remembered).
+              if (facing === "environment" && track) {
+                // The remembered one didn't start (a different phone, or it's gone): look again next time.
+                if (lens && wanted !== tries[0]) {
+                  forgetMainBack();
+                  mainBack.current = null;
+                }
+                if (!lens) {
+                  const main = await findMainBack();
+                  if (dead) return;
+                  mainBack.current = main;
+                  if (main && main !== track.getSettings().deviceId) {
+                    // Start again on the main camera.
+                    stop();
+                    setAttempt((n) => n + 1);
+                    return;
+                  }
+                }
+              }
+              // The camera's own zoom, if it has one (sharper than cropping).
               const caps = (track?.getCapabilities?.() ?? {}) as { zoom?: { min: number; max: number } };
               hwZoom.current = caps.zoom && caps.zoom.max > caps.zoom.min && caps.zoom.min > 0 ? { min: caps.zoom.min, max: caps.zoom.max } : null;
               setHwOk(Boolean(hwZoom.current));

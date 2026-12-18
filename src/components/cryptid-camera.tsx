@@ -268,7 +268,13 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("none");
         await Promise.race([allowCamera(), new Promise<void>((r) => window.setTimeout(r, 15000))]).catch(() => {});
-        const tries: MediaTrackConstraints[] = [{ facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, { facingMode: { ideal: "environment" } }];
+        // The main back camera if the chat camera's found it (not the ultra-wide), else any back camera.
+        const main = (await import("@/lib/camera-controls")).rememberedMainBack();
+        const tries: MediaTrackConstraints[] = [
+          ...(main ? [{ deviceId: { exact: main }, width: { ideal: 1280 }, height: { ideal: 720 } }] : []),
+          { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          { facingMode: { ideal: "environment" } },
+        ];
         for (const wanted of tries) {
           try {
             media = await Promise.race([

@@ -137,3 +137,43 @@ export function previewInPhoto(photo: { w: number; h: number }, preview: { w: nu
   const h = preview.h * s;
   return { x: (photo.w - w) / 2, y: (photo.h - h) / 2, w, h, scale: s };
 }
+
+/**
+ * The phone's main back camera. Asking the browser for "the back camera" can hand over the
+ * ultra-wide (on many Samsungs it's listed first): wide, bent at the edges and softer. Android names
+ * its cameras "camera2 0, facing back", "camera2 2, facing back"…, and the main one is the lowest
+ * number. Kept on the phone once found, so the next start goes straight to it.
+ */
+const MAIN_KEY = "atlas-camera-main-back";
+export function rememberedMainBack(): string | null {
+  try {
+    return localStorage.getItem(MAIN_KEY);
+  } catch {
+    return null;
+  }
+}
+export function forgetMainBack() {
+  try {
+    localStorage.removeItem(MAIN_KEY);
+  } catch {
+    /* fine */
+  }
+}
+export async function findMainBack(): Promise<string | null> {
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput" && d.deviceId);
+    // Without labels (no permission yet) there's no telling which is which.
+    const back = all.filter((d) => /back|rear|environment/i.test(d.label));
+    if (!back.length) return null;
+    const num = (d: MediaDeviceInfo) => Number(/camera2?\s*(\d+)/i.exec(d.label)?.[1] ?? 99);
+    const main = [...back].sort((a, b) => num(a) - num(b))[0]!;
+    try {
+      localStorage.setItem(MAIN_KEY, main.deviceId);
+    } catch {
+      /* fine */
+    }
+    return main.deviceId;
+  } catch {
+    return null;
+  }
+}
