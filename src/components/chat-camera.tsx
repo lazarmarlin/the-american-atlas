@@ -7,7 +7,8 @@
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Images, MapPin, MapPinOff, RefreshCw, Send, Smile, Sparkles, Type, X } from "lucide-react";
+import { ArrowLeft, Grid3x3, Images, MapPin, MapPinOff, RefreshCw, Send, Smile, Sparkles, Sun, Timer, Type, X, Zap, ZapOff } from "lucide-react";
+import { autoEverything, flashModes, focusOn, previewInPhoto, readCaps, setBrightness, setTorch, takeStill, tapToFrame, type CameraCaps } from "@/lib/camera-controls";
 import { StickerArt, StickerTray } from "@/components/chat-stickers";
 import { allowCamera, allowMic } from "@/lib/mic";
 import { useSettings } from "@/lib/atlas-settings";
@@ -15,6 +16,43 @@ import { enhancePhoto } from "@/lib/photo-enhance";
 import { pushBack } from "@/lib/sheet-back";
 
 type Placed = { key: number; id: string; x: number; y: number; scale: number; turn: number };
+type FlashMode = "off" | "auto" | "on";
+
+/** The camera's settings that stay between uses (flash, timer, grid), on this phone. */
+const PREF = "atlas-camera-";
+function readPref(key: string, fallback: string) {
+  try {
+    return localStorage.getItem(PREF + key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(PREF + key, value);
+  } catch {
+    /* fine */
+  }
+}
+const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+/** Is the picture dark (for the front camera's auto flash)? A quick look at a small copy of it. */
+function dim(node: HTMLVideoElement) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = 24;
+    c.height = 24;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return false;
+    g.drawImage(node, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i]! * 0.3 + d[i + 1]! * 0.59 + d[i + 2]! * 0.11;
+    return sum / (d.length / 4) < 60;
+  } catch {
+    return false;
+  }
+}
 
 /** Where the photo sits on screen (contained, so all of it shows). */
 function fitRect(width: number, height: number, boxW: number, boxH: number) {
@@ -114,6 +152,21 @@ export function ChatCamera({
   const recorder = useRef<MediaRecorder | null>(null);
   const recordAudio = useRef<MediaStream | null>(null);
   const pickVideo = useRef<HTMLInputElement>(null);
+  // The camera's own controls (where it has them): focus and exposure, the flash, and the extras.
+  const [caps, setCaps] = useState<CameraCaps | null>(null);
+  const [fills, setFills] = useState<string[]>([]);
+  const [flashMode, setFlashMode] = useState<FlashMode>(() => readPref("flash", "off") as FlashMode);
+  const [torchOn, setTorchOn] = useState(false);
+  const [grid, setGrid] = useState(() => readPref("grid", "0") === "1");
+  const [timer, setTimer] = useState<number>(() => Number(readPref("timer", "0")) || 0);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const countdownTimer = useRef<number | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [screenFlash, setScreenFlash] = useState(false);
+  /** Where it was last told to focus (on screen), whether that's locked, and how much brighter or darker. */
+  const [focusAt, setFocusAt] = useState<{ x: number; y: number; key: number; locked: boolean } | null>(null);
+  const [ev, setEv] = useState(0);
+  const focusHide = useRef<number | null>(null);
 
   useEffect(() => {
     const node = box.current;
@@ -222,6 +275,16 @@ export function ChatCamera({
               hwZoom.current = caps.zoom && caps.zoom.max > caps.zoom.min && caps.zoom.min > 0 ? { min: caps.zoom.min, max: caps.zoom.max } : null;
               setHwOk(Boolean(hwZoom.current));
               setZoom(1);
+              // Focus, exposure and white balance keep adjusting by themselves; what else it can do.
+              const got = readCaps(track);
+              setCaps(got);
+              setFocusAt(null);
+              setEv(0);
+              setTorchOn(false);
+              if (track) {
+                void autoEverything(track, got);
+                void flashModes(track).then((m) => !dead && setFills(m));
+              }
               setLive(true);
               return;
             }
@@ -271,6 +334,7 @@ export function ChatCamera({
     return () => window.cancelAnimationFrame(id);
   }, [hwOk, hwPart, live]);
 
+  const evDrag = useRef<{ y0: number; v0: number } | null>(null);
   // Two fingers on the picture zoom (1 to 3).
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d0: number; z0: number } | null>(null);
@@ -383,33 +447,146 @@ export function ChatCamera({
     setEditing(false);
   }
 
-  function take() {
+  /** Focus (and expose) where the picture was tapped; held, it locks there. */
+  function focusTap(clientX: number, clientY: number, lock: boolean) {
     const node = video.current;
-    if (!node || !node.videoWidth || !size.w) return;
-    // Crop to what was on screen (the preview fills it), and to the zoom if it's a crop.
-    const vw = node.videoWidth;
-    const vh = node.videoHeight;
-    const scale = Math.max(size.w / vw, size.h / vh) * cropZoom;
-    const cw = size.w / scale;
-    const ch = size.h / scale;
-    const sx = (vw - cw) / 2;
-    const sy = (vh - ch) / 2;
-    const edge = Math.min(1600, Math.max(cw, ch));
-    const out = edge / Math.max(cw, ch);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(cw * out);
-    canvas.height = Math.round(ch * out);
-    const g = canvas.getContext("2d");
-    if (!g) return;
-    if (facing === "user") {
-      // The front camera shows a mirror; keep the picture the way it looked.
-      g.translate(canvas.width, 0);
-      g.scale(-1, 1);
+    const track = stream.current?.getVideoTracks()[0];
+    const area = box.current?.getBoundingClientRect();
+    if (!node || !track || !area || !caps || !node.videoWidth) return;
+    const x = clientX - area.left;
+    const y = clientY - area.top;
+    const at = tapToFrame(x, y, { w: area.width, h: area.height }, { w: node.videoWidth, h: node.videoHeight }, cropZoom, facing === "user");
+    void focusOn(track, caps, at.x, at.y, lock);
+    // A new point starts from the camera's own brightness again.
+    if (ev !== 0) {
+      setEv(0);
+      void setBrightness(track, caps, 0);
     }
-    g.drawImage(node, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
-    setFlash(true);
-    window.setTimeout(() => setFlash(false), 180);
-    landed(canvas, true);
+    setFocusAt({ x, y, key: Date.now(), locked: lock });
+    if (focusHide.current) window.clearTimeout(focusHide.current);
+    if (!lock) focusHide.current = window.setTimeout(() => setFocusAt((f) => (f && !f.locked ? null : f)), 3500);
+  }
+
+  function brighter(next: number) {
+    const track = stream.current?.getVideoTracks()[0];
+    if (!track || !caps?.ev) return;
+    const v = Math.min(caps.ev.max, Math.max(caps.ev.min, next));
+    setEv(v);
+    void setBrightness(track, caps, v);
+    if (focusHide.current) window.clearTimeout(focusHide.current);
+    focusHide.current = window.setTimeout(() => setFocusAt((f) => (f && !f.locked ? null : f)), 3500);
+  }
+
+  // The flash: the camera's own if it has one, else its light; the front camera lights the screen.
+  const canFlash = facing === "user" || fills.length > 0 || !!caps?.torch;
+  const flashCycle: FlashMode[] = fills.includes("auto") || facing === "user" ? ["off", "auto", "on"] : ["off", "on"];
+  function nextFlash() {
+    const i = flashCycle.indexOf(flashMode);
+    const next = flashCycle[(i + 1) % flashCycle.length]!;
+    setFlashMode(next);
+    writePref("flash", next);
+  }
+  /** Video: the light on or off while you film. */
+  function toggleTorch() {
+    const track = stream.current?.getVideoTracks()[0];
+    if (!track) return;
+    const next = !torchOn;
+    setTorchOn(next);
+    void setTorch(track, next);
+  }
+  useEffect(() => {
+    // The light goes off when the camera stops, the mode changes or a picture's taken.
+    if (torchOn && (mode !== "video" || shot || !live)) {
+      setTorchOn(false);
+      const track = stream.current?.getVideoTracks()[0];
+      if (track) void setTorch(track, false);
+    }
+  }, [mode, shot, live, torchOn]);
+
+  /** The big button: after the timer, if one's set. Pressed again during the countdown, it stops. */
+  function shutter() {
+    if (countdown !== null) {
+      if (countdownTimer.current) window.clearInterval(countdownTimer.current);
+      countdownTimer.current = null;
+      setCountdown(null);
+      return;
+    }
+    if (!timer) return void take();
+    let left = timer;
+    setCountdown(left);
+    countdownTimer.current = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        if (countdownTimer.current) window.clearInterval(countdownTimer.current);
+        countdownTimer.current = null;
+        setCountdown(null);
+        void take();
+      } else setCountdown(left);
+    }, 1000);
+  }
+  useEffect(
+    () => () => {
+      if (countdownTimer.current) window.clearInterval(countdownTimer.current);
+      if (focusHide.current) window.clearTimeout(focusHide.current);
+    },
+    [],
+  );
+
+  async function take() {
+    const node = video.current;
+    if (!node || !node.videoWidth || !size.w || capturing) return;
+    const track = stream.current?.getVideoTracks()[0];
+    setCapturing(true);
+    try {
+      // The flash: the front camera lights the screen; a camera with only a light turns it on a moment.
+      const flashing = flashMode === "on" || (flashMode === "auto" && facing === "user" && dim(node));
+      if (flashing && facing === "user") {
+        setScreenFlash(true);
+        await wait(450);
+      }
+      const lightOnly = flashing && facing !== "user" && !fills.includes("flash") && caps?.torch && track;
+      if (lightOnly) {
+        await setTorch(track, true);
+        await wait(500);
+      }
+      // A full-size photo from the camera itself if it can, else the preview's frame.
+      const fill = facing === "user" ? "off" : flashMode === "on" && fills.includes("flash") ? "flash" : flashMode === "auto" && fills.includes("auto") ? "auto" : "off";
+      const still = track ? await takeStill(track, fill) : null;
+      if (lightOnly) void setTorch(track, false);
+      setScreenFlash(false);
+      // Crop to what was on screen (the preview fills it), and to the zoom if it's a crop.
+      const vw = node.videoWidth;
+      const vh = node.videoHeight;
+      const scale = Math.max(size.w / vw, size.h / vh) * cropZoom;
+      const cw = size.w / scale;
+      const ch = size.h / scale;
+      const sx = (vw - cw) / 2;
+      const sy = (vh - ch) / 2;
+      // The same part of the photo (the preview is the middle of a photo that may be 4:3).
+      const inPhoto = still ? previewInPhoto({ w: still.width, h: still.height }, { w: vw, h: vh }) : null;
+      const src = inPhoto ? { x: inPhoto.x + sx * inPhoto.scale, y: inPhoto.y + sy * inPhoto.scale, w: cw * inPhoto.scale, h: ch * inPhoto.scale } : { x: sx, y: sy, w: cw, h: ch };
+      const edge = Math.min(1600, Math.max(src.w, src.h));
+      const out = edge / Math.max(src.w, src.h);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(src.w * out);
+      canvas.height = Math.round(src.h * out);
+      const g = canvas.getContext("2d");
+      if (!g) return;
+      g.imageSmoothingQuality = "high";
+      if (facing === "user") {
+        // The front camera shows a mirror; keep the picture the way it looked.
+        g.translate(canvas.width, 0);
+        g.scale(-1, 1);
+      }
+      g.drawImage(still ?? node, src.x, src.y, src.w, src.h, 0, 0, canvas.width, canvas.height);
+      still?.close();
+      setFlash(true);
+      window.setTimeout(() => setFlash(false), 180);
+      landed(canvas, true);
+    } finally {
+      setScreenFlash(false);
+      setCapturing(false);
+    }
   }
 
   /** A picture is in: show it now, and work on the good-camera version just after. */
@@ -565,6 +742,8 @@ export function ChatCamera({
           hadChosen.current = chosen != null;
           setChosen(null);
           if (shot || !live) return;
+          // A button over the picture (flash, timer, zoom…) is a button, not a tap to focus or flip.
+          if ((event.target as Element).closest("button, [role=slider]")) return;
           fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
           if (fingers.current.size === 1) tap.current = { x: event.clientX, y: event.clientY, at: event.timeStamp, two: false };
           if (fingers.current.size === 2) {
@@ -585,7 +764,12 @@ export function ChatCamera({
           const down = tap.current;
           if (!down || shot || fingers.current.size) return;
           tap.current = null;
-          if (down.two || event.timeStamp - down.at > 300 || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 14) return;
+          if (down.two || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 14) return;
+          // Press and hold: focus and exposure locked there. A tap: focus and expose there.
+          const held = event.timeStamp - down.at;
+          if (held >= 550) return void focusTap(event.clientX, event.clientY, true);
+          if (held > 300) return;
+          focusTap(event.clientX, event.clientY, false);
           const last = lastTap.current;
           if (last && event.timeStamp - last.at < 350 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 60) {
             lastTap.current = null;
@@ -711,6 +895,62 @@ export function ChatCamera({
             ))}
           </>
         ) : null}
+        {!shot && !clip && live && grid ? (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true" data-testid="camera-grid">
+            {[1, 2].map((n) => (
+              <span key={`v${n}`} className="absolute inset-y-0 w-px bg-white/35" style={{ left: `${(n * 100) / 3}%` }} />
+            ))}
+            {[1, 2].map((n) => (
+              <span key={`h${n}`} className="absolute inset-x-0 h-px bg-white/35" style={{ top: `${(n * 100) / 3}%` }} />
+            ))}
+          </div>
+        ) : null}
+        {!shot && !clip && live && focusAt ? (
+          <div key={focusAt.key} className="pointer-events-none absolute" style={{ left: focusAt.x, top: focusAt.y }} data-testid="camera-focus">
+            <span className={"cam-focus-ring absolute -left-9 -top-9 size-18 rounded-md border-2 " + (focusAt.locked ? "border-yellow-300" : "border-yellow-300/90")} />
+            {focusAt.locked ? <span className="absolute -top-16 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-yellow-300 px-1.5 py-0.5 text-[11px] font-bold text-black">AE/AF LOCK</span> : null}
+            {caps?.ev ? (
+              // Brighter or darker: drag up or down beside the ring.
+              <div
+                className="pointer-events-auto absolute top-1/2 left-12 h-32 w-10 -translate-y-1/2 touch-none"
+                role="slider"
+                aria-label="Brightness"
+                aria-valuemin={caps.ev.min}
+                aria-valuemax={caps.ev.max}
+                aria-valuenow={ev}
+                data-testid="camera-ev"
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  (event.currentTarget as Element).setPointerCapture(event.pointerId);
+                  evDrag.current = { y0: event.clientY, v0: ev };
+                }}
+                onPointerMove={(event) => {
+                  const d = evDrag.current;
+                  if (!d || !caps.ev) return;
+                  const range = caps.ev.max - caps.ev.min;
+                  brighter(d.v0 - ((event.clientY - d.y0) / 128) * range);
+                }}
+                onPointerUp={(event) => {
+                  event.stopPropagation();
+                  evDrag.current = null;
+                }}
+              >
+                <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-yellow-300/70" />
+                <Sun
+                  className="absolute left-1/2 size-5 -translate-x-1/2 -translate-y-1/2 text-yellow-300 drop-shadow"
+                  style={{ top: `${(1 - (ev - caps.ev.min) / (caps.ev.max - caps.ev.min)) * 100}%` }}
+                />
+                {ev ? <span className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[11px] font-semibold text-yellow-300 tabular-nums">{ev > 0 ? "+" : ""}{ev.toFixed(1)}</span> : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {countdown !== null ? (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center" aria-live="assertive" data-testid="camera-countdown">
+            <span key={countdown} className="cam-count font-serif text-[120px] leading-none text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.6)]">{countdown}</span>
+          </div>
+        ) : null}
+        {screenFlash ? <div className="pointer-events-none absolute inset-0 z-20 bg-white" /> : null}
         {!shot && !clip && live && maxZoom >= 2 ? (
           <div
             className={"absolute inset-x-0 flex justify-center gap-2 transition-[bottom] " + (onSendVideo && !recording ? "bottom-[3.75rem]" : "bottom-4")}
@@ -803,6 +1043,47 @@ export function ChatCamera({
               >
                 <Sparkles className="size-5" />
               </button>
+              {mode === "video" ? (
+                caps?.torch ? (
+                  <button type="button" aria-label={torchOn ? "Light on (tap to turn off)" : "Light off (tap to turn on)"} aria-pressed={torchOn} onClick={toggleTorch} className={round + (torchOn ? " text-yellow-300" : "")} data-testid="camera-flash">
+                    {torchOn ? <Zap className="size-5" /> : <ZapOff className="size-5" />}
+                  </button>
+                ) : null
+              ) : canFlash ? (
+                <button type="button" aria-label={`Flash ${flashMode} (tap to change)`} onClick={nextFlash} className={round + " relative" + (flashMode !== "off" ? " text-yellow-300" : "")} data-testid="camera-flash">
+                  {flashMode === "off" ? <ZapOff className="size-5" /> : <Zap className="size-5" />}
+                  {flashMode === "auto" ? <span className="absolute right-1 bottom-1 text-[9px] font-bold">A</span> : null}
+                </button>
+              ) : null}
+              {mode === "photo" ? (
+                <button
+                  type="button"
+                  aria-label={timer ? `Timer ${timer} seconds (tap to change)` : "Timer off (tap for 3 seconds)"}
+                  onClick={() => {
+                    const next = timer === 0 ? 3 : timer === 3 ? 10 : 0;
+                    setTimer(next);
+                    writePref("timer", String(next));
+                  }}
+                  className={round + " relative" + (timer ? " text-yellow-300" : "")}
+                  data-testid="camera-timer"
+                >
+                  <Timer className="size-5" />
+                  {timer ? <span className="absolute right-0.5 bottom-0.5 text-[9px] font-bold">{timer}</span> : null}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                aria-label={grid ? "Grid on (tap to hide)" : "Grid off (tap to show)"}
+                aria-pressed={grid}
+                onClick={() => {
+                  setGrid(!grid);
+                  writePref("grid", grid ? "0" : "1");
+                }}
+                className={round + (grid ? " text-yellow-300" : "")}
+                data-testid="camera-grid-toggle"
+              >
+                <Grid3x3 className="size-5" />
+              </button>
             </div>
           )}
         </div>
@@ -862,7 +1143,7 @@ export function ChatCamera({
             <button type="button" aria-label="Pick a photo" onClick={() => pick.current?.click()} className="absolute left-6 grid size-12 place-items-center rounded-xl border border-white/30 text-white">
               <Images className="size-5" />
             </button>
-            <button type="button" aria-label="Take the picture" disabled={!live} onClick={take} className="grid size-[76px] place-items-center rounded-full border-[5px] border-white disabled:opacity-40 active:scale-95">
+            <button type="button" aria-label={countdown !== null ? "Stop the timer" : "Take the picture"} disabled={!live || capturing} onClick={shutter} className={"grid size-[76px] place-items-center rounded-full border-[5px] border-white disabled:opacity-40 active:scale-95" + (capturing ? " animate-pulse" : "")}>
               <span className="size-[58px] rounded-full bg-white" />
             </button>
           </>

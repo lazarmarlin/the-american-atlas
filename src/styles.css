@@ -1041,3 +1041,17 @@ html.real-ar body > *:not(.real-ar-layer) {
 }
 .sg-sheet-up { animation: sg-sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) { .sg-sheet-up { animation: none; } }
+
+/* The camera: the focus ring pulls in where you tap; the timer's numbers pop. */
+@keyframes cam-focus-ring {
+  from { transform: scale(1.5); opacity: 0; }
+  60% { transform: scale(0.95); opacity: 1; }
+  to { transform: scale(1); opacity: 1; }
+}
+.cam-focus-ring { animation: cam-focus-ring 320ms ease-out both; }
+@keyframes cam-count {
+  from { transform: scale(1.4); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.cam-count { animation: cam-count 300ms ease-out; display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .cam-focus-ring, .cam-count { animation: none; } }
