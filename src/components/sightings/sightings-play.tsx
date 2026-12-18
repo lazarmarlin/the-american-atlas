@@ -1,7 +1,9 @@
 // The Play tab of the Cards screen: Your first game, a game against the computer (or carrying on
 // one), the table helper for printed cards, and the hints setting.
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Feather, Lightbulb, Printer, Users } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useBackClose } from "@/lib/sheet-back";
+import { Check, ChevronDown, Feather, Lightbulb, Printer, Users, X } from "lucide-react";
 import { STARTERS, cardOf, isSacred } from "@/lib/sightings/cards";
 import { turnSacred, useSacredOn } from "@/lib/sightings/prefs";
 import { RIVAL_DECKS } from "@/lib/sightings/rival-decks";
@@ -40,8 +42,8 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
   const [note, setNote] = useState<string | null>(null);
 
   const decks = [
-    ...STARTERS.map((s) => ({ id: s.id, name: s.name, cards: s.cards })),
-    ...(col?.decks ?? []).map((d) => ({ id: d.id, name: d.name, cards: d.cards })),
+    ...STARTERS.map((s) => ({ id: s.id, name: s.name, blurb: s.blurb, cards: s.cards })),
+    ...(col?.decks ?? []).map((d) => ({ id: d.id, name: d.name, blurb: "Built by you.", cards: d.cards })),
   ];
   const [level, setLevel] = useState<AiLevel>(done ? "ranger" : "rookie");
   const [mine, setMine] = useState(decks[0]!.id);
@@ -172,38 +174,30 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
           </span>
           <input type="checkbox" checked={fastDraw} onChange={(e) => (setFastDraw(e.target.checked), saveFastDraw(e.target.checked))} className="size-5 accent-[#2d4b37]" data-testid="sg-solo-fast-draw" />
         </label>
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <label className="text-sm font-medium">
-            Your deck
-            <select value={mine} onChange={(e) => setMine(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line bg-bg px-2 text-sm font-normal" data-testid="sg-my-deck">
-              {decks.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm font-medium">
-            Their deck
-            <select value={theirs} onChange={(e) => setTheirs(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line bg-bg px-2 text-sm font-normal">
-              <option value="any">The other starter</option>
-              {STARTERS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-              <optgroup label="The computer's own decks">
-                {RIVAL_DECKS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </label>
-        </div>
-        <div className="mt-3 flex justify-center">
-          <Fan ids={top(myDeck.cards)} width={46} />
+        <div className="mt-4 grid gap-2">
+          <DeckTile
+            label="Your deck"
+            testId="sg-my-deck"
+            value={mine}
+            onPick={setMine}
+            top={top}
+            groups={[
+              { title: "Starters", decks: decks.filter((d) => STARTERS.some((x) => x.id === d.id)) },
+              { title: "Yours", decks: decks.filter((d) => !STARTERS.some((x) => x.id === d.id)) },
+            ]}
+          />
+          <DeckTile
+            label="Their deck"
+            testId="sg-their-deck"
+            value={theirs}
+            onPick={setTheirs}
+            top={top}
+            groups={[
+              { title: "", decks: [{ id: "any", name: "The other starter", blurb: "Whichever starter you're not playing.", cards: [] }] },
+              { title: "Starters", decks: STARTERS },
+              { title: "The computer's own decks", decks: RIVAL_DECKS },
+            ]}
+          />
         </div>
         {note ? (
           <p className="mt-3 text-sm text-[#8a3a2c]" role="alert" data-testid="sg-solo-note">
@@ -321,5 +315,70 @@ function Ladder() {
         </ol>
       ) : null}
     </section>
+  );
+}
+
+type PickDeck = { id: string; name: string; blurb: string; cards: string[] };
+
+/**
+ * A deck to play: a tile with its cards fanned out, and a sheet of the choices in groups, each with
+ * its cards, its name and what it's like (the phone's own dropdown didn't look like the game).
+ */
+function DeckTile({ label, testId, value, onPick, groups, top }: { label: string; testId: string; value: string; onPick: (id: string) => void; groups: { title: string; decks: PickDeck[] }[]; top: (cards: string[]) => string[] }) {
+  const [open, setOpen] = useState(false);
+  const all = groups.flatMap((g) => g.decks);
+  const now = all.find((d) => d.id === value) ?? all[0]!;
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="flex w-full items-center gap-3 rounded-xl border border-line px-3 py-2 text-left" aria-haspopup="dialog" data-testid={testId}>
+        <span className="w-[70px] shrink-0"><Fan ids={now.cards.length ? top(now.cards) : ["back", "back"]} width={30} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-muted">{label}</span>
+          <span className="block truncate font-serif text-lg leading-tight">{now.name}</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted" />
+      </button>
+      {open ? <DeckSheet title={label} value={value} groups={groups} top={top} onClose={() => setOpen(false)} onPick={(id) => (onPick(id), setOpen(false))} /> : null}
+    </>
+  );
+}
+
+function DeckSheet({ title, value, groups, top, onClose, onPick }: { title: string; value: string; groups: { title: string; decks: PickDeck[] }[]; top: (cards: string[]) => string[]; onClose: () => void; onPick: (id: string) => void }) {
+  useBackClose(onClose);
+  return createPortal(
+    <div className="fixed inset-0 z-[95] flex flex-col justify-end bg-black/60" onClick={onClose} role="presentation">
+      <div role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} className="sg-sheet-up max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-surface px-4 pt-3 pb-[max(env(safe-area-inset-bottom),1rem)] text-ink" data-testid="sg-deck-sheet">
+        <span className="mx-auto mb-3 block h-1 w-10 rounded-full bg-line" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-serif text-2xl leading-tight">{title}</p>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full text-muted">
+            <X className="size-5" />
+          </button>
+        </div>
+        {groups
+          .filter((g) => g.decks.length)
+          .map((g) => (
+            <section key={g.title || "top"} className="mt-3">
+              {g.title ? <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted uppercase">{g.title}</p> : null}
+              <div className="grid gap-1.5" role="radiogroup" aria-label={g.title || title}>
+                {g.decks.map((d) => {
+                  const on = d.id === value;
+                  return (
+                    <button key={d.id} type="button" role="radio" aria-checked={on} onClick={() => onPick(d.id)} className={"flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left " + (on ? "border-ink bg-elevated" : "border-line")}>
+                      <span className="w-[78px] shrink-0"><Fan ids={d.cards.length ? top(d.cards) : ["back", "back"]} width={34} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-serif text-lg leading-tight">{d.name}</span>
+                        <span className="block text-xs text-muted">{d.blurb}</span>
+                      </span>
+                      <span className={"grid size-5 shrink-0 place-items-center rounded-full border " + (on ? "border-ink" : "border-line")}>{on ? <span className="size-2.5 rounded-full bg-ink" /> : null}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+      </div>
+    </div>,
+    document.body,
   );
 }
