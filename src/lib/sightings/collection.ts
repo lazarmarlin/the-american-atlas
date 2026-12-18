@@ -8,7 +8,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARDS, STARTERS, cardOf, deckProblem, type Card } from "@/lib/sightings/cards";
+import { CARDS, STARTERS, cardOf, deckProblem, isLegend, type Card } from "@/lib/sightings/cards";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -43,7 +43,7 @@ export async function ownedBy(sql: Sql, userId: string): Promise<{ owned: Owned;
   const caught: Owned = {};
   for (const row of caughtRows) {
     const card = cryptids.find((c) => c.type === "cryptid" && c.art === row.kind);
-    if (card) caught[card.id] = Math.min(card.rarity === "legendary" ? 1 : 2, Number(row.n));
+    if (card) caught[card.id] = Math.min(isLegend(card) ? 1 : 2, Number(row.n));
   }
   const packs: Owned = {};
   for (const row of pulled) packs[row.card_id] = Number(row.count);
@@ -107,8 +107,9 @@ export const myCollection = createServerFn({ method: "GET" })
   });
 
 /** A pack's five cards: 3 Commons, 1 Uncommon, and a rare slot: a Rare, sometimes an Ultra Rare or a Legendary. */
-export const PACK_ODDS = { legendary: 0.1, ultra: 0.25 };
-export function rollPack(rand: () => number): string[] {
+export const PACK_ODDS = { sacred: 0.02, legendary: 0.1, ultra: 0.25 };
+/** `sacred`: false for someone who plays without the sacred figures (their share goes to Legendaries). */
+export function rollPack(rand: () => number, sacred = true): string[] {
   const of = (tier: Card["rarity"]) => CARDS.filter((c) => c.rarity === tier);
   const pick = (pool: Card[], taken: string[]) => {
     const left = pool.filter((c) => !taken.includes(c.id));
@@ -119,7 +120,8 @@ export function rollPack(rand: () => number): string[] {
   for (let i = 0; i < 3; i++) out.push(pick(of("common"), out));
   out.push(pick(of("uncommon"), out));
   const r = rand();
-  out.push(pick(of(r < PACK_ODDS.legendary ? "legendary" : r < PACK_ODDS.legendary + PACK_ODDS.ultra ? "ultra" : "rare"), out));
+  const { sacred: s, legendary: l, ultra: u } = PACK_ODDS;
+  out.push(pick(of(r < s ? (sacred ? "sacred" : "legendary") : r < s + l ? "legendary" : r < s + l + u ? "ultra" : "rare"), out));
   return out;
 }
 
@@ -133,7 +135,8 @@ export const openPack = createServerFn({ method: "POST" })
     if (packs.left <= 0) throw new Error("No packs to open. Collect counties and states, win games, or buy one in the Market.");
     if (!(await usePack(sql, me, packs.opened))) throw new Error("That pack's already open. Try again.");
     const rand = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
-    const cards = rollPack(rand);
+    const { sacredOn } = await import("@/lib/sightings/prefs");
+    const cards = rollPack(rand, await sacredOn(sql, me));
     for (const id of cards) {
       await sql`
         insert into sightings_cards (user_id, card_id, count) values (${me}, ${id}, 1)

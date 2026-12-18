@@ -364,6 +364,132 @@ const L = (id: string) => cryptids.find((c) => c.id === id)!;
   const g = move(table((g) => (g.players[0].slots[0] = cryptid("i-80-road-coyote"))), 0, { t: "prowl", slot: 0, at: 2 });
   check("I-80 Road Coyote: any Haunt, and a Lure for the Sighting", g.players[0].proof === 1 && g.players[0].lure === 7);
 }
+// ---------------------------------------------------------------- the Sacred cards
+
+{
+  const g = table();
+  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, "kushtaka"), slot: 0 });
+  check("Kushtaka: the Sky becomes Fog", g2.sky === "fog");
+  g2.active = 1;
+  g2.players[1].slots[0] = cryptid(plain.id);
+  throws("…and in the Fog nothing can Prowl into it", () => move(g2, 1, { t: "prowl", slot: 0 }));
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[1] = cryptid(plain.id);
+    g.players[1].slots[1] = rumor("tizheruk");
+  }), 0, { t: "prowl", slot: 1 });
+  check("Tizheruk: its Ambush Scares Off what it hits", !slot(g, 0, 1));
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid("skinwalker");
+    g.players[1].slots[0] = cryptid(weak.id, { wounds: weak.grit - 1 });
+  }), 0, { t: "prowl", slot: 0 });
+  check("Skinwalker: what it Scares Off goes into your hand", g.players[0].hand.some((x) => x.card === weak.id));
+}
+{
+  const g = table((g) => {
+    g.players[0].slots[1] = cryptid("tahquitz");
+    g.players[1].slots[0] = cryptid(plain.id);
+  });
+  const g2 = table((g) => (g.players[1].slots[0] = cryptid(plain.id)));
+  check("Tahquitz: −2 Power to enemies next to it", powerOf(g, 1, 0) === Math.max(0, powerOf(g2, 1, 0) - 2));
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[0] = cryptid(plain.id);
+    g.players[1].slots[2] = cryptid(plainBiped.id);
+  });
+  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, "thunderbird"), slot: 1 });
+  check("Thunderbird: Storm, and 2 Wounds on each enemy", g2.sky === "storm" && slot(g2, 1, 0)?.wounds === 2 && slot(g2, 1, 2)?.wounds === 2);
+}
+{
+  let g = table((g) => {
+    g.players[1].slots[0] = cryptid("menehune");
+    g.players[1].deck = [inst("rain"), inst("binoculars"), inst(plain.id), inst(plain.id)];
+  });
+  g = move(g, 0, { t: "end" });
+  check("Menehune: by morning, Rumors in the empty slots", g.players[1].slots[1]?.kind === "rumor" && g.players[1].slots[2]?.kind === "rumor");
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[1] = cryptid("moo");
+    g.players[1].slots[0] = cryptid(plain.id, { wounds: plain.grit - 1 });
+  });
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "thermal-camera"), target: { side: 1, slot: 0 } });
+  check("Mo'o: the one next to it stops 1 Wound short", slot(g2, 1, 0)?.wounds === plain.grit - 1);
+}
+{
+  let g = table((g) => {
+    g.players[1].slots[0] = cryptid("nightmarchers");
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.clock = "dusk";
+  });
+  g = move(g, 0, { t: "end" });
+  check("Nightmarchers: at Night, 2 Wounds on each enemy", slot(g, 0, 0)?.wounds === 2);
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid("piasa-bird");
+    g.players[1].slots[0] = cryptid(weak.id, { wounds: weak.grit - 1 });
+  }), 0, { t: "prowl", slot: 0 });
+  check("Piasa Bird: Scaring one off is a Proof", g.players[0].proof === 1);
+}
+{
+  const g = table((g) => (g.players[1].hand = [inst("rain"), inst("binoculars"), inst("salt-line")]));
+  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, "pukwudgie"), slot: 0 });
+  check("Pukwudgie: the rival discards 2 at random", g2.players[1].hand.length === 1);
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid("pukwudgie-of-indiana");
+    g.players[1].slots[0] = rumor("guy-in-a-suit");
+  }), 0, { t: "prowl", slot: 0 });
+  check("Pukwudgie of Indiana: the Rumor's card comes to hand, and a Sighting", g.players[0].proof === 1 && g.players[0].hand.some((x) => x.card === "guy-in-a-suit") && slot(g, 0, 0)?.wounds === 0);
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid("wendigo");
+    g.players[1].slots[0] = cryptid(weak.id, { wounds: weak.grit - 1 });
+  }), 0, { t: "prowl", slot: 0 });
+  check("Wendigo: fed, its Wounds wash off and it keeps +1 Power", slot(g, 0, 0)?.wounds === 0 && slot(g, 0, 0)?.fed === 1);
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[0] = cryptid(plain.id);
+    g.players[1].slots[1] = cryptid(plainBiped.id);
+    g.players[1].slots[2] = cryptid(weak.id);
+  });
+  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, "miniwashitu"), slot: 0 });
+  check("Miniwashitu: the flood sends nearby cryptids back to hand", !slot(g2, 1, 0) && !slot(g2, 1, 1) && !!slot(g2, 1, 2));
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[1] = cryptid("stick-people");
+    g.players[0].slots[0] = cryptid(plain.id);
+  });
+  throws("Stick People: nothing Prowls into the slots next to them", () => move(g, 0, { t: "prowl", slot: 0 }));
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid(weak.id);
+    g.players[1].slots[0] = cryptid("sasquatch");
+  }), 0, { t: "prowl", slot: 0 });
+  check("Sasq'ets: a weaker cryptid deals it nothing", slot(g, 1, 0)?.wounds === 0);
+}
+{
+  const sacred = cryptids.filter((c) => c.rarity === "sacred");
+  check("15 Sacred cards, one of each a deck", sacred.length === 15);
+  let t2 = 99;
+  const r2 = () => ((t2 = (t2 * 16807) % 2147483647) - 1) / 2147483646;
+  const off = Array.from({ length: 2000 }, () => rollPack(r2, false)).flat();
+  check("playing without them, packs never hold a Sacred card", off.every((id) => CARDS.find((c) => c.id === id)!.rarity !== "sacred"));
+  const on = Array.from({ length: 2000 }, () => rollPack(r2, true)).flat();
+  const n = on.filter((id) => CARDS.find((c) => c.id === id)!.rarity === "sacred").length;
+  check("with them, about 1 pack in 50 holds one", n > 15 && n < 70, n);
+}
+
 check("the new Legendaries are Legendary", ["gumberoo", "wood-devils", "the-associate"].every((id) => L(id).rarity === "legendary"));
 
 // ---------------------------------------------------------------- whole games from the full set

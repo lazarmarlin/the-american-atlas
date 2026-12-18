@@ -8,7 +8,7 @@
  * than it costs however its cards are sold (about $20 at the counter, under $40 to townsfolk after the
  * fee; a pack is $40 to $52).
  */
-import { CARDS, cardOf, type Card } from "@/lib/sightings/cards";
+import { CARDS, cardOf, isLegend, type Card } from "@/lib/sightings/cards";
 import { marketDay } from "@/lib/photo-market";
 
 export { marketDay };
@@ -20,7 +20,7 @@ export const MAX_LISTINGS = 12;
 /** A listing waits this long before a townsperson might buy it. */
 export const TOWN_AFTER_MS = 2 * 3_600_000;
 
-const BASE: Record<Card["rarity"], number> = { common: 2, uncommon: 3, rare: 6, ultra: 12, legendary: 25 };
+const BASE: Record<Card["rarity"], number> = { common: 2, uncommon: 3, rare: 6, ultra: 12, legendary: 25, sacred: 40 };
 
 function hash01(s: string) {
   let h = 2166136261;
@@ -59,9 +59,9 @@ export function counterStock(day = marketDay()): string[] {
   out.push(pick(of("uncommon"), "u1", out));
   out.push(pick(of("rare"), "r1", out));
   const roll = hash01(`legend|${day}`);
-  out.push(pick(of(roll < 0.25 ? "legendary" : roll < 0.6 ? "ultra" : "rare"), "x1", out));
+  out.push(pick(of(roll < 0.05 ? "sacred" : roll < 0.25 ? "legendary" : roll < 0.6 ? "ultra" : "rare"), "x1", out));
   return out;
 }
 
 /** The most of a card a deck can use (more than this are spares). */
-export const deckCap = (id: string) => (cardOf(id).rarity === "legendary" ? 1 : 2);
+export const deckCap = (id: string) => (isLegend(cardOf(id)) ? 1 : 2);

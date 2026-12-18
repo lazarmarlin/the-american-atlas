@@ -17,7 +17,7 @@ export type Hour = "day" | "dusk" | "night";
 export type Sky = "clear" | "fog" | "rain" | "storm" | "snow" | "wind" | "moon";
 export type Region = "appalachia" | "northwest" | "lakes" | "south" | "northeast";
 /** A card's tier: what it gets (TIERS), tied closely (not exactly) to how rare the cryptid is in the Hunt. */
-export type Tier = "common" | "uncommon" | "rare" | "ultra" | "legendary";
+export type Tier = "common" | "uncommon" | "rare" | "ultra" | "legendary" | "sacred";
 export type Rarity = Tier;
 export const TIERS: Record<Tier, { name: string; gets: string }> = {
   common: { name: "Common", gets: "Its body's trait." },
@@ -25,8 +25,12 @@ export const TIERS: Record<Tier, { name: string; gets: string }> = {
   rare: { name: "Rare", gets: "An ability." },
   ultra: { name: "Ultra Rare", gets: "A big ability and a perk." },
   legendary: { name: "Legendary", gets: "Its own ability and a perk. One a deck; Scaring it Off gives your rival a Proof." },
+  sacred: { name: "Sacred", gets: "A figure from a living tradition, with a great ability of its own and a perk. One a deck; Scaring it Off gives your rival a Proof. Anyone can choose to play without them." },
 };
-export const TIER_ORDER: Tier[] = ["common", "uncommon", "rare", "ultra", "legendary"];
+export const TIER_ORDER: Tier[] = ["common", "uncommon", "rare", "ultra", "legendary", "sacred"];
+/** One of a card a deck, and a Proof to your rival when it's Scared Off. */
+export const isLegend = (card: Card) => card.rarity === "legendary" || card.rarity === "sacred";
+export const isSacred = (id: string) => CARD_BY_ID.get(id)?.rarity === "sacred";
 
 /** Small, always-on extras (Uncommons, Ultra Rares and Legendaries carry one). */
 export type Perk = "thickHide" | "element" | "weatherwise" | "lightSleeper" | "localLegend" | "tracker" | "scavenger" | "stubborn" | "shy" | "lookout";
@@ -132,7 +136,23 @@ export type Ability =
   | "coast"
   | "fogWalker"
   | "scan"
-  | "rounds";
+  | "rounds"
+  // The sacred figures.
+  | "fogShape"
+  | "fromDeep"
+  | "darkPath"
+  | "peakSpirit"
+  | "thunderWings"
+  | "byMorning"
+  | "guardian"
+  | "nightMarch"
+  | "bluffPainting"
+  | "trickster"
+  | "moundKeeper"
+  | "hunger"
+  | "flood"
+  | "astray"
+  | "giant";
 
 type Base = { id: string; no: number; name: string; rarity: Rarity; cost: number; text?: string };
 export type CryptidCard = Base & {
@@ -299,7 +319,7 @@ export function deckProblem(ids: string[]): string | null {
   }
   for (const [id, n] of count) {
     const card = cardOf(id);
-    if (card.rarity === "legendary" && n > 1) return `Only one ${card.name} in a deck.`;
+    if (isLegend(card) && n > 1) return `Only one ${card.name} in a deck.`;
     if (n > 2) return `Up to two of a card (${card.name}).`;
   }
   if (![...count.keys()].some((id) => cardOf(id).type === "cryptid")) return "A deck needs cryptids.";
@@ -389,7 +409,7 @@ export const RULES: { title: string; body: string[] }[] = [
       "Nothing: it's a Sighting. You gain 1 Proof.",
       "An enemy cryptid: a Clash. Each deals its Power as Wounds to the other, at the same time.",
       "A Rumor: flip it over. A cryptid Ambushes: it deals its printed Power to your cryptid and then goes to the discard pile (it was only a rumor), unless it's a serpent, which stays face-up. A Hoax goes off and is discarded. Anything else is discarded and it's a Sighting after all.",
-      "Scaring Off a Legendary also gains you 1 Proof.",
+      "Scaring Off a Legendary or Sacred card also gains you 1 Proof.",
     ],
   },
   {
@@ -410,10 +430,27 @@ export const RULES: { title: string; body: string[] }[] = [
     ],
   },
   {
-    title: "Tiers and perks",
+    title: "Tiers",
     body: [
-      "Each card has a tier: Common, Uncommon, Rare, Ultra Rare or Legendary. Uncommons carry a perk, Rares an ability, Ultra Rares a big ability and a perk, and Legendaries their own ability and a perk.",
-      "A perk is a small extra that's always on, printed under the trait.",
+      "Each card's tier is printed at its foot, with a mark: Common (dot), Uncommon (diamond), Rare (triangle), Ultra Rare (sun), Legendary (star) or Sacred (ring).",
+      "Commons have only their body's trait. Uncommons add a perk. Rares have an ability. Ultra Rares have an ability and a perk. Legendary and Sacred cards have their own ability and a perk.",
+      "Legendary and Sacred cards: only 1 of each in a deck, and Scaring one Off gains you 1 Proof (on top of anything else that happens).",
+    ],
+  },
+  {
+    title: "Perks",
+    body: [
+      "A perk is a small extra that's always on, printed in bold under the trait. Thick Hide: Gear and Weather deal it 1 less Wound. In Its Element: +1 Grit while the Clock is its hour. Weatherwise: +1 Grit while the Sky is its weather.",
+      "Light Sleeper: Ambushes deal it no damage. Local Legend: it costs 1 less to Lure if you've played Bait this turn. Tracker: when it Roams, look at the enemy Rumor at its new Haunt.",
+      "Scavenger: when another cryptid (either side's) is Scared Off at its Haunt, 1 Wound comes off it. Stubborn: enemy cards and Hoaxes can't move it or send it back to a hand. Shy: an enemy cryptid's \"when it arrives\" ability can't pick it. Lookout: enemy Gear and Weather can't look at or discard your Rumors at its Haunt or the Haunts next to it.",
+      "Extra Grit counts only while the perk's condition holds. If a cryptid's Wounds reach its Grit when the condition ends, it's Scared Off then.",
+    ],
+  },
+  {
+    title: "Sacred figures",
+    body: [
+      "Some cryptids are figures from the living traditions of Native nations and Native Hawaiians. Their cards are the Sacred tier.",
+      "People feel differently about playing with them, so it's each player's choice. In the app it's a setting in Play, on unless you turn it off. If either player has it off, neither can use Sacred cards in that game. With printed cards, agree before you start: if either player would rather not, both leave them out.",
     ],
   },
   {

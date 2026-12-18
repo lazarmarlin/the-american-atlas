@@ -197,6 +197,11 @@ export const playGame = createServerFn({ method: "POST" })
     // Two people moving at once: try again on top of what the other one saved.
     for (let attempt = 0; attempt < 4; attempt++) {
       const game = await load(sql, context.userId, data.id);
+      // Sightings: if anyone at the table plays without the sacred figures, nobody uses them.
+      if (game.state.k === "sightings" && (move.t === "sg-deck" || move.t === "sg-again")) {
+        const why = await sacredBlock(sql, game.state, context.userId, move.t === "sg-deck" && Array.isArray(move.cards) ? move.cards.map(String) : null);
+        if (why) return { ...out(data.id, context.userId, game), error: why };
+      }
       // Sightings: a deck from your collection has to be cards you own (open play: any cards).
       if (game.state.k === "sightings" && move.t === "sg-deck" && !game.state.open && Array.isArray(move.cards)) {
         const { deckShortfall } = await import("@/lib/sightings/collection");
@@ -264,3 +269,26 @@ export const shareStory = createServerFn({ method: "POST" })
     await sql`insert into board_play (board_id, state, version) values (${id}, ${JSON.stringify(state)}::jsonb, 1)`;
     return { id, title };
   });
+
+/**
+ * Sightings: why this deck (or another round) can't go ahead because of the sacred figures, or null.
+ * Anyone at the table who plays without them means nobody's deck can hold them.
+ */
+async function sacredBlock(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, state: import("@/lib/sightings/game").SightingsBoard, me: string, deck: string[] | null): Promise<string | null> {
+  const { isSacred } = await import("@/lib/sightings/cards");
+  const { sacredOffFor } = await import("@/lib/sightings/prefs");
+  const { nameOf } = await import("@/lib/bounty");
+  const seats = [...new Set([...state.seats, me])].slice(0, 2);
+  const off = await sacredOffFor(sql, seats);
+  if (!off.length) return null;
+  const who = async () => (off.includes(me) ? "You play" : `${await nameOf(sql, off[0]!)} plays`);
+  if (deck?.some(isSacred)) return `${await who()} without the sacred figures, so this game can't use them. Pick a deck without them.`;
+  const mySeat = state.seats.indexOf(me);
+  const other = state.decks.findIndex((d, i) => i !== mySeat && !!d && d.some(isSacred));
+  if (other >= 0) {
+    const theirs = await nameOf(sql, state.seats[other]!);
+    return off.includes(me) ? `${theirs}'s deck has sacred figures, and you play without them. Ask ${theirs} to pick another deck.` : `${await who()} without the sacred figures: ${theirs} needs a deck without them.`;
+  }
+  if (deck === null && state.decks.some((d) => !!d && d.some(isSacred))) return `${await who()} without the sacred figures now: pick decks without them.`;
+  return null;
+}
