@@ -4,10 +4,9 @@
  * The rules are lib/long-road/road.ts; the run is saved on the phone after every step.
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Binoculars, BookImage, Camera, Coffee, Eye, Film, Fuel, Ghost, Landmark, Moon, MoonStar, Skull, Store, Sun, Sunrise, Sunset, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Binoculars, BookImage, Camera, Coffee, Eye, Film, Footprints, Fuel, Ghost, Landmark, Lock, Moon, MoonStar, Skull, Store, Sun, Sunrise, Sunset, Sparkles, X } from "lucide-react";
 import { useBackClose } from "@/lib/sheet-back";
 import { cardOf, STARTERS } from "@/lib/sightings/cards";
-import { cardPicture } from "@/lib/sightings/card-images";
 import { reportFor } from "@/lib/sightings/report";
 import { stopDeck } from "@/lib/sightings/campaign";
 import { newSolo, type SoloSave } from "@/lib/sightings/solo";
@@ -32,7 +31,13 @@ import {
   STRANGE,
   visible,
   withLead,
+  readGround,
   FILM_PER_SHOT,
+  SNACK_PRICE,
+  STYLES,
+  TRUST_WORDS,
+  loadTrust,
+  type StyleId,
   type RoadRun,
   type RoadStop,
   type StopKind,
@@ -57,9 +62,17 @@ const ICON: Record<StopKind, typeof Camera> = {
   shop: Store,
   strange: Sparkles,
   lookout: Binoculars,
+  trailhead: Footprints,
   landmark: Landmark,
   legend: Skull,
 };
+/** The stops' drawn badges (the trailhead has none yet: its line icon stands in). */
+const ICON_ART: Partial<Record<StopKind, string>> = {
+  stakeout: "stakeout", haunt: "haunt", witness: "witness", darkroom: "darkroom", diner: "diner", motel: "motel",
+  shop: "roadside-shop", strange: "strange-event", lookout: "lookout", landmark: "landmark", legend: "legend",
+};
+const MAP_ART = ["/long-road/map-into-the-hollows.webp", "/long-road/map-tnt-area.webp", "/long-road/map-silver-bridge.webp"];
+const SCENE_ART = ["/long-road/scene-flatwoods.webp", "/long-road/scene-tnt-area.webp", "/long-road/scene-silver-bridge.webp"];
 const CLOCK_ICON = { morning: Sunrise, day: Sun, dusk: Sunset, night: Moon };
 const cname = (id?: string) => (id ? cardOf(id).name : "");
 
@@ -75,7 +88,7 @@ export default function LongRoad({ onClose }: { onClose: () => void }) {
   };
   return (
     <div role="dialog" aria-label="The Long Road" className="fixed inset-0 z-[70] flex flex-col" style={{ background: PAPER, color: INK }}>
-      {run ? <Road run={run} setRun={setRun} onClose={onClose} /> : <Start onStart={(deck) => setRun(newRun(deck))} onClose={onClose} />}
+      {run ? <Road run={run} setRun={setRun} onClose={onClose} /> : <Start onStart={(deck, style) => setRun(newRun(deck, style))} onClose={onClose} />}
     </div>
   );
 }
@@ -97,7 +110,7 @@ function Header({ title, sub, onClose }: { title: string; sub: string; onClose: 
 }
 
 /** Before the first leg: pick your camera bag (a Sightings deck). */
-function Start({ onStart, onClose }: { onStart: (deck: { name: string; cards: string[] }) => void; onClose: () => void }) {
+function Start({ onStart, onClose }: { onStart: (deck: { name: string; cards: string[] }, style: StyleId) => void; onClose: () => void }) {
   const [decks, setDecks] = useState(() => STARTERS.map((s) => ({ id: s.id, name: s.name, blurb: s.blurb, cards: s.cards })));
   const [pick, setPick] = useState(STARTERS[0]!.id);
   useEffect(() => {
@@ -108,16 +121,54 @@ function Start({ onStart, onClose }: { onStart: (deck: { name: string; cards: st
   }, []);
   const ch = CHAPTERS.appalachia!;
   const deck = decks.find((d) => d.id === pick) ?? decks[0]!;
+  const [style, setStyle] = useState<StyleId>("tracker");
+  const trust = loadTrust();
   return (
     <>
       <Header title="The Long Road" sub={ch.title} onClose={onClose} />
-      <div className="flex-1 overflow-y-auto px-4 pb-6">
-        <p className="mt-2 font-serif text-[19px] leading-snug">Three legs of road through Appalachia, ending at the Silver Bridge. Something with red eyes has been seen there.</p>
+      <div className="flex-1 overflow-y-auto pb-6">
+        <img src="/long-road/nancy-counter.webp" alt="The view from Nancy's counter at dawn: a coffee poured, a road map, and the highway heading off over the ridges" className="aspect-[3/2] w-full object-cover" />
+        <div className="px-4">
+        <p className="mt-3 font-serif text-[19px] leading-snug">Three legs of road through Appalachia, ending at the Silver Bridge. Something with red eyes has been seen there.</p>
         <ul className="mt-3 space-y-1 text-[14px]" style={{ color: MUTED }}>
           <li>Pick each stop from the ones ahead. Every stop uses gas and moves the clock.</li>
           <li>Stakeouts are games of Sightings. Win to get the shot; every shot costs {FILM_PER_SHOT} frames of film.</li>
           <li>Losing costs Fear. Run out of Fear and you head home.</li>
         </ul>
+        <h2 className="mt-5 text-[15px] font-semibold">Your style</h2>
+        <p className="text-[13px]" style={{ color: MUTED }}>
+          Who taught you the trade. More styles open in the next update.
+        </p>
+        <div className="mt-2 grid gap-2">
+          {STYLES.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              disabled={!st.open}
+              aria-pressed={style === st.id}
+              onClick={() => setStyle(st.id)}
+              className="rounded-[14px] border-2 bg-white px-3.5 py-2.5 text-left disabled:opacity-55"
+              style={{ borderColor: style === st.id ? GOLD : LINE }}
+            >
+              <span className="flex items-center gap-1.5 text-[15px] font-semibold">
+                {st.name} {st.open ? null : <Lock className="size-3.5" aria-label="Coming soon" />}
+              </span>
+              <span className="block text-[12px]" style={{ color: MUTED }}>
+                Taught by {st.taught}. {st.kit}.
+              </span>
+              {style === st.id && st.open ? (
+                <ul className="mt-1.5 list-disc pl-4 text-[13px]">
+                  {st.perks.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 rounded-[14px] border bg-white px-3.5 py-2.5 text-[13px]" style={{ borderColor: LINE }}>
+          <b>Bigfoot:</b> {TRUST_WORDS[trust]}. Leave a snack at the trailhead on each leg; once he trusts you, he wanders into your shots and makes them better.
+        </p>
         <h2 className="mt-5 text-[15px] font-semibold">Your camera bag</h2>
         <p className="text-[13px]" style={{ color: MUTED }}>
           The deck you’ll play every encounter with.
@@ -139,9 +190,10 @@ function Start({ onStart, onClose }: { onStart: (deck: { name: string; cards: st
             </button>
           ))}
         </div>
+        </div>
       </div>
       <div className="shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={() => onStart({ name: deck.name, cards: deck.cards })} className="h-[52px] w-full rounded-full bg-[#e23d2b] text-base font-semibold text-[#1a0d0a]">
+        <button type="button" onClick={() => onStart({ name: deck.name, cards: deck.cards }, style)} className="h-[52px] w-full rounded-full bg-[#e23d2b] text-base font-semibold text-[#1a0d0a]">
           Hit the road
         </button>
       </div>
@@ -161,13 +213,13 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
   const here = run.at ? stopOf(run, run.at) : null;
   const sky = reportFor().sky;
   // Arrived somewhere that needs settling (not an encounter): the panel asks; a lookout/diner/motel/witness/darkroom settles on arrival.
-  const needsChoice = here && !run.pending && !told && (here.kind === "strange" || here.kind === "shop") && run.visited[run.visited.length - 1] === here.id && !settledHere.current.has(here.id);
+  const needsChoice = here && !run.pending && !told && (here.kind === "strange" || here.kind === "shop" || here.kind === "trailhead") && run.visited[run.visited.length - 1] === here.id && !settledHere.current.has(here.id);
 
   const go = (s: RoadStop) => {
     let next = driveTo(run, s.id);
     setPicked(null);
     setTold(null);
-    if (!isEncounter(s.kind) && s.kind !== "strange" && s.kind !== "shop") {
+    if (!isEncounter(s.kind) && s.kind !== "strange" && s.kind !== "shop" && s.kind !== "trailhead") {
       const r = settle(next);
       next = r.run;
       setTold(r.line);
@@ -199,7 +251,7 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
       road: true,
       twist: { line: STOP_INFO[s.kind].name, clock: e.clock, sky, haunts: e.haunts, theirHead: e.theirHead },
     });
-    save.game = withLead(save.game, run.lead);
+    save.game = withLead(save.game, run.lead, run.style);
     setMatch(save);
   };
   const onResult = (won: boolean, g: Sightings) => {
@@ -236,6 +288,11 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
         <Gauge icon={<Film className="size-3.5" />} label="Film" n={run.film} max={MAX.film} />
         <Gauge icon={<Ghost className="size-3.5" />} label="Fear" n={run.fear} max={MAX.fear} warn />
         <Chip label={`$${run.cash}`} />
+        {run.style === "tracker" && !run.readUsed && !run.scouted ? (
+          <button type="button" onClick={() => setRun(readGround(run))} className="flex h-7 items-center gap-1 rounded-full border-2 px-2.5" style={{ borderColor: GOLD, background: "#fff8e8" }}>
+            <Footprints className="size-3.5" aria-hidden /> Read the ground
+          </button>
+        ) : null}
         <button type="button" onClick={() => setAlbum(true)} className="flex h-7 items-center gap-1 rounded-full px-2.5" style={{ background: INK, color: PAPER }}>
           <BookImage className="size-3.5" aria-hidden /> Album {run.photos.length}
         </button>
@@ -243,6 +300,8 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
 
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto border-y" style={{ borderColor: LINE, background: "#efe7d4" }}>
         <div className="relative mx-auto w-full max-w-[480px]" style={{ height }}>
+          <img src={MAP_ART[run.leg]} alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full object-cover opacity-80 select-none" draggable={false} />
+          <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse at center, rgba(245,238,222,.55), rgba(245,238,222,.15) 70%)" }} />
           <svg aria-hidden className="absolute inset-0 size-full" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none">
             {leg.stops.flatMap((s) =>
               s.next.map((n) => {
@@ -277,13 +336,21 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
                   style={{
                     width: big ? 58 : 44,
                     height: big ? 58 : 44,
-                    background: now ? GOLD : been ? INK : seen ? "#fbf7ee" : "#e4dbc6",
+                    background: seen && ICON_ART[s.kind] ? "#f5eede" : now ? GOLD : been ? INK : seen ? "#fbf7ee" : "#e4dbc6",
                     color: now ? INK : been ? PAPER : seen ? INK : "#8a7f68",
-                    borderColor: picked === s.id ? RED : can ? GOLD : now ? INK : seen ? "#8a7f68" : "#cfc4ab",
+                    borderColor: picked === s.id ? RED : can ? GOLD : now ? GOLD : been ? INK : seen ? "#8a7f68" : "#cfc4ab",
+                    borderWidth: now ? 4 : 2,
+                    overflow: "hidden",
                     boxShadow: can ? "0 0 0 4px rgba(226,177,90,.35)" : undefined,
                   }}
                 >
-                  {seen ? <Icon className={big ? "size-7" : "size-5"} aria-hidden /> : <span className="text-base font-bold">?</span>}
+                  {seen && ICON_ART[s.kind] ? (
+                    <img src={`/long-road/icon-${ICON_ART[s.kind]}.webp`} alt="" className="size-full scale-[1.32] rounded-full" style={{ opacity: been && !now ? 0.55 : 1 }} />
+                  ) : seen ? (
+                    <Icon className={big ? "size-7" : "size-5"} aria-hidden />
+                  ) : (
+                    <span className="text-base font-bold">?</span>
+                  )}
                 </span>
                 {seen && (big || can || now) ? (
                   <span className="max-w-[110px] truncate rounded-full bg-[#fbf7ee]/90 px-1.5 text-[11px] font-semibold">{big ? leg.landmark : STOP_INFO[s.kind].name}</span>
@@ -313,6 +380,8 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
         ) : needsChoice && here ? (
           here.kind === "strange" ? (
             <StrangeCard s={here} onChoose={(i) => choose(i)} />
+          ) : here.kind === "trailhead" ? (
+            <TrailheadCard run={run} onChoose={(i) => choose(i)} />
           ) : (
             <>
               <p className="font-serif text-[18px] font-semibold">Roadside shop</p>
@@ -406,8 +475,10 @@ function StopCard({ run, s, onGo }: { run: RoadRun; s: RoadStop; onGo: () => voi
 function EncounterCard({ run, s, onStart }: { run: RoadRun; s: RoadStop; onStart: () => void }) {
   const e = encounterSetup(run, s);
   const noFilm = run.film < FILM_PER_SHOT;
+  const big = s.kind === "landmark" || s.kind === "legend";
   return (
     <>
+      {big ? <img src={SCENE_ART[run.leg]} alt={s.place ?? ""} className="-mx-4 -mt-3 mb-2 aspect-[16/7] w-[calc(100%+2rem)] max-w-none object-cover" /> : null}
       <p className="text-[12px] font-semibold uppercase" style={{ color: RED }}>
         {STOP_INFO[s.kind].name}
       </p>
@@ -417,6 +488,7 @@ function EncounterCard({ run, s, onStart }: { run: RoadRun; s: RoadStop; onStart
       </p>
       <p className="mt-1 text-[12px]" style={{ color: MUTED }}>
         {e.clock === "night" ? "Night: the most to see, the hardest light." : e.clock === "dusk" ? "Dusk: the best light there is." : "Daylight: sharp, but most things hide."}
+        {run.style === "tracker" ? " Your plaster cast kit puts a Footprint on your side." : ""}
         {run.lead ? " Your lead puts a Witness on your side." : ""}
         {noFilm ? " You’re out of film: win or lose, there’s no photo." : ` The shot costs ${FILM_PER_SHOT} frames.`}
       </p>
@@ -439,6 +511,23 @@ function StrangeCard({ s, onChoose }: { s: RoadStop; onChoose: (i: number) => vo
             {c.label}
           </button>
         ))}
+      </div>
+    </>
+  );
+}
+
+function TrailheadCard({ run, onChoose }: { run: RoadRun; onChoose: (i: number) => void }) {
+  return (
+    <>
+      <p className="font-serif text-[19px] leading-tight font-semibold">The trailhead</p>
+      <p className="mt-0.5 text-[14px] leading-snug">A gravel pull-off and a trail into the trees. Something big has been leaving prints here. Bigfoot: {TRUST_WORDS[run.trust]?.toLowerCase()}.</p>
+      <div className="mt-3 grid gap-2">
+        <button type="button" disabled={run.snacked || run.cash < SNACK_PRICE} onClick={() => onChoose(0)} className="h-12 rounded-full border-2 bg-white text-[15px] font-semibold disabled:opacity-40" style={{ borderColor: INK }}>
+          Leave him a snack (${SNACK_PRICE} of jerky)
+        </button>
+        <button type="button" onClick={() => onChoose(1)} className="h-12 rounded-full border-2 bg-white text-[15px] font-semibold" style={{ borderColor: INK }}>
+          Just look
+        </button>
       </div>
     </>
   );
@@ -471,7 +560,7 @@ function Album({ run, onClose }: { run: RoadRun; onClose: () => void }) {
         {run.photos.length ? (
           <div className="mt-3 grid grid-cols-2 gap-3">
             {run.photos.map((p, i) => (
-              <Photo key={i} cryptid={p.cryptid} grade={p.grade} where={p.where} />
+              <Photo key={i} cryptid={p.cryptid} grade={p.grade} where={p.where} bomb={p.bomb} looked={p.looked} />
             ))}
           </div>
         ) : (
@@ -484,22 +573,36 @@ function Album({ run, onClose }: { run: RoadRun; onClose: () => void }) {
   );
 }
 
-function Photo({ cryptid, grade, where }: { cryptid: string; grade: string; where: string }) {
+function Photo({ cryptid, grade, where, bomb, looked }: { cryptid: string; grade: string; where: string; bomb?: boolean; looked?: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    void cardPicture(cryptid, 240)
-      .then(setSrc)
+    // The creature's own picture (not the whole card), like a photo of it.
+    const card = cardOf(cryptid);
+    const art = card.type === "cryptid" ? card.art : null;
+    if (!art) return;
+    void import("@/lib/cryptid-art")
+      .then(({ creatureArt }) => creatureArt(art, "full"))
+      .then((url) => url && setSrc(url))
       .catch(() => {});
   }, [cryptid]);
   return (
-    <figure className="rounded-[6px] bg-white p-2 pb-3 shadow-[0_2px_6px_rgba(42,38,32,.25)]">
-      <div className="relative aspect-[5/7] overflow-hidden rounded-[3px] bg-[#e9e1cf]" style={{ filter: grade === "Blurry" ? "blur(2px)" : grade === "Partial" ? "blur(0.6px) sepia(.4)" : undefined }}>
-        {src ? <img src={src} alt={cname(cryptid)} className="size-full object-cover" /> : null}
+    <figure className="relative">
+      {/* The instant-photo frame, with the shot set into its window. */}
+      <div className="relative aspect-square bg-contain bg-center bg-no-repeat" style={{ backgroundImage: "url(/long-road/album-frame.webp)" }}>
+        <div className="absolute overflow-hidden bg-[#e9e1cf]" style={{ left: "26%", top: "21%", width: "48%", height: "47.5%" }}>
+          {src ? <img src={src} alt={cname(cryptid)} className="size-full object-cover" style={{ filter: grade === "Blurry" ? "blur(3px)" : grade === "Partial" ? "blur(0.8px) sepia(.45)" : grade === "Clear" ? "sepia(.15)" : undefined }} /> : null}
+          {grade === "Blurry" ? <img src="/long-road/album-blurry.webp" alt="" className="absolute inset-0 size-full object-cover opacity-60" /> : null}
+          {bomb ? (
+            <span className="absolute right-1 bottom-1 rounded bg-black/55 px-1 text-[9px] text-white" title="Bigfoot photobombed this one">
+              + Bigfoot
+            </span>
+          ) : null}
+        </div>
       </div>
-      <figcaption className="mt-1.5">
+      <figcaption className="relative mt-0.5 text-center">
         <span className="block truncate text-[13px] font-semibold">{cname(cryptid)}</span>
         <span className="block text-[11px]" style={{ color: MUTED }}>
-          <b style={{ color: grade === "Iconic" ? RED : INK }}>{grade}</b> · {where}
+          <b style={{ color: grade === "Iconic" ? RED : INK }}>{grade}</b> · {looked ? "he looked at the camera" : where}
         </span>
       </figcaption>
     </figure>
@@ -513,9 +616,12 @@ function Ending({ run, onAgain, onClose }: { run: RoadRun; onAgain: () => void; 
       <Header title={won ? "Chapter one: done" : "Home early"} sub={`${run.day} days on the road, ${run.photos.length} photos, $${run.cash}`} onClose={onClose} />
       <div className="flex-1 overflow-y-auto px-4 pb-6">
         <p className="mt-2 font-serif text-[18px] leading-snug">{run.log[run.log.length - 1]}</p>
+        <p className="mt-2 text-[13px]" style={{ color: MUTED }}>
+          Bigfoot: {TRUST_WORDS[run.trust]}. He’ll remember you next trip.
+        </p>
         <div className="mt-4 grid grid-cols-2 gap-3">
           {run.photos.map((p, i) => (
-            <Photo key={i} cryptid={p.cryptid} grade={p.grade} where={p.where} />
+            <Photo key={i} cryptid={p.cryptid} grade={p.grade} where={p.where} bomb={p.bomb} looked={p.looked} />
           ))}
         </div>
       </div>

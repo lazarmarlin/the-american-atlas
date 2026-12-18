@@ -20,7 +20,26 @@ for (const width of [390, 320]) {
   const road = page.getByRole("dialog", { name: "The Long Road" });
   check(`${width}px the road opens from the truck stop`, await road.isVisible());
   await page.screenshot({ path: `${SHOTS}/lr-${width}-start.png` });
+  check(`${width}px the Tracker is the open style`, await road.getByRole("button", { name: /^The Tracker/ }).getAttribute("aria-pressed") === "true");
+  check(`${width}px the other styles are locked`, await road.getByRole("button", { name: /^The Night Owl/ }).isDisabled());
   await road.getByRole("button", { name: "Hit the road" }).click(); await page.waitForTimeout(800);
+  await road.getByRole("button", { name: /Read the ground/ }).click(); await page.waitForTimeout(300);
+  const fog = await road.getByRole("button", { name: "A stop you can’t see yet" }).count();
+  check(`${width}px Read the Ground shows the whole leg`, fog === 0, fog);
+  check(`${width}px every leg has a trailhead`, await page.evaluate(() => JSON.parse(localStorage.getItem("long-road-run")).legs.every((l) => l.stops.filter((s) => s.kind === "trailhead").length === 1)));
+  // A snack at the trailhead: Bigfoot's trust goes up, and stays for the next trip.
+  const trust = await page.evaluate(async () => {
+    const m = await import("/src/lib/long-road/road.ts");
+    let run = JSON.parse(localStorage.getItem("long-road-run"));
+    const th = run.legs[0].stops.find((s) => s.kind === "trailhead");
+    run = { ...run, at: th.id, visited: [th.id] };
+    const r = m.settle(run, 0);
+    m.saveRun({ ...r.run, at: null, visited: [] });
+    return [r.run.trust, Number(localStorage.getItem("long-road-trust"))];
+  });
+  check(`${width}px a snack earns Bigfoot's trust, kept between trips`, trust[0] === 1 && trust[1] >= 1, trust);
+  await road.getByRole("button", { name: "Back to Hollow Creek" }).click(); await page.waitForTimeout(300);
+  await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(900);
   await page.screenshot({ path: `${SHOTS}/lr-${width}-map.png` });
   const wide = await page.evaluate((w) => [...document.querySelectorAll('[role="dialog"][aria-label="The Long Road"] button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.right > w + 1 || r.left < -1); }).map((b) => b.getAttribute("aria-label") || b.textContent).slice(0, 5), width);
   check(`${width}px map: nothing off the side`, !wide.length, wide);
@@ -47,7 +66,7 @@ for (const width of [390, 320]) {
       check(`${width}px leaving mid-game keeps the encounter waiting`, !!still);
     } else {
       // A strange event or a shop: answer it.
-      const pickOne = road.getByRole("button", { name: /^(Give her a ride|Drive on|Photograph it anyway|Check the field|Sell him a roll|No thanks|Turn it up|Turn it off|Change it yourself|Flag down)/ }).first();
+      const pickOne = road.getByRole("button", { name: /^(Leave him a snack|Give her a ride|Drive on|Photograph it anyway|Check the field|Sell him a roll|No thanks|Turn it up|Turn it off|Change it yourself|Flag down)/ }).first();
       if (await pickOne.count()) await pickOne.click();
       const carry = road.getByRole("button", { name: "Carry on" });
       if (await carry.count()) await carry.click();

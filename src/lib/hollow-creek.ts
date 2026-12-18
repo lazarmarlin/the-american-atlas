@@ -69,7 +69,23 @@ export type HollowPlace = {
   soon?: string;
 };
 
-export const MAIN_STREET = { art: "/hollow-creek/main-street.webp", aspect: 720 / 1280 };
+export const MAIN_STREET = { art: "/hollow-creek/main-street.webp", night: "/hollow-creek/main-street-night.webp", aspect: 720 / 1280 };
+
+/** Buildings drawn separately and set on Main Street (centre and width in % of the drawing). */
+export const ADDED_BUILDINGS = [
+  { id: "terry", art: "/hollow-creek/terry-outside.webp", x: 47, y: 21.5, w: 20, alt: "Terry's shack up the hill, with an antenna and a satellite dish" },
+  { id: "truck", art: "/hollow-creek/truck-stop-outside.webp", x: 60, y: 80, w: 30, alt: "The truck stop where the road leaves town: a diner, two gas pumps and a parked semi" },
+];
+
+/** The townsfolk's portraits, by the name a spot's speaker starts with. */
+const PORTRAITS: [string, string][] = [
+  ["Luann", "luann"], ["Dr. Eleanor Halvorsen", "halvorsen"], ["Hal Brandt", "hal"], ["Bev Calloway", "bev"], ["Bernard Pines", "bernard"],
+  ["Vance Kettle", "vance"], ["Sue Marsh", "sue"], ["Gordon Pike", "gordon"], ["Walt Embry", "walt"], ["Terry Vasquez", "terry"], ["Nancy", "nancy"],
+];
+export const portraitOf = (who: string) => {
+  const hit = PORTRAITS.find(([name]) => who.startsWith(name));
+  return hit ? `/hollow-creek/portrait-${hit[1]}.webp` : null;
+};
 
 const money = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "money", key: "money", view, sub });
 const town = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "town", key: "town", view, sub });
@@ -151,17 +167,18 @@ export const PLACES: HollowPlace[] = [
     id: "terry",
     name: "Terry’s shack",
     who: "Up the hill: trail cams",
-    x: 45.8, y: 22.7, w: 0, h: 0,
+    x: 37, y: 15.8, w: 20, h: 11.4,
     room: {
-      aspect: 1.5,
-      focus: 0.5,
+      art: "/hollow-creek/terry.webp",
+      aspect: 16 / 9,
+      focus: 0.3,
       alt: "Terry's shack: a wall of little TV monitors, a desk of tapes and recorders, and trail cams waiting to go out",
       sub: "Terry Vasquez watches the woods for a living",
       spots: [
-        { id: "monitors", name: "Monitors", x: 30, y: 32, who: "Terry Vasquez", mark: "T", tint: "#3f3524", badge: "cams",
+        { id: "monitors", name: "Monitors", x: 25, y: 24, who: "Terry Vasquez", mark: "T", tint: "#3f3524", badge: "cams",
           says: "Fourteen cameras, fourteen screens, one chair. I see everything. Mostly deer. Deer do not respect privacy.",
           actions: [{ label: "Your trail cams", note: "What they caught, and placing new ones", go: { to: "cams" } }] },
-        { id: "tapes", name: "Tape desk", x: 68, y: 62, who: "Terry Vasquez", mark: "T", tint: "#3f3524",
+        { id: "tapes", name: "Tape desk", x: 57, y: 70, who: "Terry Vasquez", mark: "T", tint: "#3f3524",
           says: "Night recordings. Put headphones on and tell me what that is at the four-minute mark. Go on.",
           actions: [{ label: "Recordings", note: "Night sounds to listen to and sell", go: money("jobs", "night") }] },
       ],
@@ -313,17 +330,18 @@ export const PLACES: HollowPlace[] = [
     id: "truck",
     name: "Truck stop",
     who: "Nancy: the Long Road starts here",
-    x: 59.7, y: 77.3, w: 0, h: 0,
+    x: 45, y: 72.5, w: 30, h: 15,
     room: {
-      aspect: 1.5,
-      focus: 0.5,
+      art: "/hollow-creek/truck-stop.webp",
+      aspect: 16 / 9,
+      focus: 0.3,
       alt: "The truck stop diner counter, a big highway map on the wall, and the road out of town through the window",
       sub: "Nancy Greer’s place, where the highway starts",
       spots: [
-        { id: "counter", name: "Nancy", x: 34, y: 55, who: "Nancy Greer", mark: "N", tint: "#6a4528",
+        { id: "counter", name: "Nancy", x: 32, y: 56, who: "Nancy Greer", mark: "N", tint: "#6a4528",
           says: "Everybody who leaves Hollow Creek stops here first. Fill the tank, take a coffee for the road, and mind the Silver Bridge.",
           actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
-        { id: "map", name: "Highway map", x: 70, y: 28, who: "The highway map", mark: "M", tint: "#45301c",
+        { id: "map", name: "Highway map", x: 26, y: 20, who: "The highway map", mark: "M", tint: "#45301c",
           says: "Pins all the way to the coast. Somebody drew a little coyote at Route 66, with sunglasses.",
           actions: [{ label: "Look closer", note: "At the coyote", go: { to: "reveal", text: "Under the coyote, in ballpoint: “He’ll want a ride. Let him drive.”" } }] },
       ],

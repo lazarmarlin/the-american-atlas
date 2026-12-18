@@ -12,7 +12,7 @@ import type { AiLevel } from "@/lib/sightings/ai";
 import type { HuntKind } from "@/lib/cryptids";
 import type { Sightings } from "@/lib/sightings/rules";
 
-export type StopKind = "stakeout" | "haunt" | "witness" | "darkroom" | "diner" | "motel" | "shop" | "strange" | "lookout" | "landmark" | "legend";
+export type StopKind = "stakeout" | "haunt" | "witness" | "darkroom" | "diner" | "motel" | "shop" | "strange" | "lookout" | "trailhead" | "landmark" | "legend";
 
 export const STOP_INFO: Record<StopKind, { name: string; what: string; why: string }> = {
   stakeout: { name: "Stakeout", what: "Wait, get close, get the shot: a game of Sightings.", why: "Photos, money, credibility" },
@@ -24,11 +24,30 @@ export const STOP_INFO: Record<StopKind, { name: string; what: string; why: stri
   shop: { name: "Roadside shop", what: "Film and gas, for a price.", why: "Fill a gap in the bag" },
   strange: { name: "Strange event", what: "A short story with a choice.", why: "Risk for a reward" },
   lookout: { name: "Lookout", what: "See every stop on the rest of the leg.", why: "Plan the road" },
+  trailhead: { name: "Trailhead", what: "A quiet pull-off where Bigfoot’s been seen. Leave him a snack, and back away slowly.", why: "Bigfoot’s trust: he photobombs your shots" },
   landmark: { name: "Landmark", what: "The end of the leg: a tough stakeout at a famous place.", why: "A big photo, and the next leg" },
   legend: { name: "The legend", what: "The chapter’s legend. One shot at it.", why: "The cover of the paper" },
 };
 
 /** The four lights a day goes through; every stop moves the clock one on. */
+/** Photographer styles. Phase 1 has the Tracker; the rest are shown, locked, so you know they're coming. */
+export const STYLES = [
+  { id: "tracker", name: "The Tracker", taught: "Plaster Pete", kit: "Plaster cast kit, a 50mm lens", trick: "Read the Ground: once a leg, see the whole road ahead", grows: "Footprints, getting close without a sound", open: true,
+    perks: ["Plaster cast kit: every encounter starts with a Footprint on your side.", "50mm lens: daylight shots come out a grade better.", "Read the Ground: once a leg, see every stop to the landmark."] },
+  { id: "night-owl", name: "The Night Owl", taught: "Terry Vasquez", kit: "Night-vision lens, two trail cams", trick: "Long Exposure", grows: "Night, Glow and lights in the sky", open: false, perks: [] },
+  { id: "skeptic", name: "The Skeptic", taught: "Sue Marsh", kit: "Hoax Hunter, a magnifier", trick: "Not So Fast", grows: "Exposing fakes", open: false, perks: [] },
+  { id: "ranger", name: "The Ranger", taught: "Bev Calloway", kit: "Hunting blind, binoculars", trick: "Know the Land", grows: "Patience, blinds, weather", open: false, perks: [] },
+  { id: "local", name: "The Local", taught: "Luann Pruitt", kit: "A cooler of regional food", trick: "Regulars", grows: "Bait, witnesses, the regulars", open: false, perks: [] },
+] as const;
+export type StyleId = (typeof STYLES)[number]["id"];
+
+/** Bigfoot's trust, kept between trips: shy, curious, friendly, trusting. */
+export const TRUST_WORDS = ["Painfully shy", "Curious", "Friendly", "Trusts you"] as const;
+export const TRUST_MAX = 3;
+/** The chance he wanders into a winning shot, by trust. */
+export const BOMB_CHANCE = [0, 0.15, 0.25, 0.35];
+export const SNACK_PRICE = 5;
+
 export const CLOCK = ["morning", "day", "dusk", "night"] as const;
 export type Clock = (typeof CLOCK)[number];
 
@@ -54,13 +73,19 @@ export type RoadStop = {
 
 export type RoadLeg = { title: string; landmark: string; stops: RoadStop[] };
 
-export type RoadPhoto = { cryptid: string; grade: Grade; where: string; leg: number; at: number };
+export type RoadPhoto = { cryptid: string; grade: Grade; where: string; leg: number; at: number; /** Bigfoot wandered into it. */ bomb?: boolean; /** The trailhead photo: he finally looked at the camera. */ looked?: boolean };
 
 export type RoadRun = {
   v: 1;
   region: Region;
   /** Your camera bag: the Sightings deck you play encounters with. */
   deck: { name: string; cards: string[] };
+  style: StyleId;
+  /** Bigfoot's trust (kept between trips; see loadTrust). */
+  trust: number;
+  /** This leg: Read the Ground used, a snack left. */
+  readUsed: boolean;
+  snacked: boolean;
   seed: number;
   leg: number;
   legs: RoadLeg[];
@@ -211,6 +236,14 @@ export function makeLeg(region: Region, leg: number, seed: number): RoadLeg {
       }),
     );
   }
+  // One trailhead a leg, somewhere in the middle (never instead of a Haunt).
+  const middle = rows.slice(1, 5).flat().filter((x) => x.kind !== "haunt");
+  const th = middle[Math.floor(r() * middle.length)];
+  if (th) {
+    th.kind = "trailhead";
+    delete th.cryptid;
+    delete th.event;
+  }
   const landmark: RoadStop = { id: `${leg}-L`, row: ROWS, col: 0.5, kind: leg === ch.legs.length - 1 ? "legend" : "landmark", next: [], cryptid: def.cryptid, place: def.place, haunt: def.haunt };
   // Join each row to the next: every stop goes to the nearest one or two ahead, and every stop ahead is reached.
   for (let row = 0; row < ROWS - 1; row++) {
@@ -243,12 +276,16 @@ export const HAUNT_PLACES: Record<HuntKind, string> = {
   library: "The county library",
 };
 
-export function newRun(deck: { name: string; cards: string[] }, region: Region = "appalachia", seed = (Math.random() * 2 ** 31) >>> 0): RoadRun {
+export function newRun(deck: { name: string; cards: string[] }, style: StyleId = "tracker", trust = loadTrust(), region: Region = "appalachia", seed = (Math.random() * 2 ** 31) >>> 0): RoadRun {
   const ch = CHAPTERS[region]!;
   return {
     v: 1,
     region,
     deck,
+    style,
+    trust,
+    readUsed: false,
+    snacked: false,
     seed,
     leg: 0,
     legs: ch.legs.map((_, i) => makeLeg(region, i, seed)),
@@ -366,6 +403,21 @@ export function settle(prev: RoadRun, choice?: number, buy?: "film" | "gas"): { 
       } else line = "Nothing on this leg’s film worth fixing. You develop it anyway; it smells great.";
       break;
     }
+    case "trailhead": {
+      if (choice === 0 && !run.snacked && run.cash >= SNACK_PRICE) {
+        run.cash -= SNACK_PRICE;
+        run.snacked = true;
+        const was = run.trust;
+        run.trust = Math.min(TRUST_MAX, run.trust + 1);
+        if (was < TRUST_MAX && run.trust === TRUST_MAX) {
+          run.photos = [...run.photos, { cryptid: "bigfoot", grade: "Iconic", where: "The trailhead", leg: run.leg, at: Date.now(), looked: true }];
+          line = "You set down the jerky and back away. This time he doesn’t run. He steps out of the trees, picks it up, and looks right at the camera. Click.";
+        } else if (run.trust === TRUST_MAX) line = "The jerky’s gone before you’re back at the car. Something waves from the tree line.";
+        else line = BIGFOOT_LINES[run.trust]!;
+      } else if (choice === 0 && run.cash < SNACK_PRICE) line = "You check your pockets: not even five dollars for jerky. Something in the trees sighs.";
+      else line = "You stand at the trailhead a while. The woods stand there too.";
+      break;
+    }
     case "lookout":
       run.scouted = true;
       line = "From the fire tower you can see the whole road ahead, all the way to the landmark.";
@@ -399,6 +451,11 @@ function bestUpgradable(run: RoadRun) {
   return [...run.photos].filter((p) => p.grade !== "Iconic").sort((a, b) => GRADES.indexOf(b.grade) - GRADES.indexOf(a.grade))[0] ?? null;
 }
 
+const BIGFOOT_LINES = [
+  "",
+  "You leave a bag of jerky on a stump and back away. Later, the bag is folded neatly. (Bigfoot is curious)",
+  "The jerky’s gone, and there’s a pine cone where it was. A trade? (Bigfoot is friendly)",
+];
 const WITNESS_LINES = [
   "An old man on a porch swing: “Comes down the ridge after the first frost. Always the same path.” You have a lead.",
   "A waitress on her smoke break: “Red eyes. Like bicycle reflectors, but they blinked.” You have a lead.",
@@ -423,12 +480,24 @@ export function encounterSetup(run: RoadRun, s: RoadStop): { level: AiLevel; who
 }
 
 /** Start the encounter: a lead from a Witness puts one Witness on your side before the first card. */
-export function withLead(g: Sightings, lead: boolean): Sightings {
-  if (!lead) return g;
-  g.players[0].proof += 1;
+export function withLead(g: Sightings, lead: boolean, style?: StyleId): Sightings {
+  const plaster = style === "tracker";
+  if (!lead && !plaster) return g;
   const ev = g.players[0].ev ?? { photo: 0, footprint: 0, witness: 0 };
-  g.players[0].ev = { photo: ev.photo ?? 0, footprint: ev.footprint ?? 0, witness: (ev.witness ?? 0) + 1 };
+  // A Witness's lead, and the Tracker's plaster cast kit (a Footprint), before the first card.
+  g.players[0].ev = { photo: ev.photo ?? 0, footprint: (ev.footprint ?? 0) + (plaster ? 1 : 0), witness: (ev.witness ?? 0) + (lead ? 1 : 0) };
+  g.players[0].proof += (lead ? 1 : 0) + (plaster ? 1 : 0);
   return g;
+}
+
+/** The Tracker's Read the Ground: once a leg, the whole road shows. */
+export function readGround(prev: RoadRun): RoadRun {
+  if (prev.style !== "tracker" || prev.readUsed || prev.scouted) return prev;
+  const run: RoadRun = structuredClone(prev);
+  run.readUsed = true;
+  run.scouted = true;
+  say(run, "You kneel and read the ground: tracks, broken twigs, which way things have been going. The whole road ahead makes sense now.");
+  return run;
 }
 
 /** How the shot came out: light, evidence and how many Fear the encounter cost. */
@@ -438,6 +507,7 @@ export function gradeShot(run: RoadRun, s: RoadStop, g: Sightings): Grade {
   let n = 1; // Partial
   if (light === "dusk") n += 1; // the best light
   if (light === "night" && big) n += 1; // the most to see, where it lives
+  if (run.style === "tracker" && (light === "day" || light === "morning")) n += 1; // the Tracker's 50mm lens
   const ev = g.players[0].ev;
   if (ev && (ev.photo ?? 0) > 0 && (ev.footprint ?? 0) > 0 && (ev.witness ?? 0) > 0) n += 1; // the whole case: a Photo, a Footprint and a Witness
   return GRADES[Math.max(0, Math.min(3, n))]!;
@@ -455,11 +525,17 @@ export function finishEncounter(prev: RoadRun, won: boolean, g: Sightings): { ru
   let line: string;
   if (won && run.film >= FILM_PER_SHOT) {
     run.film -= FILM_PER_SHOT;
-    const grade = gradeShot(run, s, g);
-    run.photos = [...run.photos, { cryptid: s.cryptid ?? "", grade, where: s.place ?? legOf(run).title, leg: run.leg, at: Date.now() }];
+    let grade = gradeShot(run, s, g);
+    // Bigfoot, if he trusts you, wanders into the back of the shot and somehow makes it better.
+    const roll = rng(run.seed + run.visited.length * 131)();
+    // He turns up in any shot but the cover: a blurry or partial one comes out a grade better, never Iconic
+    // (the cover of the paper has to be earned).
+    const bomb = s.cryptid !== "bigfoot" && roll < (BOMB_CHANCE[run.trust] ?? 0) && grade !== "Iconic";
+    if (bomb && (grade === "Blurry" || grade === "Partial")) grade = GRADES[GRADES.indexOf(grade) + 1]!;
+    run.photos = [...run.photos, { cryptid: s.cryptid ?? "", grade, where: s.place ?? legOf(run).title, leg: run.leg, at: Date.now(), bomb }];
     const pay = PAY[grade] * (s.kind === "legend" ? 3 : s.kind === "landmark" || s.kind === "haunt" ? 2 : 1);
     run.cash += pay;
-    line = `You got it: ${nameOf(s.cryptid ?? "")}, ${grade.toLowerCase()}. The Bureau wires you $${pay}.`;
+    line = `You got it: ${nameOf(s.cryptid ?? "")}, ${grade.toLowerCase()}.${bomb ? " And in the back, blurry, waving: Bigfoot." : ""} The Bureau wires you $${pay}.`;
   } else if (won) {
     line = `You win the standoff, but you’re out of film. ${nameOf(s.cryptid ?? "")} walks off into the trees, unphotographed.`;
   } else {
@@ -479,11 +555,22 @@ export function finishEncounter(prev: RoadRun, won: boolean, g: Sightings): { ru
       run.leg += 1;
       run.at = null;
       run.scouted = false;
+      run.readUsed = false;
+      run.snacked = false;
       run.gas = MAX.gas;
       say(run, `On to the next leg: ${legOf(run).title}. You fill up the tank.`);
     }
   }
   return { run: homeIfBroken(run), line };
+}
+
+const TRUST = "long-road-trust";
+export function loadTrust(): number {
+  try {
+    return Math.max(0, Math.min(TRUST_MAX, Number(localStorage.getItem(TRUST) ?? 0) || 0));
+  } catch {
+    return 0;
+  }
 }
 
 const SAVE = "long-road-run";
@@ -499,6 +586,8 @@ export function loadRun(): RoadRun | null {
 export function saveRun(run: RoadRun | null) {
   try {
     if (run) localStorage.setItem(SAVE, JSON.stringify(run));
+    // Bigfoot remembers you between trips.
+    if (run) localStorage.setItem(TRUST, String(Math.max(loadTrust(), run.trust)));
     else localStorage.removeItem(SAVE);
   } catch {
     /* it just won't resume */

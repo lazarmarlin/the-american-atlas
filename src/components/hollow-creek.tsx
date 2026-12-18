@@ -10,7 +10,7 @@ import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
 import { useBackClose } from "@/lib/sheet-back";
-import { MAIN_STREET, PLACES, placeBadge, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
@@ -160,11 +160,19 @@ function TownScreen({
     <>
       <div className="absolute inset-0 overflow-y-auto overscroll-contain">
         <div className="relative mx-auto w-full max-w-[520px]" style={{ aspectRatio: `${MAIN_STREET.aspect}` }}>
-          <img src={MAIN_STREET.art} alt="Hollow Creek, drawn in ink: a main street of shops and houses with trees and lampposts" className="absolute inset-0 size-full select-none" draggable={false} />
-          {/* Until there's a night drawing: dusk warms the town, night cools and darkens it. */}
-          {now.dark || now.dusk ? (
-            <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: now.dark ? "#1d2a44" : "#c77b3a", opacity: now.dark ? 0.42 : 0.16, mixBlendMode: "multiply" }} />
-          ) : null}
+          <img src={now.dark ? MAIN_STREET.night : MAIN_STREET.art} alt={`Hollow Creek${now.dark ? " at night" : ""}, drawn in ink: a main street of shops and houses with trees and lampposts`} className="absolute inset-0 size-full select-none" draggable={false} />
+          {ADDED_BUILDINGS.map((b) => (
+            <img
+              key={b.id}
+              src={b.art}
+              alt={b.alt}
+              draggable={false}
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 select-none"
+              style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, filter: now.dark ? "brightness(0.5) saturate(0.6) hue-rotate(185deg)" : undefined }}
+            />
+          ))}
+          {/* Dusk warms the town a little (night has its own drawing). */}
+          {now.dusk ? <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "#c77b3a", opacity: 0.16, mixBlendMode: "multiply" }} /> : null}
 
           <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] [&_button]:pointer-events-auto">
             <div className="min-w-0">
@@ -310,9 +318,16 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
 
       <div className="flex flex-1 flex-col gap-3 border-t px-3.5 pt-3.5 pb-5" style={{ background: "#fbf7ee", borderColor: LINE }}>
         <div className="flex items-start gap-2.5">
-          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full font-serif text-lg font-semibold text-[#fbf7ee]" style={{ background: spot.tint }}>
-            {spot.mark}
-          </span>
+          {portraitOf(spot.who) ? (
+            // The portraits are head-and-shoulders sketches: zoom to the face (and past any lettering in the corners).
+            <span aria-hidden className="size-12 shrink-0 overflow-hidden rounded-full border-2" style={{ borderColor: spot.tint }}>
+              <img src={portraitOf(spot.who)!} alt="" className="-mt-[10%] -ml-[30%] w-[160%] max-w-none" />
+            </span>
+          ) : (
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full font-serif text-lg font-semibold text-[#fbf7ee]" style={{ background: spot.tint }}>
+              {spot.mark}
+            </span>
+          )}
           <div className="min-w-0 flex-1 rounded-[4px_16px_16px_16px] bg-[#efe7d4] px-3 py-2.5">
             <p className="text-[12px] font-semibold" style={{ color: MUTED }}>
               {spot.who}
