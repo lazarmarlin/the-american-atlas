@@ -1,4 +1,5 @@
-import { readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
@@ -152,7 +153,26 @@ const nativeAppBuild = process.env.VITE_NATIVE_APP === "true";
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
+/**
+ * What Sightings cards look like, as a short hash: drawn cards are kept on the phone under it, so a
+ * change to the drawing code, the cards or the art makes them draw afresh (and the old ones go).
+ */
+function sightingsDrawHash() {
+  const files = ["src/lib/sightings/draw-card.ts", "src/lib/sightings/card-images.ts", "src/lib/sightings/cards.ts", "src/lib/sightings/cards-wave2.ts", "src/lib/sightings/drawn.json", "src/lib/cryptid-catalog.ts"];
+  const h = createHash("sha1");
+  for (const f of files) {
+    try {
+      h.update(readFileSync(f));
+    } catch {
+      h.update(f);
+    }
+  }
+  return h.digest("hex").slice(0, 12);
+}
+
 export default defineConfig(({ command, isPreview }) => ({
+  // Kept cards only in a build: while developing, the drawing changes all the time.
+  define: { __SG_DRAW_HASH__: JSON.stringify(command === "build" || process.env.SG_KEEP_CARDS ? sightingsDrawHash() : "dev") },
   server: {
     host: "0.0.0.0",
     port: 8080,

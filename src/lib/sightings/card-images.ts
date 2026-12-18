@@ -65,14 +65,15 @@ export async function cardExtras(card: Card, fullArt = false): Promise<CardExtra
 
 const arts = new Map<string, Promise<CardArt>>();
 /** The drawing on a card: the creature's own, or a Hunt glyph for gear, weather, hoaxes and bait. */
-export function cardArt(card: Card): Promise<CardArt> {
-  let job = arts.get(card.id);
+export function cardArt(card: Card, small = false): Promise<CardArt> {
+  const key = small && card.type === "cryptid" ? `${card.id}~t` : card.id;
+  let job = arts.get(key);
   if (!job) {
     job = (async () => {
       try {
         if (card.type === "cryptid") {
           const { creatureArt } = await import("@/lib/cryptid-art");
-          const url = await creatureArt(card.art, "full");
+          const url = await creatureArt(card.art, small ? "thumb" : "full");
           return url ? await loadImage(url) : null;
         }
         // A drawing made for the card (scripts/prep-card-art.py), else a Hunt glyph.
@@ -83,7 +84,7 @@ export function cardArt(card: Card): Promise<CardArt> {
         return null;
       }
     })();
-    arts.set(card.id, job);
+    arts.set(key, job);
   }
   return job;
 }
@@ -228,29 +229,93 @@ function canvasOf(w: number, h: number) {
   return c;
 }
 
+declare const __SG_DRAW_HASH__: string;
+/** Which look drawn cards are kept under ("dev" while developing: nothing is kept). */
+const DRAW_HASH = typeof __SG_DRAW_HASH__ === "string" ? __SG_DRAW_HASH__ : "dev";
+
+/**
+ * Drawn cards are kept on the phone (Cache Storage), so the collection opens straight away the
+ * next time. Kept under the look's hash; looks from before are cleared out the first time.
+ */
+let shelf: Promise<Cache | null> | null = null;
+function keptCards(): Promise<Cache | null> {
+  if (!shelf) {
+    shelf = (async () => {
+      if (DRAW_HASH === "dev" || typeof caches === "undefined") return null;
+      try {
+        const name = `sg-cards-${DRAW_HASH}`;
+        for (const old of await caches.keys()) if (old.startsWith("sg-cards-") && old !== name) void caches.delete(old);
+        return await caches.open(name);
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return shelf;
+}
+const shelfKey = (key: string) => `${location.origin}/__sg-card/${encodeURIComponent(key)}`;
+
+/**
+ * Drawing is the slow part: two at a time, so the cards asked for first come first. A big card
+ * (one tapped to see, or at the table) goes to the front, ahead of a grid still filling in.
+ */
+const waiting: (() => void)[] = [];
+let drawing = 0;
+async function turn<T>(job: () => Promise<T>, urgent = false): Promise<T> {
+  if (drawing >= 2) await new Promise<void>((go) => (urgent ? waiting.unshift(go) : waiting.push(go)));
+  drawing++;
+  try {
+    return await job();
+  } finally {
+    drawing--;
+    waiting.shift()?.();
+  }
+}
+
+async function drawPicture(id: string, width: number): Promise<Blob | null> {
+  await loadCardFonts();
+  const c = canvasOf(width, width * 1.4);
+  const ctx = c.getContext("2d")!;
+  if (id === "back" || id.startsWith("back~")) drawCardBack(ctx, 0, 0, width, backOf(id.split("~")[1] ?? "classic"));
+  else {
+    const card = cardOf(id);
+    const v = variantOf(id);
+    // Small cards (the collection's grid) use the small drawings: a third of the size to load.
+    drawCard(ctx, card, 0, 0, width, await cardArt(card, width <= SMALL_CARD), await cardExtras(card, v === "photo"));
+    if (v === "shimmer") shimmer(ctx, width, card.no);
+    if (v === "nightvision") nightVision(ctx, width, card.no);
+    if (v === "photo") trailCam(ctx, width, card.no);
+    if (v === "gold") goldCast(ctx, width, goldSerial(id));
+  }
+  return new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/webp", 0.9));
+}
+
+/** The widest card drawn with the small drawings. */
+export const SMALL_CARD = 240;
+
 const pictures = new Map<string, Promise<string>>();
-/** A card as an image URL, `width` pixels wide (made once). */
+/** A card as an image URL, `width` pixels wide: kept from before, or drawn (and kept). */
 export function cardPicture(id: string, width = 360): Promise<string> {
   const key = `${id}@${width}`;
   let job = pictures.get(key);
   if (!job) {
     job = (async () => {
-      await loadCardFonts();
-      const c = canvasOf(width, width * 1.4);
-      const ctx = c.getContext("2d")!;
-      if (id === "back" || id.startsWith("back~")) drawCardBack(ctx, 0, 0, width, backOf(id.split("~")[1] ?? "classic"));
-      else {
-        const card = cardOf(id);
-        const v = variantOf(id);
-        drawCard(ctx, card, 0, 0, width, await cardArt(card), await cardExtras(card, v === "photo"));
-        if (v === "shimmer") shimmer(ctx, width, card.no);
-        if (v === "nightvision") nightVision(ctx, width, card.no);
-        if (v === "photo") trailCam(ctx, width, card.no);
-        if (v === "gold") goldCast(ctx, width, goldSerial(id));
+      const kept = await keptCards();
+      if (kept) {
+        try {
+          const hit = await kept.match(shelfKey(key));
+          if (hit) return URL.createObjectURL(await hit.blob());
+        } catch {
+          /* draw it instead */
+        }
       }
-      const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/webp", 0.92));
-      return blob ? URL.createObjectURL(blob) : c.toDataURL("image/png");
+      const blob = await turn(() => drawPicture(id, width), width > SMALL_CARD);
+      if (!blob) throw new Error(`Couldn't draw ${id}`);
+      if (kept) void kept.put(shelfKey(key), new Response(blob, { headers: { "content-type": "image/webp" } })).catch(() => {});
+      return URL.createObjectURL(blob);
     })();
+    // A failed drawing can be tried again later.
+    job.catch(() => pictures.delete(key));
     pictures.set(key, job);
   }
   return job;
