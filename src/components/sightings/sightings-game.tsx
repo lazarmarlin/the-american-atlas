@@ -135,7 +135,7 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
             </div>
           ) : (
             <p className="mx-auto mt-2 max-w-[17rem] text-sm leading-snug" style={{ color: SG.mist }}>
-              A card game for two. Lure cryptids, spread Rumors, and be the first to 5 Proof.
+              A card game for two. Lure cryptids, spread Rumors, and be first to make your case.
             </p>
           )}
           {view && view.phase !== "opening" && view.log.length ? (

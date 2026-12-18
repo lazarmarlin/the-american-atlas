@@ -116,7 +116,7 @@ const slot = (g: Sightings, side: Side, i: number) => g.players[side].slots[i] a
     g.players[0].slots[0] = cryptid(el.id);
     g.clock = el.hour!;
   });
-  check("In Its Element: +1 Grit at its hour", gritNow(g, slot(g, 0, 0)!) === el.grit + 1);
+  check("In Its Element: +1 Grit at its hour", gritNow(g, slot(g, 0, 0)!) === el.grit + 1 + (el.hour === "night" ? 1 : 0));
   g.clock = el.hour === "day" ? "night" : "day";
   check("…and not out of it", gritNow(g, slot(g, 0, 0)!) === el.grit);
 }
@@ -142,10 +142,10 @@ const slot = (g: Sightings, side: Side, i: number) => g.players[side].slots[i] a
     g.players[0].lure = ll.cost - 1;
     g.players[0].bait = 1;
   });
-  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, ll.id), slot: 0 });
-  check("Local Legend: 1 less after Bait", g2.players[0].lure === 0 && !!slot(g2, 0, 0));
+  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, ll.id), slot: 2 });
+  check("Local Legend: 1 less after Bait", g2.players[0].lure === 0 && !!slot(g2, 0, 2));
   const h = table((g) => (g.players[0].lure = ll.cost - 1));
-  throws("…full price without Bait", () => move(h, 0, { t: "lure", uid: give(h, 0, ll.id), slot: 0 }));
+  throws("…full price without Bait", () => move(h, 0, { t: "lure", uid: give(h, 0, ll.id), slot: 2 }));
 }
 {
   const tr = withPerk("tracker");
@@ -205,7 +205,7 @@ const slot = (g: Sightings, side: Side, i: number) => g.players[side].slots[i] a
 {
   const c = withAbility("lureSong");
   const g = table();
-  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, c.id), slot: 0 });
+  const g2 = move(g, 0, { t: "lure", uid: give(g, 0, c.id), slot: 2 });
   check("Lure Song: +1 Lure", g2.players[0].lure === 6 - c.cost + 1);
 }
 {
@@ -450,7 +450,8 @@ const L = (id: string) => cryptids.find((c) => c.id === id)!;
   again.players[0].slots[0]!.kind === "cryptid" && ((again.players[0].slots[0] as { spent: boolean }).spent = false);
   again.players[1].slots[0] = cryptid(weak.id, { wounds: weak.grit - 1 });
   const g3 = move(again, 0, { t: "prowl", slot: 0 });
-  check("…but only once a game", g3.players[0].proof === 1, g3.players[0].proof);
+  // The second Scare Off still leaves tracks (every second one is a Footprint), but no second painting.
+  check("…but only once a game", g3.players[0].proof === 2 && g3.log.filter((l) => /Tracks left behind/.test(l.text)).length === 1, g3.players[0].proof);
 }
 {
   const g = table((g) => (g.players[1].hand = [inst("rain"), inst("binoculars"), inst("salt-line")]));

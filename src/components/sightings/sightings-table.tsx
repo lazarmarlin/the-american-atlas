@@ -3,9 +3,9 @@
 // checked on the server (rules.ts), so the table only has to offer sensible ones.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, CircleHelp, Eye, Lightbulb, ScrollText } from "lucide-react";
-import { HAUNTS, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
-import { HAND_LIMIT, blocked, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
+import { Camera, ChevronLeft, CircleHelp, Eye, Footprints, Lightbulb, ScrollText } from "lucide-react";
+import { HAUNTS, HAUNT_RULES, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
+import { HAND_LIMIT, blocked, evOf, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
@@ -73,6 +73,7 @@ export function SightingsTable({
   const [sel, setSel] = useState<{ kind: "hand"; uid: number } | { kind: "slot"; side: Side; slot: number } | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
+  const [hauntTip, setHauntTip] = useState<number | null>(null);
   const [list, setList] = useState<{ title: string; cards: { key: string | number; id: string }[]; done: (key: string | number) => void } | null>(null);
   const [discarding, setDiscarding] = useState<number[] | null>(null);
   const [showLog, setShowLog] = useState(false);
@@ -420,6 +421,7 @@ export function SightingsTable({
           <p className="truncate font-serif text-lg leading-tight" style={{ color: SG.bone }}>{name(theirs.id)}</p>
           <div className="flex items-center gap-2 text-[11px]" style={{ color: SG.mist }}>
             <ProofEyes n={theirs.proof} label={name(theirs.id)} />
+            {view.basic ? null : <EvidenceChips p={theirs} />}
             <span className="whitespace-nowrap" aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
           </div>
         </div>
@@ -445,12 +447,17 @@ export function SightingsTable({
         {row(foe)}
         <div className="flex justify-center gap-2" aria-label="Haunts">
           {[0, 1, 2].map((i) => (
-            <span key={i} className="overflow-hidden rounded-md text-center shadow-[0_2px_6px_rgba(0,0,0,0.35)]" style={{ width: slotW, background: "linear-gradient(#2a3a2e, #1f2c23)", border: `1px solid ${SG.brass}55`, color: SG.bone }}>
+            <button key={i} type="button" onClick={() => setHauntTip(hauntTip === i ? null : i)} aria-expanded={hauntTip === i} aria-label={`${HAUNTS[view.haunts[i]!]}: what it does`} className="overflow-hidden rounded-md text-center shadow-[0_2px_6px_rgba(0,0,0,0.35)]" style={{ width: slotW, background: "linear-gradient(#2a3a2e, #1f2c23)", border: `1px solid ${hauntTip === i ? SG.brass : SG.brass + "55"}`, color: SG.bone }} data-testid={`sg-haunt-${i}`}>
               {hauntArtUrl(view.haunts[i]!) ? <img src={hauntArtUrl(view.haunts[i]!)!} alt="" className="block w-full object-cover" style={{ height: Math.round(slotW * 0.42) }} /> : null}
               <span className="block truncate px-2 py-1 font-serif text-[13px] italic">{HAUNTS[view.haunts[i]!]}</span>
-            </span>
+            </button>
           ))}
         </div>
+        {hauntTip !== null && !view.basic ? (
+          <p className="mx-auto max-w-sm rounded-lg px-3 py-1.5 text-center text-xs" style={{ background: "rgba(0,0,0,0.45)", color: SG.bone }} data-testid="sg-haunt-tip">
+            <b>{HAUNTS[view.haunts[hauntTip]!]}.</b> {HAUNT_RULES[view.haunts[hauntTip]!]}
+          </p>
+        ) : null}
         {row(me)}
       </div>
       {coach && view.phase !== "opening" ? (
@@ -477,6 +484,7 @@ export function SightingsTable({
       <div className="relative px-3 pb-1">
         <div className="flex items-center gap-3 text-xs" style={{ color: SG.mist }}>
           <ProofEyes n={mine.proof} label="You" />
+          {view.basic ? null : <EvidenceChips p={mine} />}
           <span aria-label="Lure" data-testid="sg-lure" title={`Camp ${mine.camp}: your Lure each turn`}>
             <b className="font-serif text-lg" style={{ color: SG.brass }}>{mine.lure}</b> Lure
           </span>
@@ -879,3 +887,21 @@ function LogSheet({ view, me, name, onClose }: { view: SightingsView; me: Side; 
 }
 
 export type { Card };
+
+/** Proof by kind: a case needs at least two kinds (or one of each at 4). */
+function EvidenceChips({ p }: { p: { proof: number; ev?: { photo: number; footprint: number; witness: number } } }) {
+  const ev = evOf(p as never);
+  const chip = (Icon: typeof Camera, n: number, word: string) => (
+    <span className={"inline-flex items-center gap-0.5 " + (n ? "" : "opacity-40")} aria-label={`${n} ${word}${n === 1 ? "" : "s"}`}>
+      <Icon className="size-3" />
+      {n}
+    </span>
+  );
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-testid="sg-evidence" title="Proof by kind: Photos, Footprints, Witnesses">
+      {chip(Camera, ev.photo, "Photo")}
+      {chip(Footprints, ev.footprint, "Footprint")}
+      {chip(Eye, ev.witness, "Witness")}
+    </span>
+  );
+}

@@ -123,8 +123,8 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
 {
   const g = table((g) => (g.players[0].lure = 1 + beast.cost - 2));
   let g2 = move(g, 0, { t: "play", uid: give(g, 0, "game-feeder") });
-  g2 = move(g2, 0, { t: "lure", uid: give(g2, 0, beast.id), slot: 0 });
-  check("Game Feeder: a Beast costs 2 less", !!slot(g2, 0, 0) && g2.players[0].lure === 0);
+  g2 = move(g2, 0, { t: "lure", uid: give(g2, 0, beast.id), slot: 2 });
+  check("Game Feeder: a Beast costs 2 less", !!slot(g2, 0, 2) && g2.players[0].lure === 0);
 }
 {
   const g = table((g) => {

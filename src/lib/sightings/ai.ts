@@ -12,7 +12,7 @@
  *  - hermit: looks two moves ahead within its turn and is careful with Rumors.
  */
 import { cardOf, isLegend, type CryptidCard } from "@/lib/sightings/cards";
-import { applySightings, fieldFits, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
+import { applySightings, evOf, fieldFits, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
 
 export type AiLevel = "rookie" | "ranger" | "hermit";
 export const AI_LEVELS: { id: AiLevel; name: string; line: string }[] = [
@@ -59,7 +59,13 @@ export function scorePosition(g: Sightings, side: Side) {
   // Whoever moves next gets to use their threats.
   const mineNext = g.active === side ? 0.6 : 0.35;
   const theirsNext = g.active === side ? 0.35 : 0.6;
-  return (me.proof - them.proof) * 100 + (me.proof >= 4 ? 40 : 0) - (them.proof >= 4 ? 40 : 0) + value(g, side) - value(g, other(side)) + threats(g, side) * 100 * mineNext - threats(g, other(side)) * 100 * theirsNext;
+  // A case needs more than one kind of Proof: a new kind is worth more than another of the same.
+  const kinds = (p: typeof me) => {
+    const ev = evOf(p);
+    return (ev.photo > 0 ? 1 : 0) + (ev.footprint > 0 ? 1 : 0) + (ev.witness > 0 ? 1 : 0);
+  };
+  const caseScore = g.basic ? 0 : (kinds(me) - kinds(them)) * 35 + ((me.scares ?? 0) - (them.scares ?? 0)) * 25;
+  return (me.proof - them.proof) * 100 + caseScore + (me.proof >= 4 ? 40 : 0) - (them.proof >= 4 ? 40 : 0) + value(g, side) - value(g, other(side)) + threats(g, side) * 100 * mineNext - threats(g, other(side)) * 100 * theirsNext;
 }
 
 /** An enemy Rumor this side hasn't seen. */
