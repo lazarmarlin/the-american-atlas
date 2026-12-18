@@ -347,5 +347,20 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("…and a game there finishes", g.phase === "over");
 }
 
+{
+  // The daily puzzle: the same for everyone on a day, winnable this turn, not in one move.
+  const { dailyPuzzle, solve } = await import("../src/lib/sightings/puzzle");
+  const { reportFor } = await import("../src/lib/sightings/report");
+  const day = new Date(2026, 11, 20);
+  const a = dailyPuzzle(day), b = dailyPuzzle(day);
+  check("a day's puzzle is the same every time", JSON.stringify(a.game) === JSON.stringify(b.game));
+  let g = a.game;
+  for (const m of solve(g, a.par, { n: 20000 }) ?? []) g = applySightings(g, 0, m);
+  check("…it can be won this turn, in its par", g.phase === "over" && g.winner === 0 && a.par >= 2, a.par);
+  const r = reportFor(day);
+  const t = newSightings(["a", "b"], [STARTERS[0]!.cards, STARTERS[1]!.cards], 3, 12, { report: { week: r.week, sky: r.sky } });
+  check("a field report sets the week's Sky", t.sky === r.sky && t.report?.sky === r.sky);
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

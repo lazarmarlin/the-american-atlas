@@ -5,6 +5,7 @@
  * Collection play (the default): a deck has to be cards you own (checked on the server, board-play.ts).
  * Open play: any cards (like a printed set at the table).
  */
+import { reportFor } from "@/lib/sightings/report";
 import { GameError } from "@/lib/game-error";
 import { cardOf, deckProblem, isCardId } from "@/lib/sightings/cards";
 import { RuleError, applySightings, newSightings, sideOf, viewSightings, type Move, type Sightings, type SightingsView } from "@/lib/sightings/rules";
@@ -47,7 +48,7 @@ const seed = () => (Math.floor(Math.random() * 2 ** 31) ^ Date.now()) >>> 0;
 function start(state: SightingsBoard): SightingsBoard {
   const [a, b] = state.decks;
   if (!a || !b || state.seats.length < 2) return state;
-  return { ...state, game: newSightings([state.seats[0]!, state.seats[1]!], [a, b], seed(), undefined, { fastDraw: !!state.fastDraw }) };
+  return { ...state, game: newSightings([state.seats[0]!, state.seats[1]!], [a, b], seed(), undefined, { fastDraw: !!state.fastDraw, report: state.open ? undefined : (({ week, sky }) => ({ week, sky }))(reportFor()) }) };
 }
 
 export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: string): SightingsBoard {

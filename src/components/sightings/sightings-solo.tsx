@@ -6,6 +6,7 @@ import { applySightings, RuleError, viewSightings, type Move, type Sightings } f
 import { aiName, markTutorialDone, newSolo, recordResult, saveSolo, SOLO_YOU, type SoloSave } from "@/lib/sightings/solo";
 import { STEPS, TUTORIAL_DONE_TEXT, TUTORIAL_RIVAL_NAME, TUTORIAL_YOU, matches, moveOf, rivalKeeps, tutorialGame } from "@/lib/sightings/tutorial";
 import { SightingsTable } from "@/components/sightings/sightings-table";
+import { PUZZLE_YOU, dailyPuzzle } from "@/lib/sightings/puzzle";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
 
 /** How long the computer takes over each move, so you can follow it (each move's animation is about
@@ -63,7 +64,14 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
           setReward(`Stop cleared! ${cardOf(r.card).name} joins your collection, and the next stop is open.`);
         })
         .catch(() => {});
-    else if (g.winner === 0)
+    if (g.winner === 0 && g.report)
+      void import("@/lib/sightings/market")
+        .then((m) => m.claimReportWin({ data: { week: g.report!.week } }))
+        .then((r) => r.pack && setReward((was) => `${was ? was + " " : ""}A win under this week's field report: a pack for you.`))
+        .catch(() => {});
+    if (g.winner === 0 && save.stop) {
+      /* the Road Trip's reward is above */
+    } else if (g.winner === 0)
       void import("@/lib/sightings/market")
         .then((m) => m.claimSoloWin({ data: { level: save.level } }))
         .then((r) => r.pack && setReward(`Your first win against ${aiName(save.level)}: a pack for you, on the Packs tab.`))
@@ -189,6 +197,85 @@ export function TutorialMatch({ onClose, onNext }: { onClose: () => void; onNext
             </button>
           ) : null}
         </>
+      }
+    />
+  );
+}
+
+/** Today's puzzle: make your case this turn. Ending your turn without it is a miss; try again as often as you like. */
+export function PuzzleMatch({ onClose }: { onClose: () => void }) {
+  const [puzzle] = useState(() => dailyPuzzle());
+  const [game, setGame] = useState<Sightings>(() => structuredClone(puzzle.game));
+  const [note, setNote] = useState<string | null>(null);
+  const [moves, setMoves] = useState(0);
+  const [reward, setReward] = useState<string | null>(null);
+  const claimed = useRef(false);
+  const send = (m: Move) => {
+    try {
+      setNote(null);
+      if (m.t === "end") {
+        // Ending the turn without the case: a miss.
+        setGame((g) => ({ ...g, phase: "over", winner: 1 }));
+        return;
+      }
+      setGame((g) => applySightings(g, 0, m));
+      setMoves((n) => n + 1);
+    } catch (err) {
+      if (err instanceof RuleError) setNote(err.message);
+      else throw err;
+    }
+  };
+  useEffect(() => {
+    if (game.phase !== "over" || game.winner !== 0 || claimed.current) return;
+    claimed.current = true;
+    void import("@/lib/sightings/market")
+      .then((m) => m.claimPuzzle({ data: { id: puzzle.id } }))
+      .then((r) => setReward(r.solved ? `Solved ${r.solved} puzzle${r.solved === 1 ? "" : "s"} so far${r.pack ? ": a pack for you!" : `. Every 5th earns a pack (${5 - (r.solved % 5)} to go).`}` : null))
+      .catch(() => {});
+  }, [game.phase, game.winner, puzzle.id]);
+  const view = useMemo(() => viewSightings(game, PUZZLE_YOU), [game]);
+  const retry = () => {
+    setGame(structuredClone(puzzle.game));
+    setMoves(0);
+    setNote(null);
+  };
+  const solved = game.phase === "over" && game.winner === 0;
+  const share = async () => {
+    const text = `Sightings daily puzzle ${puzzle.id}: solved in ${moves} move${moves === 1 ? "" : "s"} (par ${puzzle.par}).`;
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else await navigator.clipboard.writeText(text);
+      setNote("Copied. Paste it to a friend.");
+    } catch {
+      /* closed the share sheet */
+    }
+  };
+  return (
+    <SightingsTable
+      view={view}
+      send={send}
+      busy={false}
+      name={(id) => (id === PUZZLE_YOU ? "You" : "The rival")}
+      note={note ?? (game.phase === "play" && moves === 0 ? `Today's puzzle: make your case this turn (it can be done in ${puzzle.par} move${puzzle.par === 1 ? "" : "s"}). A Sighting is a Photo; you need 5 Proof of two kinds, or one of each kind at 4.` : null)}
+      onClose={onClose}
+      exitLabel="Done"
+      overActions={
+        solved ? (
+          <>
+            <p className="mt-2 text-sm">Solved in {moves} move{moves === 1 ? "" : "s"} (par {puzzle.par}).</p>
+            {reward ? <p className="mx-auto mt-1 max-w-xs text-sm font-medium" data-testid="sg-puzzle-reward">{reward}</p> : null}
+            <button type="button" onClick={() => void share()} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-puzzle-share">
+              Share
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-sm">Not this time: the turn ended without the case.</p>
+            <button type="button" onClick={retry} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-puzzle-retry">
+              Try again
+            </button>
+          </>
+        )
       }
     />
   );

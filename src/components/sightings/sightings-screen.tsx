@@ -243,8 +243,15 @@ function Goals({ goals }: { goals: Collection["goals"] }) {
 function CardBacks({ goals }: { goals: Collection["goals"] }) {
   const mine = useCardBack();
   const [peek, setPeek] = useState<(typeof CARD_BACKS)[number] | null>(null);
-  const met = new Set(goals.filter((g) => g.done).map((g) => g.id));
-  const goalName = (id: string) => goals.find((g) => g.id === id)?.name ?? "";
+  const [champ, setChamp] = useState(false);
+  useEffect(() => {
+    void import("@/lib/sightings/ladder")
+      .then((m) => m.monthLadder())
+      .then((r) => setChamp(r.champion))
+      .catch(() => {});
+  }, []);
+  const met = new Set([...goals.filter((g) => g.done).map((g) => g.id), ...(champ ? ["ladder:champion"] : [])]);
+  const goalName = (id: string) => (id === "ladder:champion" ? "Top the monthly ladder" : (goals.find((g) => g.id === id)?.name ?? ""));
   const isOpen = (b: (typeof CARD_BACKS)[number]) => !b.goal || met.has(b.goal);
   return (
     <div className="mt-3" data-testid="sg-backs">

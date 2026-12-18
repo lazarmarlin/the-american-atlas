@@ -252,7 +252,7 @@ export const playGame = createServerFn({ method: "POST" })
       if (next.k === "sightings" && game.state.k === "sightings" && !next.open && game.state.game?.phase !== "over" && next.game?.phase === "over" && next.game.winner !== null) {
         const winner = next.game.players[next.game.winner].id;
         const { recordFriendWin } = await import("@/lib/sightings/market");
-        await recordFriendWin(sql, winner, data.id, next.rounds).catch(() => undefined);
+        await recordFriendWin(sql, winner, data.id, next.rounds, next.game.report?.week).catch(() => undefined);
       }
       // A new round of trivia: its questions, made now.
       if ((next.k === "roadtrivia" || (next.k === "quiz" && next.topic)) && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));

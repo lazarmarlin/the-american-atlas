@@ -115,6 +115,8 @@ export type Sightings = {
   month?: number;
   /** Fast draw (a game option): 2 cards a turn instead of 1. */
   fastDraw?: boolean;
+  /** The weekly field report this game was started under: its Sky's cryptids get +1 Power. */
+  report?: { week: string; sky: Sky };
   /** The guided first game: the basic rules (no Haunt rules, pairings, Night changes or kinds of Proof). */
   basic?: boolean;
 };
@@ -173,16 +175,17 @@ const cryptidOf = (id: string) => {
   return card.type === "cryptid" ? card : null;
 };
 
-export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean } = {}): Sightings {
+export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean; report?: { week: string; sky: Sky } } = {}): Sightings {
   const game: Sightings = {
     k: "sightings",
     month,
     ...(opts.fastDraw ? { fastDraw: true } : {}),
+    ...(opts.report ? { report: opts.report } : {}),
     rng: seed >>> 0,
     players: [blankPlayer(ids[0]), blankPlayer(ids[1])],
     haunts: ["woods", "water", "park"],
     clock: "night",
-    sky: "clear",
+    sky: opts.report?.sky ?? "clear",
     turn: 0,
     active: 0,
     phase: "opening",
@@ -296,6 +299,7 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   if (card.hour && card.hour === game.clock) power += 1;
   if (card.habitats.includes(game.haunts[slot]!)) power += 1;
   if (card.sky && card.sky === game.sky) power += 1;
+  if (game.report && card.sky === game.report.sky) power += 1;
   if (!game.basic) {
     // The Overlook: charging downhill.
     if (ctx.prowling && game.haunts[slot] === "high") power += 1;
