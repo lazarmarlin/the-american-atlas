@@ -61,3 +61,5 @@ const show = (r: (typeof rows)[number]) => {
 };
 console.log("\nstrongest:\n" + rows.slice(0, 20).map(show).join("\n"));
 console.log("\nweakest:\n" + rows.slice(-15).map(show).join("\n"));
+const kit = rows.filter((r) => CARDS.find((c) => c.id === r.id)!.type !== "cryptid");
+console.log("\nGear, Weather, Hoaxes, Bait:\n" + kit.map(show).join("\n"));

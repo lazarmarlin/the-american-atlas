@@ -36,6 +36,8 @@ export type InPlay = {
   dodged?: number;
   /** Power it has gained for good (the Wendigo's hunger). */
   fed?: number;
+  /** Hidden by a Hunting Blind: enemy Gear and Weather can't target it through this turn. */
+  blind?: number;
 };
 export type Slot = Rumor | InPlay | null;
 
@@ -60,6 +62,12 @@ export type Player = {
   seen: number[];
   /** Bait played this turn (Local Legend). */
   bait?: number;
+  /** A Game Feeder: the next Beast Lured this turn costs 1 more less. */
+  feeder?: boolean;
+  /** A Blurry Video: no Rumor on this player's next turn. */
+  quiet?: boolean;
+  /** A Tall Tale: extra Lure on this player's next turn. */
+  tale?: number;
 };
 
 export type LogEntry = { turn: number; side: Side | null; text: string };
@@ -75,8 +83,10 @@ export type Sightings = {
   active: Side;
   phase: "opening" | "play" | "over";
   winner: Side | null;
-  /** Power boosts until the end of the turn: [side, amount] (Night Vision). */
-  boosts: [Side, number][];
+  /** Power boosts until the end of the turn: [side, amount, only this body] (Night Vision, Harvest Moon). */
+  boosts: [Side, number, CryptidCard["body"]?][];
+  /** Power taken off one cryptid until the end of the turn: [uid, amount] (Spotlight). */
+  dims?: [number, number][];
   log: LogEntry[];
   /** What just happened, for the screen to show (a Clash, an Ambush…). */
   last: Event[];
@@ -239,7 +249,8 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   if (card.body === "hound" && hasInPlay(game, side, (c, i) => i !== slot && c.body === "hound")) power += 1;
   if (card.body === "beast" && ctx.prowling && ctx.clash) power += 1;
   if (game.clock === "night" && hasInPlay(game, side, (c, i) => i !== slot && c.ability === "nightLights")) power += 1;
-  for (const [s, n] of game.boosts) if (s === side) power += n;
+  for (const [s, n, body] of game.boosts) if (s === side && (!body || body === card.body)) power += n;
+  for (const [uid, n] of game.dims ?? []) if (uid === me.inst.uid) power -= n;
   power += me.fed ?? 0;
   const foe = otherSide(side);
   // The spirit of the peak: at its Haunt and the ones next to it.
@@ -269,7 +280,7 @@ const gritOf = gritNow;
 /** What a cryptid of yours costs to Lure right now. */
 export function lureCost(game: Sightings, side: Side, card: CryptidCard): number {
   const p = game.players[side];
-  return Math.max(0, card.cost - p.discount - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
+  return Math.max(0, card.cost - p.discount - (p.discount > 0 && p.feeder && card.body === "beast" ? 1 : 0) - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
 }
 /** What a Gear, Weather or Bait card costs you right now (the Registrar's Form Denied). */
 export function playCost(game: Sightings, side: Side, card: Card): number {
@@ -401,10 +412,13 @@ function startTurn(game: Sightings) {
   const p = game.players[side];
   game.clock = game.clock === "day" ? "dusk" : game.clock === "dusk" ? "night" : "day";
   p.camp = Math.min(MAX_CAMP, p.camp + 1);
-  p.lure = p.camp;
-  p.rumors = 1;
+  p.lure = p.camp + (p.tale ?? 0);
+  p.rumors = p.quiet ? 0 : 1;
   p.discount = 0;
   p.bait = 0;
+  p.feeder = false;
+  p.quiet = false;
+  p.tale = 0;
   p.wards = [];
   for (const s of p.slots) {
     if (s?.kind !== "cryptid") continue;
@@ -452,6 +466,7 @@ function startTurn(game: Sightings) {
 
 function endTurn(game: Sightings) {
   game.boosts = [];
+  game.dims = [];
   if (game.turn >= TURN_CAP) {
     const [a, b] = [game.players[0].proof, game.players[1].proof];
     game.phase = "over";
@@ -535,7 +550,10 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       if (p.slots[move.slot]) throw new RuleError("That slot isn't empty.");
       const cost = lureCost(game, side, card);
       pay(cost);
-      if (p.discount > 0 && cost < card.cost) p.discount = 0;
+      if (p.discount > 0 && cost < card.cost) {
+        p.discount = 0;
+        p.feeder = false;
+      }
       const [inst] = p.hand.splice(i, 1);
       p.slots[move.slot] = { kind: "cryptid", inst: inst!, wounds: 0, fresh: true, spent: false, stuck: false };
       game.last.push({ e: "lure", side, slot: move.slot, card: card.id });
@@ -678,6 +696,7 @@ function enemyTarget(game: Sightings, side: Side, target: Target | undefined, by
   if (by === "gear" && (ability === "cameraShy" || ability === "unseen")) throw new RuleError(`${nameOf(s.inst)} can't be targeted by Gear.`);
   if (by === "weather" && ability === "unseen") throw new RuleError(`${nameOf(s.inst)} can't be targeted by Weather.`);
   if (by === "gear" && nearby(game, target.side, target.slot, (c) => c.ability === "ward")) throw new RuleError(`A Ward keeps Gear off ${nameOf(s.inst)}.`);
+  if ((by === "gear" || by === "weather") && (s.blind ?? -1) >= game.turn) throw new RuleError(`${nameOf(s.inst)} is in a Hunting Blind.`);
   return s;
 }
 function enemyRumor(game: Sightings, side: Side, target: Target | undefined, by?: "gear" | "weather"): Rumor {
@@ -870,9 +889,36 @@ function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCa
       case "saltline":
         if (!move.target || move.target.side !== side || move.target.slot < 0 || move.target.slot > 2) throw new RuleError("Pick one of your slots.");
         return;
+      case "emf": {
+        if (!move.target || move.target.side === side) throw new RuleError("Pick an enemy Glow cryptid or Rumor.");
+        const s = game.players[move.target.side].slots[move.target.slot];
+        if (s?.kind === "rumor") enemyRumor(game, side, move.target, "gear");
+        else if (cryptidOf(enemyTarget(game, side, move.target, "gear").inst.card)!.body !== "glow") throw new RuleError("The EMF Meter only reads Glows.");
+        return;
+      }
+      case "spotlight":
+        enemyTarget(game, side, move.target, "gear");
+        return;
+      case "blind":
+        if (!move.target || move.target.side !== side || !at(game, side, move.target.slot)) throw new RuleError("Pick one of your cryptids.");
+        return;
       default:
         return;
     }
+  }
+  if (card.type === "weather" && card.fx) {
+    if (card.fx === "dust") {
+      if (!move.target || move.target.side !== side || !at(game, side, move.target.slot)) throw new RuleError("Pick one of your cryptids.");
+      if (move.to === undefined || move.to < 0 || move.to > 2 || move.to === move.target.slot) throw new RuleError("Pick another of your slots.");
+      if (game.players[side].slots[move.to]?.kind === "rumor") throw new RuleError("It can only go to an empty slot or swap with a cryptid.");
+    }
+    if (card.fx === "drizzle" && !p.hand.some((x) => x.uid === move.pick && x.uid !== move.uid)) throw new RuleError("Pick a card to discard.");
+    if (card.fx === "mist") {
+      const r = move.target && move.target.side === side ? p.slots[move.target.slot] : null;
+      if (r?.kind !== "rumor" || !cryptidOf(r.inst.card)) throw new RuleError("Pick one of your cryptid Rumors.");
+      if (r.set === game.turn) throw new RuleError("A Rumor can be Confirmed from your next turn.");
+    }
+    return;
   }
   if (card.type === "weather") {
     if (card.sky === "rain") {
@@ -947,6 +993,81 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
       case "saltline":
         if (!p.wards.includes(move.target!.slot)) p.wards.push(move.target!.slot);
         return;
+      case "recorder": {
+        const first = p.deck[0];
+        draw(game, side, 1);
+        if (first && cryptidOf(first.card)) draw(game, side, 1);
+        return;
+      }
+      case "drone":
+        for (let i = 0; i < 3; i++) {
+          const t = { side: otherSide(side), slot: i };
+          if (game.players[t.side].slots[i]?.kind === "rumor" && !nearby(game, t.side, i, (c) => c.perk === "lookout")) peekAt(game, side, t);
+        }
+        return;
+      case "emf": {
+        const t = move.target!;
+        if (game.players[t.side].slots[t.slot]?.kind === "rumor") peekAt(game, side, t);
+        else wound(game, t.side, t.slot, 2, true);
+        return;
+      }
+      case "spotlight": {
+        const s = at(game, move.target!.side, move.target!.slot)!;
+        game.dims = [...(game.dims ?? []), [s.inst.uid, game.clock === "night" ? 3 : 2]];
+        return;
+      }
+      case "blind":
+        at(game, side, move.target!.slot)!.blind = game.turn + 1;
+        return;
+      case "journal":
+        draw(game, side, Math.max(1, game.players[otherSide(side)].proof - p.proof));
+        return;
+      case "feeder":
+        p.discount = Math.max(p.discount, 1);
+        p.feeder = true;
+        return;
+    }
+  }
+  if (card.type === "weather" && card.fx) {
+    game.sky = card.sky;
+    switch (card.fx) {
+      case "hail":
+        for (const s of [0, 1] as Side[]) for (let i = 0; i < 3; i++) if (at(game, s, i) && cryptidOf(at(game, s, i)!.inst.card)!.body === "winged") wound(game, s, i, 1, true);
+        return;
+      case "blizzard":
+        for (const s of [0, 1] as Side[])
+          for (let i = 0; i < 3; i++) {
+            const c = at(game, s, i);
+            if (c && (game.haunts[i] === "high" || game.haunts[i] === "woods")) c.stuck = true;
+          }
+        return;
+      case "dust": {
+        const from = move.target!.slot;
+        const to = move.to!;
+        const there = p.slots[to];
+        p.slots[to] = p.slots[from]!;
+        p.slots[from] = there;
+        return;
+      }
+      case "drizzle": {
+        const i = p.hand.findIndex((x) => x.uid === move.pick);
+        p.discard.push(p.hand.splice(i, 1)[0]!);
+        draw(game, side, 2);
+        return;
+      }
+      case "harvest":
+        game.boosts.push([side, 1, "hound"]);
+        return;
+      case "mist": {
+        const slot = move.target!.slot;
+        const r = p.slots[slot] as Rumor;
+        p.slots[slot] = { kind: "cryptid", inst: r.inst, wounds: 0, fresh: true, spent: false, stuck: false };
+        forget(game, r.inst.uid);
+        game.last.push({ e: "confirm", side, slot, card: r.inst.card });
+        say(game, side, `Confirmed ${nameOf(r.inst)} in the mist.`);
+        arrive(game, side, slot, undefined);
+        return;
+      }
     }
   }
   if (card.type === "weather") {
@@ -1047,6 +1168,34 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
           break;
         case "balloon":
           draw(game, foe, 2);
+          break;
+        case "mask":
+          // Back to its owner's hand, not the discard pile.
+          them.discard.pop();
+          them.hand.push(there.inst);
+          wound(game, side, slot, 2, false);
+          settle(game);
+          break;
+        case "puppet": {
+          me.stuck = true;
+          const hand = game.players[side].hand;
+          if (hand.length) game.players[side].discard.push(hand.splice(Math.floor(next(game) * hand.length), 1)[0]!);
+          break;
+        }
+        case "blurry":
+          game.players[side].quiet = true;
+          break;
+        case "hair": {
+          const hand = game.players[side].hand;
+          const gear = hand.map((x, i) => [x, i] as const).filter(([x]) => cardOf(x.card).type === "gear");
+          if (gear.length) {
+            const [, i] = gear[Math.floor(next(game) * gear.length)]!;
+            game.players[side].discard.push(hand.splice(i, 1)[0]!);
+          }
+          break;
+        }
+        case "tale":
+          them.tale = (them.tale ?? 0) + 2;
           break;
       }
       return;
@@ -1207,9 +1356,21 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
         for (const target of enemyCryptids) tries.push({ t: "play", uid: inst.uid, target });
       } else if (card.gear === "plaster") {
         for (const x of p.discard) if (cryptidOf(x.card)) tries.push({ t: "play", uid: inst.uid, pick: x.uid });
-      } else if (card.gear === "lantern" || card.gear === "saltline") {
+      } else if (card.gear === "lantern" || card.gear === "saltline" || card.gear === "blind") {
         for (let i = 0; i < 3; i++) tries.push({ t: "play", uid: inst.uid, target: { side, slot: i } });
+      } else if (card.gear === "emf") {
+        for (const target of [...enemyCryptids, ...enemyRumors]) tries.push({ t: "play", uid: inst.uid, target });
+      } else if (card.gear === "spotlight") {
+        for (const target of enemyCryptids) tries.push({ t: "play", uid: inst.uid, target });
       } else tries.push({ t: "play", uid: inst.uid });
+    } else if (card.type === "weather" && card.fx === "dust") {
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) tries.push({ t: "play", uid: inst.uid, target: { side, slot: a }, to: b });
+    } else if (card.type === "weather" && card.fx === "drizzle") {
+      for (const x of p.hand) if (x.uid !== inst.uid) tries.push({ t: "play", uid: inst.uid, pick: x.uid });
+    } else if (card.type === "weather" && card.fx === "mist") {
+      for (let i = 0; i < 3; i++) tries.push({ t: "play", uid: inst.uid, target: { side, slot: i } });
+    } else if (card.type === "weather" && card.fx) {
+      tries.push({ t: "play", uid: inst.uid });
     } else if (card.type === "weather" && card.sky === "rain") {
       for (const target of enemyRumors) tries.push({ t: "play", uid: inst.uid, target });
       tries.push({ t: "play", uid: inst.uid });

@@ -1,7 +1,7 @@
 // SIGHTINGS, the second wave: tiers, perks and the new abilities, each on a set-up table; then whole
 // games with decks drawn from the full set. Run: npx tsx --tsconfig tsconfig.json tests/sightings-wave2.mts < /dev/null
 import { aiTurn } from "../src/lib/sightings/ai";
-import { CARDS, STARTERS, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
+import { CARDS, STARTERS, cardOf, variantOf, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
 import { rollPack } from "../src/lib/sightings/collection";
 import { counterStock } from "../src/lib/sightings/market-prices";
 import { applySightings, gritNow, legalMoves, newSightings, powerOf, RuleError, type Move, type Side, type Sightings, type Slot } from "../src/lib/sightings/rules";
@@ -84,11 +84,18 @@ const slot = (g: Sightings, side: Side, i: number) => g.players[side].slots[i] a
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
   const pulls = Array.from({ length: 400 }, () => rollPack(rand)).flat();
-  const tierOf = (id: string) => CARDS.find((c) => c.id === id)!.rarity;
-  const top = pulls.filter((id, i) => i % 5 === 4).map(tierOf);
+  const tierOf = (id: string) => cardOf(id).rarity;
+  const packsOf = Array.from({ length: pulls.length / 5 }, (_, i) => pulls.slice(i * 5, i * 5 + 5).map(tierOf));
+  // The rare slot: whatever isn't one of the 3 Commons and the Uncommon.
+  const top = packsOf.map((p) => p.find((t) => t !== "common" && t !== "uncommon") ?? "rare");
   const share = (t: string) => top.filter((x) => x === t).length / top.length;
   check("the rare slot: mostly Rare, some Ultra Rare, a few Legendary", share("rare") > 0.5 && share("ultra") > 0.15 && share("legendary") > 0.04 && share("legendary") < 0.17, { rare: share("rare"), ultra: share("ultra"), legendary: share("legendary") });
-  check("packs: 3 Commons and an Uncommon first", pulls.every((id, i) => (i % 5 < 3 ? tierOf(id) === "common" : i % 5 === 3 ? tierOf(id) === "uncommon" : true)));
+  check("packs: 3 Commons, an Uncommon and a rarer card", packsOf.every((p) => p.filter((t) => t === "common").length === 3 && p.filter((t) => t === "uncommon").length === 1));
+  const variants = pulls.filter((id) => variantOf(id));
+  const vShare = variants.length / pulls.length;
+  check("about 5% of cards come out a variant", vShare > 0.035 && vShare < 0.065, vShare);
+  check("Night Vision only on cryptids", variants.filter((id) => variantOf(id) === "nightvision").every((id) => cardOf(id).type === "cryptid"));
+  check("variants are turned last", packsOf.length > 0 && Array.from({ length: pulls.length / 5 }, (_, i) => pulls.slice(i * 5, i * 5 + 5)).every((p) => p.findIndex((id) => variantOf(id)) === -1 || p.slice(p.findIndex((id) => variantOf(id))).every((id) => variantOf(id))));
 }
 
 // ---------------------------------------------------------------- perks
@@ -484,9 +491,9 @@ const L = (id: string) => cryptids.find((c) => c.id === id)!;
   let t2 = 99;
   const r2 = () => ((t2 = (t2 * 16807) % 2147483647) - 1) / 2147483646;
   const off = Array.from({ length: 2000 }, () => rollPack(r2, false)).flat();
-  check("playing without them, packs never hold a Sacred card", off.every((id) => CARDS.find((c) => c.id === id)!.rarity !== "sacred"));
+  check("playing without them, packs never hold a Sacred card", off.every((id) => cardOf(id).rarity !== "sacred"));
   const on = Array.from({ length: 2000 }, () => rollPack(r2, true)).flat();
-  const n = on.filter((id) => CARDS.find((c) => c.id === id)!.rarity === "sacred").length;
+  const n = on.filter((id) => cardOf(id).rarity === "sacred").length;
   check("with them, about 1 pack in 50 holds one", n > 15 && n < 70, n);
 }
 

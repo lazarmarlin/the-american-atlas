@@ -1,0 +1,229 @@
+// SIGHTINGS Wave 1: the new Gear, Weather, Hoaxes and Bait, each on a set-up table.
+// Run: npx tsx --tsconfig tsconfig.json tests/sightings-kit.mts < /dev/null
+import { aiTurn } from "../src/lib/sightings/ai";
+import { CARDS, STARTERS, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
+import { rollPack } from "../src/lib/sightings/collection";
+import { counterStock } from "../src/lib/sightings/market-prices";
+import { applySightings, gritNow, legalMoves, newSightings, powerOf, RuleError, type Move, type Side, type Sightings, type Slot } from "../src/lib/sightings/rules";
+
+let fails = 0;
+const check = (label: string, ok: boolean, extra?: unknown) => {
+  if (!ok) fails++;
+  console.log((ok ? "PASS " : "FAIL ") + label, ok ? "" : JSON.stringify(extra ?? ""));
+};
+const throws = (label: string, fn: () => unknown) => {
+  try {
+    fn();
+    check(label, false, "no error");
+  } catch (err) {
+    check(label, err instanceof RuleError, String(err));
+  }
+};
+
+const cryptids = CARDS.filter((c): c is CryptidCard => c.type === "cryptid");
+/** A card with this ability (or perk), and nothing else that gets in the way: no perk/ability. */
+const withAbility = (a: Ability) => cryptids.filter((c) => c.ability === a).sort((x, y) => y.grit - x.grit)[0]!;
+const withPerk = (p: Perk) => cryptids.find((c) => c.perk === p && (!c.ability || c.rarity === "uncommon"))!;
+/** A plain Common (no extras), not a serpent or flier, with some Grit. */
+const plain = cryptids.find((c) => c.rarity === "common" && c.body === "beast" && c.grit >= 3 && !c.sky)!;
+/** A Common with 1 Power: it can't Scare much off in a Clash. */
+const weak = cryptids.find((c) => c.rarity === "common" && c.power === 1 && c.grit >= 2 && c.body !== "small" && c.body !== "serpent")!;
+const plainBiped = cryptids.find((c) => c.rarity === "common" && c.body === "biped" && c.grit >= 3)!;
+
+const A = "ana";
+const B = "ben";
+function table(set: (g: Sightings) => void = () => {}): Sightings {
+  const deck = STARTERS[0]!.cards;
+  let g = newSightings([A, B], [deck, deck], 7);
+  g = applySightings(g, 0, { t: "keep" });
+  g = applySightings(g, 1, { t: "keep" });
+  g.active = 0;
+  g.turn = 3;
+  g.clock = "day";
+  g.sky = "clear";
+  g.haunts = ["woods", "water", "park"];
+  for (const p of g.players) {
+    p.slots = [null, null, null];
+    p.hand = [];
+    p.proof = 0;
+    p.camp = 6;
+    p.lure = 6;
+    p.rumors = 1;
+    p.wards = [];
+    p.seen = [];
+    p.discard = [];
+    p.bait = 0;
+  }
+  g.boosts = [];
+  set(g);
+  return g;
+}
+let uid = 5000;
+const inst = (card: string) => ({ uid: uid++, card });
+const cryptid = (card: string, extra: Partial<Extract<Slot, { kind: "cryptid" }>> = {}): Slot => ({ kind: "cryptid", inst: inst(card), wounds: 0, fresh: false, spent: false, stuck: false, ...extra });
+const rumor = (card: string, set = 1): Slot => ({ kind: "rumor", inst: inst(card), set });
+const give = (g: Sightings, side: Side, card: string) => {
+  const x = inst(card);
+  g.players[side].hand.push(x);
+  return x.uid;
+};
+const move = (g: Sightings, side: Side, m: Move) => applySightings(g, side, m);
+const slot = (g: Sightings, side: Side, i: number) => g.players[side].slots[i] as Extract<Slot, { kind: "cryptid" }> | null;
+
+
+const hasHand = (g: Sightings, side: Side, card: string) => g.players[side].hand.some((x) => x.card === card);
+const glow = cryptids.find((c) => c.rarity === "common" && c.body === "glow" && c.grit >= 3)!;
+const hound = cryptids.find((c) => c.rarity === "common" && c.body === "hound")!;
+const beast = cryptids.find((c) => c.rarity === "common" && c.body === "beast" && c.cost >= 3)!;
+const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged" && c.grit >= 2)!;
+
+{
+  const g = table((g) => (g.players[0].deck = [inst(plain.id), inst("rain"), inst("binoculars")]));
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "audio-recorder") });
+  check("Audio Recorder: a cryptid drawn means another card", g2.players[0].hand.length === 2);
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[0] = rumor(plain.id);
+    g.players[1].slots[2] = rumor("guy-in-a-suit");
+  });
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "camera-drone") });
+  check("Camera Drone: every enemy Rumor looked at", g2.players[0].seen.length === 2);
+}
+{
+  const g = table((g) => (g.players[1].slots[0] = cryptid(glow.id)));
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "emf-meter"), target: { side: 1, slot: 0 } });
+  check("EMF Meter: 2 Wounds on a Glow", slot(g2, 1, 0)?.wounds === 2);
+  const h = table((g) => (g.players[1].slots[0] = cryptid(plain.id)));
+  throws("…but only a Glow", () => move(h, 0, { t: "play", uid: give(h, 0, "emf-meter"), target: { side: 1, slot: 0 } }));
+}
+{
+  const g = table((g) => (g.players[1].slots[0] = cryptid(plain.id)));
+  const before = powerOf(g, 1, 0);
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "spotlight"), target: { side: 1, slot: 0 } });
+  check("Spotlight: −2 Power this turn", powerOf(g2, 1, 0) === Math.max(0, before - 2));
+  const g3 = move(g2, 0, { t: "end" });
+  check("…gone next turn", powerOf(g3, 1, 0) >= before - 1);
+}
+{
+  let g = table((g) => (g.players[0].slots[0] = cryptid(plain.id)));
+  g = move(g, 0, { t: "play", uid: give(g, 0, "hunting-blind"), target: { side: 0, slot: 0 } });
+  g = move(g, 0, { t: "end" });
+  g.players[1].lure = 6;
+  throws("Hunting Blind: Gear can't target it on the rival's turn", () => move(g, 1, { t: "play", uid: give(g, 1, "thermal-camera"), target: { side: 0, slot: 0 } }));
+}
+{
+  const g = table((g) => {
+    g.players[1].proof = 3;
+    g.players[0].deck = [inst("rain"), inst("rain"), inst("rain"), inst("rain")];
+  });
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "field-journal") });
+  check("Field Journal: a card per Proof behind", g2.players[0].hand.length === 3);
+}
+{
+  const g = table((g) => (g.players[0].lure = 1 + beast.cost - 2));
+  let g2 = move(g, 0, { t: "play", uid: give(g, 0, "game-feeder") });
+  g2 = move(g2, 0, { t: "lure", uid: give(g2, 0, beast.id), slot: 0 });
+  check("Game Feeder: a Beast costs 2 less", !!slot(g2, 0, 0) && g2.players[0].lure === 0);
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[0] = cryptid(winged.id);
+    g.players[0].slots[1] = cryptid(plain.id);
+  });
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "hail") });
+  check("Hail: a Wound on each Winged, Storm skies", (slot(g2, 1, 0)?.wounds ?? 1) === 1 && slot(g2, 0, 1)?.wounds === 0 && g2.sky === "storm");
+}
+{
+  const g = table((g) => {
+    g.players[1].slots[0] = cryptid(plain.id);
+    g.players[1].slots[2] = cryptid(plainBiped.id);
+  });
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "blizzard") });
+  check("Blizzard: Stuck at the Trailhead, not the Park", slot(g2, 1, 0)?.stuck === true && slot(g2, 1, 2)?.stuck === false);
+}
+{
+  const g = table((g) => {
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.players[0].slots[2] = cryptid(plainBiped.id);
+  });
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "dust-devil"), target: { side: 0, slot: 0 }, to: 2 });
+  check("Dust Devil: two of yours swap", slot(g2, 0, 0)?.inst.card === plainBiped.id && slot(g2, 0, 2)?.inst.card === plain.id);
+}
+{
+  const g = table((g) => (g.players[0].deck = [inst("rain"), inst("binoculars")]));
+  const junk = give(g, 0, "guy-in-a-suit");
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "drizzle"), pick: junk });
+  check("Drizzle: discard one, draw 2", g2.players[0].hand.length === 2 && g2.players[0].discard.some((x) => x.card === "guy-in-a-suit"));
+}
+{
+  const g = table((g) => {
+    g.players[0].slots[0] = cryptid(hound.id);
+    g.players[0].slots[1] = cryptid(plain.id);
+  });
+  const h0 = powerOf(g, 0, 0), b0 = powerOf(g, 0, 1);
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "harvest-moon") });
+  check("Harvest Moon: Hounds +1, others not", powerOf(g2, 0, 0) === h0 + 1 && powerOf(g2, 0, 1) === b0);
+}
+{
+  const g = table((g) => (g.players[0].slots[1] = rumor(plain.id, 1)));
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "morning-mist"), target: { side: 0, slot: 1 } });
+  check("Morning Mist: a Rumor Confirmed for free", slot(g2, 0, 1)?.kind === "cryptid" && g2.players[0].lure === 5);
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.players[1].slots[0] = rumor("rubber-mask");
+  }), 0, { t: "prowl", slot: 0 });
+  check("Rubber Mask: 2 Wounds, and back to its owner's hand", slot(g, 0, 0)?.wounds === 2 && hasHand(g, 1, "rubber-mask"));
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.players[0].hand = [inst("rain")];
+    g.players[1].slots[0] = rumor("fishing-line-puppet");
+  }), 0, { t: "prowl", slot: 0 });
+  check("Fishing-Line Puppet: Stuck, and a card lost", slot(g, 0, 0)?.stuck === true && g.players[0].hand.length === 0);
+}
+{
+  let g = move(table((g) => {
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.players[1].slots[0] = rumor("blurry-video");
+  }), 0, { t: "prowl", slot: 0 });
+  g = move(g, 0, { t: "end" });
+  g = move(g, 1, { t: "end" });
+  check("Blurry Video: no Rumor next turn", g.players[0].rumors === 0);
+  g = move(g, 0, { t: "end" });
+  g = move(g, 1, { t: "end" });
+  check("…and back the turn after", g.players[0].rumors === 1);
+}
+{
+  const g = move(table((g) => {
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.players[0].hand = [inst("rain"), inst("thermal-camera")];
+    g.players[1].slots[0] = rumor("planted-hair-sample");
+  }), 0, { t: "prowl", slot: 0 });
+  check("Planted Hair Sample: a Gear card lost, the rest kept", g.players[0].hand.length === 1 && g.players[0].hand[0]!.card === "rain");
+}
+{
+  let g = move(table((g) => {
+    g.players[0].slots[0] = cryptid(plain.id);
+    g.players[1].slots[0] = rumor("tall-tale");
+    g.players[1].camp = 3;
+  }), 0, { t: "prowl", slot: 0 });
+  g = move(g, 0, { t: "end" });
+  check("Tall Tale: 2 extra Lure next turn", g.players[1].lure === g.players[1].camp + 2);
+}
+{
+  const ut = cryptids.find((c) => c.states.includes("UT") && c.states.length <= 2)!;
+  const g = table((g) => (g.players[0].slots[0] = cryptid(ut.id)));
+  const g2 = move(g, 0, { t: "play", uid: give(g, 0, "green-chile-stew") });
+  check("Green Chile Stew: 2 Lure with a Southwest cryptid", g2.players[0].lure === 8);
+}
+{
+  const kit = CARDS.slice(-23);
+  check("23 new kit cards, numbered on from the cryptids", kit.length === 23 && kit.every((c, i) => c.no === CARDS.length - 22 + i) && kit.every((c) => c.type !== "cryptid"));
+}
+
+console.log(fails ? `\n${fails} FAILED` : "\nall passed");
+process.exit(fails ? 1 : 0);

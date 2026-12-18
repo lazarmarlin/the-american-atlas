@@ -945,3 +945,18 @@ html.real-ar body > *:not(.real-ar-layer) {
   .sg-fx-arrive, .sg-fx-lunge-up, .sg-fx-lunge-down, .sg-fx-shake { animation: none; }
   .sg-fx-float, .sg-fx-pop, .sg-fx-ghost, .sg-fx-reveal, .sg-fx-played-down, .sg-fx-played-up { animation-name: sg-toast; }
 }
+
+/* Sightings: a Shimmer card's sheen, sweeping across now and then. */
+.sg-sheen {
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.5) 45%, rgba(255, 220, 255, 0.35) 50%, transparent 65%);
+  background-size: 250% 100%;
+  mix-blend-mode: soft-light;
+  animation: sg-sheen 4.5s ease-in-out infinite;
+}
+@keyframes sg-sheen {
+  0%, 55% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sg-sheen { animation: none; background-position: 50% 0; }
+}

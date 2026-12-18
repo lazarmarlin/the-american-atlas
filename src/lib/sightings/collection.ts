@@ -8,7 +8,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARDS, STARTERS, cardOf, deckProblem, isLegend, type Card } from "@/lib/sightings/cards";
+import { CARDS, CARD_BY_ID, REGIONS, STARTERS, TIERS, VARIANTS, VARIANT_IDS, baseOf, cardOf, deckProblem, isLegend, regionsOf, variantId, variantOf, type Card, type Region } from "@/lib/sightings/cards";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -22,9 +22,46 @@ export type Collection = {
   owned: Owned;
   /** Where each owned card came from (for the collection screen). */
   from: { starter: Owned; caught: Owned; packs: Owned };
-  packs: { earned: number; opened: number; left: number; counties: number; states: number; nextIn: number; bonus: { bought: number; solo: number; wins: number; packs: number } };
+  packs: { earned: number; opened: number; left: number; counties: number; states: number; nextIn: number; bonus: { bought: number; solo: number; wins: number; goals: number; packs: number } };
   decks: { id: string; name: string; cards: string[]; at: number }[];
+  goals: Goal[];
 };
+
+// ---------------------------------------------------------------- collection goals
+
+/** A collection goal: have every card of a kind. Meeting one earns a pack (and its title). */
+export type Goal = { id: string; name: string; title: string; have: number; need: number; done: boolean };
+const GOAL_LIST: { id: string; name: string; title: string; cards: () => string[] }[] = [
+  ...(Object.keys(REGIONS) as Region[]).map((r) => ({
+    id: `region:${r}`,
+    name: `Every cryptid from ${REGIONS[r].name}`,
+    title: `Expert on ${REGIONS[r].name.replace(/^the /, "")}`,
+    cards: () => CARDS.filter((c) => c.type === "cryptid" && c.rarity !== "sacred" && regionsOf(c).includes(r)).map((c) => c.id),
+  })),
+  ...(["common", "uncommon", "rare", "ultra", "legendary"] as const).map((t) => ({
+    id: `tier:${t}`,
+    name: `Every ${TIERS[t].name} card`,
+    title: `${TIERS[t].name} collector`,
+    cards: () => CARDS.filter((c) => c.rarity === t).map((c) => c.id),
+  })),
+  { id: "kind:gear", name: "Every Gear card", title: "Fully kitted out", cards: () => CARDS.filter((c) => c.type === "gear").map((c) => c.id) },
+  { id: "kind:weather", name: "Every Weather card", title: "Weather watcher", cards: () => CARDS.filter((c) => c.type === "weather").map((c) => c.id) },
+  { id: "kind:hoax", name: "Every Hoax", title: "Master hoaxer", cards: () => CARDS.filter((c) => c.type === "hoax").map((c) => c.id) },
+  { id: "kind:bait", name: "Every Bait card", title: "Road-trip foodie", cards: () => CARDS.filter((c) => c.type === "bait").map((c) => c.id) },
+];
+/** The goals as they stand for what you own (variants: your first of each counts as a goal too). */
+export function goalsFor(owned: Owned): Goal[] {
+  const out: Goal[] = GOAL_LIST.map((g) => {
+    const cards = g.cards();
+    const have = cards.filter((id) => (owned[id] ?? 0) > 0).length;
+    return { id: g.id, name: g.name, title: g.title, have, need: cards.length, done: cards.length > 0 && have === cards.length };
+  });
+  for (const v of VARIANT_IDS) {
+    const have = Object.entries(owned).some(([id, n]) => n > 0 && variantOf(id) === v) ? 1 : 0;
+    out.push({ id: `variant:${v}`, name: `Pull your first ${VARIANTS[v].name} card`, title: `${VARIANTS[v].name} finder`, have, need: 1, done: have === 1 });
+  }
+  return out;
+}
 
 const STARTER_OWNED: Owned = (() => {
   const out: Owned = {};
@@ -45,8 +82,14 @@ export async function ownedBy(sql: Sql, userId: string): Promise<{ owned: Owned;
     const card = cryptids.find((c) => c.type === "cryptid" && c.art === row.kind);
     if (card) caught[card.id] = Math.min(isLegend(card) ? 1 : 2, Number(row.n));
   }
+  // Variant copies count as the card itself (packs[] keeps them apart, by their own ids).
   const packs: Owned = {};
-  for (const row of pulled) packs[row.card_id] = Number(row.count);
+  for (const row of pulled) {
+    const base = baseOf(row.card_id);
+    if (!CARD_BY_ID.has(base)) continue;
+    packs[base] = (packs[base] ?? 0) + Number(row.count);
+    if (base !== row.card_id) packs[row.card_id] = Number(row.count);
+  }
   const owned: Owned = {};
   for (const src of [STARTER_OWNED, caught, packs]) for (const [id, n] of Object.entries(src)) owned[id] = (owned[id] ?? 0) + n;
   return { owned, caught, packs };
@@ -93,8 +136,12 @@ export const myCollection = createServerFn({ method: "GET" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const me = context.userId;
+    // Goals met since last time earn their packs first, so the count below includes them.
+    const mine = await ownedBy(sql, me);
+    const goals = goalsFor(mine.owned);
+    for (const g of goals.filter((g) => g.done)) await sql`insert into sightings_rewards (user_id, ref, kind) values (${me}, ${`goal:${g.id}`}, 'goal') on conflict do nothing`;
     const [{ owned, caught, packs: pulled }, packs, decks] = await Promise.all([
-      ownedBy(sql, me),
+      Promise.resolve(mine),
       packsFor(sql, me),
       sql<{ id: string; name: string; cards: unknown; updated_at: string | Date }>`select id, name, cards, updated_at from sightings_decks where user_id = ${me} order by updated_at desc limit ${MAX_DECKS}`,
     ]);
@@ -103,6 +150,7 @@ export const myCollection = createServerFn({ method: "GET" })
       from: { starter: STARTER_OWNED, caught, packs: pulled },
       packs,
       decks: decks.map((d) => ({ id: d.id, name: d.name, cards: (typeof d.cards === "string" ? JSON.parse(d.cards) : d.cards) as string[], at: new Date(d.updated_at).getTime() })),
+      goals,
     };
   });
 
@@ -122,7 +170,13 @@ export function rollPack(rand: () => number, sacred = true): string[] {
   const r = rand();
   const { sacred: s, legendary: l, ultra: u } = PACK_ODDS;
   out.push(pick(of(r < s ? (sacred ? "sacred" : "legendary") : r < s + l ? "legendary" : r < s + l + u ? "ultra" : "rare"), out));
-  return out;
+  // Now and then a card comes out a print variant (the rarest it rolls), revealed last.
+  const rolled = out.map((id) => {
+    const card = cardOf(id);
+    const v = [...VARIANT_IDS].reverse().find((v) => (!VARIANTS[v].cryptidsOnly || card.type === "cryptid") && rand() < VARIANTS[v].odds);
+    return v ? variantId(id, v) : id;
+  });
+  return [...rolled.filter((id) => !variantOf(id)), ...rolled.filter((id) => variantOf(id))];
 }
 
 export const openPack = createServerFn({ method: "POST" })

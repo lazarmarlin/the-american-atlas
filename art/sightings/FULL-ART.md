@@ -149,3 +149,83 @@ wash, so it should read as a dark, quiet scene. **Wide, 2:1.**
 an old brass lantern on it, its light making a soft circle on the ground, tall pines all around, a few
 eyes glinting in the dark between the trees, fine ink cross-hatching, mostly black and dark gray with a
 single hint of warm amber in the lantern light, wide landscape composition, no text, no border."*
+
+---
+
+## 4. Wave 2: weather and season scenes (22)
+
+Field variants: the same cryptid caught in a certain weather or season, with rules to match. Each is a
+**full-art scene** like the Legendaries' (landscape, about 16:10, the creature centered and filling
+half the height), and the weather or season must be unmistakable at card size. Same engraving
+style, one hint of color.
+
+Template: *"Naturalist engraving, a full landscape scene, fine ink cross-hatching on cream paper,
+mostly black and gray with a single hint of [color]. [Scene]. The creature is centered and fills
+half the frame. Light from upper left. No text, no border, no frame."*
+
+Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
+
+### Weather (2 for each Sky)
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `champ-clear` | Clear: a long neck and humped back rising from a glassy, sunlit Lake Champlain, mountains sharp behind, not a cloud | pale gold glints on the water |
+| `bessie-clear` | Clear: a long serpent's back breaking the calm surface of Lake Erie beside a lighthouse on a bright afternoon | blue of the sky reflected in the water |
+| `honey-island-fog` | Fog: a hulking gray shape half hidden in thick fog among cypress knees in a Louisiana swamp, Spanish moss hanging | a faint yellow eye-shine |
+| `cadborosaurus-fog` | Fog: a horse-headed sea serpent rising beside a fishing boat in heavy coastal fog off a rocky island | the boat's red running light |
+| `skunk-ape-rain` | Rain: a shaggy ape-like figure standing in a downpour at the edge of a Florida swamp, rain streaking, water pooling at its feet | green of wet palmetto leaves |
+| `loveland-frog-rain` | Rain: the upright frog-man on a riverbank in pouring rain, rings spreading in the puddles | yellow of a distant streetlight |
+| `mothman-storm` | Storm: the winged gray figure on a steel bridge with a forked lightning bolt splitting the sky behind it | its red eyes |
+| `batsquatch-storm` | Storm: a winged ape-like creature flying over storm-bent pines on a mountainside, lightning in the clouds | violet of the lightning |
+| `bigfoot-snowbound` | Snow: a huge figure knee-deep in fresh snow in a silent pine forest, snow on its shoulders, a trail of deep prints behind | icy blue in the snow's shadows |
+| `wampus-cat-snow` | Snow: a big, lean cat-like creature crouched on a snowy rock ledge in the Smoky Mountains, snow falling | its pale yellow eyes |
+| `jersey-devil-wind` | Wind: the horse-headed winged creature riding a gale over the Pine Barrens, pines bent, sand whipping | ember red in its eyes |
+| `hide-behind-wind` | Wind: a thin dark shape pressed behind a tree trunk in a windy forest, leaves streaming past, only an edge of it showing | none; gray leaves |
+| `beast-of-bray-road-moon` | Full Moon: an upright wolf-like creature on a country road in Wisconsin under a huge full moon, cornfield behind | silver of the moon |
+| `rougarou-moon` | Full Moon: a wolf-headed figure among cypress trees in a bayou, a huge full moon reflected in the black water | silver of the moon |
+
+### Seasons (2 for each)
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `not-deer-spring` | Spring: something deer-shaped but wrong, standing too upright in a meadow of spring wildflowers at the forest's edge | pink of redbud blossoms |
+| `squonk-spring` | Spring: a small, sad, warty creature weeping by a Pennsylvania stream among mountain laurel in bloom | pale pink laurel flowers |
+| `lizard-man-summer` | Summer: a scaly upright figure in a steaming South Carolina swamp on a hot night, fireflies all around | yellow-green fireflies |
+| `ohio-grassman-summer` | Summer: a tall hairy figure standing in head-high summer grass at the edge of an Ohio cornfield, heat shimmer | gold of the ripe grass |
+| `goatman-autumn` | Autumn: a goat-headed figure on an old iron truss bridge on Halloween night, fallen leaves blowing across the planks | orange of a carved pumpkin's glow |
+| `black-dog-autumn` | Autumn: a huge black dog among leaning headstones in an old cemetery, autumn leaves falling | orange of the leaves |
+| `hodag-winter` | Winter: a horned, spiny, fanged creature on a frozen Wisconsin lake at dusk, ice-fishing shacks in the distance | ember glow in its eyes |
+| `sheepsquatch-winter` | Winter: a huge white woolly creature in a snowy West Virginia hollow, icicles on a creek's rocks | none; white wool against the ink |
+
+---
+
+## 5. Wave 1: spot drawings for the new kit (23)
+
+Same as section 1: one object, centered, on plain paper, square, bold enough to read small. They use
+Hunt glyphs until these land. Add each with `python3 scripts/prep-card-art.py <drawing> <card-id>`.
+
+| Card id | Subject | Hint of color |
+|---|---|---|
+| `audio-recorder` | A handheld cassette recorder with a little microphone on a cord, the reels visible | red record button |
+| `camera-drone` | A four-rotor camera drone hovering, its camera pointing down | the green status light |
+| `emf-meter` | A handheld EMF meter with a row of five lights on top, the needle swung far right | the red top light |
+| `spotlight` | A big handheld spotlight with a pistol grip, a cone of light shining out to the right | pale yellow of the beam |
+| `hunting-blind` | A small camouflage hunting blind tent with a dark viewing window | none |
+| `field-journal` | An open, worn field journal with sketches of footprints and a pencil lying on it (no readable words) | aged yellow paper |
+| `game-feeder` | A barrel game feeder hanging from a branch, corn spilling below | gold of the corn |
+| `hail` | Hailstones bouncing off a dented car hood under a dark cloud | icy white-blue of the hail |
+| `blizzard` | A buried signpost in a whiteout, snow driving sideways | icy blue |
+| `dust-devil` | A tall spinning dust devil over a desert floor, tumbleweeds caught in it | dusty orange |
+| `drizzle` | A single small cloud with fine drizzle over an umbrella | none |
+| `harvest-moon` | A huge low moon rising over a field of stacked corn shocks | warm orange of the moon |
+| `morning-mist` | Low mist lying over a pond at dawn, a cattail stand at the edge | pale gold of first light |
+| `rubber-mask` | A rubber monster mask hanging empty on a nail, mouth gaping | none |
+| `fishing-line-puppet` | A carved wooden creature puppet dangling from fishing line from a rod tip | red of the bobber |
+| `blurry-video` | An old camcorder with a flip-out screen showing a smeared, blurry shape | none |
+| `planted-hair-sample` | A tuft of coarse hair in a small labeled evidence bag (no readable words) | none |
+| `tall-tale` | A man at a campfire, arms spread wide telling a story, sparks rising | orange of the fire |
+| `green-chile-stew` | A cast-iron pot of green chile stew with a wooden spoon | green of the chile |
+| `runza` | A baked bread pocket cut open to show its beef and cabbage filling | golden crust |
+| `spam-musubi` | A slice of grilled Spam on a block of rice wrapped with a band of nori | pink of the Spam |
+| `clam-chowder` | A bowl of clam chowder with oyster crackers and a clam shell beside it | none; creamy white |
+| `shoofly-pie` | A shoofly pie with a slice cut out, crumb topping on top | brown of the molasses |

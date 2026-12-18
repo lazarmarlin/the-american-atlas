@@ -248,6 +248,50 @@ export function SightingsTable({
           case "saltline":
             act = () => choose("Salt Line: guard which of your slots?", [0, 1, 2].map((slot) => ({ side: me, slot })));
             break;
+          case "emf": {
+            const glows = enemyCryptids.filter((t) => gearOk(t) && (() => {
+              const s = view.players[t.side].slots[t.slot];
+              return s?.kind === "cryptid" && cryptid(s.inst.card)?.body === "glow";
+            })());
+            const spots = [...glows, ...lookable];
+            why = spots.length ? undefined : "No enemy Glow or Rumor";
+            act = () => choose("EMF Meter: an enemy Glow, or a Rumor to look at", spots);
+            break;
+          }
+          case "spotlight": {
+            const ok = enemyCryptids.filter(gearOk);
+            why = ok.length ? undefined : "No enemy cryptid it can target";
+            act = () => choose("Spotlight: pick an enemy cryptid", ok);
+            break;
+          }
+          case "blind": {
+            const mineUp = [0, 1, 2].filter((i) => mine.slots[i]?.kind === "cryptid").map((slot) => ({ side: me, slot }));
+            why = mineUp.length ? undefined : "No cryptid of yours in play";
+            act = () => choose("Hunting Blind: hide which of yours?", mineUp);
+            break;
+          }
+        }
+      } else if (card.type === "weather" && card.fx) {
+        const mineUp = [0, 1, 2].filter((i) => mine.slots[i]?.kind === "cryptid").map((slot) => ({ side: me, slot }));
+        if (card.fx === "dust") {
+          why = mineUp.length ? undefined : "No cryptid of yours in play";
+          act = () =>
+            choose("Dust Devil: move which of yours?", mineUp, false, (t) =>
+              setPick({ label: "…to which slot? (a cryptid there swaps)", spots: [0, 1, 2].filter((i) => i !== t.slot && mine.slots[i]?.kind !== "rumor").map((slot) => ({ side: me, slot })), done: (to) => (to ? play({ target: t, to: to.slot }) : undefined) }),
+            );
+        }
+        if (card.fx === "drizzle") {
+          const rest = mine.hand.filter((x) => x.uid !== uid && x.card);
+          why = rest.length ? undefined : "No other card to discard";
+          act = () => setList({ title: "Discard which card?", cards: rest.map((x) => ({ key: x.uid, id: x.card! })), done: (k) => play({ pick: Number(k) }) });
+        }
+        if (card.fx === "mist") {
+          const ready = [0, 1, 2].filter((i) => {
+            const r = mine.slots[i];
+            return r?.kind === "rumor" && !!r.inst.card && !!cryptid(r.inst.card) && r.set !== view.turn;
+          });
+          why = ready.length ? undefined : "No cryptid Rumor of yours to Confirm";
+          act = () => choose("Morning Mist: Confirm which Rumor?", ready.map((slot) => ({ side: me, slot })));
         }
       } else if (card.type === "weather") {
         if (card.sky === "rain") act = () => choose("Rain: look at an enemy Rumor (optional)", lookable, true);

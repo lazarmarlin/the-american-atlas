@@ -93,5 +93,29 @@ check(`fast enough for a phone: slowest move ${slowest.toFixed(0)} ms, average $
   check(`it can't tell what's under a face-down Rumor (${same} of ${tried} positions)`, tried >= 10 && same === tried, { same, tried });
 }
 
+// The computer's own decks (rival-decks.ts): legal, and they play out.
+{
+  const { RIVAL_DECKS } = await import("../src/lib/sightings/rival-decks");
+  const { deckProblem } = await import("../src/lib/sightings/cards");
+  check("the computer's own decks are legal 30-card decks", RIVAL_DECKS.length >= 4 && RIVAL_DECKS.every((d) => deckProblem(d.cards) === null), RIVAL_DECKS.map((d) => [d.name, deckProblem(d.cards)]));
+  let ended = 0, errs = 0;
+  let r = 7;
+  const rnd = () => ((r = (r * 16807) % 2147483647) - 1) / 2147483646;
+  for (let n = 0; n < 24; n++) {
+    const a = RIVAL_DECKS[n % RIVAL_DECKS.length]!.cards, b = RIVAL_DECKS[(n + 1) % RIVAL_DECKS.length]!.cards;
+    let g = newSightings(["a", "b"], [a, b], 50 + n);
+    g = applySightings(g, 0, { t: "keep" });
+    g = applySightings(g, 1, { t: "keep" });
+    try {
+      for (let t = 0; t < 2000 && g.phase !== "over"; t++) g = applySightings(g, g.active, aiMove(g, g.active, "ranger", rnd));
+      if (g.phase === "over") ended++;
+    } catch (err) {
+      errs++;
+      if (errs < 2) console.log(String(err).slice(0, 200));
+    }
+  }
+  check("…and play whole games against each other", errs === 0 && ended >= 22, { ended, errs });
+}
+
 console.log(`(${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 process.exit(fails ? 1 : 0);
