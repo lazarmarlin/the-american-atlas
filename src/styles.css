@@ -1033,3 +1033,11 @@ html.real-ar body > *:not(.real-ar-layer) {
 @media (prefers-reduced-motion: reduce) {
   .sg-tilt, .sg-tilt-idle, .sg-shimmer-edge, .sg-glare { animation: none; transition: none; transform: none; }
 }
+
+/* Sightings' bottom sheets (the deck picker) slide up. */
+@keyframes sg-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.sg-sheet-up { animation: sg-sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) { .sg-sheet-up { animation: none; } }
