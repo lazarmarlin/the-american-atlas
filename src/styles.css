@@ -946,17 +946,90 @@ html.real-ar body > *:not(.real-ar-layer) {
   .sg-fx-float, .sg-fx-pop, .sg-fx-ghost, .sg-fx-reveal, .sg-fx-played-down, .sg-fx-played-up { animation-name: sg-toast; }
 }
 
-/* Sightings: a Shimmer card's sheen, sweeping across now and then. */
+/* Shimmer: a rainbow foil that drifts across the card, a bright band that sweeps over it, and glints that twinkle. */
 .sg-sheen {
-  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.5) 45%, rgba(255, 220, 255, 0.35) 50%, transparent 65%);
-  background-size: 250% 100%;
-  mix-blend-mode: soft-light;
-  animation: sg-sheen 4.5s ease-in-out infinite;
+  /* Rainbow bands across the card at once, like holo foil, drifting diagonally. */
+  background: repeating-linear-gradient(125deg, rgba(255, 60, 170, 0.45) 0%, rgba(255, 190, 40, 0.45) 8%, rgba(60, 230, 140, 0.45) 16%, rgba(40, 170, 255, 0.45) 24%, rgba(170, 90, 255, 0.45) 32%, rgba(255, 60, 170, 0.45) 40%);
+  background-size: 200% 200%;
+  mix-blend-mode: color;
+  /* Full strength on the picture and the frame, light over the words so they stay easy to read. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 0 52%, rgba(0, 0, 0, 0.35) 58% 86%, #000 92%);
+  mask-image: linear-gradient(to bottom, #000 0 52%, rgba(0, 0, 0, 0.35) 58% 86%, #000 92%);
+  animation: sg-foil 6s linear infinite;
+}
+.sg-sheen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.7) 48%, rgba(255, 230, 255, 0.45) 50%, transparent 58%);
+  background-size: 260% 100%;
+  mix-blend-mode: screen;
+  animation: sg-sheen 2.8s ease-in-out infinite;
+}
+.sg-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 22% 30%, #fff 0 1.2%, transparent 2.5%),
+    radial-gradient(circle at 74% 22%, #fff 0 1%, transparent 2.2%),
+    radial-gradient(circle at 60% 48%, #fff 0 0.9%, transparent 2%),
+    radial-gradient(circle at 35% 55%, #fff 0 0.8%, transparent 1.8%),
+    radial-gradient(circle at 85% 40%, #fff 0 1.1%, transparent 2.4%);
+  mix-blend-mode: screen;
+  animation: sg-glint 1.9s ease-in-out infinite;
+}
+@keyframes sg-foil {
+  0% { background-position: 0% 0%; }
+  50% { background-position: 100% 100%; }
+  100% { background-position: 0% 0%; }
 }
 @keyframes sg-sheen {
-  0%, 55% { background-position: 120% 0; }
-  100% { background-position: -120% 0; }
+  0%, 30% { background-position: 130% 0; }
+  100% { background-position: -130% 0; }
+}
+@keyframes sg-glint {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sg-sheen { animation: none; background-position: 50% 0; }
+  .sg-sheen, .sg-sheen::before, .sg-sheen::after { animation: none; }
+  .sg-sheen::before { background-position: 50% 0; }
+}
+
+
+/* A Shimmer's edge: a thin rainbow rim that cycles. */
+.sg-shimmer-edge {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 0 14px 2px hsla(var(--sg-hue, 300), 90%, 65%, 0.65);
+  animation: sg-rim 4s linear infinite;
+}
+@property --sg-hue { syntax: "<number>"; inherits: false; initial-value: 300; }
+@keyframes sg-rim { to { --sg-hue: 660; } }
+
+/* A zoomed card that leans toward your finger; a Shimmer's foil and glare follow it. */
+.sg-tilt {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.25s ease-out;
+  will-change: transform;
+}
+.sg-tilt-idle { animation: sg-sway 6s ease-in-out infinite; }
+@keyframes sg-sway {
+  0%, 100% { transform: perspective(900px) rotateX(3deg) rotateY(-6deg); }
+  50% { transform: perspective(900px) rotateX(-3deg) rotateY(6deg); }
+}
+.sg-tilt-live .sg-sheen { animation: none; background-position: var(--px, 50%) var(--py, 50%); }
+.sg-glare {
+  background: radial-gradient(circle at var(--px, 30%) var(--py, 20%), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12) 25%, transparent 55%);
+  mix-blend-mode: overlay;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.sg-tilt-live .sg-glare { opacity: 1; }
+.sg-tilt-idle.sg-tilt-shiny .sg-glare { opacity: 0.7; background-size: 180% 180%; animation: sg-glare-drift 6s ease-in-out infinite; }
+@keyframes sg-glare-drift {
+  0%, 100% { background-position: 0% 0%; }
+  50% { background-position: 100% 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sg-tilt, .sg-tilt-idle, .sg-shimmer-edge, .sg-glare { animation: none; transition: none; transform: none; }
 }
