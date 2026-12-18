@@ -221,7 +221,7 @@ export function fieldText(f: Field): { name: string; text: string } {
   const s = SEASONS[f.season];
   return { name: `${s.name} (${s.span})`, text: `In its season (the real months): +1 Power and +1 Grit. Out of season: −1 Power.` };
 }
-export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" | "recorder" | "drone" | "emf" | "spotlight" | "blind" | "journal" | "feeder" };
+export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" | "recorder" | "drone" | "emf" | "spotlight" | "blind" | "journal" | "feeder" | "debunk" | "skeptic" | "unreliable" | "retraction" };
 /** Weather sets the Sky; `fx` names what a second card of the same Sky does instead. */
 export type WeatherCard = Base & { type: "weather"; sky: Sky; fx?: "hail" | "blizzard" | "dust" | "drizzle" | "harvest" | "mist" };
 export type HoaxCard = Base & { type: "hoax"; hoax: "suit" | "footprints" | "photo" | "decoy" | "balloon" | "mask" | "puppet" | "blurry" | "hair" | "tale" };
@@ -446,8 +446,17 @@ export const FIELD_VARIANTS: CryptidCard[] = [...FIELD_LIST, ...TRIP_LIST].map((
   return { ...base, id, no: n1 + 1 + i, name, of, field, ...(field.kind === "weather" ? { sky: field.sky } : {}), ...FIELD_TUNE[id] };
 });
 
-/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), Wave 1's kit, Wave 2's field variants. */
-export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT, ...FIELD_VARIANTS];
+/** Dec 18: answers to a Rumor and to a rival who's nearly made their case (numbered after everything else). */
+const n2 = n1 + FIELD_VARIANTS.length;
+export const DISCREDIT_KIT: Card[] = [
+  { id: "debunk", no: n2 + 1, name: "Debunk", rarity: "uncommon", type: "gear", gear: "debunk", cost: 1, text: "Discard an enemy Rumor you've looked at. If you haven't, look at it instead." },
+  { id: "unreliable-witness", no: n2 + 2, name: "Unreliable Witness", rarity: "common", type: "gear", gear: "unreliable", cost: 1, text: "Your rival loses a Witness." },
+  { id: "skeptics-report", no: n2 + 3, name: "Skeptic's Report", rarity: "uncommon", type: "gear", gear: "skeptic", cost: 3, text: "Your rival loses 1 Proof (a Photo if they have one)." },
+  { id: "retraction", no: n2 + 4, name: "Retraction", rarity: "rare", type: "gear", gear: "retraction", cost: 2, text: "Play only when your rival is 1 Proof from making their case. They lose 2 Proof (Photos first)." },
+];
+
+/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), Wave 1's kit, Wave 2's field variants, the Discredit kit. */
+export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT, ...FIELD_VARIANTS, ...DISCREDIT_KIT];
 /** The card a field variant is a version of (the deck's copy limit goes by it). */
 export const familyOf = (id: string) => {
   const c = CARD_BY_ID.get(id);
@@ -706,7 +715,7 @@ export const RULES: { title: string; body: string[] }[] = [
   {
     title: "Winning",
     body: [
-      "Proof comes in three kinds. A Photo: each Sighting. A Footprint: Scaring Off a Legendary or Sacred card, and every second enemy cryptid you Scare Off. A Witness: Confirming a Rumor at a Haunt it likes, or your rival running out of cards.",
+      "Proof comes in three kinds. A Photo: each Sighting. A Footprint: Scaring Off a Legendary or Sacred card, and your second enemy Scare Off (Tracks, once a game; the ghost counter shows how close you are). A Witness: Confirming a Rumor at a Haunt it likes, or your rival running out of cards.",
       "You win at once with 5 Proof of at least two kinds, or a full case file (a Photo, a Footprint and a Witness) with 4 Proof in all, or 7 Proof of any kind.",
       "If both make their case at the same moment, the player whose turn it is wins. The guided first game keeps it simple: 5 Proof of any kind.",
     ],

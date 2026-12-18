@@ -26,6 +26,10 @@ check("…showing Proof by kind", (await p.getByTestId("sg-evidence").count()) =
 await p.getByTestId("sg-haunt-0").click(); await p.waitForTimeout(400);
 check("…and a Haunt says what it does", ((await p.getByTestId("sg-haunt-tip").textContent()) ?? "").length > 20);
 await p.screenshot({ path: "/tmp/dp1.png" });
+await p.getByTestId("sg-scares-you").click(); await p.waitForTimeout(400);
+check("a ghost counter says how close you are to Tracks", /Scare Off 2 enemy cryptids[\s\S]*once a game/.test((await p.getByTestId("sg-scares-tip-you").textContent()) ?? ""));
+await p.screenshot({ path: "/tmp/dp4.png" });
+await p.getByTestId("sg-scares-tip-you").click(); await p.waitForTimeout(300);
 await p.getByRole("button", { name: "Leave the table" }).click(); await p.waitForTimeout(1000);
 await p.getByRole("tab", { name: "Collection" }).click(); await p.waitForTimeout(1500);
 await p.getByRole("button", { name: "Albums", exact: true }).click(); await p.waitForTimeout(1500);

@@ -3,9 +3,9 @@
 // checked on the server (rules.ts), so the table only has to offer sensible ones.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Camera, ChevronLeft, CircleHelp, Eye, Footprints, Lightbulb, ScrollText } from "lucide-react";
+import { Camera, ChevronLeft, CircleHelp, Eye, Footprints, Ghost, Lightbulb, ScrollText } from "lucide-react";
 import { HAUNTS, HAUNT_RULES, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
-import { HAND_LIMIT, blocked, evOf, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
+import { HAND_LIMIT, SCARES_FOR_TRACKS, TRACKS_PER_GAME, blocked, evOf, nearCase, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
@@ -220,6 +220,24 @@ export function SightingsTable({
             why = lookable.length ? undefined : enemyRumors.length ? "A Lookout watches their Rumors" : "No enemy Rumor";
             act = () => choose("Trail Camera: pick an enemy Rumor", lookable);
             break;
+          case "debunk": {
+            const seen = lookable.filter((t) => {
+              const r = theirs.slots[t.slot];
+              return r?.kind === "rumor" && r.inst.card !== null;
+            });
+            why = lookable.length ? undefined : enemyRumors.length ? "A Lookout watches their Rumors" : "No enemy Rumor";
+            act = () => choose(seen.length ? "Debunk: a Rumor you've seen is discarded (one you haven't, you look at)" : "Debunk: pick a Rumor to look at", lookable);
+            break;
+          }
+          case "unreliable":
+            why = evOf(theirs as never).witness > 0 ? undefined : "They have no Witness";
+            break;
+          case "skeptic":
+            why = theirs.proof > 0 ? undefined : "They have no Proof yet";
+            break;
+          case "retraction":
+            why = nearCase(theirs as never) ? undefined : "Only when they're 1 Proof from winning";
+            break;
           case "thermal": {
             const ok = enemyCryptids.filter(gearOk);
             why = ok.length ? undefined : "No enemy cryptid it can target";
@@ -421,7 +439,7 @@ export function SightingsTable({
           <p className="truncate font-serif text-lg leading-tight" style={{ color: SG.bone }}>{name(theirs.id)}</p>
           <div className="flex items-center gap-2 text-[11px]" style={{ color: SG.mist }}>
             <ProofEyes n={theirs.proof} label={name(theirs.id)} />
-            {view.basic ? null : <EvidenceChips p={theirs} />}
+            {view.basic ? null : <EvidenceChips p={theirs} who="them" />}
             <span className="whitespace-nowrap" aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
           </div>
         </div>
@@ -484,7 +502,7 @@ export function SightingsTable({
       <div className="relative px-3 pb-1">
         <div className="flex items-center gap-3 text-xs" style={{ color: SG.mist }}>
           <ProofEyes n={mine.proof} label="You" />
-          {view.basic ? null : <EvidenceChips p={mine} />}
+          {view.basic ? null : <EvidenceChips p={mine} who="you" />}
           <span aria-label="Lure" data-testid="sg-lure" title={`Camp ${mine.camp}: your Lure each turn`}>
             <b className="font-serif text-lg" style={{ color: SG.brass }}>{mine.lure}</b> Lure
           </span>
@@ -888,20 +906,49 @@ function LogSheet({ view, me, name, onClose }: { view: SightingsView; me: Side; 
 
 export type { Card };
 
-/** Proof by kind: a case needs at least two kinds (or one of each at 4). */
-function EvidenceChips({ p }: { p: { proof: number; ev?: { photo: number; footprint: number; witness: number } } }) {
+/** Proof by kind: a case needs at least two kinds (or one of each at 4). Then the Scare Offs toward Tracks. */
+function EvidenceChips({ p, who }: { p: { proof: number; ev?: { photo: number; footprint: number; witness: number }; scares?: number; tracks?: number }; who: "you" | "them" }) {
   const ev = evOf(p as never);
+  const [tip, setTip] = useState(false);
   const chip = (Icon: typeof Camera, n: number, word: string) => (
     <span className={"inline-flex items-center gap-0.5 " + (n ? "" : "opacity-40")} aria-label={`${n} ${word}${n === 1 ? "" : "s"}`}>
       <Icon className="size-3" />
       {n}
     </span>
   );
+  const done = (p.tracks ?? 0) >= TRACKS_PER_GAME;
+  const scares = done ? SCARES_FOR_TRACKS : Math.min(p.scares ?? 0, SCARES_FOR_TRACKS);
+  const owner = who === "you" ? "You've" : "They've";
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-testid="sg-evidence" title="Proof by kind: Photos, Footprints, Witnesses">
-      {chip(Camera, ev.photo, "Photo")}
-      {chip(Footprints, ev.footprint, "Footprint")}
-      {chip(Eye, ev.witness, "Witness")}
+    <span className="relative inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5" data-testid="sg-evidence" title="Proof by kind: Photos, Footprints, Witnesses">
+        {chip(Camera, ev.photo, "Photo")}
+        {chip(Footprints, ev.footprint, "Footprint")}
+        {chip(Eye, ev.witness, "Witness")}
+      </span>
+      <button
+        type="button"
+        onClick={() => setTip((t) => !t)}
+        className={"inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 " + (done ? "opacity-40 line-through" : "")}
+        style={{ background: "rgba(255,255,255,0.08)" }}
+        aria-label={done ? "Tracks used for this game" : `${scares} of ${SCARES_FOR_TRACKS} Scare Offs toward Tracks`}
+        data-testid={`sg-scares-${who}`}
+      >
+        <Ghost className="size-3" />
+        {scares}/{SCARES_FOR_TRACKS}
+      </button>
+      {tip ? (
+        <span
+          role="status"
+          onClick={() => setTip(false)}
+          className="absolute left-0 top-full z-30 mt-1 w-60 whitespace-normal rounded-lg p-2 text-xs leading-snug shadow-lg"
+          style={{ background: "rgba(10,14,11,0.94)", color: SG.bone, border: `1px solid ${SG.edge}` }}
+          data-testid={`sg-scares-tip-${who}`}
+        >
+          <b>Tracks.</b> Scare Off {SCARES_FOR_TRACKS} enemy cryptids and the tracks they leave are +1 Proof (a Footprint), once a game.{" "}
+          {done ? (who === "you" ? "You've had yours." : "They've had theirs.") : `${owner} scared off ${scares} so far.`}
+        </span>
+      ) : null}
     </span>
   );
 }

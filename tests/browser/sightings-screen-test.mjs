@@ -25,7 +25,7 @@ check("…on the Play tab", (await p.getByTestId("sg-play").count()) === 1);
 await p.getByRole("tab", { name: "Collection" }).click();
 await p.waitForTimeout(2500);
 const grid = p.getByTestId("sg-collection");
-check("the whole set is shown", (await grid.getByRole("button").count()) === 419);
+check("the whole set is shown", (await grid.getByRole("button").count()) === 423);
 await p.getByRole("button", { name: "Special", exact: true }).click(); await p.waitForTimeout(1200);
 check("a Special category: print variants and the four kinds of field variant", (await p.getByTestId("sg-special").count()) === 1 && (await p.getByTestId("sg-special-gold").count()) === 1 && /Migration variants/.test(await p.getByTestId("sg-special").textContent()) && /Strays/.test(await p.getByTestId("sg-special").textContent()));
 await p.getByRole("button", { name: "All", exact: true }).first().click(); await p.waitForTimeout(800);

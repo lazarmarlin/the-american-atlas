@@ -55,6 +55,10 @@ export const GLYPHS: Record<string, string> = {
   "cheese-curds": "jar",
   hushpuppies: "pot",
   "pork-roll": "bait",
+  debunk: "decor-evidence-board",
+  "unreliable-witness": "decor-rocker",
+  "skeptics-report": "decor-typewriter",
+  retraction: "ad-frontpage",
 };
 
 const FRAME: Record<string, { frame: string; accent: string; label?: string }> = {
