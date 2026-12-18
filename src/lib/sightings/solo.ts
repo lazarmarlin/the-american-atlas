@@ -8,7 +8,7 @@ import { newSightings, type Sightings } from "@/lib/sightings/rules";
 export const SOLO_YOU = "you";
 export const SOLO_AI = "computer";
 
-export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string };
+export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean };
 export type SoloSave = SoloSetup & { v: 1; game: Sightings; started: number };
 
 const SAVE = "sightings-solo";
@@ -29,7 +29,7 @@ export function pickAiDeck(myDeckName: string, choice: string): { cards: string[
 }
 
 export function newSolo(setup: SoloSetup): SoloSave {
-  const game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0);
+  const game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0, undefined, { fastDraw: !!setup.fastDraw });
   return { ...setup, v: 1, game, started: Date.now() };
 }
 
@@ -83,5 +83,22 @@ export function markTutorialDone() {
     localStorage.setItem(TUTORIAL, "1");
   } catch {
     /* fine */
+  }
+}
+
+// Fast draw against the computer (2 cards a turn): remembered on this phone.
+const FAST = "sightings-fast-draw";
+export function loadFastDraw(): boolean {
+  try {
+    return localStorage.getItem(FAST) === "1";
+  } catch {
+    return false;
+  }
+}
+export function saveFastDraw(on: boolean) {
+  try {
+    localStorage.setItem(FAST, on ? "1" : "0");
+  } catch {
+    /* just this visit */
   }
 }

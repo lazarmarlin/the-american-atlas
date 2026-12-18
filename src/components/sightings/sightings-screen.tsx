@@ -9,6 +9,7 @@ import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
 import { TRAITS, type Body } from "@/lib/sightings/cards";
+import { photoOk } from "@/lib/sightings/cards";
 import { CARDS, CARD_BACKS, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
@@ -175,7 +176,7 @@ function CollectionTab({ col }: { col: Collection | null }) {
         <CardZoom id={zoomVariant} onClose={() => setZoomVariant(null)}>
           <p>
             A {VARIANTS[variantOf(zoomVariant)!].name} {cardOf(zoomVariant).name}: {VARIANTS[variantOf(zoomVariant)!].blurb.toLowerCase()} It plays like the card and is worth {VARIANTS[variantOf(zoomVariant)!].mult}×.
-            {variantOf(zoomVariant) === "gold" ? ` This is #${goldSerial(zoomVariant)} of ${GOLD_PER_CARD}.` : ""}
+            {(col?.owned[zoomVariant] ?? 0) === 0 ? " This is an example: you don't have one yet." : variantOf(zoomVariant) === "gold" ? ` This is #${goldSerial(zoomVariant)} of ${GOLD_PER_CARD}.` : ""}
           </p>
           {(col?.owned[zoomVariant] ?? 0) > 0 ? (
             <button type="button" onClick={() => (setTrading(zoomVariant), setZoomVariant(null))} className="mt-3 h-11 rounded-full bg-white px-5 font-medium text-black" data-testid="sg-trade-card">
@@ -307,6 +308,13 @@ function InPacksNow() {
  * The Special category: every rare look you have (Shimmer, Night Vision, Field Photo, Gold Cast), then
  * the field variants by kind (weather, season, migration, stray), each with how to get it.
  */
+/** One example of each print, for people who don't have one yet. */
+const SAMPLE: Record<(typeof VARIANT_IDS)[number], string> = (() => {
+  const full = CARDS.find((c) => c.type === "cryptid" && c.rarity === "legendary" && photoOk(c)) ?? CARDS.find(photoOk);
+  const id = full?.id ?? "mothman";
+  return { shimmer: `${id}~shimmer`, nightvision: `${id}~nightvision`, photo: `${id}~photo`, gold: `${id}~gold~7` } as Record<(typeof VARIANT_IDS)[number], string>;
+})();
+
 function SpecialCards({ col, have, cardW, onZoom, onZoomVariant }: { col: Collection | null; have: "all" | "yours" | "missing"; cardW: number; onZoom: (c: Card) => void; onZoomVariant: (id: string) => void }) {
   const owned = (id: string) => col?.owned[id] ?? 0;
   const prints = VARIANT_IDS.map((v) => ({ v, ids: Object.entries(col?.owned ?? {}).filter(([id, n]) => n > 0 && variantOf(id) === v).map(([id]) => id) }));
@@ -333,6 +341,12 @@ function SpecialCards({ col, have, cardW, onZoom, onZoomVariant }: { col: Collec
                 {VARIANTS[v].name} <span className="font-normal text-muted">· you have {ids.length}</span>
               </p>
               <p className="mb-1.5 text-xs text-muted">{VARIANTS[v].blurb} {how[v]}</p>
+              {!ids.length ? (
+                <button type="button" onClick={() => onZoomVariant(SAMPLE[v])} className="flex items-center gap-2 text-left" aria-label={`See an example ${VARIANTS[v].name}`} data-testid={`sg-special-sample-${v}`}>
+                  <CardPic id={SAMPLE[v]} width={cardW} />
+                  <span className="text-xs text-muted">Example. Tap to see it big.</span>
+                </button>
+              ) : null}
               {ids.length ? (
                 <div className="flex flex-wrap gap-2">
                   {ids.map((id) => (

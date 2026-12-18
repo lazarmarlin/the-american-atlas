@@ -585,9 +585,10 @@ export const RULES: { title: string; body: string[] }[] = [
       "1. The Clock moves on: Day, then Dusk, then Night, then Day again. It moves at the start of every turn, yours and your rival's.",
       "2. Your Camp grows by 1 (up to 6), and your Lure refills to your Camp. Unspent Lure doesn't carry over.",
       "3. Your cryptids get ready. A Stuck cryptid stays spent this turn, then it's free.",
-      "4. Draw a card. If your deck is empty, your rival gains 1 Proof instead.",
+      "4. Draw a card (2 with Fast draw). If your deck is empty, your rival gains 1 Proof instead. Then, if you have fewer than 3 cards in hand, draw up to 3.",
       "5. Then, in any order: Lure cryptids, Spread a Rumor, Confirm Rumors, play Gear, Weather and Bait, and act with your cryptids.",
       "6. End your turn. If you have more than 7 cards, discard down to 7.",
+      "Fast draw is an option for a game: whoever starts it turns it on before decks are in (or before playing the computer). Then every player draws 2 a turn.",
     ],
   },
   {

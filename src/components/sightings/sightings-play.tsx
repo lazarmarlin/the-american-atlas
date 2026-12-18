@@ -9,7 +9,7 @@ import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
 import { DraftSheet } from "@/components/sightings/sightings-draft";
-import { aiName, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
+import { aiName, loadFastDraw, saveFastDraw, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
 import { SoloMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
 import { CompanionTable } from "@/components/sightings/sightings-companion";
 import { Fan, SG, TableLight } from "@/components/sightings/sightings-theme";
@@ -44,6 +44,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
   const [mine, setMine] = useState(decks[0]!.id);
   const [theirs, setTheirs] = useState("any");
   const [drafting, setDrafting] = useState(false);
+  const [fastDraw, setFastDraw] = useState(() => loadFastDraw());
   const myDeck = decks.find((d) => d.id === mine) ?? decks[0]!;
   const top = (cards: string[]) =>
     [...new Set(cards)]
@@ -60,7 +61,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
     }
     setNote(null);
     const ai = pickAiDeck(myDeck.name, theirs);
-    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name });
+    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name, fastDraw });
     saveSolo(save);
     setPlaying({ kind: "solo", save });
   };
@@ -145,6 +146,13 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
             );
           })}
         </div>
+        <label className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Fast draw</span>
+            <span className="block text-xs text-muted">Both of you draw 2 cards a turn instead of 1.</span>
+          </span>
+          <input type="checkbox" checked={fastDraw} onChange={(e) => (setFastDraw(e.target.checked), saveFastDraw(e.target.checked))} className="size-5 accent-[#2d4b37]" data-testid="sg-solo-fast-draw" />
+        </label>
         <div className="mt-4 grid grid-cols-2 gap-3">
           <label className="text-sm font-medium">
             Your deck
@@ -237,7 +245,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
           }}
         />
       ) : null}
-      {drafting ? <DraftSheet level={level} sacred={sacredOn} onClose={() => setDrafting(false)} onPlay={(save) => (setDrafting(false), setPlaying({ kind: "solo", save }))} /> : null}
+      {drafting ? <DraftSheet level={level} sacred={sacredOn} fastDraw={fastDraw} onClose={() => setDrafting(false)} onPlay={(save) => (setDrafting(false), setPlaying({ kind: "solo", save }))} /> : null}
       {playing?.kind === "solo" ? <SoloMatch start={playing.save} onClose={close} /> : null}
       {playing?.kind === "companion" ? <CompanionTable onClose={close} /> : null}
     </div>

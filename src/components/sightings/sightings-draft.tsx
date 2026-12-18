@@ -10,7 +10,7 @@ import { newSolo, saveSolo, type SoloSave } from "@/lib/sightings/solo";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 
-export function DraftSheet({ level, sacred, onClose, onPlay }: { level: AiLevel; sacred: boolean; onClose: () => void; onPlay: (save: SoloSave) => void }) {
+export function DraftSheet({ level, sacred, fastDraw = false, onClose, onPlay }: { level: AiLevel; sacred: boolean; fastDraw?: boolean; onClose: () => void; onPlay: (save: SoloSave) => void }) {
   useBackClose(onClose);
   const [pool] = useState(() => draftPool(Math.random, sacred));
   const [picked, setPicked] = useState<Set<number>>(() => new Set(bestDraft(pool)));
@@ -28,7 +28,7 @@ export function DraftSheet({ level, sacred, onClose, onPlay }: { level: AiLevel;
     const mine = [...picked].map((i) => pool[i]!);
     const theirPool = draftPool(Math.random, sacred);
     const theirs = bestDraft(theirPool).map((i) => theirPool[i]!);
-    const save = newSolo({ level, myDeck: mine, myDeckName: "Your draft", aiDeck: theirs, aiDeckName: "Its draft" });
+    const save = newSolo({ level, myDeck: mine, myDeckName: "Your draft", aiDeck: theirs, aiDeckName: "Its draft", fastDraw });
     saveSolo(save);
     onPlay(save);
   };

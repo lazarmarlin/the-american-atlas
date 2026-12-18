@@ -418,7 +418,7 @@ const L = (id: string) => cryptids.find((c) => c.id === id)!;
 {
   let g = table((g) => {
     g.players[1].slots[0] = cryptid("menehune");
-    g.players[1].deck = [inst("rain"), inst("binoculars"), inst(plain.id), inst(plain.id)];
+    g.players[1].deck = [inst("rain"), inst("binoculars"), inst(plain.id), inst(plain.id), inst(plain.id), inst(plain.id)];
   });
   g = move(g, 0, { t: "end" });
   check("Menehune: by morning, Rumors in the empty slots", g.players[1].slots[1]?.kind === "rumor" && g.players[1].slots[2]?.kind === "rumor");

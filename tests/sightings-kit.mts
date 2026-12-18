@@ -312,5 +312,25 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("two drafted decks play a whole game", g.phase === "over", { phase: g.phase, turn: g.turn });
 }
 
+{
+  // Drawing: 1 a turn, then up to 3; Fast draw makes it 2.
+  const handAfter = (n: number, fast = false) => {
+    const g = table((g) => {
+      g.players[1].hand = g.players[1].deck.splice(0, n);
+      if (fast) g.fastDraw = true;
+    });
+    return move(g, 0, { t: "end" }).players[1].hand.length;
+  };
+  check("an empty hand tops up to 3", handAfter(0) === 3, handAfter(0));
+  check("…2 cards: draw 1 to 3", handAfter(2) === 3);
+  check("…4 cards: just the 1", handAfter(4) === 5, handAfter(4));
+  check("Fast draw: 2 a turn", handAfter(4, true) === 6 && handAfter(0, true) === 3, [handAfter(4, true), handAfter(0, true)]);
+  const dry = table((g) => {
+    g.players[1].hand = [];
+    g.players[1].deck = [];
+  });
+  check("an empty deck costs 1 Proof, not 3", move(dry, 0, { t: "end" }).players[0].proof === dry.players[0].proof + 1);
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);
