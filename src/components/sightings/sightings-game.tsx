@@ -5,6 +5,7 @@ import { STARTERS, cardOf } from "@/lib/sightings/cards";
 import type { SightingsBoard, SightingsMove } from "@/lib/sightings/game";
 import type { Collection } from "@/lib/sightings/collection";
 import { SightingsTable } from "@/components/sightings/sightings-table";
+import { ReplaySheet } from "@/components/sightings/sightings-replay";
 import { TradePanel } from "@/components/sightings/sightings-trade";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
 import { TutorialMatch } from "@/components/sightings/sightings-solo";
@@ -44,6 +45,7 @@ function useDecks() {
 export default function SightingsGame({ game, me, busy, name, send, note }: Props) {
   const [table, setTable] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [replay, setReplay] = useState(false);
   const col = useDecks();
   const seat = game.seats.indexOf(me);
   const view = game.view ?? null;
@@ -184,6 +186,12 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
                   </button>
                 </div>
               ) : null}
+              {view!.phase === "over" && view!.tape ? (
+                <button type="button" onClick={() => setReplay(true)} className="h-10 w-full rounded-full text-sm" style={{ border: "1px solid rgba(239,228,200,0.35)", color: SG.bone }} data-testid="sg-replay-open">
+                  Watch the replay
+                </button>
+              ) : null}
+              {replay && view!.tape ? <ReplaySheet tape={view!.tape} me={me} name={n} onClose={() => setReplay(false)} /> : null}
             </>
           ) : waitingDeck ? (
             <button type="button" onClick={() => setPicking(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-semibold shadow-[0_0_22px_rgba(216,184,106,0.35)]" style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-pick-deck">

@@ -2,19 +2,18 @@
 // printed cards), your collection, packs to open, decks, the rules, and printing.
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Minus, Plus, Printer } from "lucide-react";
+import { Minus, Plus, Printer, Share2 } from "lucide-react";
 import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { TRAITS, type Body } from "@/lib/sightings/cards";
-import { goldOk, photoOk } from "@/lib/sightings/cards";
-import { CARDS, CARD_BACKS, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, CARD_BACKS, REGIONS, TRAITS, goldOk, photoOk, regionsOf, type Body, type CryptidCard, type Region, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
+import { deckCode, fromDeckCode } from "@/lib/sightings/deck-code";
 import { TradeStarter } from "@/components/sightings/sightings-trade";
 import { GoldReveal, PackCard, chime } from "@/components/sightings/sightings-pack";
 import { PlayTab } from "@/components/sightings/sightings-play";
@@ -39,6 +38,7 @@ const KINDS: [string, (c: Card) => boolean][] = [
   ["Legendary", (c) => c.rarity === "legendary"],
   ["Sacred", (c) => c.rarity === "sacred"],
   ["Special", (c) => c.type === "cryptid" && !!c.of],
+  ["Albums", (c) => c.type === "cryptid" && !c.of],
   ["Gear", (c) => c.type === "gear"],
   ["Weather", (c) => c.type === "weather"],
   ["Hoaxes", (c) => c.type === "hoax"],
@@ -144,7 +144,8 @@ function CollectionTab({ col }: { col: Collection | null }) {
         ))}
       </div>
       {KINDS[kind]![0] === "Special" ? <SpecialCards col={col} have={have} cardW={cardW} onZoom={setZoom} onZoomVariant={setZoomVariant} /> : null}
-      {KINDS[kind]![0] === "Special" ? null : <>
+      {KINDS[kind]![0] === "Albums" ? <Albums col={col} onZoom={setZoom} /> : null}
+      {KINDS[kind]![0] === "Special" || KINDS[kind]![0] === "Albums" ? null : <>
       {have === "missing" && shown.length ? <p className="mb-2 text-xs text-muted">Catch them in the Hunt or find them in packs. Tap one to see where it lives.</p> : null}
       {have === "missing" && !shown.length ? <p className="py-8 text-center text-sm text-muted">You have every one of these.</p> : null}
       {variantList.length ? (
@@ -315,6 +316,67 @@ function InPacksNow() {
  * The Special category: every rare look you have (Shimmer, Night Vision, Field Photo, Gold Cast), then
  * the field variants by kind (weather, season, migration, stray), each with how to get it.
  */
+/**
+ * Albums: a page for each region, a slot for each of its cryptids. Fill a page and it gets the region's
+ * stamp (and the region's collection goal, a pack).
+ */
+function Albums({ col, onZoom }: { col: Collection | null; onZoom: (c: Card) => void }) {
+  const regions = Object.keys(REGIONS) as Region[];
+  const [r, setR] = useState<Region>(regions[0]!);
+  const owned = (id: string) => (col?.owned[id] ?? 0) > 0;
+  const page = (x: Region) => CARDS.filter((c): c is CryptidCard => c.type === "cryptid" && !c.of && regionsOf(c).includes(x)).sort((a, b) => a.no - b.no);
+  const cards = page(r);
+  const have = cards.filter((c) => owned(c.id)).length;
+  const full = have === cards.length && cards.length > 0;
+  const w = Math.floor((Math.min(typeof window !== "undefined" ? window.innerWidth : 390, 640) - 32 - 3 * 8) / 4);
+  return (
+    <div data-testid="sg-albums">
+      <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        {regions.map((x) => {
+          const c = page(x);
+          const done = c.length > 0 && c.every((k) => owned(k.id));
+          return (
+            <button key={x} type="button" onClick={() => setR(x)} aria-pressed={r === x} className={"h-8 shrink-0 rounded-full border px-3 text-xs whitespace-nowrap " + (r === x ? "border-ink bg-ink text-bg" : "border-line text-muted")}>
+              {done ? "★ " : ""}
+              {REGIONS[x].name.replace(/^the /, "")}
+            </button>
+          );
+        })}
+      </div>
+      <div className="relative rounded-2xl border border-line bg-[#efe4c8] p-3 text-[#2b2118] shadow-inner" data-testid="sg-album-page">
+        <p className="font-serif text-2xl leading-tight capitalize">{REGIONS[r].name.replace(/^the /, "")}</p>
+        <p className="text-xs opacity-70">
+          {have} of {cards.length} · {REGIONS[r].states.join(" ")}
+        </p>
+        {full ? (
+          <span aria-label={`Stamped: every cryptid of ${REGIONS[r].name}`} className="pointer-events-none absolute top-2 right-3 grid size-20 rotate-[-12deg] place-items-center rounded-full border-[3px] border-double border-[#8b2f2a] text-center font-serif text-[10px] leading-tight font-semibold text-[#8b2f2a] opacity-85" data-testid="sg-album-stamp">
+            COMPLETE
+            <br />
+            {REGIONS[r].states.slice(0, 3).join(" · ")}
+          </span>
+        ) : null}
+        <div className="mt-3 grid grid-cols-4 gap-2">
+          {cards.map((c) =>
+            owned(c.id) ? (
+              <button key={c.id} type="button" onClick={() => onZoom(c)} aria-label={c.name}>
+                <CardPic id={c.id} width={w} />
+              </button>
+            ) : (
+              <button key={c.id} type="button" onClick={() => onZoom(c)} aria-label={`${c.name}: not yet`} className="grid place-items-center rounded-[6%/4.3%] border border-dashed border-[#2b2118]/30 text-center text-[10px] leading-tight opacity-70" style={{ width: w, height: w * 1.4 }}>
+                <span className="px-1">
+                  No. {c.no}
+                  <br />
+                  {c.name}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** One example of each print, for people who don't have one yet. */
 const SAMPLES: Record<(typeof VARIANT_IDS)[number], string[]> = (() => {
   // A spread of cards for each print: different tiers and kinds, the same every visit.
@@ -598,6 +660,29 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
 
 function DecksTab({ col, onSaved }: { col: Collection | null; onSaved: () => void }) {
   const [editing, setEditing] = useState<{ id: string | null; name: string; cards: string[] } | null>(null);
+  const [code, setCode] = useState("");
+  const [codeNote, setCodeNote] = useState<string | null>(null);
+  const share = async (name: string, cards: string[]) => {
+    const text = `${name}: ${deckCode(cards)}`;
+    try {
+      if (navigator.share) await navigator.share({ text: `A Sightings deck, ${text}` });
+      else {
+        await navigator.clipboard.writeText(text);
+        setCodeNote(`Copied the code for ${name}.`);
+      }
+    } catch {
+      /* closed the share sheet */
+    }
+  };
+  const fromCode = () => {
+    const r = fromDeckCode(code);
+    if ("error" in r) return setCodeNote(r.error);
+    const missing = r.cards.filter((id, i) => r.cards.indexOf(id) === i && (col?.owned[id] ?? 0) < r.cards.filter((x) => x === id).length).length;
+    setCodeNote(missing ? `You're short of ${missing} of its cards: they show faded. Open play with friends allows any cards.` : null);
+    setCode("");
+    const named = code.match(/^(?:A Sightings deck, )?(.+?):\s*SG1-/i)?.[1]?.trim();
+    setEditing({ id: null, name: (named || "A shared deck").slice(0, 40), cards: r.cards });
+  };
   if (editing) return <DeckBuilder col={col} start={editing} onDone={() => setEditing(null)} onSaved={onSaved} />;
   const faceOf = (cards: string[]) => [...cards].map(cardOf).filter((c) => c.type === "cryptid").sort((a, b) => b.cost - a.cost)[0]?.id ?? "back";
   return (
@@ -605,6 +690,13 @@ function DecksTab({ col, onSaved }: { col: Collection | null; onSaved: () => voi
       <button type="button" onClick={() => setEditing({ id: null, name: "My deck", cards: [] })} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-ink text-sm text-bg" data-testid="sg-new-deck">
         <Plus className="size-4" /> Build a deck
       </button>
+      <div className="mt-3 flex gap-2">
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Paste a deck code (SG1-…)" aria-label="Deck code" className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm" data-testid="sg-deck-code" />
+        <button type="button" disabled={!code.trim()} onClick={fromCode} className="h-10 rounded-full border border-line px-4 text-sm disabled:opacity-40" data-testid="sg-deck-code-add">
+          Add
+        </button>
+      </div>
+      {codeNote ? <p className="mt-1 text-xs text-muted" data-testid="sg-deck-code-note">{codeNote}</p> : null}
       <p className="mt-4 mb-1 text-xs tracking-wide text-faint uppercase">Starter decks (everyone has these)</p>
       {STARTERS.map((s) => (
         <button key={s.id} type="button" onClick={() => setEditing({ id: null, name: `${s.name} (mine)`, cards: [...s.cards] })} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-line p-2 text-left">
@@ -619,10 +711,15 @@ function DecksTab({ col, onSaved }: { col: Collection | null; onSaved: () => voi
       <p className="mt-4 mb-1 text-xs tracking-wide text-faint uppercase">Your decks</p>
       {col?.decks.length ? (
         col.decks.map((d) => (
-          <button key={d.id} type="button" onClick={() => setEditing({ id: d.id, name: d.name, cards: [...d.cards] })} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-line p-2 text-left">
-            <CardPic id={faceOf(d.cards)} width={48} />
-            <span className="block font-medium">{d.name}</span>
-          </button>
+          <div key={d.id} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-line p-2">
+            <button type="button" onClick={() => setEditing({ id: d.id, name: d.name, cards: [...d.cards] })} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+              <CardPic id={faceOf(d.cards)} width={48} />
+              <span className="block truncate font-medium">{d.name}</span>
+            </button>
+            <button type="button" onClick={() => void share(d.name, d.cards)} aria-label={`Share ${d.name}`} className="grid size-10 shrink-0 place-items-center rounded-full bg-elevated" data-testid="sg-deck-share">
+              <Share2 className="size-4" />
+            </button>
+          </div>
         ))
       ) : (
         <p className="text-sm text-muted">None yet. Start from a starter, or build one from scratch.</p>

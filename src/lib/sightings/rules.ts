@@ -121,6 +121,8 @@ export type Sightings = {
   report?: { week: string; sky: Sky };
   /** A Haunt from where you really are (games against the computer): its slot and the real place's name. */
   place?: { slot: number; name: string };
+  /** Every move of the game from its start, for the replay (kept by the table, not the engine's search). */
+  tape?: { start: Sightings; moves: [Side, Move][] };
   /** The guided first game: the basic rules (no Haunt rules, pairings, Night changes or kinds of Proof). */
   basic?: boolean;
 };
@@ -625,8 +627,18 @@ export function applySightings(prev: Sightings, side: Side, move: Move): Sightin
   return game;
 }
 
+/** A move made for real at a table: kept on the game's tape (up to 800), for the replay afterwards. */
+export function taped(prev: Sightings, side: Side, move: Move, next: Sightings): Sightings {
+  const { tape, ...rest } = prev;
+  const start = tape?.start ?? (structuredClone({ ...rest, recent: [], last: [], log: [] }) as Sightings);
+  const moves = [...(tape?.moves ?? []), [side, move] as [Side, Move]];
+  return moves.length > 800 ? next : { ...next, tape: { start, moves } };
+}
+
 function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
-  const game = structuredClone(prev);
+  const { tape, ...bare } = prev;
+  const game = structuredClone(bare) as Sightings;
+  if (tape) game.tape = tape;
   game.last = [];
   if (move.t === "concede") {
     if (over(game)) throw new RuleError("The game's over.");
@@ -1453,8 +1465,9 @@ export function viewSightings(game: Sightings, viewer: string): SightingsView {
     };
   }) as [PlayerView, PlayerView];
   // The log never names a hidden card; `last` may (an Ambush, a Hoax): those are public by then.
-  const { rng: _rng, players: _p, ...rest } = game;
-  return { ...rest, players, me };
+  // The tape shows everything (both hands, the deck order), so only once the game's over.
+  const { rng: _rng, players: _p, tape, ...rest } = game;
+  return { ...rest, ...(done && tape ? { tape } : {}), players, me };
 }
 
 // ---------------------------------------------------------------- every move there is (bots, hints, tests)

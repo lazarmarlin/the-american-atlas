@@ -2,11 +2,12 @@
 // use the same table as games in a chat; the rules run here instead of on the server.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { aiMove } from "@/lib/sightings/ai";
-import { applySightings, RuleError, viewSightings, type Move, type Sightings } from "@/lib/sightings/rules";
+import { applySightings, RuleError, taped, viewSightings, type Move, type Sightings } from "@/lib/sightings/rules";
 import { aiName, markTutorialDone, newSolo, recordResult, saveSolo, SOLO_YOU, type SoloSave } from "@/lib/sightings/solo";
 import { STEPS, TUTORIAL_DONE_TEXT, TUTORIAL_RIVAL_NAME, TUTORIAL_YOU, matches, moveOf, rivalKeeps, tutorialGame } from "@/lib/sightings/tutorial";
 import { SightingsTable } from "@/components/sightings/sightings-table";
 import { PUZZLE_YOU, dailyPuzzle } from "@/lib/sightings/puzzle";
+import { ReplaySheet } from "@/components/sightings/sightings-replay";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
 
 /** How long the computer takes over each move, so you can follow it (each move's animation is about
@@ -18,6 +19,7 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
   const [save, setSave] = useState(start);
   const [note, setNote] = useState<string | null>(null);
   const [guide, setGuide] = useState(false);
+  const [replay, setReplay] = useState(false);
   const g = save.game;
   const recorded = useRef(g.phase === "over");
   /** The turn the computer's already started moving in. */
@@ -38,7 +40,8 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
     if (!theirs) return;
     const t = window.setTimeout(() => {
       try {
-        update(applySightings(g, 1, aiMove(g, 1, save.level)));
+        const m = aiMove(g, 1, save.level);
+        update(taped(g, 1, m, applySightings(g, 1, m)));
       } catch (err) {
         // Shouldn't happen (it only picks legal moves); end its turn rather than stall.
         if (err instanceof RuleError && g.phase === "play") update(applySightings(g, 1, { t: "end" }));
@@ -81,7 +84,7 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
   const send = (m: Move) => {
     try {
       setNote(null);
-      update(applySightings(g, 0, m));
+      update(taped(g, 0, m, applySightings(g, 0, m)));
     } catch (err) {
       if (err instanceof RuleError) setNote(err.message);
       else throw err;
@@ -118,10 +121,16 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
             <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
               Play again
             </button>
+            {g.tape ? (
+              <button type="button" onClick={() => setReplay(true)} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-replay-open">
+                Replay
+              </button>
+            ) : null}
           </>
         }
       />
       {guide ? <GuideSheet onClose={() => setGuide(false)} /> : null}
+      {replay && g.tape ? <ReplaySheet tape={g.tape} me={SOLO_YOU} name={(id) => (id === SOLO_YOU ? "You" : rival)} onClose={() => setReplay(false)} /> : null}
     </>
   );
 }

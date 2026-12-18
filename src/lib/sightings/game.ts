@@ -5,6 +5,7 @@
  * Collection play (the default): a deck has to be cards you own (checked on the server, board-play.ts).
  * Open play: any cards (like a printed set at the table).
  */
+import { taped } from "@/lib/sightings/rules";
 import { reportFor } from "@/lib/sightings/report";
 import { GameError } from "@/lib/game-error";
 import { cardOf, deckProblem, isCardId } from "@/lib/sightings/cards";
@@ -108,7 +109,7 @@ export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: st
       if (side === null) throw new GameError("You're watching this one.");
       let next: Sightings;
       try {
-        next = applySightings(game, side, move.m);
+        next = taped(game, side, move.m, applySightings(game, side, move.m));
       } catch (err) {
         if (err instanceof RuleError) throw new GameError(err.message);
         throw err;
