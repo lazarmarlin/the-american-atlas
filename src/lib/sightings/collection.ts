@@ -365,6 +365,20 @@ export async function nightCatchCard(sql: Sql, userId: string, creatureId: strin
 }
 
 /** A Hunt catch on a cryptid's real trip (the right months, in a state it's visiting): its trip card too. */
+/** A catch made in the cryptid's own weather: now and then (1 in 20) its weather variant too. */
+export const WEATHER_CATCH_ODDS = 0.05;
+export async function weatherCatchCard(sql: Sql, userId: string, creatureId: string, lat: number, lon: number, rand: () => number = Math.random): Promise<string | null> {
+  const variants = FIELD_VARIANTS.filter((c) => c.art === creatureId && c.field!.kind === "weather");
+  if (!variants.length || rand() >= WEATHER_CATCH_ODDS) return null;
+  const sky = await skyAt(sql, lat, lon);
+  const card = variants.find((c) => c.field!.kind === "weather" && c.field!.sky === sky);
+  if (!card) return null;
+  await sql`
+    insert into sightings_cards (user_id, card_id, count) values (${userId}, ${card.id}, 1)
+    on conflict (user_id, card_id) do update set count = sightings_cards.count + 1
+  `;
+  return card.id;
+}
 export async function tripCatchCard(sql: Sql, userId: string, creatureId: string, ms: number, state: string): Promise<string | null> {
   const month = new Date(ms).getUTCMonth() + 1;
   const card = FIELD_VARIANTS.find((c) => c.art === creatureId && c.field!.kind === "trip" && c.field!.months.includes(month) && c.field!.states.includes(state));
