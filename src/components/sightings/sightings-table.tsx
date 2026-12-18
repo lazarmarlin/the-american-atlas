@@ -500,16 +500,19 @@ export function SightingsTable({
       ) : null}
       {/* Me */}
       <div className="relative px-3 pb-1">
-        <div className="flex items-center gap-3 text-xs" style={{ color: SG.mist }}>
-          <ProofEyes n={mine.proof} label="You" />
-          {view.basic ? null : <EvidenceChips p={mine} who="you" />}
-          <span aria-label="Lure" data-testid="sg-lure" title={`Camp ${mine.camp}: your Lure each turn`}>
+        {/* Narrow phones: the Proof kinds sit under the eyes, so End turn always fits. */}
+        <div className="flex items-center gap-2.5 text-xs" style={{ color: SG.mist }}>
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <ProofEyes n={mine.proof} label="You" />
+            {view.basic ? null : <EvidenceChips p={mine} who="you" />}
+          </div>
+          <span aria-label="Lure" data-testid="sg-lure" title={`Camp ${mine.camp}: your Lure each turn`} className="shrink-0 whitespace-nowrap">
             <b className="font-serif text-lg" style={{ color: SG.brass }}>{mine.lure}</b> Lure
           </span>
-          <span>{mine.deck} in deck</span>
+          <span className="shrink-0 whitespace-nowrap">{mine.deck} in deck</span>
           <span className="flex-1" />
           {myTurn ? (
-            <button type="button" disabled={busy} onClick={endTurn} className={"h-10 rounded-full px-5 text-sm font-semibold shadow-[0_0_18px_rgba(216,184,106,0.4)] disabled:opacity-50 " + (coach?.glow?.end ? "animate-pulse ring-2 ring-white" : "")} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-end">
+            <button type="button" disabled={busy} onClick={endTurn} className={"h-10 shrink-0 whitespace-nowrap rounded-full px-4 text-sm font-semibold shadow-[0_0_18px_rgba(216,184,106,0.4)] disabled:opacity-50 " + (coach?.glow?.end ? "animate-pulse ring-2 ring-white" : "")} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-end">
               End turn
             </button>
           ) : view.phase === "play" ? (
