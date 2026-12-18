@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, CircleHelp, Eye, Lightbulb, ScrollText } from "lucide-react";
 import { HAUNTS, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
-import { HAND_LIMIT, powerOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
+import { HAND_LIMIT, blocked, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
@@ -162,8 +162,10 @@ export function SightingsTable({
   const gearOk = (t: Target) => {
     const s = view.players[t.side].slots[t.slot];
     const ab = s?.kind === "cryptid" ? cryptid(s.inst.card)?.ability : null;
-    return ab !== "cameraShy" && ab !== "unseen";
+    return ab !== "cameraShy" && ab !== "unseen" && !nearby(game, t.side, t.slot, (c) => c.ability === "ward");
   };
+  /** Enemy Rumors your Gear and Weather can look at (not under a Lookout). */
+  const lookable = enemyRumors.filter((t) => !nearby(game, t.side, t.slot, (c) => c.perk === "lookout"));
   const weatherOk = (t: Target) => {
     const s = view.players[t.side].slots[t.slot];
     return !(s?.kind === "cryptid" && cryptid(s.inst.card)?.ability === "unseen");
@@ -171,9 +173,13 @@ export function SightingsTable({
 
   /** A cryptid's arrival target (Peek, Hellfire, Wand), then the move. */
   const withArrival = (card: CryptidCard, go: (target?: Target) => void) => {
-    if (card.ability === "hellfire" || card.ability === "wand") {
-      if (!enemyCryptids.length) return go();
-      return setPick({ label: card.ability === "hellfire" ? "Hellfire: pick an enemy cryptid" : "Wand: pick an enemy cryptid", spots: enemyCryptids, done: (t) => go(t ?? undefined) });
+    if (card.ability === "hellfire" || card.ability === "wand" || card.ability === "talons") {
+      const ok = enemyCryptids.filter((t) => pickable(game, t) && (card.ability !== "talons" || (() => {
+        const s = game.players[t.side].slots[t.slot];
+        return s?.kind === "cryptid" && gritNow(game, s) - s.wounds <= 2;
+      })()));
+      if (!ok.length) return go();
+      return setPick({ label: `${card.abilityName}: pick an enemy cryptid`, spots: ok, done: (t) => go(t ?? undefined) });
     }
     if (card.body === "glow" || card.ability === "peek") {
       if (!enemyRumors.length) return go();
@@ -189,7 +195,7 @@ export function SightingsTable({
     const out: { label: string; sub?: string; act: () => void; off?: string }[] = [];
     const rumorOff = mine.rumors <= 0 ? "One Rumor a turn" : !myEmpty.length ? "No empty slot" : undefined;
     if (card.type === "cryptid") {
-      const cost = Math.max(0, card.cost - mine.discount);
+      const cost = lureCost(game, me, card);
       out.push({
         label: `Lure it`,
         sub: `${cost} Lure`,
@@ -198,7 +204,8 @@ export function SightingsTable({
       });
     } else if (card.type !== "hoax") {
       const play = (m: Partial<Extract<Move, { t: "play" }>>) => send({ t: "play", uid, ...m });
-      const off = card.cost > mine.lure ? `Needs ${card.cost} Lure` : undefined;
+      const price = playCost(game, me, card);
+      const off = price > mine.lure ? `Needs ${price} Lure` : undefined;
       const choose = (label: string, spots: Target[], optional = false, then?: (t: Target) => void) => {
         if (!spots.length && !optional) return;
         if (!spots.length) return play({});
@@ -209,8 +216,8 @@ export function SightingsTable({
       if (card.type === "gear") {
         switch (card.gear) {
           case "trailcam":
-            why = enemyRumors.length ? undefined : "No enemy Rumor";
-            act = () => choose("Trail Camera: pick an enemy Rumor", enemyRumors);
+            why = lookable.length ? undefined : enemyRumors.length ? "A Lookout watches their Rumors" : "No enemy Rumor";
+            act = () => choose("Trail Camera: pick an enemy Rumor", lookable);
             break;
           case "thermal": {
             const ok = enemyCryptids.filter(gearOk);
@@ -243,15 +250,18 @@ export function SightingsTable({
             break;
         }
       } else if (card.type === "weather") {
-        if (card.sky === "rain") act = () => choose("Rain: look at an enemy Rumor (optional)", enemyRumors, true);
+        if (card.sky === "rain") act = () => choose("Rain: look at an enemy Rumor (optional)", lookable, true);
         if (card.sky === "snow") act = () => choose("Snowfall: make an enemy cryptid Stuck (optional)", enemyCryptids.filter(weatherOk), true);
         if (card.sky === "wind")
           act = () =>
-            choose("High Wind: pick an enemy cryptid to move (optional)", enemyEmpty.length ? enemyCryptids.filter(weatherOk) : [], true, (t) =>
+            choose("High Wind: pick an enemy cryptid to move (optional)", enemyEmpty.length ? enemyCryptids.filter((t) => weatherOk(t) && (() => {
+              const s = view.players[t.side].slots[t.slot];
+              return !(s?.kind === "cryptid" && cryptid(s.inst.card)?.perk === "stubborn");
+            })()) : [], true, (t) =>
               setPick({ label: "…blow it to which empty slot?", spots: enemyEmpty, done: (to) => (to ? play({ target: t, to: to.slot }) : undefined) }),
             );
       }
-      out.push({ label: card.type === "bait" ? "Set out the bait" : "Play it", sub: `${card.cost} Lure`, off: off ?? why, act });
+      out.push({ label: card.type === "bait" ? "Set out the bait" : "Play it", sub: `${price} Lure`, off: off ?? why, act });
     }
     out.push({ label: "Spread as a Rumor", sub: "face-down, free", off: rumorOff, act: () => setPick({ label: "Spread the Rumor in…", spots: myEmpty, done: (t) => t && send({ t: "rumor", uid, slot: t.slot }) }) });
     return out;
@@ -278,11 +288,18 @@ export function SightingsTable({
       ];
     }
     const card = cryptid(s.inst.card)!;
-    const notYet = s.spent ? (s.stuck ? "Stuck this turn" : "Already acted") : s.fresh && card.body !== "hopper" ? "Just arrived" : undefined;
+    const notYet = s.spent ? (s.stuck ? "Stuck this turn" : "Already acted") : s.fresh && !quick(game, card, slot) ? "Just arrived" : undefined;
     const out: { label: string; sub?: string; act: () => void; off?: string }[] = [];
-    const warded = (to: number) => theirs.wards.includes(to);
-    if (card.body === "winged") out.push({ label: "Prowl", sub: "Flight: any Haunt", off: notYet, act: () => setPick({ label: `${card.name} prowls into…`, spots: [0, 1, 2].filter((i) => !warded(i)).map((i) => ({ side: foe, slot: i })), done: (t) => t && send({ t: "prowl", slot, ...(t.slot !== slot ? { at: t.slot } : {}) }) }) });
-    else out.push({ label: "Prowl", sub: `into the ${HAUNTS[view.haunts[slot]!]}`, off: notYet ?? (warded(slot) ? "A Salt Line guards it" : undefined), act: () => send({ t: "prowl", slot }) });
+    const reach = reachOf(card, slot);
+    const open = reach.filter((i) => !blocked(game, me, i));
+    if (reach.length > 1)
+      out.push({
+        label: "Prowl",
+        sub: card.body === "winged" ? "Flight: any Haunt" : card.ability === "longNeck" ? "this Haunt or the next" : "any Haunt",
+        off: notYet ?? (!open.length ? "Nowhere it can go" : undefined),
+        act: () => setPick({ label: `${card.name} prowls into…`, spots: open.map((i) => ({ side: foe, slot: i })), done: (t) => t && send({ t: "prowl", slot, ...(t.slot !== slot ? { at: t.slot } : {}) }) }),
+      });
+    else out.push({ label: "Prowl", sub: `into the ${HAUNTS[view.haunts[slot]!]}`, off: notYet ?? blocked(game, me, slot) ?? undefined, act: () => send({ t: "prowl", slot }) });
     if (card.body === "small") {
       const there = theirs.slots[slot];
       const strong = there?.kind === "cryptid" && powerOf(game, foe, slot, { clash: { side: me, slot } }) >= 4;

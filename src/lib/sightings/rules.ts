@@ -277,7 +277,7 @@ export function playCost(game: Sightings, side: Side, card: Card): number {
   return card.cost + (denied ? 1 : 0);
 }
 /** Can it act the turn it arrives? (Swift, or Pounce at one of its habitats.) */
-function quick(game: Sightings, card: CryptidCard, slot: number) {
+export function quick(game: Sightings, card: CryptidCard, slot: number) {
   return card.body === "hopper" || (card.ability === "pounce" && card.habitats.includes(game.haunts[slot]!));
 }
 /** The Haunts it can Prowl into from `slot`. */
@@ -287,7 +287,7 @@ export function reachOf(card: CryptidCard, slot: number): number[] {
   return [slot];
 }
 /** Why a cryptid can't Prowl into that enemy slot, or null. */
-function blocked(game: Sightings, side: Side, to: number): string | null {
+export function blocked(game: Sightings, side: Side, to: number): string | null {
   const foe = otherSide(side);
   if (game.players[foe].wards.includes(to)) return "A Salt Line keeps cryptids out of there until their next turn.";
   const there = at(game, foe, to);
@@ -297,11 +297,11 @@ function blocked(game: Sightings, side: Side, to: number): string | null {
   return null;
 }
 /** Does an enemy cryptid's "when it arrives" ability get to pick this one? (Shy.) */
-const pickable = (game: Sightings, t: Target) => {
+export const pickable = (game: Sightings, t: Target) => {
   const s = at(game, t.side, t.slot);
   return !!s && cryptidOf(s.inst.card)!.perk !== "shy";
 };
-const nearby = (game: Sightings, side: Side, slot: number, test: (c: CryptidCard) => boolean) => [slot - 1, slot, slot + 1].some((i) => i >= 0 && i <= 2 && !!at(game, side, i) && test(cryptidOf(at(game, side, i)!.inst.card)!));
+export const nearby = (game: Sightings, side: Side, slot: number, test: (c: CryptidCard) => boolean) => [slot - 1, slot, slot + 1].some((i) => i >= 0 && i <= 2 && !!at(game, side, i) && test(cryptidOf(at(game, side, i)!.inst.card)!));
 
 /** Puts Wounds on a cryptid (Scaring it Off is done after, by settle()). */
 function wound(game: Sightings, side: Side, slot: number, n: number, byEffect: boolean) {

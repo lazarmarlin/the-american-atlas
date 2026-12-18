@@ -184,7 +184,7 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {opening.map((id, i) => (
               <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? cardOf(id).name : "A face-down card"}>
-                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && cardOf(id).rarity === "legendary" ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
+                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
               </button>
             ))}
           </div>
