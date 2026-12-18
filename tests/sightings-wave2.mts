@@ -413,7 +413,7 @@ const L = (id: string) => cryptids.find((c) => c.id === id)!;
     g.players[1].slots[2] = cryptid(plainBiped.id);
   });
   const g2 = move(g, 0, { t: "lure", uid: give(g, 0, "thunderbird"), slot: 1 });
-  check("Thunderbird: Storm, and 2 Wounds on each enemy", g2.sky === "storm" && slot(g2, 1, 0)?.wounds === 2 && slot(g2, 1, 2)?.wounds === 2);
+  check("Thunderbird: Storm, and 1 Wound on each enemy", g2.sky === "storm" && slot(g2, 1, 0)?.wounds === 1 && slot(g2, 1, 2)?.wounds === 1);
 }
 {
   let g = table((g) => {
@@ -446,6 +446,11 @@ const L = (id: string) => cryptids.find((c) => c.id === id)!;
     g.players[1].slots[0] = cryptid(weak.id, { wounds: weak.grit - 1 });
   }), 0, { t: "prowl", slot: 0 });
   check("Piasa Bird: Scaring one off is a Proof", g.players[0].proof === 1);
+  const again = structuredClone(g);
+  again.players[0].slots[0]!.kind === "cryptid" && ((again.players[0].slots[0] as { spent: boolean }).spent = false);
+  again.players[1].slots[0] = cryptid(weak.id, { wounds: weak.grit - 1 });
+  const g3 = move(again, 0, { t: "prowl", slot: 0 });
+  check("…but only once a game", g3.players[0].proof === 1, g3.players[0].proof);
 }
 {
   const g = table((g) => (g.players[1].hand = [inst("rain"), inst("binoculars"), inst("salt-line")]));

@@ -423,10 +423,6 @@ export function SightingsTable({
             <span className="whitespace-nowrap" aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
           </div>
         </div>
-        <span className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs" style={{ background: "rgba(239,228,200,0.10)", color: SG.bone }} aria-label={`The clock: ${HOURS[view.clock]}. The sky: ${SKIES[view.sky]}.`} data-testid="sg-clock">
-          <HourIcon hour={view.clock} className="size-3.5" />
-          {HOURS[view.clock]}, {SKIES[view.sky].toLowerCase()}
-        </span>
         {onHelp ? (
           <button type="button" aria-label="How to play" onClick={onHelp} className="grid size-10 place-items-center rounded-full active:bg-white/10">
             <CircleHelp className="size-5" />
@@ -436,6 +432,15 @@ export function SightingsTable({
           <ScrollText className="size-5" />
         </button>
       </header>
+      {/* What sets Fit right now: the hour, the sky and the month, in one strip. */}
+      <div className="relative mx-2 mb-1 grid grid-cols-3 overflow-hidden rounded-xl text-center" style={{ background: "rgba(239,228,200,0.10)", color: SG.bone }} aria-label={`The clock: ${HOURS[view.clock]}. The sky: ${SKIES[view.sky]}. The month: ${MONTHS[(view.month ?? new Date().getMonth() + 1) - 1]}.`} data-testid="sg-clock">
+        <span className="flex items-center justify-center gap-1.5 py-1.5 text-sm font-semibold">
+          <HourIcon hour={view.clock} className="size-4" />
+          {HOURS[view.clock]}
+        </span>
+        <span className="border-x py-1.5 text-sm font-semibold" style={{ borderColor: "rgba(239,228,200,0.15)" }}>{SKIES[view.sky]}</span>
+        <span className="py-1.5 text-sm font-semibold">{MONTHS[(view.month ?? new Date().getMonth() + 1) - 1]}</span>
+      </div>
       <div className="relative flex min-h-0 flex-1 flex-col justify-center gap-2 px-2">
         {row(foe)}
         <div className="flex justify-center gap-2" aria-label="Haunts">
@@ -733,20 +738,25 @@ function SlotView({ view, game, side, slot, me, width, selected, target, flash, 
   );
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 function InPlayView({ game, side, slot, width }: { game: Sightings; side: Side; slot: number; width: number }) {
   const s = game.players[side].slots[slot];
   if (s?.kind !== "cryptid") return null;
   const card = cardOf(s.inst.card) as CryptidCard;
   const power = powerOf(game, side, slot);
   const changed = power - card.power;
+  const left = gritNow(game, s) - s.wounds;
+  // Big enough to read at a glance on a small phone: about a quarter of the card's width.
+  const badge = { minWidth: Math.max(28, width * 0.26), height: Math.max(28, width * 0.26), fontSize: Math.max(15, width * 0.15) };
   return (
     <>
       <CardPic id={card.id} width={width} className={s.spent ? "brightness-[0.8]" : ""} />
-      <span className={"absolute bottom-[3%] left-[3%] grid min-w-7 place-items-center rounded-full px-1.5 text-sm font-bold shadow " + (changed > 0 ? "bg-[#e7cf8f] text-[#5a1d1a]" : changed < 0 ? "bg-[#7a8a99] text-white" : "bg-[#8b2f2a] text-white")} aria-label={`Power ${power}`} data-testid="sg-power">
+      <span className={"absolute bottom-[2%] left-[2%] grid place-items-center rounded-full px-1 font-bold shadow-md ring-2 ring-black/30 " + (changed > 0 ? "bg-[#e7cf8f] text-[#5a1d1a]" : changed < 0 ? "bg-[#7a8a99] text-white" : "bg-[#8b2f2a] text-white")} style={badge} aria-label={`Power ${power}${changed ? ` (${changed > 0 ? "+" : ""}${changed} from Fit and the rest)` : ""}`} data-testid="sg-power">
         {power}
       </span>
-      <span className="absolute right-[3%] bottom-[3%] grid min-w-7 place-items-center rounded-full bg-[#33536b] px-1.5 text-sm font-bold text-white shadow" aria-label={`Grit ${card.grit - s.wounds} left`}>
-        {card.grit - s.wounds}
+      <span className="absolute right-[2%] bottom-[2%] grid place-items-center rounded-full bg-[#33536b] px-1 font-bold text-white shadow-md ring-2 ring-black/30" style={badge} aria-label={`Grit ${left} left`}>
+        {left}
       </span>
       {s.wounds ? (
         <span className="absolute top-[22%] right-[4%] rounded-full bg-red-700 px-1.5 text-[11px] font-bold shadow" aria-label={`${s.wounds} Wounds`}>

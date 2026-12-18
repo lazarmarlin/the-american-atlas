@@ -173,7 +173,7 @@ check("…and Ana is paid for it", Math.abs(t.cash - (cashT + Math.round(prices.
   check("pulling your first Shimmer meets a goal: a pack", after.goals.find((g) => g.id === "variant:shimmer").done && after.packs.bonus.goals >= 1);
   await p.getByTestId("sg-screen").getByRole("button", { name: "Back" }).first().click(); await p.waitForTimeout(800); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor(); await p.waitForTimeout(1000);
   await p.getByRole("tab", { name: "Packs" }).click(); await p.waitForTimeout(800);
-  check("the Packs tab shows the odds", /Card 5: Rare/.test(await p.getByTestId("sg-pack-odds").textContent()));
+  check("the Packs tab shows the odds", /Card 5[\s\S]*Rare/.test(await p.getByTestId("sg-pack-odds").textContent()));
   check("…and the goals", (await p.getByTestId("sg-goal").count()) > 3);
   await p.getByTestId("sg-pack-odds").scrollIntoViewIfNeeded();
   await p.screenshot({ path: "tests/browser/.run/sc/sg-odds.png" });

@@ -57,6 +57,21 @@ await q.getByTestId("sg-trade-search").fill("Mothman");
 await q.getByRole("button", { name: /^Ask for Mothman$/ }).click();
 await q.getByTestId("sg-trade-send").click(); await q.waitForTimeout(2500);
 check("…and sends an offer from it", /Your offer/.test((await q.getByTestId("sg-trade").last().textContent()) ?? ""));
+
+// From the collection, with no game: tap a card, Trade it to a friend, pick Ben, pick what to ask for.
+await q.goto(BASE + "/"); await q.waitForTimeout(3000);
+await q.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await q.waitForTimeout(1500);
+await q.getByRole("button", { name: "Cryptid Hunt" }).click(); await q.waitForTimeout(4000);
+await q.getByRole("button", { name: "Sightings cards" }).click(); await q.getByTestId("sg-screen").waitFor({ timeout: 15000 }); await q.waitForTimeout(800);
+await q.getByRole("tab", { name: "Collection" }).click(); await q.waitForTimeout(2000);
+await q.getByTestId("sg-collection").getByRole("button", { name: /^Jersey Devil,/ }).click(); await q.waitForTimeout(800);
+await q.getByTestId("sg-trade-card").click(); await q.waitForTimeout(1500);
+await q.getByTestId("sg-trade-friend").first().click(); await q.waitForTimeout(1500);
+check("the card you tapped is already in the offer", /Trade with ben/.test(await q.getByTestId("sg-trade-sheet").textContent()) && (await q.getByTestId("sg-trade-sheet").getByRole("button", { name: /^Take Jersey Devil off/ }).count()) === 1);
+await q.getByTestId("sg-trade-search").fill("Mothman");
+await q.getByRole("button", { name: /^Ask for Mothman$/ }).click();
+await q.getByTestId("sg-trade-send").click(); await q.waitForTimeout(3000);
+check("…and the offer goes to Ben's chat", (await q.getByTestId("sg-trade-sent").count()) === 1);
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");

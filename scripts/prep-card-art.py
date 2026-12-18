@@ -27,8 +27,9 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-FLAGS = {"--scene", "--haunt", "--lobby"}
-args = [a for a in sys.argv[1:] if a not in FLAGS]
+FLAGS = {"--scene", "--haunt", "--lobby", "--top"}
+_raw = sys.argv[1:]
+args = [a for i, a in enumerate(_raw) if a not in FLAGS and not (i > 0 and _raw[i - 1] == "--top")]
 scene = "--scene" in sys.argv[1:]
 haunt = "--haunt" in sys.argv[1:]
 lobby = "--lobby" in sys.argv[1:]
@@ -72,7 +73,11 @@ elif scene:
         img = img.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
     else:
         nh = int(w / ratio)
-        img = img.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
+        # --top 0.2 keeps the band nearer the top (0 = the very top, 1 = the bottom; 0.5 = the middle),
+        # for a tall picture whose creature's head would be cut off by the middle band.
+        top = float(sys.argv[sys.argv.index("--top") + 1]) if "--top" in sys.argv else 0.5
+        y = int((h - nh) * min(1.0, max(0.0, top)))
+        img = img.crop((0, y, w, y + nh))
     out_path = dest / f"{cid}-scene.webp"
     img.resize((870, 550), Image.LANCZOS).save(out_path, "WEBP", quality=84, method=6)
 else:

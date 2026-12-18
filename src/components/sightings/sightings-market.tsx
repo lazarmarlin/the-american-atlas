@@ -2,7 +2,8 @@
 // and packs) and cards other hunters have listed, in the Hunt's Bounty Bucks.
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Store, Tag, X } from "lucide-react";
+import { ArrowLeftRight, Store, Tag, X } from "lucide-react";
+import { TradeStarter } from "@/components/sightings/sightings-trade";
 import { cardOf, nameWithVariant } from "@/lib/sightings/cards";
 import { PACK, townValue } from "@/lib/sightings/market-prices";
 import type { MarketView } from "@/lib/sightings/market";
@@ -21,6 +22,7 @@ const ago = (at: number) => {
 export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPacks: () => void }) {
   const [view, setView] = useState<MarketView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [trading, setTrading] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean; packs?: boolean } | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   const [listing, setListing] = useState<string | null>(null);
@@ -171,6 +173,11 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
           <p className="mt-3 text-sm text-muted">Nothing to sell yet. Open packs (or buy cards here) first.</p>
         )}
       </section>
+
+      <button type="button" onClick={() => setTrading(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line bg-surface font-medium" data-testid="sg-market-trade">
+        <ArrowLeftRight className="size-4" /> Trade with a friend
+      </button>
+      {trading ? <TradeStarter onClose={() => setTrading(false)} /> : null}
 
       {/* Gold Casts pulled lately, by everyone */}
       {view.goldNews.length ? (

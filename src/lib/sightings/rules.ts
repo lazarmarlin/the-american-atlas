@@ -62,6 +62,8 @@ export type Player = {
   seen: number[];
   /** Bait played this turn (Local Legend). */
   bait?: number;
+  /** Painted on the Bluffs has given its Proof this game. */
+  painted?: boolean;
   /** A Game Feeder: the next Beast Lured this turn costs 1 more less. */
   feeder?: boolean;
   /** A Blurry Video: no Rumor on this player's next turn. */
@@ -403,7 +405,11 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
       say(game, side, `${nameOf(k.inst)} snatched a card from their hand.`);
     }
     const kc = k ? cryptidOf(k.inst.card)! : null;
-    if (k && kc!.ability === "bluffPainting") gainProof(game, killer.side, 1);
+    // Painted on the Bluffs: once a game (Dec 17 balance: 64% when it was every time).
+    if (k && kc!.ability === "bluffPainting" && !game.players[killer.side].painted) {
+      game.players[killer.side].painted = true;
+      gainProof(game, killer.side, 1);
+    }
     if (k && kc!.ability === "hunger") {
       k.wounds = 0;
       k.fed = (k.fed ?? 0) + 1;
@@ -850,7 +856,7 @@ function arriveEffects(game: Sightings, side: Side, slot: number, target: Target
       break;
     case "thunderWings":
       game.sky = "storm";
-      for (let i = 0; i < 3; i++) wound(game, foe, i, 2, false);
+      for (let i = 0; i < 3; i++) wound(game, foe, i, 1, false);
       settle(game);
       break;
     case "trickster": {

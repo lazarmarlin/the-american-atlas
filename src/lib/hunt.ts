@@ -361,6 +361,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
     await (await import("@/lib/sightings/collection")).nightCatchCard(sql, context.userId, creature.id, now, spot[4]).catch(() => null);
     // Caught on its real trip (Bigfoot in Florida in February): its trip card.
     await (await import("@/lib/sightings/collection")).tripCatchCard(sql, context.userId, creature.id, now, huntStateOf(spot[3], spot[4]) ?? "").catch(() => null);
+    // Caught in its own weather (Bigfoot in the snow): 1 in 20, its weather card.
+    await (await import("@/lib/sightings/collection")).weatherCatchCard(sql, context.userId, creature.id, spot[3], spot[4]).catch(() => null);
     return afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
   });
 
