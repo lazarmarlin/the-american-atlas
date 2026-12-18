@@ -6,7 +6,7 @@
  * Shuffles use a seeded generator kept in the state, so a game replays the same from the same moves.
  */
 import type { HuntKind } from "@/lib/cryptids";
-import { CARDS, HAUNT_KINDS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, HAUNT_KINDS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
 
 export const PROOF_TO_WIN = 5;
 export const MAX_CAMP = 6;
@@ -94,6 +94,8 @@ export type Sightings = {
   seq?: number;
   recent?: { seq: number; ev: Event[] }[];
   nextUid: number;
+  /** The real month the game began in (1–12): season variants go by it. */
+  month?: number;
 };
 
 export type Event =
@@ -150,9 +152,10 @@ const cryptidOf = (id: string) => {
   return card.type === "cryptid" ? card : null;
 };
 
-export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number): Sightings {
+export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1): Sightings {
   const game: Sightings = {
     k: "sightings",
+    month,
     rng: seed >>> 0,
     players: [blankPlayer(ids[0]), blankPlayer(ids[1])],
     haunts: ["woods", "water", "park"],
@@ -252,6 +255,7 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   for (const [s, n, body] of game.boosts) if (s === side && (!body || body === card.body)) power += n;
   for (const [uid, n] of game.dims ?? []) if (uid === me.inst.uid) power -= n;
   power += me.fed ?? 0;
+  if (card.field) power += fieldFits(game, card) ? 1 : -1;
   const foe = otherSide(side);
   // The spirit of the peak: at its Haunt and the ones next to it.
   if (hasInPlay(game, foe, (c, i) => c.ability === "peakSpirit" && Math.abs(i - slot) <= 1)) power -= 2;
@@ -267,12 +271,21 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   return Math.max(0, power);
 }
 
+/** Is a field variant in its weather or season right now? */
+export function fieldFits(game: Sightings, card: CryptidCard): boolean {
+  const f = card.field;
+  if (!f) return false;
+  if (f.kind === "weather") return game.sky === f.sky;
+  return SEASONS[f.season].months.includes(game.month ?? new Date().getMonth() + 1);
+}
+
 /** A cryptid's Grit right now (its perks can add to it). */
 export function gritNow(game: Sightings, slot: InPlay): number {
   const card = cryptidOf(slot.inst.card)!;
   let grit = card.grit;
   if (card.perk === "element" && card.hour && card.hour === game.clock) grit += 1;
   if (card.perk === "weatherwise" && card.sky && card.sky === game.sky) grit += 1;
+  if (card.field && fieldFits(game, card)) grit += 1;
   return grit;
 }
 const gritOf = gritNow;

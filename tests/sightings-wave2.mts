@@ -90,7 +90,11 @@ const slot = (g: Sightings, side: Side, i: number) => g.players[side].slots[i] a
   const top = packsOf.map((p) => p.find((t) => t !== "common" && t !== "uncommon") ?? "rare");
   const share = (t: string) => top.filter((x) => x === t).length / top.length;
   check("the rare slot: mostly Rare, some Ultra Rare, a few Legendary", share("rare") > 0.5 && share("ultra") > 0.15 && share("legendary") > 0.04 && share("legendary") < 0.17, { rare: share("rare"), ultra: share("ultra"), legendary: share("legendary") });
-  check("packs: 3 Commons, an Uncommon and a rarer card", packsOf.every((p) => p.filter((t) => t === "common").length === 3 && p.filter((t) => t === "uncommon").length === 1));
+  // (A field variant can come instead of the Uncommon, at its card's tier.)
+  check("packs: 3 Commons, an Uncommon (or a field variant) and a rarer card", Array.from({ length: pulls.length / 5 }, (_, i) => pulls.slice(i * 5, i * 5 + 5)).every((p) => {
+    const plain = p.filter((id) => !(cardOf(id).type === "cryptid" && (cardOf(id) as CryptidCard).of));
+    return plain.filter((id) => tierOf(id) === "common").length >= 3 && (plain.length === 4 || plain.filter((id) => tierOf(id) === "uncommon").length >= 1);
+  }));
   const variants = pulls.filter((id) => variantOf(id));
   const vShare = variants.length / pulls.length;
   check("about 5% of cards come out a variant", vShare > 0.035 && vShare < 0.065, vShare);

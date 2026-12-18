@@ -42,7 +42,7 @@ const RIVALS: Rival[] = [
 
 /** 20 cryptids: a spread of costs, at most 2 of each (1 Legendary), no Sacred cards. */
 function cryptidsFor(pick: (c: CryptidCard) => boolean): string[] {
-  const pool = CARDS.filter((c): c is CryptidCard => c.type === "cryptid" && c.rarity !== "sacred" && pick(c));
+  const pool = CARDS.filter((c): c is CryptidCard => c.type === "cryptid" && c.rarity !== "sacred" && !c.of && pick(c));
   const byCost = (lo: number, hi: number) => pool.filter((c) => c.cost >= lo && c.cost <= hi).sort((a, b) => b.power + b.grit + (b.ability ? 2 : 0) - (a.power + a.grit + (a.ability ? 2 : 0)) || a.no - b.no);
   const want: [number, number, number][] = [
     [1, 2, 8],
@@ -70,4 +70,16 @@ function cryptidsFor(pick: (c: CryptidCard) => boolean): string[] {
   return out.slice(0, 20);
 }
 
-export const RIVAL_DECKS: { id: string; name: string; blurb: string; cards: string[] }[] = RIVALS.map((r) => ({ id: r.id, name: r.name, blurb: r.blurb, cards: [...cryptidsFor(r.pick), ...r.kit] }));
+export const RIVAL_DECKS: { id: string; name: string; blurb: string; cards: string[] }[] = [
+  ...RIVALS.map((r) => ({ id: r.id, name: r.name, blurb: r.blurb, cards: [...cryptidsFor(r.pick), ...r.kit] })),
+  // Wave 2: cryptids caught in their weather, and the Weather to bring it on.
+  {
+    id: "storm-front",
+    name: "Storm Front",
+    blurb: "Weather variants, and the skies that make them strong.",
+    cards: [
+      ...["champ-clear", "honey-island-fog", "cadborosaurus-fog", "skunk-ape-rain", "batsquatch-storm", "bigfoot-snowbound", "wampus-cat-snow", "hide-behind-wind", "beast-of-bray-road-moon", "rougarou-moon"].flatMap((id) => [id, id]),
+      "fog-rolls-in", "rain", "thunderstorm", "snowfall", "high-wind", "full-moon", "clear-skies", "hail", "morning-mist", "drizzle",
+    ],
+  },
+];

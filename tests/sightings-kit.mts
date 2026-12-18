@@ -221,8 +221,49 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("Green Chile Stew: 2 Lure with a Southwest cryptid", g2.players[0].lure === 8);
 }
 {
-  const kit = CARDS.slice(-23);
-  check("23 new kit cards, numbered on from the cryptids", kit.length === 23 && kit.every((c, i) => c.no === CARDS.length - 22 + i) && kit.every((c) => c.type !== "cryptid"));
+  const { WAVE1_KIT } = await import("../src/lib/sightings/cards");
+  const first = CARDS.indexOf(WAVE1_KIT[0]!);
+  check("23 new kit cards, numbered on from the cryptids", WAVE1_KIT.length === 23 && WAVE1_KIT.every((c, i) => c.no === first + 1 + i && CARDS[first + i] === c) && WAVE1_KIT.every((c) => c.type !== "cryptid"));
+}
+
+// ---------------------------------------------------------------- Wave 2: field variants
+
+{
+  const { FIELD_VARIANTS, deckProblem, cardOf } = await import("../src/lib/sightings/cards");
+  const { rollPack } = await import("../src/lib/sightings/collection");
+  check("22 field variants, each a version of a card", FIELD_VARIANTS.length === 22 && FIELD_VARIANTS.every((c) => !!c.of && !!c.field && cardOf(c.of!).type === "cryptid"));
+  const deck = [...STARTERS[0]!.cards.slice(0, 27), "bigfoot", "bigfoot-snowbound", "bigfoot-snowbound"];
+  check("a field variant shares its card's copy limit", /Up to two of a card \(Bigfoot\)/.test(deckProblem(deck) ?? ""), deckProblem(deck));
+  check("…and a Legendary's version counts as the Legendary", /Only one Mothman/.test(deckProblem([...STARTERS[0]!.cards.slice(0, 28), "mothman", "mothman-storm"]) ?? ""));
+  // The same Haunt for both, one table each.
+  const at0 = (id: string, sky: "snow" | "clear") => table((g) => {
+    g.players[0].slots[0] = cryptid(id);
+    g.sky = sky;
+  });
+  const base = cardOf("bigfoot") as CryptidCard;
+  const snowV = at0("bigfoot-snowbound", "snow");
+  check("in its weather: +1 Power on top of fitting the Sky, +1 Grit", powerOf(snowV, 0, 0) === powerOf(at0("bigfoot", "snow"), 0, 0) + 2 && gritNow(snowV, slot(snowV, 0, 0)!) === base.grit + 1);
+  const clearV = at0("bigfoot-snowbound", "clear");
+  check("…under another Sky: −1 Power", powerOf(clearV, 0, 0) === powerOf(at0("bigfoot", "clear"), 0, 0) - 1 && gritNow(clearV, slot(clearV, 0, 0)!) === base.grit);
+  const dog = (id: string, month: number) => table((g) => {
+    g.players[0].slots[0] = cryptid(id);
+    g.month = month;
+  });
+  check("a season variant in its season: +1 Power", powerOf(dog("black-dog-autumn", 10), 0, 0) === powerOf(dog("black-dog", 10), 0, 0) + 1);
+  check("…out of season: −1 Power", powerOf(dog("black-dog-autumn", 4), 0, 0) === powerOf(dog("black-dog", 4), 0, 0) - 1);
+  let t = 4242;
+  const rnd = () => ((t = (t * 16807) % 2147483647) - 1) / 2147483646;
+  const plainPacks = Array.from({ length: 3000 }, () => rollPack(rnd, true, { month: 7 }));
+  const isF = (id: string) => (cardOf(id) as CryptidCard).of !== undefined && cardOf(id).type === "cryptid";
+  const share = plainPacks.filter((p) => p.some(isF)).length / plainPacks.length;
+  check("about 1 pack in 8 has a field variant", share > 0.1 && share < 0.15, share);
+  check("season variants only in their season (July: summer)", plainPacks.flat().filter(isF).every((id) => { const f = (cardOf(id) as CryptidCard).field!; return f.kind === "weather" || f.season === "summer"; }));
+  const foggy = Array.from({ length: 3000 }, () => rollPack(rnd, true, { month: 7, sky: "fog" }));
+  const fShare = foggy.filter((p) => p.some(isF)).length / foggy.length;
+  const fogVariants = foggy.flat().filter(isF).filter((id) => (cardOf(id) as CryptidCard).field!.kind === "weather" && ((cardOf(id) as CryptidCard).field as { sky: string }).sky === "fog").length;
+  check("in real fog: about 1 pack in 4, mostly fog variants", fShare > 0.21 && fShare < 0.29 && fogVariants > foggy.flat().filter(isF).length * 0.5, { fShare, fogVariants });
+  const fogCryptids = (packs: string[][]) => packs.flat().filter((id) => cardOf(id).type === "cryptid" && (cardOf(id) as CryptidCard).sky === "fog" && !isF(id)).length;
+  check("…and fog cryptids come more often", fogCryptids(foggy) > fogCryptids(plainPacks) * 1.4, [fogCryptids(foggy), fogCryptids(plainPacks)]);
 }
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");

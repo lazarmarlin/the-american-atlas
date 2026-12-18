@@ -8,7 +8,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARDS, CARD_BY_ID, REGIONS, STARTERS, TIERS, VARIANTS, VARIANT_IDS, baseOf, cardOf, deckProblem, isLegend, regionsOf, variantId, variantOf, type Card, type Region } from "@/lib/sightings/cards";
+import { CARDS, CARD_BY_ID, FIELD_VARIANTS, REGIONS, STARTERS, TIERS, seasonOfMonth, type Sky, VARIANTS, VARIANT_IDS, baseOf, cardOf, deckProblem, isLegend, regionsOf, variantId, variantOf, type Card, type Region } from "@/lib/sightings/cards";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -42,8 +42,10 @@ const GOAL_LIST: { id: string; name: string; title: string; cards: () => string[
     id: `tier:${t}`,
     name: `Every ${TIERS[t].name} card`,
     title: `${TIERS[t].name} collector`,
-    cards: () => CARDS.filter((c) => c.rarity === t).map((c) => c.id),
+    cards: () => CARDS.filter((c) => c.rarity === t && !(c.type === "cryptid" && c.of)).map((c) => c.id),
   })),
+  { id: "field:weather", name: "Every weather variant", title: "Storm chaser", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "weather").map((c) => c.id) },
+  { id: "field:season", name: "Every season variant", title: "All-season hunter", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "season").map((c) => c.id) },
   { id: "kind:gear", name: "Every Gear card", title: "Fully kitted out", cards: () => CARDS.filter((c) => c.type === "gear").map((c) => c.id) },
   { id: "kind:weather", name: "Every Weather card", title: "Weather watcher", cards: () => CARDS.filter((c) => c.type === "weather").map((c) => c.id) },
   { id: "kind:hoax", name: "Every Hoax", title: "Master hoaxer", cards: () => CARDS.filter((c) => c.type === "hoax").map((c) => c.id) },
@@ -157,16 +159,34 @@ export const myCollection = createServerFn({ method: "GET" })
 /** A pack's five cards: 3 Commons, 1 Uncommon, and a rare slot: a Rare, sometimes an Ultra Rare or a Legendary. */
 export const PACK_ODDS = { sacred: 0.02, legendary: 0.1, ultra: 0.25 };
 /** `sacred`: false for someone who plays without the sacred figures (their share goes to Legendaries). */
-export function rollPack(rand: () => number, sacred = true): string[] {
-  const of = (tier: Card["rarity"]) => CARDS.filter((c) => c.rarity === tier);
+/** A field variant takes the Uncommon's place in about 1 pack in 8, or 1 in 4 when the real weather matches one. */
+export const FIELD_ODDS = { base: 0.125, matched: 0.25 };
+/**
+ * `sky`: the real weather where the pack is opened, if known: cryptids of that weather come a bit
+ * more often (twice the chance), and so do field variants of it. `month`: season variants only come
+ * in their season.
+ */
+export function rollPack(rand: () => number, sacred = true, at: { sky?: Sky | null; month?: number } = {}): string[] {
+  const of = (tier: Card["rarity"]) => CARDS.filter((c) => c.rarity === tier && !(c.type === "cryptid" && c.of));
   const pick = (pool: Card[], taken: string[]) => {
     const left = pool.filter((c) => !taken.includes(c.id));
     const from = left.length ? left : pool;
-    return from[Math.floor(rand() * from.length)]!.id;
+    // The weather where you are: its cryptids count twice.
+    const weighted = at.sky ? [...from, ...from.filter((c) => c.type === "cryptid" && c.sky === at.sky)] : from;
+    return weighted[Math.floor(rand() * weighted.length)]!.id;
   };
   const out: string[] = [];
   for (let i = 0; i < 3; i++) out.push(pick(of("common"), out));
-  out.push(pick(of("uncommon"), out));
+  // Now and then a field variant comes instead of the Uncommon.
+  const month = at.month ?? new Date().getMonth() + 1;
+  const season = seasonOfMonth(month);
+  const fieldPool = FIELD_VARIANTS.filter((c) => (c.field!.kind === "weather" || c.field!.season === season) && (sacred || c.rarity !== "sacred"));
+  const matched = at.sky ? fieldPool.filter((c) => c.field!.kind === "weather" && c.field!.sky === at.sky) : [];
+  const fr = rand();
+  if (fr < (matched.length ? FIELD_ODDS.matched : FIELD_ODDS.base) && fieldPool.length) {
+    const from = matched.length && rand() < 0.6 ? matched : fieldPool;
+    out.push(from[Math.floor(rand() * from.length)]!.id);
+  } else out.push(pick(of("uncommon"), out));
   const r = rand();
   const { sacred: s, legendary: l, ultra: u } = PACK_ODDS;
   out.push(pick(of(r < s ? (sacred ? "sacred" : "legendary") : r < s + l ? "legendary" : r < s + l + u ? "ultra" : "rare"), out));
@@ -176,12 +196,24 @@ export function rollPack(rand: () => number, sacred = true): string[] {
     const v = [...VARIANT_IDS].reverse().find((v) => (!VARIANTS[v].cryptidsOnly || card.type === "cryptid") && rand() < VARIANTS[v].odds);
     return v ? variantId(id, v) : id;
   });
-  return [...rolled.filter((id) => !variantOf(id)), ...rolled.filter((id) => variantOf(id))];
+  // The specials go last: a field variant, then any print variant.
+  const isField = (id: string) => {
+    const c = cardOf(id);
+    return c.type === "cryptid" && !!c.of;
+  };
+  const rank = (id: string) => (variantOf(id) ? 2 : isField(id) ? 1 : 0);
+  return rolled.map((id, i) => [id, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([id]) => id);
 }
 
 export const openPack = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ cards: string[]; left: number }> => {
+  .validator((input: unknown) => {
+    // Where the pack is opened (optional): its real weather shapes the pack a little.
+    const d = (input ?? {}) as { lat?: unknown; lon?: unknown };
+    const lat = Number(d.lat), lon = Number(d.lon);
+    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : {};
+  })
+  .handler(async ({ context, data }): Promise<{ cards: string[]; left: number; sky: Sky | null }> => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const me = context.userId;
@@ -190,14 +222,15 @@ export const openPack = createServerFn({ method: "POST" })
     if (!(await usePack(sql, me, packs.opened))) throw new Error("That pack's already open. Try again.");
     const rand = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
     const { sacredOn } = await import("@/lib/sightings/prefs");
-    const cards = rollPack(rand, await sacredOn(sql, me));
+    const sky = "lat" in data ? await skyAt(sql, data.lat!, data.lon!) : null;
+    const cards = rollPack(rand, await sacredOn(sql, me), { sky });
     for (const id of cards) {
       await sql`
         insert into sightings_cards (user_id, card_id, count) values (${me}, ${id}, 1)
         on conflict (user_id, card_id) do update set count = sightings_cards.count + 1
       `;
     }
-    return { cards, left: packs.left - 1 };
+    return { cards, left: packs.left - 1, sky };
   });
 
 /** The cards in a deck that you don't own enough of (empty: all good). */
@@ -255,3 +288,42 @@ export const deleteDeck = createServerFn({ method: "POST" })
     await sql`delete from sightings_decks where id = ${data.id} and user_id = ${context.userId}`;
     return { ok: true };
   });
+
+/** The game's Sky for the real weather at a place now (from the Hunt's weather), or null. */
+async function skyAt(sql: Sql, lat: number, lon: number): Promise<Sky | null> {
+  try {
+    const { huntTile, windowOf } = await import("@/lib/cryptids");
+    const { weatherOver } = await import("@/lib/hunt-weather");
+    const w = await weatherOver(sql, huntTile(lat, lon), windowOf(Date.now()));
+    if (!w) return null;
+    if (w.kind === "fog") return "fog";
+    if (w.kind === "rain") return "rain";
+    if (w.kind === "storm") return "storm";
+    if (w.kind === "snow" || w.kind === "ice") return "snow";
+    if (w.windy) return "wind";
+    return w.kind === "clear" ? "clear" : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Night, by the sun at a longitude: 8pm to 5am. */
+export const isNightAt = (ms: number, lon: number) => {
+  const h = ((new Date(ms).getUTCHours() + new Date(ms).getUTCMinutes() / 60 + lon / 15) % 24 + 24) % 24;
+  return h >= 20 || h < 5;
+};
+/**
+ * A Hunt catch at night: its cryptid's card, as a Night Vision print, joins your cards (one a
+ * catch). Returns the variant's id, or null (by day, or no card).
+ */
+export async function nightCatchCard(sql: Sql, userId: string, creatureId: string, ms: number, lon: number): Promise<string | null> {
+  if (!isNightAt(ms, lon)) return null;
+  const card = CARDS.find((c) => c.type === "cryptid" && c.art === creatureId && !c.of);
+  if (!card) return null;
+  const id = variantId(card.id, "nightvision");
+  await sql`
+    insert into sightings_cards (user_id, card_id, count) values (${userId}, ${id}, 1)
+    on conflict (user_id, card_id) do update set count = sightings_cards.count + 1
+  `;
+  return id;
+}

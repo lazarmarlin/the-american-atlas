@@ -36,7 +36,9 @@ const swing = (id: string, day: number) => 0.75 + hash01(`card|${id}|${day}`) * 
 /** A print variant is worth its multiple of the card (VARIANTS). */
 const mult = (id: string) => {
   const v = variantOf(id);
-  return v ? VARIANTS[v].mult : 1;
+  const card = cardOf(id);
+  // A field variant is worth 4× its card (and a print variant of it, its multiple on top).
+  return (v ? VARIANTS[v].mult : 1) * (card.type === "cryptid" && card.of ? 4 : 1);
 };
 const swingOf = (id: string, day: number) => swing(baseOf(id), day);
 /** What the counter pays you for one. */
@@ -59,7 +61,7 @@ export function counterStock(day = marketDay()): string[] {
     const left = pool.filter((c) => !taken.includes(c.id));
     return left[Math.floor(hash01(`stock|${day}|${salt}`) * left.length)]!.id;
   };
-  const of = (r: Card["rarity"]) => CARDS.filter((c) => c.rarity === r);
+  const of = (r: Card["rarity"]) => CARDS.filter((c) => c.rarity === r && !(c.type === "cryptid" && c.of));
   const out: string[] = [];
   for (const salt of ["c1", "c2", "c3"]) out.push(pick(of("common"), salt, out));
   out.push(pick(of("uncommon"), "u1", out));
