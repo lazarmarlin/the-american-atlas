@@ -1,0 +1,239 @@
+SIGHTINGS: FULL-ART SCENES FOR RARE AND ULTRA RARE CARDS (76)
+Each scene also unlocks that card's Field Photo print. Put them on feat/glyph-art in
+art/sightings/rare-scenes/<id>.jpg and tell me the commit.
+
+Ultra Rares come first (29), then Rares. Do as many as you like; each one works on its own.
+
+Start every prompt with this line:
+Naturalist engraving, full scene drawn edge to edge, fine black ink cross-hatching on cream paper, mostly black and gray with one small hint of color, light from the upper left, portrait 2:3, no text, no border.
+
+End every prompt with this line:
+Draw the creature as the legend describes it. Unless the legend says it is a person or a ghost, it is an animal or monster: no clothes, no human face, no people in the scene.
+
+1. brown-mountain-lights  (Brown Mountain Lights, Ultra Rare)
+Brown Mountain Lights is the subject, clearly visible and filling much of the frame. The legend: Floating lights; seen from official overlooks. Setting: Brown Mountain overlook, at night. Hint of color: one detail of the creature itself.
+
+2. bigfoot  (Bigfoot, Ultra Rare)
+Bigfoot is the subject, clearly visible and filling much of the frame. The legend: The big one. Shows up across the forested Northwest. Setting: Pacific Northwest, at any hour. Hint of color: one detail of the creature itself.
+
+3. rougarou  (Rougarou, Ultra Rare)
+Rougarou is the subject, clearly visible and filling much of the frame. The legend: Cajun werewolf, hunting Lent-breakers. Setting: Acadiana bayous, at night, under a full moon sky. Hint of color: one detail of the creature itself.
+
+4. fresno-nightcrawler  (Fresno Nightcrawler, Ultra Rare)
+Fresno Nightcrawler is the subject, clearly visible and filling much of the frame. The legend: Two walking white legs caught on a security camera. Setting: Fresno / Yosemite, at night. Hint of color: one detail of the creature itself.
+
+5. pope-lick-monster  (Pope Lick Monster, Ultra Rare)
+Pope Lick Monster is the subject, clearly visible and filling much of the frame. The legend: Goat-man said to lure people onto the trestle. Spawn only in the park below, never the tracks. Setting: Pope Lick trestle (view from park only), at night. Hint of color: one detail of the creature itself.
+
+6. beast-of-bladenboro  (Beast of Bladenboro, Ultra Rare)
+Beast of Bladenboro is the subject, clearly visible and filling much of the frame. The legend: Vampire-like cat blamed for draining dogs; a town festival now. Setting: Bladenboro, at night. Hint of color: one detail of the creature itself.
+
+7. lake-worth-monster  (Lake Worth Monster, Ultra Rare)
+Lake Worth Monster is the subject, clearly visible and filling much of the frame. The legend: Goat-man that threw a tire at onlookers. Setting: Greer Island, Lake Worth, at night. Hint of color: one detail of the creature itself.
+
+8. snipe  (Snipe, Ultra Rare)
+Snipe is the subject, clearly visible and filling much of the frame. The legend: The beast of every snipe hunt. No one has ever caught one, so you'll be the first. Setting: Anywhere (night woods), at night. Hint of color: one detail of the creature itself.
+
+9. elsie  (Elsie (Lake Elsinore Monster), Ultra Rare)
+Elsie (Lake Elsinore Monster) is the subject, clearly visible and filling much of the frame. The legend: Serpent of a SoCal lake. Setting: Lake Elsinore, in daylight. Hint of color: one detail of the creature itself.
+
+10. beast-of-lbl  (Beast of LBL, Ultra Rare)
+Beast of LBL is the subject, clearly visible and filling much of the frame. The legend: Dogman-like beast of Land Between the Lakes. Setting: Land Between the Lakes, at night. Hint of color: one detail of the creature itself.
+
+11. gloucester-sea-serpent  (Gloucester Sea Serpent, Ultra Rare)
+Gloucester Sea Serpent is the subject, clearly visible and filling much of the frame. The legend: Seen by hundreds in 1817; a naturalist society tried to classify it. Setting: Gloucester Harbor, in daylight. Hint of color: one detail of the creature itself.
+
+12. paul-bunyans-babe  (Paul Bunyan's Babe (blue ox), Ultra Rare)
+Paul Bunyan's Babe (blue ox) is the subject, clearly visible and filling much of the frame. The legend: The giant blue ox. A friendly collectible, not a cryptid scare. Setting: Bemidji, Brainerd, in daylight. Hint of color: one detail of the creature itself.
+
+13. momo  (Momo (Missouri Monster), Ultra Rare)
+Momo (Missouri Monster) is the subject, clearly visible and filling much of the frame. The legend: Pumpkin-headed hairy creature carrying a dog. Setting: Louisiana MO, at night. Hint of color: one detail of the creature itself.
+
+14. boojum  (Boojum, Ultra Rare)
+Boojum is the subject, clearly visible and filling much of the frame. The legend: Hairy giant who loves gemstones and pretty bathers. Setting: Waynesville, at night. Hint of color: one detail of the creature itself.
+
+15. crater-lake-monster  (Crater Lake Monster, Ultra Rare)
+Crater Lake Monster is the subject, clearly visible and filling much of the frame. The legend: Creature of America's deepest lake. Setting: Crater Lake, in daylight. Hint of color: one detail of the creature itself.
+
+16. goatsucker-of-puerto-rico  (Goatsucker of Puerto Rico, Ultra Rare)
+Goatsucker of Puerto Rico is the subject, clearly visible and filling much of the frame. The legend: The original 1995 chupacabra. Setting: Canóvanas, at night. Hint of color: one detail of the creature itself.
+
+17. boo-hag  (Boo Hag, Ultra Rare)
+Boo Hag is the subject, clearly visible and filling much of the frame. The legend: Gullah night spirit that rides sleepers. Setting: Lowcountry, at night. Hint of color: one detail of the creature itself.
+
+18. joint-snake  (Joint Snake, Ultra Rare)
+Joint Snake is the subject, clearly visible and filling much of the frame. The legend: Breaks into pieces and rejoins. Setting: Fields, in daylight. Hint of color: one detail of the creature itself.
+
+19. marfa-lights  (Marfa Lights, Ultra Rare)
+Marfa Lights is the subject, clearly visible and filling much of the frame. The legend: Glowing orbs over Mitchell Flat. Spawn only at the official viewing area. Setting: Marfa viewing area, at night, under a clear sky. Hint of color: one detail of the creature itself.
+
+20. the-interstate-wyrm  (The Interstate Wyrm, Ultra Rare)
+The Interstate Wyrm is the subject, clearly visible and filling much of the frame. The legend: A dragon coiled under a famous interchange. Original legendary. Setting: One huge interchange (pick later), at night. Hint of color: one detail of the creature itself.
+
+21. bluegrass-fiddle-cricket  (Bluegrass Fiddle Cricket, Ultra Rare)
+Bluegrass Fiddle Cricket is the subject, clearly visible and filling much of the frame. The legend: A cricket that plays real songs. Setting: Horse country, at night. Hint of color: one detail of the creature itself.
+
+22. great-lakes-shore-stag  (Great Lakes Shore Stag, Ultra Rare)
+Great Lakes Shore Stag is the subject, clearly visible and filling much of the frame. The legend: Its antlers drip lake water even in dry weather, and it only walks the shoreline when the water is calm. Setting: Great Lakes shorelines, at night, under a fog sky. Hint of color: one detail of the creature itself.
+
+23. vending-machine-sprite  (Vending Machine Sprite, Ultra Rare)
+Vending Machine Sprite is the subject, clearly visible and filling much of the frame. The legend: Lives behind the glass and decides which snacks get stuck. Setting: Vending machines, at any hour. Hint of color: one detail of the creature itself.
+
+24. crawfordsville-monster  (Crawfordsville Monster, Ultra Rare)
+Crawfordsville Monster is the subject, clearly visible and filling much of the frame. The legend: A headless white thing about 20 feet long that swam through the night sky over Crawfordsville, flapping fins, with one red eye. Hundreds said they saw it. Setting: Crawfordsville sky, at night. Hint of color: one detail of the creature itself.
+
+25. gillygaloo  (Gillygaloo, Ultra Rare)
+Gillygaloo is the subject, clearly visible and filling much of the frame. The legend: A bird that lays square eggs so they won't roll down the hill. Lumberjacks hard-boiled them and used them as dice. Setting: Paul Bunyan country, in daylight. Hint of color: one detail of the creature itself.
+
+26. tote-road-shagamaw  (Tote-Road Shagamaw, Ultra Rare)
+Tote-Road Shagamaw is the subject, clearly visible and filling much of the frame. The legend: Walks on its front legs for a quarter mile, then its back legs for the next. Its tracks change from moose to bear and back. Follow them and get nowhere. Setting: Logging tote-roads, at dusk. Hint of color: one detail of the creature itself.
+
+27. bumper-sticker-bigfoot  (Bumper Sticker Bigfoot, Ultra Rare)
+Bumper Sticker Bigfoot is the subject, clearly visible and filling much of the frame. The legend: A shaggy Bigfoot whose fur is plastered with a bumper sticker from every state. Gets to all fifty every year (flies to Hawaii for New Year's). Stands by the road and doesn't wave. Setting: Scenic overlooks and gift shops, in daylight. Hint of color: one detail of the creature itself.
+
+28. postcard-moth  (Postcard Moth, Ultra Rare)
+Postcard Moth is the subject, clearly visible and filling much of the frame. The legend: A moth whose wings are old postcards, stamps and faded photos, leaving a postcard from every state it visits, all fifty, the opposite way round from Bumper Sticker Bigfoot. Wish you were here. Setting: Welcome centers at state lines, at night. Hint of color: one detail of the creature itself.
+
+29. saloon-pianist  (Saloon Pianist, Ultra Rare)
+Saloon Pianist is the subject, clearly visible and filling much of the frame. The legend: Plays the same three bars on a piano nobody has tuned since the town emptied. Setting: Ghost towns at night, at night. Hint of color: one detail of the creature itself.
+
+30. snallygaster  (Snallygaster, Rare)
+Snallygaster is the subject, clearly visible and filling much of the frame. The legend: Dragon-bird with one eye and tentacles; hex signs keep it off barns. Setting: Frederick County, at night. Hint of color: one detail of the creature itself.
+
+31. wampus-cat  (Wampus Cat, Rare)
+Wampus Cat is the subject, clearly visible and filling much of the frame. The legend: Half woman, half cougar; its yowl means trouble. Setting: Appalachia, at night. Hint of color: one detail of the creature itself.
+
+32. not-deer  (Not Deer, Rare)
+Not Deer is the subject, clearly visible and filling much of the frame. The legend: Looks like a white-tailed deer until you notice the eyes sit on the front of its head like a predator's. The joints bend wrong, it never runs, and it watches you instead. Setting: Appalachian foothills (PA reports near Rose Valley Lake), at night. Hint of color: one detail of the creature itself.
+
+33. char-man  (Char-Man, Rare)
+Char-Man is the subject, clearly visible and filling much of the frame. The legend: A burned figure said to wait by the Creek Road bridge outside Ojai. Honk three times on the bridge, the story goes, and he comes. Setting: Creek Road bridge, Ojai, at night. Hint of color: one detail of the creature itself.
+
+34. beast-of-bray-road  (Beast of Bray Road, Rare)
+Beast of Bray Road is the subject, clearly visible and filling much of the frame. The legend: Upright wolf-like creature seen kneeling by the road. Setting: Elkhorn, at night, under a full moon sky. Hint of color: one detail of the creature itself.
+
+35. melon-heads  (Melon Heads, Rare)
+Melon Heads is the subject, clearly visible and filling much of the frame. The legend: Big-headed children of the woods. Setting: Kirtland OH, Saugatuck MI, CT back roads, at night. Hint of color: one detail of the creature itself.
+
+36. skunk-ape  (Skunk Ape, Rare)
+Skunk Ape is the subject, clearly visible and filling much of the frame. The legend: Stinking swamp ape of the Florida backcountry. Setting: Everglades, Big Cypress, at night, under a rain sky. Hint of color: one detail of the creature itself.
+
+37. chupacabra  (Chupacabra, Rare)
+Chupacabra is the subject, clearly visible and filling much of the frame. The legend: Goat-sucker; in Texas, hairless coyote-like beasts. Setting: South Texas, at night. Hint of color: one detail of the creature itself.
+
+38. goatman-of-old-alton-bridge  (Goatman of Old Alton Bridge, Rare)
+Goatman of Old Alton Bridge is the subject, clearly visible and filling much of the frame. The legend: Knock three times on the bridge and it appears. Setting: Old Alton Bridge, Denton, at night. Hint of color: one detail of the creature itself.
+
+39. dover-demon  (Dover Demon, Rare)
+Dover Demon is the subject, clearly visible and filling much of the frame. The legend: Big-headed, orange-eyed thing crawling on a stone wall. Setting: Dover, at night. Hint of color: one detail of the creature itself.
+
+40. hide-behind  (Hide-Behind, Rare)
+Hide-Behind is the subject, clearly visible and filling much of the frame. The legend: Always hides behind you, so no one has seen it. Setting: North woods, at any hour. Hint of color: one detail of the creature itself.
+
+41. squonk  (Squonk, Rare)
+Squonk is the subject, clearly visible and filling much of the frame. The legend: So ugly it cries itself into a puddle when caught. Setting: Hemlock forests, at dusk. Hint of color: one detail of the creature itself.
+
+42. huggin-molly  (Huggin' Molly, Rare)
+Huggin' Molly is the subject, clearly visible and filling much of the frame. The legend: Giant woman in black who hugs kids out late. Setting: Abbeville, at night. Hint of color: one detail of the creature itself.
+
+43. gowrow  (Gowrow, Rare)
+Gowrow is the subject, clearly visible and filling much of the frame. The legend: 20-foot tusked lizard reported in 1897. Setting: Searcy County caves, in daylight. Hint of color: one detail of the creature itself.
+
+44. van-meter-visitor  (Van Meter Visitor, Rare)
+Van Meter Visitor is the subject, clearly visible and filling much of the frame. The legend: Winged demon with a glowing horn that roosted on rooftops. Setting: Van Meter, at night. Hint of color: one detail of the creature itself.
+
+45. enfield-horror  (Enfield Horror, Rare)
+Enfield Horror is the subject, clearly visible and filling much of the frame. The legend: Three-legged, pink-eyed creature that scratched a house. Setting: Enfield, at night. Hint of color: one detail of the creature itself.
+
+46. lake-manitou-monster  (Lake Manitou Monster, Rare)
+Lake Manitou Monster is the subject, clearly visible and filling much of the frame. The legend: Monster that settlers said lived in the lake. Setting: Lake Manitou, Rochester, in daylight. Hint of color: one detail of the creature itself.
+
+47. maryland-goatman  (Maryland Goatman, Rare)
+Maryland Goatman is the subject, clearly visible and filling much of the frame. The legend: Half man, half goat, haunting a bridge. Setting: Prince George's County, at night. Hint of color: one detail of the creature itself.
+
+48. flathead-lake-monster  (Flathead Lake Monster, Rare)
+Flathead Lake Monster is the subject, clearly visible and filling much of the frame. The legend: Big-finned serpent of Montana's largest lake. Setting: Flathead Lake, in daylight. Hint of color: one detail of the creature itself.
+
+49. la-llorona  (La Llorona, Rare)
+La Llorona is the subject, clearly visible and filling much of the frame. The legend: Weeping woman searching rivers for her children. Setting: Rivers of the Southwest, at night. Hint of color: one detail of the creature itself.
+
+50. tommyknockers  (Tommyknockers, Rare)
+Tommyknockers is the subject, clearly visible and filling much of the frame. The legend: Little knockers in the mines who warn of cave-ins. Setting: Old mines, at night. Hint of color: one detail of the creature itself.
+
+51. wolfman-of-defiance  (Wolfman of Defiance (Ohio), Rare)
+Wolfman of Defiance (Ohio) is the subject, clearly visible and filling much of the frame. The legend: Wolf-faced attacker of rail workers. Setting: Defiance, at night. Hint of color: one detail of the creature itself.
+
+52. albatwitch  (Albatwitch, Rare)
+Albatwitch is the subject, clearly visible and filling much of the frame. The legend: Little apple-stealing apes of the Susquehanna. Setting: Chickies Rock, Columbia, in daylight. Hint of color: one detail of the creature itself.
+
+53. raystown-ray  (Raystown Ray, Rare)
+Raystown Ray is the subject, clearly visible and filling much of the frame. The legend: Serpent of Raystown Lake. Setting: Raystown Lake, in daylight. Hint of color: one detail of the creature itself.
+
+54. lake-murray-monster  (Lake Murray Monster, Rare)
+Lake Murray Monster is the subject, clearly visible and filling much of the frame. The legend: Serpent of a power reservoir. Setting: Lake Murray, in daylight. Hint of color: one detail of the creature itself.
+
+55. taku-he  (Taku-He, Rare)
+Taku-He is the subject, clearly visible and filling much of the frame. The legend: Very tall hairy man in Lakota stories. Setting: Black Hills, Standing Rock, at any hour. Hint of color: one detail of the creature itself.
+
+56. hoop-snake  (Hoop Snake, Rare)
+Hoop Snake is the subject, clearly visible and filling much of the frame. The legend: Bites its tail and rolls like a hoop. Setting: Farmland, in daylight. Hint of color: one detail of the creature itself.
+
+57. bear-lake-monster  (Bear Lake Monster, Rare)
+Bear Lake Monster is the subject, clearly visible and filling much of the frame. The legend: Serpent with small legs, invented and then 'seen' in Bear Lake. Setting: Bear Lake, in daylight. Hint of color: one detail of the creature itself.
+
+58. bunny-man  (Bunny Man, Rare)
+Bunny Man is the subject, clearly visible and filling much of the frame. The legend: Axe-man in a bunny suit at a railroad overpass. Setting: Bunny Man Bridge, Clifton, at night. Hint of color: one detail of the creature itself.
+
+59. painted-desert-rainbow-snake  (Painted Desert Rainbow Snake, Rare)
+Painted Desert Rainbow Snake is the subject, clearly visible and filling much of the frame. The legend: Striped like the desert layers. Shows up after rain. Setting: Painted Desert, at any hour, under a rain sky. Hint of color: one detail of the creature itself.
+
+60. cranberry-bog-goblin  (Cranberry Bog Goblin, Rare)
+Cranberry Bog Goblin is the subject, clearly visible and filling much of the frame. The legend: Rides on floating cranberries at harvest. Setting: Cranberry bogs, at any hour. Hint of color: one detail of the creature itself.
+
+61. great-lakes-ice-walker  (Great Lakes Ice Walker, Rare)
+Great Lakes Ice Walker is the subject, clearly visible and filling much of the frame. The legend: A tall figure walking on lake ice far out. Setting: Frozen lakes (from shore), at any hour, under a snow sky. Hint of color: one detail of the creature itself.
+
+62. billboard-owl  (Billboard Owl, Rare)
+Billboard Owl is the subject, clearly visible and filling much of the frame. The legend: Roosts on billboards and stares at drivers. Setting: Highway billboards, at night. Hint of color: one detail of the creature itself.
+
+63. new-england-stone-wall-deer  (New England Stone-Wall Deer, Rare)
+New England Stone-Wall Deer is the subject, clearly visible and filling much of the frame. The legend: Its legs are shorter on one side, the better to walk along the tops of old stone walls. Setting: New England countryside, at dusk. Hint of color: one detail of the creature itself.
+
+64. ohio-river-bottom-deer  (Ohio River Bottom Deer, Rare)
+Ohio River Bottom Deer is the subject, clearly visible and filling much of the frame. The legend: Its head is too big for its body, and it calls with a low cough that sounds almost human. Setting: Ohio River valley, at night. Hint of color: one detail of the creature itself.
+
+65. hurricane-eye-bird  (Hurricane Eye Bird, Rare)
+Hurricane Eye Bird is the subject, clearly visible and filling much of the frame. The legend: Flies in the calm center of the storm, its feathers the gray of the eye wall. Setting: Gulf Coast, at any hour, under a storm sky. Hint of color: one detail of the creature itself.
+
+66. overpass-underbelly-bat  (Overpass Underbelly Bat, Rare)
+Overpass Underbelly Bat is the subject, clearly visible and filling much of the frame. The legend: Roosts under the overpass and screeches in harmony with the traffic. Setting: Highway overpasses, at dusk. Hint of color: one detail of the creature itself.
+
+67. lawn-flamingo-lurker  (Lawn Flamingo Lurker, Rare)
+Lawn Flamingo Lurker is the subject, clearly visible and filling much of the frame. The legend: A pink plastic flamingo that is never quite where it was. Turn around and it's one yard closer. Stands on one leg out of spite. Setting: Front yards, in daylight. Hint of color: one detail of the creature itself.
+
+68. squirrel-mob-boss  (Squirrel Mob Boss, Rare)
+Squirrel Mob Boss is the subject, clearly visible and filling much of the frame. The legend: A gray squirrel in a tiny pinstripe suit who runs the park. The other squirrels bring it acorns. Makes you an offer you can't refuse: give it the peanut. Setting: City parks, in daylight. Hint of color: one detail of the creature itself.
+
+69. billiwhack-monster  (Billiwhack Monster, Rare)
+Billiwhack Monster is the subject, clearly visible and filling much of the frame. The legend: A hairy, horned, ram-headed brute said to haunt the ruins of the old Billiwhack Dairy. Throws rocks at cars. Santa Paula teens have dared each other to find it for decades. Setting: Old Billiwhack Dairy, Aliso Canyon, Santa Paula, at night. Hint of color: one detail of the creature itself.
+
+70. lawton-wolfman  (Lawton Wolfman, Rare)
+Lawton Wolfman is the subject, clearly visible and filling much of the frame. The legend: Seen four times in two nights in 1971: a tall figure with a hairy, twisted face, loping on all fours. Lawton police named it the Wolfman. Setting: West Lawton, at night. Hint of color: one detail of the creature itself.
+
+71. elbedritsch  (Elbedritsch, Rare)
+Elbedritsch is the subject, clearly visible and filling much of the frame. The legend: A little chicken-like bird of the Pennsylvania Dutch. Newcomers are sent out at night with a sack and a lantern to catch one. Nobody comes back with anything. Setting: Pennsylvania Dutch farm country, at night. Hint of color: one detail of the creature itself.
+
+72. tripodero  (Tripodero, Rare)
+Tripodero is the subject, clearly visible and filling much of the frame. The legend: Stands on three telescoping legs, rising over the brush like a periscope for a look around, and fires a clay pellet from its tube of a snout. Setting: Chaparral hills, in daylight. Hint of color: one detail of the creature itself.
+
+73. i-90-road-coyote  (I-90 Road Coyote, Rare)
+I-90 Road Coyote is the subject, clearly visible and filling much of the frame. The legend: The Route 66 Road Coyote's cousin from up north: neon, but blue. Drives I-90 from Boston to Seattle every year and stops at every giant roadside dinosaur. Setting: I-90 rest areas, Boston to Seattle, at night. Hint of color: one detail of the creature itself.
+
+74. i-10-road-coyote  (I-10 Road Coyote, Rare)
+I-10 Road Coyote is the subject, clearly visible and filling much of the frame. The legend: The southern cousin, neon orange. Drives I-10 the long way across Texas and stops for every breakfast taco. Calls the Route 66 Road Coyote 'the old man'. Setting: I-10 roadside stops, Jacksonville to Santa Monica, at night. Hint of color: one detail of the creature itself.
+
+75. defib-eel  (Defib Eel, Rare)
+Defib Eel is the subject, clearly visible and filling much of the frame. The legend: An eel that crackles with static and glows yellow before it strikes the water. Gives a jolt to anything that gets close. Setting: Flooded boiler rooms, at night. Hint of color: one detail of the creature itself.
+
+76. linen-ghoul  (Linen Ghoul, Rare)
+Linen Ghoul is the subject, clearly visible and filling much of the frame. The legend: A heap of white sheets that walks out of the laundry chute and folds itself into a corner when watched. Setting: Laundry chutes and linen rooms, at night. Hint of color: one detail of the creature itself.

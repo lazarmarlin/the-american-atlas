@@ -346,3 +346,10 @@ Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
 | `drizzle` | A gray drizzly afternoon on a small-town main street, an open umbrella left leaning on a bench | none |
 | `harvest-moon` | A huge low orange moon rising over a field of stacked corn shocks and a red barn at dusk | warm orange of the moon |
 | `morning-mist` | Low mist lying over a pond at dawn, cattails at the edge and the first light through the trees | pale gold of first light |
+
+---
+
+## 8. Full-art scenes for Rare and Ultra Rare cards (76)
+
+The prompts are in `RARE-SCENES.txt`, Ultra Rares first. Each scene also unlocks the card's Field Photo
+print. Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
