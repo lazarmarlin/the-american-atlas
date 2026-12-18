@@ -79,6 +79,25 @@ const unit = await P.evaluate(async () => {
 check("tap in the middle is the middle of the frame", Math.abs(unit.mid.x - 0.5) < 0.01 && Math.abs(unit.mid.y - 0.5) < 0.01, unit.mid);
 check("…the screen's left edge is well inside the frame (it's cropped to fill the screen)", unit.edge.x > 0.3 && unit.edge.x < 0.5 && Math.abs(unit.mirrored.x - (1 - unit.edge.x)) < 0.001, unit);
 check("a 4:3 photo: the 16:9 preview is its middle band", Math.abs(unit.photo.x) < 1 && Math.abs(unit.photo.w - 4000) < 1 && Math.abs(unit.photo.h - 2250) < 1 && Math.abs(unit.photo.y - 375) < 1, unit.photo);
+const lens = await P.evaluate(async () => {
+  const m = await import("/src/lib/camera-controls.ts");
+  const real = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+  // A Samsung's cameras, listed the way it lists them: the ultra-wide first.
+  navigator.mediaDevices.enumerateDevices = async () => [
+    { kind: "videoinput", deviceId: "uw", label: "camera2 2, facing back" },
+    { kind: "videoinput", deviceId: "front", label: "camera2 1, facing front" },
+    { kind: "videoinput", deviceId: "main", label: "camera2 0, facing back" },
+    { kind: "videoinput", deviceId: "tele", label: "camera2 3, facing back" },
+  ];
+  const picked = await m.findMainBack();
+  const kept = localStorage.getItem("atlas-camera-main-back");
+  navigator.mediaDevices.enumerateDevices = async () => [{ kind: "videoinput", deviceId: "x", label: "" }];
+  const unlabeled = await m.findMainBack();
+  navigator.mediaDevices.enumerateDevices = real;
+  m.forgetMainBack();
+  return { picked, kept, unlabeled };
+});
+check("the main back camera, not the ultra-wide listed first (and it's remembered)", lens.picked === "main" && lens.kept === "main" && lens.unlabeled === null, lens);
 check("no page errors", errs.length === 0, errs);
 await browser.close();
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
