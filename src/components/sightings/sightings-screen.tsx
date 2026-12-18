@@ -8,7 +8,7 @@ import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { CARDS, CARD_BACKS, SEASONS, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, CARD_BACKS, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -255,18 +255,24 @@ function InPacksNow() {
   const season = seasonOfMonth(month);
   const now = CARDS.filter((c) => c.type === "cryptid" && ((c.field?.kind === "season" && c.field.season === season) || (c.field?.kind === "trip" && c.field.months.includes(month))));
   const monthName = new Date().toLocaleString("en-US", { month: "long" });
+  const [zoom, setZoom] = useState<Card | null>(null);
   return (
     <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm" data-testid="sg-in-packs-now">
       <p className="font-medium">In packs this {monthName}</p>
       <p className="text-xs text-muted">These only turn up in their season or on their trip. Open a pack in a trip's state for a better chance at it.</p>
       <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
         {now.map((c) => (
-          <div key={c.id} className="w-16 shrink-0 text-center">
+          <button key={c.id} type="button" onClick={() => setZoom(c)} className="w-16 shrink-0 text-center" aria-label={`See ${c.name}`}>
             <CardPic id={c.id} width={64} label={c.name} />
             <p className="mt-0.5 text-[10px] leading-tight text-muted">{c.type === "cryptid" && c.field?.kind === "trip" ? c.field.states.join(", ") : SEASONS[season].name}</p>
-          </div>
+          </button>
         ))}
       </div>
+      {zoom ? (
+        <CardZoom id={zoom.id} onClose={() => setZoom(null)}>
+          <p>{zoom.type === "cryptid" && zoom.field ? `${fieldText(zoom.field).name}: ${fieldText(zoom.field).text}` : null}</p>
+        </CardZoom>
+      ) : null}
     </div>
   );
 }
