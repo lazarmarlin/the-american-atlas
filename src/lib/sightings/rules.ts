@@ -10,6 +10,8 @@ import { CARDS, HAUNT_KINDS, REGIONS, SEASONS, cardOf, isLegend, regionsOf, type
 
 export const PROOF_TO_WIN = 5;
 export const MAX_CAMP = 6;
+/** At the start of your turn your hand is topped up to this many (after your usual draw). */
+export const HAND_TOP_UP = 3;
 export const HAND_LIMIT = 7;
 export const START_HAND = 5;
 /** A game that somehow goes this long ends (the player with more Proof wins). */
@@ -98,6 +100,8 @@ export type Sightings = {
   nextUid: number;
   /** The real month the game began in (1–12): season variants go by it. */
   month?: number;
+  /** Fast draw (a game option): 2 cards a turn instead of 1. */
+  fastDraw?: boolean;
 };
 
 export type Event =
@@ -154,10 +158,11 @@ const cryptidOf = (id: string) => {
   return card.type === "cryptid" ? card : null;
 };
 
-export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1): Sightings {
+export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean } = {}): Sightings {
   const game: Sightings = {
     k: "sightings",
     month,
+    ...(opts.fastDraw ? { fastDraw: true } : {}),
     rng: seed >>> 0,
     players: [blankPlayer(ids[0]), blankPlayer(ids[1])],
     haunts: ["woods", "water", "park"],
@@ -453,7 +458,13 @@ function startTurn(game: Sightings) {
   settle(game);
   if (over(game)) return;
   // The very first turn of the game: the first player doesn't draw.
-  if (game.turn > 1) draw(game, side, 1);
+  // Draw 1 (2 with Fast draw), then top up to 3 if that still leaves you short. Only the usual draw
+  // counts against an empty deck.
+  if (game.turn > 1) {
+    draw(game, side, game.fastDraw ? 2 : 1);
+    const short = HAND_TOP_UP - game.players[side].hand.length;
+    if (short > 0 && !over(game)) draw(game, side, short, false);
+  }
   if (over(game)) return;
   // Mend, and the Sanatorium Hill Hound's rounds at Night.
   if (hasInPlay(game, side, (c) => c.ability === "mend") || (game.clock === "night" && hasInPlay(game, side, (c) => c.ability === "rounds"))) {

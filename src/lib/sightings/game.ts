@@ -25,6 +25,8 @@ export type SightingsBoard = {
   /** A card-for-card trade on offer (one at a time), and how the last one went. */
   trade?: Trade | null;
   traded?: string | null;
+  /** Fast draw for this table: 2 cards a turn. Set by whoever started it, before decks are in. */
+  fastDraw?: boolean;
 };
 /** An offer: `from` gives `give` for `get` (cards from packs or the market; the server checks both have them). */
 export type Trade = { from: string; give: string[]; get: string[]; at: number };
@@ -34,7 +36,7 @@ export type SightingsMove =
   | { t: "sg-trade"; give: string[]; get: string[] }
   | { t: "sg-trade-ok" }
   | { t: "sg-trade-no" }
-  | { t: "sg-open"; open: boolean } | { t: "sg-deck"; cards: string[]; name: string } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
+  | { t: "sg-open"; open: boolean } | { t: "sg-fast"; on: boolean } | { t: "sg-deck"; cards: string[]; name: string } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
 
 export function newSightingsBoard(owner: string): SightingsBoard {
   return { k: "sightings", seats: [owner], open: false, decks: [null, null], deckNames: [null, null], game: null, wins: {}, rounds: 0 };
@@ -45,7 +47,7 @@ const seed = () => (Math.floor(Math.random() * 2 ** 31) ^ Date.now()) >>> 0;
 function start(state: SightingsBoard): SightingsBoard {
   const [a, b] = state.decks;
   if (!a || !b || state.seats.length < 2) return state;
-  return { ...state, game: newSightings([state.seats[0]!, state.seats[1]!], [a, b], seed()) };
+  return { ...state, game: newSightings([state.seats[0]!, state.seats[1]!], [a, b], seed(), undefined, { fastDraw: !!state.fastDraw }) };
 }
 
 export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: string): SightingsBoard {
@@ -71,6 +73,11 @@ export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: st
       if (state.seats[0] !== me) throw new GameError("Whoever started the game picks that.");
       if (state.game || state.decks.some(Boolean)) throw new GameError("Decks are already in: that's set for this game.");
       return { ...state, open: move.open };
+    }
+    case "sg-fast": {
+      if (state.seats[0] !== me) throw new GameError("Whoever started the game picks that.");
+      if (state.game && state.game.phase !== "over") throw new GameError("A game is on: change it between games.");
+      return { ...state, fastDraw: !!move.on };
     }
     case "sg-deck": {
       if (state.game && state.game.phase !== "over") throw new GameError("A game is on.");

@@ -221,12 +221,18 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
             ) : null}
           </span>
           {game.seats[0] === me && !game.decks.some(Boolean) ? (
-            <label className="flex items-center gap-2 whitespace-nowrap" style={{ color: SG.bone }}>
-              <input type="checkbox" checked={game.open} onChange={(e) => send({ t: "sg-open", open: e.target.checked })} className="size-4 accent-[#d8b86a]" />
-              Open play (any cards)
-            </label>
-          ) : game.open ? (
-            <span>Open play: any cards</span>
+            <span className="flex flex-wrap gap-x-4 gap-y-1">
+              <label className="flex items-center gap-2 whitespace-nowrap" style={{ color: SG.bone }}>
+                <input type="checkbox" checked={game.open} onChange={(e) => send({ t: "sg-open", open: e.target.checked })} className="size-4 accent-[#d8b86a]" />
+                Open play (any cards)
+              </label>
+              <label className="flex items-center gap-2 whitespace-nowrap" style={{ color: SG.bone }}>
+                <input type="checkbox" checked={!!game.fastDraw} onChange={(e) => send({ t: "sg-fast", on: e.target.checked })} className="size-4 accent-[#d8b86a]" data-testid="sg-fast-draw" />
+                Fast draw (2 a turn)
+              </label>
+            </span>
+          ) : game.open || game.fastDraw ? (
+            <span>{[game.open ? "Open play: any cards" : "", game.fastDraw ? "Fast draw: 2 a turn" : ""].filter(Boolean).join(". ")}</span>
           ) : wins.length ? (
             <span className="truncate">Won so far: {wins.map(([id, w]) => `${id === me ? "you" : n(id)} ${w}`).join(", ")}</span>
           ) : null}
