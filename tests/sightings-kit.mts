@@ -1,10 +1,10 @@
 // SIGHTINGS Wave 1: the new Gear, Weather, Hoaxes and Bait, each on a set-up table.
 // Run: npx tsx --tsconfig tsconfig.json tests/sightings-kit.mts < /dev/null
 import { aiTurn } from "../src/lib/sightings/ai";
-import { CARDS, STARTERS, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
+import { CARDS, STARTERS, cardOf as cardOf3, deckProblem as deckProblem3, goldOk, goldSerial, isCardId, nameWithVariant, photoOk, variantOf, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
 import { rollPack } from "../src/lib/sightings/collection";
 import { counterStock } from "../src/lib/sightings/market-prices";
-import { applySightings, gritNow, legalMoves, newSightings, powerOf, RuleError, type Move, type Side, type Sightings, type Slot } from "../src/lib/sightings/rules";
+import { applySightings, gritNow, legalMoves, lureCost, newSightings, powerOf, RuleError, type Move, type Side, type Sightings, type Slot } from "../src/lib/sightings/rules";
 
 let fails = 0;
 const check = (label: string, ok: boolean, extra?: unknown) => {
@@ -231,7 +231,7 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
 {
   const { FIELD_VARIANTS, deckProblem, cardOf } = await import("../src/lib/sightings/cards");
   const { rollPack } = await import("../src/lib/sightings/collection");
-  check("22 field variants, each a version of a card", FIELD_VARIANTS.length === 22 && FIELD_VARIANTS.every((c) => !!c.of && !!c.field && cardOf(c.of!).type === "cryptid"));
+  check("22 weather and season variants, each a version of a card", FIELD_VARIANTS.filter((c) => c.field!.kind === "weather" || c.field!.kind === "season").length === 22 && FIELD_VARIANTS.every((c) => !!c.of && !!c.field && cardOf(c.of!).type === "cryptid"));
   const deck = [...STARTERS[0]!.cards.slice(0, 27), "bigfoot", "bigfoot-snowbound", "bigfoot-snowbound"];
   check("a field variant shares its card's copy limit", /Up to two of a card \(Bigfoot\)/.test(deckProblem(deck) ?? ""), deckProblem(deck));
   check("…and a Legendary's version counts as the Legendary", /Only one Mothman/.test(deckProblem([...STARTERS[0]!.cards.slice(0, 28), "mothman", "mothman-storm"]) ?? ""));
@@ -257,13 +257,42 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   const isF = (id: string) => (cardOf(id) as CryptidCard).of !== undefined && cardOf(id).type === "cryptid";
   const share = plainPacks.filter((p) => p.some(isF)).length / plainPacks.length;
   check("about 1 pack in 8 has a field variant", share > 0.1 && share < 0.15, share);
-  check("season variants only in their season (July: summer)", plainPacks.flat().filter(isF).every((id) => { const f = (cardOf(id) as CryptidCard).field!; return f.kind === "weather" || f.season === "summer"; }));
+  check("season variants and trips only in their months (July)", plainPacks.flat().filter(isF).every((id) => { const f = (cardOf(id) as CryptidCard).field!; return f.kind === "weather" || f.kind === "stray" || (f.kind === "season" ? f.season === "summer" : f.months.includes(7)); }));
   const foggy = Array.from({ length: 3000 }, () => rollPack(rnd, true, { month: 7, sky: "fog" }));
   const fShare = foggy.filter((p) => p.some(isF)).length / foggy.length;
   const fogVariants = foggy.flat().filter(isF).filter((id) => (cardOf(id) as CryptidCard).field!.kind === "weather" && ((cardOf(id) as CryptidCard).field as { sky: string }).sky === "fog").length;
   check("in real fog: about 1 pack in 4, mostly fog variants", fShare > 0.21 && fShare < 0.29 && fogVariants > foggy.flat().filter(isF).length * 0.5, { fShare, fogVariants });
   const fogCryptids = (packs: string[][]) => packs.flat().filter((id) => cardOf(id).type === "cryptid" && (cardOf(id) as CryptidCard).sky === "fog" && !isF(id)).length;
   check("…and fog cryptids come more often", fogCryptids(foggy) > fogCryptids(plainPacks) * 1.4, [fogCryptids(foggy), fogCryptids(plainPacks)]);
+}
+
+{
+  // Wave 3: migration variants and strays.
+  const at = (id: string, month: number) => table((g) => {
+    g.players[0].slots[0] = cryptid(id);
+    g.month = month;
+  });
+  check("a trip in its months: +1 Power", powerOf(at("bigfoot-florida", 1), 0, 0) === powerOf(at("bigfoot", 1), 0, 0) + 1);
+  check("…lost out of them: −1 Power", powerOf(at("bigfoot-florida", 6), 0, 0) === powerOf(at("bigfoot", 6), 0, 0) - 1);
+  const trip = cardOf3("bigfoot-florida") as CryptidCard;
+  check("…and 1 less Lure when lost", lureCost(at("bigfoot-florida", 6), 0, trip) === trip.cost - 1 && lureCost(at("bigfoot-florida", 1), 0, trip) === trip.cost);
+  const stray = cardOf3("jackalope-times-square") as CryptidCard;
+  const home = cardOf3("jackalope") as CryptidCard;
+  check("a stray: 1 cheaper, 1 weaker, no ability, a perk, from where it strayed", stray.cost === Math.max(1, home.cost - 1) && stray.power === Math.max(1, home.power - 1) && !stray.ability && !!stray.perk && stray.states[0] === "NY");
+  check("…and no ±1 for fitting: it's the same in any month", powerOf(at("jackalope-times-square", 1), 0, 0) === powerOf(at("jackalope-times-square", 7), 0, 0));
+  check("a trip counts toward its card's copy limit", deckProblem3([...STARTERS[0]!.cards.filter((c) => c !== "bigfoot").slice(0, 17), "bigfoot", "bigfoot", "bigfoot-florida"]) !== null);
+  let t = 99;
+  const rnd = () => ((t = (t * 16807) % 2147483647) - 1) / 2147483646;
+  const jan = Array.from({ length: 6000 }, () => rollPack(rnd, true, { month: 1, state: "FL" }));
+  const ids = jan.flat();
+  check("in Florida in January, Bigfoot in Florida turns up", ids.includes("bigfoot-florida"));
+  check("no trip outside its months", !ids.some((id) => { const f = (cardOf3(id) as CryptidCard).field; return f?.kind === "trip" && !f.months.includes(1); }));
+  const photos = ids.filter((id) => variantOf(id) === "photo");
+  check("Field Photos come, only on cryptids with full art", photos.length > 0 && photos.every((id) => photoOk(cardOf3(id))), photos.length);
+  check("rollPack never numbers a Gold Cast itself (the server does)", ids.filter((id) => variantOf(id) === "gold").every((id) => goldSerial(id) === null));
+  const gc = CARDS.find(goldOk)!.id;
+  check("a numbered Gold Cast is a real card id up to 25", isCardId(`${gc}~gold~1`) && isCardId(`${gc}~gold~25`) && !isCardId(`${gc}~gold~26`) && !isCardId(`${gc}~gold~0`) && !isCardId("bigfoot-florida~gold~1"));
+  check("…and names itself", nameWithVariant(`${gc}~gold~7`).includes("#7"));
 }
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");

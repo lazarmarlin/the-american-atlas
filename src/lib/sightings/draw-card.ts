@@ -1001,26 +1001,26 @@ function otherFace(ctx: Ctx, card: Exclude<Card, CryptidCard>, u: number, w: num
 }
 
 /** The back of every card (and a face-down Rumor). */
-export function drawCardBack(ctx: Ctx, x: number, y: number, w: number) {
+export function drawCardBack(ctx: Ctx, x: number, y: number, w: number, look: { bg: string; pine: string; line: string; eye: string } = { bg: "#1d3024", pine: "#264032", line: "#b8975a", eye: "#d9b86c" }) {
   const u = w / 100;
   const h = w * CARD_RATIO;
   ctx.save();
   ctx.translate(x, y);
   rr(ctx, 0, 0, w, h, 4.5 * u);
-  ctx.fillStyle = "#1d3024";
+  ctx.fillStyle = look.bg;
   ctx.fill();
   rr(ctx, 3 * u, 3 * u, w - 6 * u, h - 6 * u, 2.8 * u);
-  ctx.strokeStyle = "#b8975a";
+  ctx.strokeStyle = look.line;
   ctx.lineWidth = 0.6 * u;
   ctx.stroke();
   rr(ctx, 4.6 * u, 4.6 * u, w - 9.2 * u, h - 9.2 * u, 2.2 * u);
   ctx.lineWidth = 0.25 * u;
   ctx.stroke();
-  hatch(ctx, 5 * u, 5 * u, w - 10 * u, h - 10 * u, 2.2 * u, "rgba(184,151,90,0.08)");
+  hatch(ctx, 5 * u, 5 * u, w - 10 * u, h - 10 * u, 2.2 * u, look.line + "14");
   // A watching eye among the pines.
   const cx = 50 * u;
   const cy = 62 * u;
-  ctx.fillStyle = "#264032";
+  ctx.fillStyle = look.pine;
   for (let i = -3; i <= 3; i++) {
     const px = cx + i * 12 * u;
     const ph = (34 - Math.abs(i) * 5) * u;
@@ -1030,18 +1030,18 @@ export function drawCardBack(ctx: Ctx, x: number, y: number, w: number) {
     ctx.lineTo(px + ph * 0.3, cy + 22 * u);
     ctx.fill();
   }
-  ctx.strokeStyle = "#d9b86c";
+  ctx.strokeStyle = look.eye;
   ctx.lineWidth = 0.9 * u;
   ctx.beginPath();
   ctx.moveTo(cx - 20 * u, cy);
   ctx.quadraticCurveTo(cx, cy - 13 * u, cx + 20 * u, cy);
   ctx.quadraticCurveTo(cx, cy + 13 * u, cx - 20 * u, cy);
   ctx.stroke();
-  ctx.fillStyle = "#d9b86c";
+  ctx.fillStyle = look.eye;
   ctx.beginPath();
   ctx.arc(cx, cy, 6 * u, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#1d3024";
+  ctx.fillStyle = look.bg;
   ctx.beginPath();
   ctx.arc(cx, cy, 2.6 * u, 0, Math.PI * 2);
   ctx.fill();
@@ -1049,12 +1049,12 @@ export function drawCardBack(ctx: Ctx, x: number, y: number, w: number) {
   ctx.beginPath();
   ctx.arc(cx - 1.3 * u, cy - 1.5 * u, 0.9 * u, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#e7cf8f";
+  ctx.fillStyle = look.eye;
   ctx.textAlign = "center";
   ctx.font = `600 ${10 * u}px ${SERIF}`;
   ctx.fillText("SIGHTINGS", cx, 30 * u);
   ctx.font = `500 ${2.6 * u}px ${SANS}`;
-  ctx.fillStyle = "#b8975a";
+  ctx.fillStyle = look.line;
   ctx.fillText("THE CRYPTID CARD GAME", cx, 36 * u);
   ctx.font = `italic 400 ${3.2 * u}px ${SERIF}`;
   ctx.fillText("I know what I saw.", cx, 112 * u);

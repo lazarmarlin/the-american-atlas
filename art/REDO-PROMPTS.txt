@@ -1,0 +1,61 @@
+SIGHTINGS ART TO REDO (12 plates)
+Put them on feat/glyph-art like before:
+  art/cryptids-redraw/<id>.jpg   for the 8 cryptid drawings
+  art/sightings/wave3/<id>.jpg   for the 4 scenes
+
+Why: these came back wrong. Eight cryptids were drawn as ordinary men, so the app has their old
+drawings back. Four scenes were missing their creature or showed the wrong one, so they were taken
+off the cards. Every prompt below says what NOT to draw, because that's what went wrong last time.
+
+
+=== PART 1: CRYPTID DRAWINGS (8) ===
+Square, plain cream paper, nothing touching the edges.
+
+Start every one with this line:
+Naturalist engraving of a cryptid creature, fine black ink cross-hatching on plain cream paper, mostly black and gray with one small hint of color, full body, centered, three-quarter view, light from the upper left, clear outline, no text, no border.
+
+End every one with this line:
+It is an animal, not a human: an unmistakably ape-like creature covered head to toe in thick fur, with an ape's face, a heavy brow, long arms and big hands and feet. No clothes, no hat, no coat, no jewelry, no feathers, no tools, no bare human skin, no human face.
+
+1. hudson-valley-bigfoot
+A tall, dark-furred ape-like creature striding through eastern hardwood woods, an old fieldstone wall behind it. Hint of color: rust-brown autumn leaves at its feet.
+
+2. big-thicket-wild-man
+A shaggy, reddish-furred ape-like creature half hidden in a Texas palmetto thicket, peering out between the fronds. Hint of color: green of the palmettos.
+
+3. hairy-man
+A huge ape-like creature with a thick, dark, long winter coat of fur, standing in deep Alaska snow with spruce behind. Hint of color: pale blue of the snow shadows.
+
+4. mogollon
+An ape-like creature standing on red sandstone ledges among ponderosa pines, with a faint wavy wisp of smell rising off it. Hint of color: faint green of the wisp.
+
+5. smoky-mountain-bigfoot
+A tall ape-like creature among high spruce trees, blue mist rolling through the ridges behind. Hint of color: smoky blue of the mist.
+
+6. taku-he
+A very tall, fur-covered ape-like giant, twice the height of the grass, standing in plains grass with dark Black Hills pines on the ridge behind. Not a person in Native dress: no clothing, regalia, feathers or face paint, only fur. Hint of color: gold of the grass.
+
+7. woodbooger
+A stocky, barrel-chested ape-like creature standing upright on two legs in Virginia mountain woods, built like a bear but with an ape's face, long arms and hands. Not a bear: no snout, no round bear ears, not on all fours. Hint of color: brown of fallen oak leaves.
+
+8. ozark-bigfoot
+An ape-like creature crouched among Ozark limestone rock ledges and oaks, a creek below. Hint of color: moss green on the rocks.
+
+
+=== PART 2: FULL-ART SCENES (4) ===
+Portrait, 2:3 (like a card), drawn edge to edge with a full background.
+
+Start every one with this line:
+Naturalist engraving, full scene drawn edge to edge, fine black ink cross-hatching on cream paper, mostly black and gray with one small hint of color, light from the upper left, portrait 2:3, no text, no border.
+
+9. sheepsquatch-winter
+The Sheepsquatch standing upright on two legs in a snowy West Virginia hollow, icicles hanging on a creek's rocks. It's a sheep-and-ape creature: thick white sheep's wool, curled ram's horns, a long goat-like face, long ape-like arms. Not a bear and not a polar bear: no bear face, no round ears, not on all fours. Hint of color: none; white wool against the ink.
+
+10. champ-florida-springs
+Champ is the subject and fills most of the frame: a long-necked lake serpent with a small plesiosaur head and dark humps, rising out of a clear Florida spring. Two small manatees drift low in the water beside it, much smaller than the serpent. Cypress trees around the spring. The serpent must be clearly visible; don't draw manatees alone. Hint of color: aqua of the spring.
+
+11. the-associate
+An uncanny, too-tall store associate with a smooth blank face and no features, in a work vest and blank name tag, standing in a long, empty big-box store aisle under fluorescent lights. The same figure appears tiny at the far end of the next aisle. No animals anywhere. Hint of color: blue of the vest.
+
+12. pukwudgie-of-indiana
+One knee-high creature, not a person: gray skin, large pointed ears, big dark eyes, a row of porcupine quills down its back, crouched on the grassy earthworks at Mounds State Park, Indiana, at dusk. No people, no robes, no clothing, no crowd. Hint of color: gold of the evening grass.

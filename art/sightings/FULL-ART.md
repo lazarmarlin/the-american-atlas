@@ -195,7 +195,7 @@ Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
 | `goatman-autumn` | Autumn: a goat-headed figure on an old iron truss bridge on Halloween night, fallen leaves blowing across the planks | orange of a carved pumpkin's glow |
 | `black-dog-autumn` | Autumn: a huge black dog among leaning headstones in an old cemetery, autumn leaves falling | orange of the leaves |
 | `hodag-winter` | Winter: a horned, spiny, fanged creature on a frozen Wisconsin lake at dusk, ice-fishing shacks in the distance | ember glow in its eyes |
-| `sheepsquatch-winter` | Winter: a huge white woolly creature in a snowy West Virginia hollow, icicles on a creek's rocks | none; white wool against the ink |
+| `sheepsquatch-winter` | Winter: the Sheepsquatch standing upright on two legs in a snowy West Virginia hollow, icicles on a creek's rocks. It's a sheep-and-ape creature: thick white sheep's wool, curled ram's horns, a long goat-like face, ape-like arms. Not a bear: no bear face, no round ears, not on all fours | none; white wool against the ink |
 
 ---
 
@@ -229,3 +229,120 @@ Hunt glyphs until these land. Add each with `python3 scripts/prep-card-art.py <d
 | `spam-musubi` | A slice of grilled Spam on a block of rice wrapped with a band of nori | pink of the Spam |
 | `clam-chowder` | A bowl of clam chowder with oyster crackers and a clam shell beside it | none; creamy white |
 | `shoofly-pie` | A shoofly pie with a slice cut out, crumb topping on top | brown of the molasses |
+
+---
+
+## 6. Wave 3: trips, strays and full art (46)
+
+All of these are **full-art scenes**, like the Legendaries' and Wave 2's: landscape, about 16:10, the
+creature centered and filling about half the height, the place unmistakable at card size. Same
+engraving style, one hint of color.
+
+Template: *"Naturalist engraving, a full landscape scene, fine ink cross-hatching on cream paper,
+mostly black and gray with a single hint of [color]. [Scene]. The creature is centered and fills
+half the frame. Light from upper left. No text, no border, no frame."*
+
+Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`. No readable words
+anywhere: signs, shop fronts and plates are suggested with ink lines.
+
+### Migration variants (12): real trips from the Hunt
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `bigfoot-florida` | Bigfoot as a winter snowbird on a Florida beach: big footprints across the sand, palm trees, a lifeguard stand, the ocean behind | turquoise of the water |
+| `route-66-road-coyote-chicago` | The neon road coyote trotting past the start of Route 66 in Chicago in January: snowbanks, the elevated train, city towers behind | neon green of the coyote |
+| `skunk-ape-carolinas` | The Skunk Ape wading through a Carolina tidal marsh at sunset in summer, a shrimp boat far off | orange of the sunset on the water |
+| `tahoe-tessie-havasu` | Tahoe Tessie's long back rising in Lake Havasu's blue water, red desert cliffs and a stone bridge behind | warm red of the cliffs |
+| `ozark-bigfoot-spring-break` | The Ozark Bigfoot on a South Padre Island beach at spring break: beach umbrellas, a volleyball net, gulls | yellow of a beach umbrella |
+| `champ-florida-springs` | Champ is the subject: a long-necked lake serpent with a small plesiosaur head and dark humps, rising out of a clear Florida spring, filling most of the frame. Two small manatees drift low in the water beside it for scale, cypress trees around the spring. The serpent must be clearly visible, bigger than the manatees | aqua of the spring |
+| `gloucester-sea-serpent-maine` | The sea serpent's coils off a rocky Maine coast in summer: a lighthouse, lobster buoys bobbing | red of a lobster buoy |
+| `smoky-mountain-bigfoot-myrtle-beach` | The Smoky Mountain Bigfoot on its beach week at Myrtle Beach: a pier, a Ferris wheel, a sand bucket at its feet | blue of the sand bucket |
+| `maryland-goatman-reunion` | Two goat-headed figures on Old Alton Bridge in Texas at night in October: the family reunion, a lantern between them | orange of the lantern |
+| `dogman-deer-season` | The Dogman at a November woods' edge in Wisconsin, a hunter's tree stand in the oaks, frost on the grass | blaze orange of a hunter's cap hung on the stand |
+| `bluegrass-fiddle-cricket-convention` | A giant cricket fiddling on a stage at a summer fiddlers' convention in the Virginia hills, lawn chairs and string lights | warm gold of the string lights |
+| `paul-bunyans-babe-out-west` | Babe the Blue Ox hauling a sled of giant logs through Pacific Northwest old-growth forest in summer | the ox's blue hide |
+
+### Strays (6): made-up trips, cheap and odd
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `champ-city-fountain` | Champ's head and humps rising out of a big stone fountain in a city square, pigeons scattering, people's legs hurrying past | blue of the fountain water |
+| `mothman-vegas-chapel` | Mothman standing at the door of a little Las Vegas wedding chapel at night, a heart-shaped sign of bulbs above (no words) | red of its eyes |
+| `jackalope-times-square` | The Jackalope standing on a crosswalk in Times Square at night, giant glowing billboards (no words) and yellow taxis | yellow of a taxi |
+| `dover-demon-mardi-gras` | The Dover Demon on a New Orleans balcony during Mardi Gras, strings of beads hanging from the iron railing | purple of the beads |
+| `hodag-santa-monica` | The Hodag on the Santa Monica Pier at sunset, the Ferris wheel behind, surfers below | orange of the sunset |
+| `lizard-man-alaska` | Lizard Man shivering in an Alaskan snowfield in a knitted scarf, a moose watching from the spruce | red of the scarf |
+
+### Full art for the new Legendaries (13)
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `gumberoo` | A hairless, rubbery, round beast in a Northern California redwood forest, a dented old rifle bullet bouncing off its side | pink of its skin |
+| `wood-devils` | Tall, thin gray figures half blended into birch trunks in a New Hampshire forest at dusk; only their outlines give them away | none; gray on gray |
+| `colossal-claude` | A long-necked creature rising beside a lightship at the mouth of the Columbia River, a sailing ship's crew pointing | red of the lightship's hull |
+| `utah-lake-monster` | A serpent in Utah Lake at dawn with the Wasatch peaks behind and an early settler's wagon on the shore | pale gold of the dawn |
+| `pigman-of-vermont` | A pig-faced man at the edge of the Devil's Washbowl gully in the Vermont woods at night | pink of its snout |
+| `big-sky-antler-hawk` | A hawk with small antlers diving over a Montana prairie under an enormous sky, a jackalope bolting below | gold of the prairie grass |
+| `the-associate` | An uncanny, too-tall store associate with a smooth blank face and no features, in a vest and blank name tag, standing in a long, empty big-box store aisle under fluorescent lights; the same figure tiny at the end of the next aisle. No animals anywhere | blue of the vest |
+| `the-registrar` | A many-handed figure with no mouth behind a long office counter, rubber stamp raised, stacks of forms everywhere | red of the wet stamp ink |
+| `bozho` | Madison's lake serpent tipping a canoe on Lake Mendota, the Wisconsin capitol dome across the water | green of the canoe |
+| `i-80-road-coyote` | The neon-green coyote trotting along I-80 across the Nebraska plains at dusk, a long road to the horizon | neon green of the coyote |
+| `cascade-fog-elk` | An elk with fog dripping from its antlers, standing in a Cascades meadow in the moment the fog lifts | silver of the fog |
+| `mri-moth` | A huge gray moth in an old abandoned hospital wing, keys, paperclips and bobby pins clinging to its wings | the hint of steel blue on the metal |
+| `sanatorium-hill-hound` | A huge gray hound walking the long porch of an old hilltop sanatorium at dusk, guarding it | amber of a single lit window |
+
+### Full art for the Sacred cards (15)
+
+Drawn with respect, as the Hunt draws them: calm, dignified, in their own places, never as monsters
+to be fought. No faces in close-up for the Nightmarchers; no gore or menace for any of them.
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `kushtaka` | The land otter people at a misty Southeast Alaska shoreline, otters on the rocks, one figure half otter, half person, at the water's edge | none; soft gray fog |
+| `tizheruk` | A huge sea creature's back rising in the dark water off King Island, Alaska, the stilt houses on the cliffs above | pale green of the sea ice |
+| `skinwalker` | A lone coyote's silhouette on a red mesa at night under the stars, seen from far off, nothing shown up close | red of the mesa |
+| `tahquitz` | Tahquitz Peak in the San Jacinto Mountains at dusk, a faint glow of light high on the granite | gold of the glow |
+| `thunderbird` | A great bird with vast wings over a plains storm, lightning running through its feathers | yellow-white of the lightning |
+| `menehune` | Small master builders finishing a stone fishpond wall on Kauaʻi by moonlight, the work nearly done | silver of the moon on the water |
+| `moo` | A great lizard guardian resting by a waterfall pool in a Hawaiian valley, ferns and ʻōhiʻa trees | red of the ʻōhiʻa blossoms |
+| `nightmarchers` | A calm procession seen from far away along an old trail through a valley at night: figures in feathered cloaks and helmets carrying kāhili and torches | the torch flames |
+| `piasa-bird` | The Piasa painted on the limestone bluffs above the Mississippi at Alton, and the great bird itself flying past them | red of the painting |
+| `pukwudgie` | Small trickster folk among the rocks and pines of Freetown–Fall River State Forest, one peeking from behind a boulder | none |
+| `pukwudgie-of-indiana` | One knee-high creature, not a person: gray skin, large pointed ears, a row of porcupine quills down its back, crouched on the grassy earthworks at Mounds State Park, Indiana, at dusk. No people, no robes, no clothing, no crowd | gold of the evening grass |
+| `wendigo` | A gaunt figure seen far off across a frozen northern lake in a winter storm, bare trees, deep snow | icy blue |
+| `miniwashitu` | A one-eyed, horned water creature in the Missouri River at dusk, the river bluffs behind | red of the sunset on the water |
+| `stick-people` | Thin forest beings among the trees of the Plateau, a trail winding off into the dark, a traveler's lantern far down it | warm amber of the lantern |
+| `sasquatch` | Sasq'ets standing calmly among old cedars by a river in the Sts'ailes homeland, mist on the water | green of the cedar boughs |
+
+---
+
+## 7. Weather cards: full-art skies (13)
+
+The 13 Weather cards still draw their sky in code (flat cloud shapes, triangle trees, rain lines) with
+a small spot drawing on top. A full-art scene replaces all of that. Landscape, about 16:10, **no
+creature**: the weather itself is the subject, over an American landscape. Weather cards show a
+squarer window than cryptid cards, so keep everything important in the middle three-quarters of the
+width. Same engraving style, one hint of color.
+
+Template: *"Naturalist engraving, a full landscape scene, fine ink cross-hatching on cream paper,
+mostly black and gray with a single hint of [color]. [Scene]. The weather fills the sky and is the
+subject; the important part is in the middle. Light from upper left. No people, no animals, no text,
+no border, no frame."*
+
+Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `clear-skies` | A wide clear sky over a quiet prairie and a lone windmill at mid-morning, a single wispy cloud | pale gold of the sun |
+| `fog-rolls-in` | A thick bank of fog rolling over a lake and swallowing a pine forest on the far shore, a dock fading into it | none; soft gray stippling |
+| `rain` | Steady rain over a hollow in the Appalachian hills, a tin-roofed barn and a muddy road with puddles | slate blue in the puddles |
+| `thunderstorm` | A towering thunderhead over open farmland at dusk, one forked lightning bolt striking a lone tree | yellow-white of the bolt |
+| `snowfall` | Large snowflakes falling over a quiet spruce forest and a snowed-in cabin with smoke from its chimney | icy blue in the snow's shadows |
+| `high-wind` | Wind tearing across a ridge: bare trees bent hard, leaves and a scrap of newspaper streaming away | none |
+| `full-moon` | A huge full moon rising over a swamp of cypress trees, its reflection on the black water | pale silver-yellow moonlight |
+| `hail` | Hailstones hammering a parked pickup and bouncing off a gravel lot under a dark green-gray cloud | icy white-blue of the hail |
+| `blizzard` | A whiteout on a mountain pass: snow driving sideways, a half-buried road sign and snow poles | icy blue |
+| `dust-devil` | A tall dust devil spinning across a desert flat in the Southwest, tumbleweeds and red buttes behind | dusty orange |
+| `drizzle` | A gray drizzly afternoon on a small-town main street, an open umbrella left leaning on a bench | none |
+| `harvest-moon` | A huge low orange moon rising over a field of stacked corn shocks and a red barn at dusk | warm orange of the moon |
+| `morning-mist` | Low mist lying over a pond at dawn, cattails at the edge and the first light through the trees | pale gold of first light |

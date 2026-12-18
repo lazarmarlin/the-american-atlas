@@ -6,7 +6,7 @@
  * Shuffles use a seeded generator kept in the state, so a game replays the same from the same moves.
  */
 import type { HuntKind } from "@/lib/cryptids";
-import { CARDS, HAUNT_KINDS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, HAUNT_KINDS, REGIONS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
 
 export const PROOF_TO_WIN = 5;
 export const MAX_CAMP = 6;
@@ -255,7 +255,7 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   for (const [s, n, body] of game.boosts) if (s === side && (!body || body === card.body)) power += n;
   for (const [uid, n] of game.dims ?? []) if (uid === me.inst.uid) power -= n;
   power += me.fed ?? 0;
-  if (card.field) power += fieldFits(game, card) ? 1 : -1;
+  if (card.field && card.field.kind !== "stray") power += fieldFits(game, card) ? 1 : -1;
   const foe = otherSide(side);
   // The spirit of the peak: at its Haunt and the ones next to it.
   if (hasInPlay(game, foe, (c, i) => c.ability === "peakSpirit" && Math.abs(i - slot) <= 1)) power -= 2;
@@ -275,8 +275,11 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
 export function fieldFits(game: Sightings, card: CryptidCard): boolean {
   const f = card.field;
   if (!f) return false;
+  const month = game.month ?? new Date().getMonth() + 1;
   if (f.kind === "weather") return game.sky === f.sky;
-  return SEASONS[f.season].months.includes(game.month ?? new Date().getMonth() + 1);
+  if (f.kind === "trip") return f.months.includes(month);
+  if (f.kind === "stray") return true;
+  return SEASONS[f.season].months.includes(month);
 }
 
 /** A cryptid's Grit right now (its perks can add to it). */
@@ -285,7 +288,7 @@ export function gritNow(game: Sightings, slot: InPlay): number {
   let grit = card.grit;
   if (card.perk === "element" && card.hour && card.hour === game.clock) grit += 1;
   if (card.perk === "weatherwise" && card.sky && card.sky === game.sky) grit += 1;
-  if (card.field && fieldFits(game, card)) grit += 1;
+  if (card.field && (card.field.kind === "weather" || card.field.kind === "season") && fieldFits(game, card)) grit += 1;
   return grit;
 }
 const gritOf = gritNow;
@@ -293,7 +296,8 @@ const gritOf = gritNow;
 /** What a cryptid of yours costs to Lure right now. */
 export function lureCost(game: Sightings, side: Side, card: CryptidCard): number {
   const p = game.players[side];
-  return Math.max(0, card.cost - p.discount - (p.discount > 0 && p.feeder && card.body === "beast" ? 1 : 0) - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
+  const lost = card.field?.kind === "trip" && !fieldFits(game, card) ? 1 : 0;
+  return Math.max(0, card.cost - lost - p.discount - (p.discount > 0 && p.feeder && card.body === "beast" ? 1 : 0) - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
 }
 /** What a Gear, Weather or Bait card costs you right now (the Registrar's Form Denied). */
 export function playCost(game: Sightings, side: Side, card: Card): number {
@@ -952,7 +956,8 @@ function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCa
 function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCard>, move: Extract<Move, { t: "play" }>) {
   const p = game.players[side];
   if (card.type === "bait") {
-    const local = hasInPlay(game, side, (c) => regionsOf(c).includes(card.region));
+    // A cryptid on its trip counts as from where it's visiting too.
+    const local = hasInPlay(game, side, (c) => regionsOf(c).includes(card.region) || (c.field?.kind === "trip" && fieldFits(game, c) && c.field.states.some((st) => REGIONS[card.region].states.includes(st))));
     p.lure += local ? 2 : 1;
     p.bait = (p.bait ?? 0) + 1;
     return;

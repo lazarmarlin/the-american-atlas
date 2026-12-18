@@ -82,4 +82,15 @@ export const RIVAL_DECKS: { id: string; name: string; blurb: string; cards: stri
       "fog-rolls-in", "rain", "thunderstorm", "snowfall", "high-wind", "full-moon", "clear-skies", "hail", "morning-mist", "drizzle",
     ],
   },
+  // Wave 3: cryptids far from home, on their trips and strays, and the local food that draws them.
+  {
+    id: "far-from-home",
+    name: "Far From Home",
+    blurb: "Migration variants and strays, and Bait from the places they wander.",
+    cards: [
+      ...["champ-city-fountain", "dover-demon-mardi-gras", "lizard-man-alaska", "bigfoot-florida", "skunk-ape-carolinas", "dogman-deer-season", "gloucester-sea-serpent-maine", "paul-bunyans-babe-out-west", "maryland-goatman-reunion", "smoky-mountain-bigfoot-myrtle-beach"].flatMap((id) => [id, id]),
+      "hodag-santa-monica", "mothman-vegas-chapel", "jackalope-times-square",
+      "pork-roll", "clam-chowder", "hushpuppies", "shoofly-pie", "green-chile-stew", "smoked-salmon", "cheese-curds",
+    ],
+  },
 ];

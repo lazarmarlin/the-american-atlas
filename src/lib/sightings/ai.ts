@@ -12,7 +12,7 @@
  *  - hermit: looks two moves ahead within its turn and is careful with Rumors.
  */
 import { cardOf, isLegend, type CryptidCard } from "@/lib/sightings/cards";
-import { applySightings, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
+import { applySightings, fieldFits, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
 
 export type AiLevel = "rookie" | "ranger" | "hermit";
 export const AI_LEVELS: { id: AiLevel; name: string; line: string }[] = [
@@ -161,6 +161,8 @@ function guardMove(g: Sightings, side: Side, moves: Move[]): Move | null {
   const rank = (uid: number) => {
     const card = cardOf(p.hand.find((x) => x.uid === uid)!.card);
     if (card.type === "hoax") return 0;
+    // A field variant out of its weather, season or trip is weak right now: bury it before a good one.
+    if (card.type === "cryptid" && card.field && card.field.kind !== "stray" && !fieldFits(g, card)) return 1;
     if (card.type === "cryptid") return card.cost > p.camp + 1 ? 2 : 4;
     return 3;
   };

@@ -3,8 +3,9 @@
  * art each card needs. The same drawing goes into the printable PDF (print-cards.ts).
  */
 import { CATALOG } from "@/lib/cryptid-catalog";
-import { cardOf, variantOf, type Card } from "@/lib/sightings/cards";
+import { GOLD_PER_CARD, cardOf, goldSerial, variantOf, type Card } from "@/lib/sightings/cards";
 import DRAWN from "@/lib/sightings/drawn.json";
+import { backOf } from "@/lib/sightings/cards";
 import { GLYPHS, drawCard, drawCardBack, loadCardFonts, type CardArt, type CardExtras } from "@/lib/sightings/draw-card";
 
 const LEGENDS = new Map(CATALOG.map((c) => [c.id, c.legend]));
@@ -38,8 +39,11 @@ export function hauntArt(kind: string): Promise<HTMLImageElement | null> {
 
 const scenes = new Map<string, Promise<CardArt>>();
 /** A card's words and, for the full-art versions, the painted scene that fills its picture. */
-export async function cardExtras(card: Card): Promise<CardExtras> {
-  if (!(DRAWN.scene as string[]).includes(card.id)) return legendOf(card);
+export async function cardExtras(card: Card, fullArt = false): Promise<CardExtras> {
+  // Full art: a field variant's own scene, a Weather card's sky, or a Field Photo print. A plain
+  // Legendary or Sacred card shows its creature, like the rest.
+  const own = (card.type === "cryptid" && !!card.of) || card.type === "weather";
+  if (!(DRAWN.scene as string[]).includes(card.id) || !(own || fullArt)) return legendOf(card);
   let job = scenes.get(card.id);
   if (!job) {
     job = loadImage(`/sightings-art/${card.id}-scene.webp`).catch(() => null);
@@ -111,6 +115,65 @@ function shimmer(ctx: CanvasRenderingContext2D, w: number, no: number) {
   ctx.restore();
 }
 
+/** Field Photo: a trail-cam frame over the full art (corner marks, the date stamp). */
+function trailCam(ctx: CanvasRenderingContext2D, w: number, no: number) {
+  const u = w / 100;
+  const x0 = 6.5 * u, y0 = 19 * u, x1 = 93.5 * u, y1 = 74 * u, k = 6 * u;
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 0.7 * u;
+  for (const [x, y, dx, dy] of [[x0 + 2 * u, y0 + 2 * u, 1, 1], [x1 - 2 * u, y0 + 2 * u, -1, 1], [x0 + 2 * u, y1 - 2 * u, 1, -1], [x1 - 2 * u, y1 - 2 * u, -1, -1]] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + dy * k);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + dx * k, y);
+    ctx.stroke();
+  }
+  ctx.font = `700 ${2.4 * u}px ui-monospace, Menlo, monospace`;
+  ctx.fillStyle = "rgba(255,240,200,0.95)";
+  ctx.shadowColor = "rgba(0,0,0,0.6)";
+  ctx.shadowBlur = 2;
+  ctx.textAlign = "right";
+  ctx.fillText(`CAM ${1 + (no % 9)}  ${String(1 + (no % 12)).padStart(2, "0")}/${String(1 + ((no * 7) % 28)).padStart(2, "0")}  ${String(no % 24).padStart(2, "0")}:${String((no * 11) % 60).padStart(2, "0")}`, x1 - 3 * u, y1 - 3 * u);
+  ctx.restore();
+}
+
+/** Gold Cast: a gold frame over the card's own, and its number. */
+function goldCast(ctx: CanvasRenderingContext2D, w: number, serial: number | null) {
+  const u = w / 100;
+  const h = w * 1.4;
+  ctx.save();
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, "#f7e3a1");
+  g.addColorStop(0.35, "#c99a2e");
+  g.addColorStop(0.55, "#fff1c2");
+  g.addColorStop(0.8, "#a8781c");
+  g.addColorStop(1, "#e9c86a");
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 3.2 * u;
+  ctx.beginPath();
+  ctx.roundRect(1.6 * u, 1.6 * u, w - 3.2 * u, h - 3.2 * u, 3.6 * u);
+  ctx.stroke();
+  ctx.globalCompositeOperation = "soft-light";
+  ctx.fillStyle = "rgba(255, 214, 120, 0.35)";
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "source-over";
+  if (serial !== null) {
+    const label = `${serial} / ${GOLD_PER_CARD}`;
+    ctx.font = `800 ${3 * u}px ui-sans-serif, system-ui, sans-serif`;
+    const tw = ctx.measureText(label).width + 4 * u;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(w / 2 - tw / 2, 16 * u, tw, 4.4 * u, 2.2 * u);
+    ctx.fill();
+    ctx.fillStyle = "#3a2a06";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, w / 2, 18.3 * u);
+  }
+  ctx.restore();
+}
+
 /** Night Vision: the card in green through the goggles, scan lines, and the camera's REC mark. */
 function nightVision(ctx: CanvasRenderingContext2D, w: number, no: number) {
   const h = Math.round(w * 1.4);
@@ -164,13 +227,15 @@ export function cardPicture(id: string, width = 360): Promise<string> {
       await loadCardFonts();
       const c = canvasOf(width, width * 1.4);
       const ctx = c.getContext("2d")!;
-      if (id === "back") drawCardBack(ctx, 0, 0, width);
+      if (id === "back" || id.startsWith("back~")) drawCardBack(ctx, 0, 0, width, backOf(id.split("~")[1] ?? "classic"));
       else {
         const card = cardOf(id);
-        drawCard(ctx, card, 0, 0, width, await cardArt(card), await cardExtras(card));
         const v = variantOf(id);
+        drawCard(ctx, card, 0, 0, width, await cardArt(card), await cardExtras(card, v === "photo"));
         if (v === "shimmer") shimmer(ctx, width, card.no);
         if (v === "nightvision") nightVision(ctx, width, card.no);
+        if (v === "photo") trailCam(ctx, width, card.no);
+        if (v === "gold") goldCast(ctx, width, goldSerial(id));
       }
       const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/webp", 0.92));
       return blob ? URL.createObjectURL(blob) : c.toDataURL("image/png");

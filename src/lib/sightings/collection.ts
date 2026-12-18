@@ -8,7 +8,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARDS, CARD_BY_ID, FIELD_VARIANTS, REGIONS, STARTERS, TIERS, seasonOfMonth, type Sky, VARIANTS, VARIANT_IDS, baseOf, cardOf, deckProblem, isLegend, regionsOf, variantId, variantOf, type Card, type Region } from "@/lib/sightings/cards";
+import { CARDS, CARD_BY_ID, FIELD_VARIANTS, GOLD_PER_CARD, goldOk, photoOk, type CryptidCard, REGIONS, STARTERS, TIERS, seasonOfMonth, type Sky, VARIANTS, VARIANT_IDS, baseOf, cardOf, deckProblem, isLegend, regionsOf, variantId, variantOf, type Card, type Region } from "@/lib/sightings/cards";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
@@ -46,6 +46,8 @@ const GOAL_LIST: { id: string; name: string; title: string; cards: () => string[
   })),
   { id: "field:weather", name: "Every weather variant", title: "Storm chaser", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "weather").map((c) => c.id) },
   { id: "field:season", name: "Every season variant", title: "All-season hunter", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "season").map((c) => c.id) },
+  { id: "field:trip", name: "Every migration variant", title: "Snowbird", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "trip").map((c) => c.id) },
+  { id: "field:stray", name: "Every stray", title: "Lost and found", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "stray").map((c) => c.id) },
   { id: "kind:gear", name: "Every Gear card", title: "Fully kitted out", cards: () => CARDS.filter((c) => c.type === "gear").map((c) => c.id) },
   { id: "kind:weather", name: "Every Weather card", title: "Weather watcher", cards: () => CARDS.filter((c) => c.type === "weather").map((c) => c.id) },
   { id: "kind:hoax", name: "Every Hoax", title: "Master hoaxer", cards: () => CARDS.filter((c) => c.type === "hoax").map((c) => c.id) },
@@ -166,7 +168,7 @@ export const FIELD_ODDS = { base: 0.125, matched: 0.25 };
  * more often (twice the chance), and so do field variants of it. `month`: season variants only come
  * in their season.
  */
-export function rollPack(rand: () => number, sacred = true, at: { sky?: Sky | null; month?: number } = {}): string[] {
+export function rollPack(rand: () => number, sacred = true, at: { sky?: Sky | null; month?: number; state?: string | null } = {}): string[] {
   const of = (tier: Card["rarity"]) => CARDS.filter((c) => c.rarity === tier && !(c.type === "cryptid" && c.of));
   const pick = (pool: Card[], taken: string[]) => {
     const left = pool.filter((c) => !taken.includes(c.id));
@@ -180,8 +182,16 @@ export function rollPack(rand: () => number, sacred = true, at: { sky?: Sky | nu
   // Now and then a field variant comes instead of the Uncommon.
   const month = at.month ?? new Date().getMonth() + 1;
   const season = seasonOfMonth(month);
-  const fieldPool = FIELD_VARIANTS.filter((c) => (c.field!.kind === "weather" || c.field!.season === season) && (sacred || c.rarity !== "sacred"));
-  const matched = at.sky ? fieldPool.filter((c) => c.field!.kind === "weather" && c.field!.sky === at.sky) : [];
+  // Weather variants any time; season variants in their season; trips during their months;
+  // strays now and then (each counts half).
+  const fits = (c: CryptidCard) => {
+    const f = c.field!;
+    return f.kind === "weather" || f.kind === "stray" || (f.kind === "season" ? f.season === season : f.months.includes(month));
+  };
+  const okPool = FIELD_VARIANTS.filter((c) => fits(c) && (sacred || c.rarity !== "sacred"));
+  const fieldPool = okPool.filter((c) => c.field!.kind !== "stray" || rand() < 0.5);
+  // The real weather where you open it, or a trip passing through your state: those come more.
+  const matched = fieldPool.filter((c) => (at.sky && c.field!.kind === "weather" && c.field!.sky === at.sky) || (at.state && c.field!.kind === "trip" && c.field!.states.includes(at.state)));
   const fr = rand();
   if (fr < (matched.length ? FIELD_ODDS.matched : FIELD_ODDS.base) && fieldPool.length) {
     const from = matched.length && rand() < 0.6 ? matched : fieldPool;
@@ -193,9 +203,20 @@ export function rollPack(rand: () => number, sacred = true, at: { sky?: Sky | nu
   // Now and then a card comes out a print variant (the rarest it rolls), revealed last.
   const rolled = out.map((id) => {
     const card = cardOf(id);
-    const v = [...VARIANT_IDS].reverse().find((v) => (!VARIANTS[v].cryptidsOnly || card.type === "cryptid") && rand() < VARIANTS[v].odds);
+    // Field variants keep their own look; Shimmer and Night Vision roll on any card.
+    if (card.type === "cryptid" && card.of) return id;
+    const v = (["nightvision", "shimmer"] as const).find((v) => (!VARIANTS[v].cryptidsOnly || card.type === "cryptid") && rand() < VARIANTS[v].odds);
     return v ? variantId(id, v) : id;
   });
+  // The Rare slot: a full-art Field Photo now and then, and (rarely) a Gold Cast, numbered when the
+  // pack is opened (openPack: there are only so many).
+  const last = rolled.length - 1;
+  const top = cardOf(out[last]!);
+  if (rand() < VARIANTS.gold.odds) {
+    const golds = CARDS.filter((c) => goldOk(c) && (sacred || c.rarity !== "sacred"));
+    const pickG = goldOk(top) ? top : golds[Math.floor(rand() * golds.length)]!;
+    rolled[last] = variantId(pickG.id, "gold");
+  } else if (photoOk(top) && rand() < VARIANTS.photo.odds) rolled[last] = variantId(top.id, "photo");
   // The specials go last: a field variant, then any print variant.
   const isField = (id: string) => {
     const c = cardOf(id);
@@ -223,7 +244,22 @@ export const openPack = createServerFn({ method: "POST" })
     const rand = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
     const { sacredOn } = await import("@/lib/sightings/prefs");
     const sky = "lat" in data ? await skyAt(sql, data.lat!, data.lon!) : null;
-    const cards = rollPack(rand, await sacredOn(sql, me), { sky });
+    const state = "lat" in data ? ((await import("@/lib/hunt-states")).huntStateOf(data.lat!, data.lon!) ?? null) : null;
+    const cards = rollPack(rand, await sacredOn(sql, me), { sky, state });
+    // Gold Casts get their number now: the next of the card's 25, or a plain card if all 25 are out.
+    for (let i = 0; i < cards.length; i++) {
+      if (variantOf(cards[i]!) !== "gold") continue;
+      const base = baseOf(cards[i]!);
+      let serial: number | null = null;
+      for (let tries = 0; tries < 4 && serial === null; tries++) {
+        const n = await sql<{ n: number }>`select count(*)::int as n from sightings_gold where card_id = ${base}`;
+        const next = Number(n[0]?.n ?? 0) + 1;
+        if (next > GOLD_PER_CARD) break;
+        const got = await sql`insert into sightings_gold (card_id, serial, user_id) values (${base}, ${next}, ${me}) on conflict do nothing returning serial`;
+        if (got.length) serial = next;
+      }
+      cards[i] = serial === null ? base : `${base}~gold~${serial}`;
+    }
     for (const id of cards) {
       await sql`
         insert into sightings_cards (user_id, card_id, count) values (${me}, ${id}, 1)
@@ -326,4 +362,16 @@ export async function nightCatchCard(sql: Sql, userId: string, creatureId: strin
     on conflict (user_id, card_id) do update set count = sightings_cards.count + 1
   `;
   return id;
+}
+
+/** A Hunt catch on a cryptid's real trip (the right months, in a state it's visiting): its trip card too. */
+export async function tripCatchCard(sql: Sql, userId: string, creatureId: string, ms: number, state: string): Promise<string | null> {
+  const month = new Date(ms).getUTCMonth() + 1;
+  const card = FIELD_VARIANTS.find((c) => c.art === creatureId && c.field!.kind === "trip" && c.field!.months.includes(month) && c.field!.states.includes(state));
+  if (!card) return null;
+  await sql`
+    insert into sightings_cards (user_id, card_id, count) values (${userId}, ${card.id}, 1)
+    on conflict (user_id, card_id) do update set count = sightings_cards.count + 1
+  `;
+  return card.id;
 }

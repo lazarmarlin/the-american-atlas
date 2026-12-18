@@ -39,7 +39,7 @@ HAUNT_IDS = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "lib
 if haunt and cid not in HAUNT_IDS:
     sys.exit(f"Not a Haunt: {cid!r} (one of {', '.join(HAUNT_IDS)})")
 if not haunt and not lobby:
-    cards = (ROOT / "src/lib/sightings/cards.ts").read_text()
+    cards = "".join(f.read_text() for f in sorted((ROOT / "src/lib/sightings").glob("cards*.ts")))
     if f'"{cid}"' not in cards:
         sys.exit(f"Not a card id: {cid!r} (see src/lib/sightings/cards.ts)")
 

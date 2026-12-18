@@ -17,7 +17,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { baseOf, isCardId, isSacred as isSacredCard, nameWithVariant, variantOf } from "@/lib/sightings/cards";
+import { GOLD_PER_CARD, baseOf, goldSerial, isCardId, isSacred as isSacredCard, nameWithVariant, variantOf } from "@/lib/sightings/cards";
 import { MARKET_FEE, MAX_LISTINGS, PACK, PACKS_PER_DAY, TOWN_AFTER_MS, WINS_PER_PACK, buyPrice, packSellPrice, packTownValue, counterStock, deckCap, marketDay, packPrice, sellPrice, townValue } from "@/lib/sightings/market-prices";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -39,6 +39,9 @@ export type MarketView = {
   /** Yours: up, sold, or taken down (newest first). */
   mine: { id: string; card: string; price: number; at: number; soldTo: string | null; soldAt: number | null; closed: boolean }[];
   fee: number;
+  /** Who pulled each Gold Cast on show here (by card id), and the newest Gold Casts pulled anywhere. */
+  goldBy: Record<string, string>;
+  goldNews: { card: string; serial: number; by: string; at: number; last: boolean }[];
 };
 
 // ---------------------------------------------------------------- money (hunt_wallet, in cents)
@@ -139,6 +142,13 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
   const names = new Map<string, string>();
   for (const id of new Set([...theirs.map((r) => r.seller_id), ...mine.flatMap((r) => (r.buyer_id ? [r.buyer_id] : []))])) names.set(id, await nameOf(sql, id));
   const boughtToday = new Set(rewards.map((r) => r.ref));
+  // Gold Casts: who pulled the ones on show, and the newest pulled anywhere.
+  const news = await sql<{ card_id: string; serial: number; user_id: string; pulled_at: unknown }>`select card_id, serial, user_id, pulled_at from sightings_gold order by pulled_at desc limit 8`;
+  const goldIds = [...new Set([...theirs.map((r) => r.card_id), ...mine.map((r) => r.card_id), ...pulled.map((r) => r.card_id)].filter((id) => goldSerial(id) !== null))];
+  const goldRows = goldIds.length ? await sql<{ card_id: string; serial: number; user_id: string }>`select card_id, serial, user_id from sightings_gold where card_id || '~gold~' || serial = any(${goldIds}::text[])` : [];
+  for (const r of [...news, ...goldRows]) if (!names.has(r.user_id)) names.set(r.user_id, await nameOf(sql, r.user_id));
+  const goldBy: Record<string, string> = {};
+  for (const r of goldRows) goldBy[`${r.card_id}~gold~${r.serial}`] = names.get(r.user_id) ?? "A hunter";
   const packsBought = rewards.filter((r) => r.ref.startsWith("buy:")).length;
   return {
     day,
@@ -166,6 +176,8 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
       closed: !!r.closed_at,
     })),
     fee: MARKET_FEE,
+    goldBy,
+    goldNews: news.map((r) => ({ card: `${r.card_id}~gold~${r.serial}`, serial: Number(r.serial), by: names.get(r.user_id) ?? "A hunter", at: ms(r.pulled_at), last: Number(r.serial) === GOLD_PER_CARD })),
   };
 }
 
@@ -400,3 +412,32 @@ export const devGiveCard = createServerFn({ method: "POST" })
     await giveCard(sql, context.userId, data.card);
     return { ok: true };
   });
+
+/**
+ * A card-for-card trade between friends (a Sightings board in a chat): each side's cards must be
+ * from packs or the market. All or nothing: if either side is short, nothing moves.
+ */
+export async function swapCards(sql: Sql, a: string, aGives: string[], b: string, bGives: string[]): Promise<string | null> {
+  if (isSacredAny([...aGives, ...bGives])) {
+    const { sacredOffFor } = await import("@/lib/sightings/prefs");
+    if ((await sacredOffFor(sql, [a, b])).length) return "One of you plays without the sacred figures, so they can't be traded here.";
+  }
+  const taken: [string, string][] = [];
+  const undo = async () => {
+    for (const [who, id] of taken) await giveCard(sql, who, id);
+  };
+  for (const [who, ids] of [[a, aGives], [b, bGives]] as const) {
+    for (const id of ids) {
+      if (!(await takeCard(sql, who, id))) {
+        await undo();
+        const { nameOf } = await import("@/lib/bounty");
+        return `${await nameOf(sql, who)} doesn't have ${nameWithVariant(id)} to trade (only cards from packs and the market can be traded).`;
+      }
+      taken.push([who, id]);
+    }
+  }
+  for (const id of aGives) await giveCard(sql, b, id);
+  for (const id of bGives) await giveCard(sql, a, id);
+  return null;
+}
+const isSacredAny = (ids: string[]) => ids.some((id) => isSacred(id));

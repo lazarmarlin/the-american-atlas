@@ -1,6 +1,6 @@
 # Drawings to redo
 
-Nothing waiting. The last batch (Dec 17) drew the five that were missing (bench-gremlin, lamplit-miner,
+Nothing is waiting. The eight that came out as men were redrawn Dec 17 (as ape-like creatures, no clothes, no human faces). The batch before (Dec 17) drew the five that were missing (bench-gremlin, lamplit-miner,
 nightmarchers, saloon-pianist, schoolhouse-bell) and redid the 23 on this list: the four wrong creatures,
 the three Thunderbirds, the fifteen Bigfoot look-alikes, and Batsquatch's wings. The sources are in
 `art/cryptids-redraw/`.

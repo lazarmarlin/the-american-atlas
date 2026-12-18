@@ -3,9 +3,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useBackClose } from "@/lib/sheet-back";
+import { useCardBack } from "@/lib/sightings/card-back";
 
 /** A card picture; `id` "back" is the card back. Width in CSS pixels (drawn sharper than that). */
-export function CardPic({ id, width, className = "", dim = false, label }: { id: string; width: number; className?: string; dim?: boolean; label?: string }) {
+export function CardPic({ id: asked, width, className = "", dim = false, label }: { id: string; width: number; className?: string; dim?: boolean; label?: string }) {
+  const back = useCardBack();
+  const id = asked === "back" && back !== "classic" ? `back~${back}` : asked;
   const [src, setSrc] = useState<string | null>(null);
   // Sharp on any screen, but never huge: two sizes cover it.
   const px = width * (typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1) > 380 ? 720 : 380;

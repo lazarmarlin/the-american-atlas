@@ -6,7 +6,7 @@
  * Open play: any cards (like a printed set at the table).
  */
 import { GameError } from "@/lib/game-error";
-import { cardOf, deckProblem } from "@/lib/sightings/cards";
+import { cardOf, deckProblem, isCardId } from "@/lib/sightings/cards";
 import { RuleError, applySightings, newSightings, sideOf, viewSightings, type Move, type Sightings, type SightingsView } from "@/lib/sightings/rules";
 
 export type SightingsBoard = {
@@ -22,9 +22,19 @@ export type SightingsBoard = {
   view?: SightingsView | null;
   wins: Record<string, number>;
   rounds: number;
+  /** A card-for-card trade on offer (one at a time), and how the last one went. */
+  trade?: Trade | null;
+  traded?: string | null;
 };
+/** An offer: `from` gives `give` for `get` (cards from packs or the market; the server checks both have them). */
+export type Trade = { from: string; give: string[]; get: string[]; at: number };
+export const TRADE_MAX = 5;
 
-export type SightingsMove = { t: "sg-open"; open: boolean } | { t: "sg-deck"; cards: string[]; name: string } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
+export type SightingsMove =
+  | { t: "sg-trade"; give: string[]; get: string[] }
+  | { t: "sg-trade-ok" }
+  | { t: "sg-trade-no" }
+  | { t: "sg-open"; open: boolean } | { t: "sg-deck"; cards: string[]; name: string } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
 
 export function newSightingsBoard(owner: string): SightingsBoard {
   return { k: "sightings", seats: [owner], open: false, decks: [null, null], deckNames: [null, null], game: null, wins: {}, rounds: 0 };
@@ -40,6 +50,23 @@ function start(state: SightingsBoard): SightingsBoard {
 
 export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: string): SightingsBoard {
   switch (move.t) {
+    case "sg-trade": {
+      const clean = (ids: unknown) => (Array.isArray(ids) ? ids.map(String).filter(isCardId).slice(0, TRADE_MAX) : []);
+      const give = clean(move.give), get = clean(move.get);
+      if (!give.length || !get.length) throw new GameError("Pick at least one card to give and one to get.");
+      if (state.trade && state.trade.from !== me) throw new GameError("There's an offer waiting for you: answer it first.");
+      return { ...state, trade: { from: me, give, get, at: Date.now() }, traded: null };
+    }
+    case "sg-trade-ok": {
+      // The cards themselves move on the server (board-play.ts) before this is saved.
+      if (!state.trade) throw new GameError("There's no offer.");
+      if (state.trade.from === me) throw new GameError("It's your own offer: wait for an answer.");
+      return { ...state, trade: null, traded: "done" };
+    }
+    case "sg-trade-no": {
+      if (!state.trade) throw new GameError("There's no offer.");
+      return { ...state, trade: null, traded: state.trade.from === me ? "taken back" : "declined" };
+    }
     case "sg-open": {
       if (state.seats[0] !== me) throw new GameError("Whoever started the game picks that.");
       if (state.game || state.decks.some(Boolean)) throw new GameError("Decks are already in: that's set for this game.");
