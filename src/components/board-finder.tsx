@@ -15,7 +15,7 @@ import { PLACE_TAGS, kindsForTag, tagById, tagFits, tagsFor, type PlaceTag } fro
 import { SOURCE_LABEL, type WriteUp } from "@/lib/write-up";
 import { AiNote, WikiCard } from "@/components/wiki-card";
 
-type Sort = "near" | "name" | "pts";
+type Sort = "near" | "far" | "name" | "pts";
 export type Hit = { id: string; name: string; category: string; state: string; lat: number; lon: number; pts: number; miles: number | null; tags: PlaceTag[] };
 
 const PAGE = 40;
@@ -54,7 +54,7 @@ export function FinderBoard({ api }: { api: BoardApi }) {
   // The tag to search by ("big", from before tags, is World's Largest).
   const tagId = String(extra.tag ?? "") || (extra.big === true ? "largest" : "");
   const tag = tagById.get(tagId) ?? null;
-  const sort = (["near", "name", "pts"].includes(String(extra.sort)) ? String(extra.sort) : "near") as Sort;
+  const sort = (["near", "far", "name", "pts"].includes(String(extra.sort)) ? String(extra.sort) : "near") as Sort;
   const place = usePlaceOpen();
 
   const [states, setStates] = useState<{ abbr: string; name: string; s: number; n: number; w: number; e: number }[]>([]);
@@ -135,7 +135,7 @@ export function FinderBoard({ api }: { api: BoardApi }) {
       .filter((r) => !q || norm(r.name).includes(q))
       .filter((r) => !tag || tagFits(tag, r))
       .map((r) => ({ ...r, miles: fix ? milesBetween(fix.lat, fix.lon, r.lat, r.lon) : null, tags: tagsFor(r) }));
-    const by = sort === "near" && fix ? (a: Hit, b: Hit) => (a.miles ?? 0) - (b.miles ?? 0) : sort === "pts" ? (a: Hit, b: Hit) => b.pts - a.pts || a.name.localeCompare(b.name) : (a: Hit, b: Hit) => a.name.localeCompare(b.name);
+    const by = sort === "near" && fix ? (a: Hit, b: Hit) => (a.miles ?? 0) - (b.miles ?? 0) : sort === "far" && fix ? (a: Hit, b: Hit) => (b.miles ?? 0) - (a.miles ?? 0) : sort === "pts" ? (a: Hit, b: Hit) => b.pts - a.pts || a.name.localeCompare(b.name) : (a: Hit, b: Hit) => a.name.localeCompare(b.name);
     return list.sort(by);
   }, [rows, typed, fix, tag, sort]);
 
@@ -150,7 +150,7 @@ export function FinderBoard({ api }: { api: BoardApi }) {
       const { readDeviceLocation } = await import("@/lib/nearby");
       const f = await readDeviceLocation();
       setFix({ lat: f.lat, lon: f.lon });
-      if (canEdit && sort !== "near") api.setExtra({ sort: "near" });
+      if (canEdit && sort !== "near" && sort !== "far") api.setExtra({ sort: "near" });
     } catch (e) {
       setNote(e instanceof Error ? e.message : "Couldn't read your location.");
     } finally {
@@ -164,7 +164,7 @@ export function FinderBoard({ api }: { api: BoardApi }) {
     api.add(h.name, { place: p, note: "", meta: { pts: h.pts } });
   }
 
-  const nearest = fix && hits.length && sort === "near" ? hits[0] : null;
+  const nearest = fix && hits.length && (sort === "near" || sort === "far") ? hits[0] : null;
   return (
     <>
       <Card>
@@ -198,9 +198,9 @@ export function FinderBoard({ api }: { api: BoardApi }) {
           />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {(["near", "name", "pts"] as Sort[]).map((s) => (
+          {(["near", "far", "name", "pts"] as Sort[]).map((s) => (
             <Pill key={s} on={sort === s} disabled={!canEdit} onClick={() => api.setExtra({ sort: s })}>
-              {s === "near" ? "Nearest" : s === "name" ? "A to Z" : "Most points"}
+              {s === "near" ? "Nearest" : s === "far" ? "Farthest" : s === "name" ? "A to Z" : "Most points"}
             </Pill>
           ))}
         </div>
@@ -235,7 +235,7 @@ export function FinderBoard({ api }: { api: BoardApi }) {
           {loading || !rows
             ? "Looking…"
             : hits.length
-              ? `${hits.length.toLocaleString()} ${hits.length === 1 ? "place" : "places"}${where === US ? " across the country" : ` in ${states.find((s) => s.abbr === where)?.name ?? where}`}${nearest?.miles != null ? ` · nearest ${milesWords(nearest.miles)}` : ""}`
+              ? `${hits.length.toLocaleString()} ${hits.length === 1 ? "place" : "places"}${where === US ? " across the country" : ` in ${states.find((s) => s.abbr === where)?.name ?? where}`}${nearest?.miles != null ? ` · ${sort === "far" ? "farthest" : "nearest"} ${milesWords(nearest.miles)}` : ""}`
               : "Nothing matches. Try another kind, or the whole country."}
         </p>
       </Card>

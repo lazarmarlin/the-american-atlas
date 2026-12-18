@@ -61,6 +61,7 @@ export function ExploreBoard({ api }: { api: BoardApi }) {
   const kinds = String(extra.kinds ?? "")
     .split(",")
     .filter((k) => (EXPLORER_KINDS as readonly string[]).includes(k));
+  const far = extra.order === "far";
   const accessSet = ACCESS_SETS.find((a) => a.id === extra.access) ?? ACCESS_SETS[1]!;
   const where = useFix();
   const { fix } = where;
@@ -92,10 +93,10 @@ export function ExploreBoard({ api }: { api: BoardApi }) {
       .filter((p) => (!kinds.length || kinds.includes(p.category)) && accessSet.has.includes(p.acc))
       .map((p) => ({ ...p, miles: milesBetween(fix.lat, fix.lon, p.lat, p.lon) }))
       .filter((p) => p.miles <= radius)
-      // Places you can go first, then the nearest.
-      .sort((a, b) => Number(a.acc === "check" || a.acc === "private") - Number(b.acc === "check" || b.acc === "private") || a.miles! - b.miles!);
-  }, [pool, fix, radius, kinds.join(","), accessSet.id]);
-  useEffect(() => setShown(PAGE), [radius, kinds.join(","), accessSet.id]);
+      // Places you can go first, then the nearest (or the farthest, still inside the radius).
+      .sort((a, b) => Number(a.acc === "check" || a.acc === "private") - Number(b.acc === "check" || b.acc === "private") || (far ? b.miles! - a.miles! : a.miles! - b.miles!));
+  }, [pool, fix, radius, kinds.join(","), accessSet.id, far]);
+  useEffect(() => setShown(PAGE), [radius, kinds.join(","), accessSet.id, far]);
 
   const kept = board.doc.items.filter((i) => i.place);
   const keptIds = useMemo(() => new Set(kept.map((i) => i.place!.id)), [kept]);
@@ -122,6 +123,14 @@ export function ExploreBoard({ api }: { api: BoardApi }) {
               {r} mi
             </Pill>
           ))}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Order">
+          <Pill on={!far} disabled={!canEdit} onClick={() => api.setExtra({ order: "near" })}>
+            Nearest first
+          </Pill>
+          <Pill on={far} disabled={!canEdit} onClick={() => api.setExtra({ order: "far" })}>
+            Farthest first
+          </Pill>
         </div>
         <p className="mt-3 text-xs font-semibold tracking-wide text-muted uppercase">What</p>
         <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="What">

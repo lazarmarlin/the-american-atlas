@@ -61,6 +61,11 @@ check("…the nearest one first: the Giant Muskie, right here, tagged World's La
 const second = await found.getByRole("listitem").nth(1).innerText();
 check("…the next one with how far and which way", /\d[\d,.]* mi\s*\n?\s*(N|NE|E|SE|S|SW|W|NW)\b/.test(second), second);
 await page.screenshot({ path: "tests/browser/.run/sc/finder-state.png" });
+await boards.getByRole("button", { name: "Farthest", exact: true }).click(); await page.waitForTimeout(800);
+const far = await found.getByRole("listitem").evaluateAll((lis) => lis.slice(0, 6).map((li) => Number((li.innerText.match(/([\d,.]+) mi/) ?? [, "0"])[1].replace(/,/g, ""))));
+check("Farthest: the farthest first, and on down", far[0] > 0 && far.every((m, i) => i === 0 || m <= far[i - 1]) && /farthest/.test(await boards.innerText()), far);
+await page.screenshot({ path: "/tmp/far-finder.png" });
+await boards.getByRole("button", { name: "Nearest", exact: true }).click(); await page.waitForTimeout(800);
 
 // The whole country, World's Largest only.
 await boards.getByRole("button", { name: /^Where:/ }).click(); await page.waitForTimeout(400);
