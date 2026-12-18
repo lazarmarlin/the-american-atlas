@@ -8,7 +8,7 @@ import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { CARDS, CARD_BACKS, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, CARD_BACKS, SEASONS, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -249,6 +249,28 @@ function CardBacks({ goals }: { goals: Collection["goals"] }) {
   );
 }
 
+/** The season and trip variants that can turn up in packs this month (the real month). */
+function InPacksNow() {
+  const month = new Date().getMonth() + 1;
+  const season = seasonOfMonth(month);
+  const now = CARDS.filter((c) => c.type === "cryptid" && ((c.field?.kind === "season" && c.field.season === season) || (c.field?.kind === "trip" && c.field.months.includes(month))));
+  const monthName = new Date().toLocaleString("en-US", { month: "long" });
+  return (
+    <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm" data-testid="sg-in-packs-now">
+      <p className="font-medium">In packs this {monthName}</p>
+      <p className="text-xs text-muted">These only turn up in their season or on their trip. Open a pack in a trip's state for a better chance at it.</p>
+      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+        {now.map((c) => (
+          <div key={c.id} className="w-16 shrink-0 text-center">
+            <CardPic id={c.id} width={64} label={c.name} />
+            <p className="mt-0.5 text-[10px] leading-tight text-muted">{c.type === "cryptid" && c.field?.kind === "trip" ? c.field.states.join(", ") : SEASONS[season].name}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The exact odds of a pack, shown in full. */
 /**
  * The Special category: every rare look you have (Shimmer, Night Vision, Field Photo, Gold Cast), then
@@ -260,7 +282,7 @@ function SpecialCards({ col, have, cardW, onZoom, onZoomVariant }: { col: Collec
   const how: Record<string, string> = {
     shimmer: `${Math.round(VARIANTS.shimmer.odds * 100)}% of any card in a pack.`,
     nightvision: `${Math.round(VARIANTS.nightvision.odds * 1000) / 10}% of cryptids in packs, or catch one in the Hunt between 8pm and 5am.`,
-    photo: `${Math.round(VARIANTS.photo.odds * 100)}% of Legendary and Sacred cryptids with full art, in a pack's last slot.`,
+    photo: `${Math.round(VARIANTS.photo.odds * 100)}% of Rare-and-up cryptids that have full art, in a pack's last slot.`,
     gold: `1 in ${Math.round(1 / VARIANTS.gold.odds)} packs, in the last slot.`,
   };
   const fields: [string, string, (c: Card) => boolean][] = [
@@ -438,6 +460,7 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
             {busy ? "Opening…" : "Open a pack"}
           </button>
           {note ? <p className="mt-2 text-sm text-[#a23a2c]">{note}</p> : null}
+          <InPacksNow />
           <PackOdds />
           {col?.goals?.length ? <Goals goals={col.goals} /> : null}
           <div className="mt-3 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm">
@@ -496,6 +519,15 @@ function DecksTab({ col, onSaved }: { col: Collection | null; onSaved: () => voi
       )}
     </div>
   );
+}
+
+/** Is a season or trip variant in its months right now? (null: it doesn't depend on the month.) */
+function timely(c: Card): boolean | null {
+  if (c.type !== "cryptid" || !c.field) return null;
+  const month = new Date().getMonth() + 1;
+  if (c.field.kind === "season") return seasonOfMonth(month) === c.field.season;
+  if (c.field.kind === "trip") return c.field.months.includes(month);
+  return null;
 }
 
 function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; start: { id: string | null; name: string; cards: string[] }; onDone: () => void; onSaved: () => void }) {
@@ -574,6 +606,11 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
               <button type="button" onClick={() => setZoom(c.id)} aria-label={c.name}>
                 <CardPic id={c.id} width={cardW} dim={n === 0} />
               </button>
+              {timely(c) !== null ? (
+                <span className={"pointer-events-none absolute top-1 left-1 rounded-full px-1.5 text-[10px] font-semibold text-white " + (timely(c) ? "bg-[#2d4b37]" : "bg-[#8a3b2c]")} data-testid="sg-timely">
+                  {timely(c) ? "In season" : "Out of season"}
+                </span>
+              ) : null}
               <div className="mt-1 flex items-center justify-between">
                 <button type="button" aria-label={`One less ${c.name}`} disabled={!n} onClick={() => setCards((cs) => {
                   const i = cs.lastIndexOf(c.id);

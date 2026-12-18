@@ -469,7 +469,8 @@ export const VARIANTS: Record<Variant, { name: string; mult: number; odds: numbe
 /** How many Gold Casts of each card there will ever be. */
 export const GOLD_PER_CARD = 25;
 /** Field Photo: the cards with full art (the Legendaries and the Sacred cards, for now). */
-export const photoOk = (card: Card) => card.type === "cryptid" && !card.of && (card.rarity === "legendary" || card.rarity === "sacred") && (DRAWN.scene as string[]).includes(card.id);
+/** Field Photo: Rare and up, once the card has its full-art scene (so it grows as scenes land). */
+export const photoOk = (card: Card) => card.type === "cryptid" && !card.of && card.rarity !== "common" && card.rarity !== "uncommon" && (DRAWN.scene as string[]).includes(card.id);
 /** Gold Cast: Ultra Rare and up. */
 export const goldOk = (card: Card) => card.type === "cryptid" && !card.of && (card.rarity === "ultra" || card.rarity === "legendary" || card.rarity === "sacred");
 /** A Gold Cast's serial, from its id ("mothman~gold~7" → 7), or null. */
