@@ -46,6 +46,8 @@ const GOAL_LIST: { id: string; name: string; title: string; cards: () => string[
   })),
   { id: "field:weather", name: "Every weather variant", title: "Storm chaser", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "weather").map((c) => c.id) },
   { id: "field:season", name: "Every season variant", title: "All-season hunter", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "season").map((c) => c.id) },
+  { id: "field:trip", name: "Every migration variant", title: "Snowbird", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "trip").map((c) => c.id) },
+  { id: "field:stray", name: "Every stray", title: "Lost and found", cards: () => FIELD_VARIANTS.filter((c) => c.field!.kind === "stray").map((c) => c.id) },
   { id: "kind:gear", name: "Every Gear card", title: "Fully kitted out", cards: () => CARDS.filter((c) => c.type === "gear").map((c) => c.id) },
   { id: "kind:weather", name: "Every Weather card", title: "Weather watcher", cards: () => CARDS.filter((c) => c.type === "weather").map((c) => c.id) },
   { id: "kind:hoax", name: "Every Hoax", title: "Master hoaxer", cards: () => CARDS.filter((c) => c.type === "hoax").map((c) => c.id) },

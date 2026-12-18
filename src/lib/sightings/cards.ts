@@ -672,3 +672,18 @@ export const RULES: { title: string; body: string[] }[] = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------- card backs
+
+/** Card backs: the first is everyone's; the rest come with a collection goal (shown only to you). */
+export const CARD_BACKS = [
+  { id: "classic", name: "Pine Watch", goal: null, bg: "#1d3024", pine: "#264032", line: "#b8975a", eye: "#d9b86c" },
+  { id: "storm", name: "Storm Front", goal: "field:weather", bg: "#1f2a36", pine: "#2c3b4b", line: "#8fa9c2", eye: "#cfe2f2" },
+  { id: "harvest", name: "Harvest", goal: "field:season", bg: "#3b2316", pine: "#4d2e1c", line: "#c7843f", eye: "#eab36a" },
+  { id: "road", name: "Open Road", goal: "field:trip", bg: "#4a3324", pine: "#5c4130", line: "#d9a066", eye: "#f2c690" },
+  { id: "night", name: "Night Shift", goal: "variant:nightvision", bg: "#0f1f12", pine: "#17301b", line: "#5fd47a", eye: "#9cf5ae" },
+  { id: "foil", name: "Foil", goal: "variant:shimmer", bg: "#2a2440", pine: "#363052", line: "#b3a6e6", eye: "#e2dbff" },
+  { id: "gold", name: "Gold Cast", goal: "variant:gold", bg: "#16130c", pine: "#241f14", line: "#d6b15a", eye: "#f6d57e" },
+] as const;
+export type CardBack = (typeof CARD_BACKS)[number]["id"];
+export const backOf = (id: string) => CARD_BACKS.find((b) => b.id === id) ?? CARD_BACKS[0];

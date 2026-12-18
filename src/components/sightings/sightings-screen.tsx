@@ -5,9 +5,10 @@ import { createPortal } from "react-dom";
 import { Minus, Plus, Printer } from "lucide-react";
 import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
+import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { CARDS, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, CARD_BACKS, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -212,11 +213,38 @@ function Goals({ goals }: { goals: Collection["goals"] }) {
           </li>
         ))}
       </ul>
+      <CardBacks goals={goals} />
       {sorted.length > list.length || all ? (
         <button type="button" onClick={() => setAll(!all)} className="mt-2 text-xs font-medium underline">
           {all ? "Show fewer" : `All ${goals.length} goals`}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+/** Card backs: one for everyone, the rest earned with goals. Only you see yours. */
+function CardBacks({ goals }: { goals: Collection["goals"] }) {
+  const mine = useCardBack();
+  const met = new Set(goals.filter((g) => g.done).map((g) => g.id));
+  const goalName = (id: string) => goals.find((g) => g.id === id)?.name ?? "";
+  return (
+    <div className="mt-3" data-testid="sg-backs">
+      <p className="font-medium">Card backs</p>
+      <p className="text-xs text-muted">Earned with goals. Yours shows on your packs and your face-down cards.</p>
+      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+        {CARD_BACKS.map((b) => {
+          const open = !b.goal || met.has(b.goal);
+          return (
+            <button key={b.id} type="button" disabled={!open} onClick={() => chooseCardBack(b.id)} className="shrink-0 text-center disabled:opacity-100" aria-pressed={mine === b.id} aria-label={open ? `Use the ${b.name} back` : `${b.name}: ${goalName(b.goal!)}`} data-testid="sg-back">
+              <span className={"block rounded-[7px] p-0.5 " + (mine === b.id ? "ring-2 ring-ink" : "")}>
+                <CardPic id={b.id === "classic" ? "back~classic" : `back~${b.id}`} width={46} dim={!open} />
+              </span>
+              <span className="mt-0.5 block w-14 text-[10px] leading-tight text-muted">{open ? b.name : goalName(b.goal!)}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@
 import { CATALOG } from "@/lib/cryptid-catalog";
 import { GOLD_PER_CARD, cardOf, goldSerial, variantOf, type Card } from "@/lib/sightings/cards";
 import DRAWN from "@/lib/sightings/drawn.json";
+import { backOf } from "@/lib/sightings/cards";
 import { GLYPHS, drawCard, drawCardBack, loadCardFonts, type CardArt, type CardExtras } from "@/lib/sightings/draw-card";
 
 const LEGENDS = new Map(CATALOG.map((c) => [c.id, c.legend]));
@@ -226,7 +227,7 @@ export function cardPicture(id: string, width = 360): Promise<string> {
       await loadCardFonts();
       const c = canvasOf(width, width * 1.4);
       const ctx = c.getContext("2d")!;
-      if (id === "back") drawCardBack(ctx, 0, 0, width);
+      if (id === "back" || id.startsWith("back~")) drawCardBack(ctx, 0, 0, width, backOf(id.split("~")[1] ?? "classic"));
       else {
         const card = cardOf(id);
         const v = variantOf(id);
