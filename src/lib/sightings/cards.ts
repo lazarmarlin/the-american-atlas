@@ -463,7 +463,7 @@ export type Variant = "shimmer" | "nightvision" | "photo" | "gold";
 export const VARIANTS: Record<Variant, { name: string; mult: number; odds: number; cryptidsOnly: boolean; blurb: string }> = {
   shimmer: { name: "Shimmer", mult: 3, odds: 0.04, cryptidsOnly: false, blurb: "A foil sheen that catches the light." },
   nightvision: { name: "Night Vision", mult: 6, odds: 0.01, cryptidsOnly: true, blurb: "The whole card through night-vision goggles." },
-  photo: { name: "Field Photo", mult: 10, odds: 0.2, cryptidsOnly: true, blurb: "Full art: the whole scene, caught on a trail cam." },
+  photo: { name: "Field Photo", mult: 10, odds: 0.04, cryptidsOnly: true, blurb: "Full art: the whole scene, caught on a trail cam." },
   gold: { name: "Gold Cast", mult: 25, odds: 1 / 300, cryptidsOnly: true, blurb: "A gold plaster-cast frame and a serial number: only 25 of each card, across everyone." },
 };
 /** How many Gold Casts of each card there will ever be. */
