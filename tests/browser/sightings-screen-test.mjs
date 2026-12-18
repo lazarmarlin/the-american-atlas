@@ -25,7 +25,7 @@ check("…on the Play tab", (await p.getByTestId("sg-play").count()) === 1);
 await p.getByRole("tab", { name: "Collection" }).click();
 await p.waitForTimeout(2500);
 const grid = p.getByTestId("sg-collection");
-check("the whole set is shown", (await grid.getByRole("button").count()) === 423);
+check("the whole set is shown", (await grid.getByRole("button").count()) === 452);
 await p.getByRole("button", { name: "Special", exact: true }).click(); await p.waitForTimeout(1200);
 check("a Special category: print variants and the four kinds of field variant", (await p.getByTestId("sg-special").count()) === 1 && (await p.getByTestId("sg-special-gold").count()) === 1 && /Migration variants/.test(await p.getByTestId("sg-special").textContent()) && /Strays/.test(await p.getByTestId("sg-special").textContent()));
 await p.getByRole("button", { name: "All", exact: true }).first().click(); await p.waitForTimeout(800);
@@ -46,7 +46,9 @@ check("a pack opens face-down", (await pack.getByRole("button", { name: "A face-
 await p.getByRole("button", { name: "Turn them all" }).click(); await p.waitForTimeout(1500);
 check("…turned over: five cards", (await pack.getByRole("button", { name: "A face-down card" }).count()) === 0);
 await p.screenshot({ path: "tests/browser/.run/sc/sg-pack.png" });
-await p.getByRole("button", { name: "Done" }).click(); await p.waitForTimeout(2000);
+await p.getByRole("button", { name: "Done" }).click();
+// The count comes back from the server; give it time on a busy dev server.
+for (let i = 0; i < 12 && !/2 packs to open/.test(await p.getByTestId("sg-screen").textContent()); i++) await p.waitForTimeout(500);
 check("2 left", /2 packs to open/.test(await p.getByTestId("sg-screen").textContent()));
 
 // Build a deck from a starter.

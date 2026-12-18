@@ -55,6 +55,26 @@ export const GLYPHS: Record<string, string> = {
   "cheese-curds": "jar",
   hushpuppies: "pot",
   "pork-roll": "bait",
+  "night-shift-trucker": "decor-mile-marker",
+  "sheriffs-deputy": "decor-deputy-flashlight",
+  "old-timer": "decor-rocker",
+  "hunting-party": "decor-antlers",
+  "local-reporter": "decor-typewriter",
+  "flash-flood": "decor-survey-buoy",
+  "unmarked-graves": "decor-case-plaque",
+  bookmobile: "decor-bookshelf",
+  "new-footbridge": "decor-driftwood",
+  "ghost-town": "decor-open-sign",
+  "hoax-hunter": "decor-great-lens",
+  "bluebird-day": "decor-perch",
+  "viral-video": "cam-housing",
+  "costume-contest": "costume",
+  "burnt-ends": "meat",
+  sopaipillas: "flour",
+  "boiled-peanuts": "pot",
+  pasty: "decor-pie-tin",
+  "marionberry-pie": "decor-pie-tin",
+  malasadas: "flour",
   debunk: "decor-evidence-board",
   "unreliable-witness": "decor-rocker",
   "skeptics-report": "decor-typewriter",
@@ -72,8 +92,11 @@ const FRAME: Record<string, { frame: string; accent: string; label?: string }> =
   weather: { frame: "#2a4669", accent: "#a9c3df", label: "WEATHER" },
   hoax: { frame: "#47294f", accent: "#c08bd0", label: "HOAX" },
   bait: { frame: "#73441c", accent: "#d9a05b", label: "BAIT" },
+  witness: { frame: "#5b3f2a", accent: "#d1a77a", label: "WITNESS" },
+  haunt: { frame: "#2f4a35", accent: "#9cc08f", label: "HAUNT" },
 };
-export const frameOf = (card: Card) => FRAME[card.type === "cryptid" ? card.rarity : card.type]!;
+export const frameOf = (card: Card) =>
+  FRAME[card.type === "cryptid" ? card.rarity : card.type === "gear" && (card.gear === "witness" || card.gear === "haunt") ? card.gear : card.type]!;
 
 const INK = "#2b2118";
 const SOFT = "#5c5040";

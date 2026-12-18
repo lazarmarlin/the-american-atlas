@@ -365,3 +365,53 @@ Hunt glyphs until these land. Add each with `python3 scripts/prep-card-art.py <d
 | `unreliable-witness` | An old rocking chair on a porch board, a man's straw hat left on the seat and a half-empty jug of moonshine beside it, rocking slightly (motion lines) | amber of the jug |
 | `skeptics-report` | A thick stapled report on a clipboard, a fountain pen across it and a big ink stamp mark on the cover (no readable words: a blank oval stamp) | red of the stamp mark |
 | `retraction` | A small-town newspaper folded open to a tiny correction box, with a big ink X drawn over a grainy photo of a tall hairy figure (no readable words) | red of the ink X |
+
+## 10. Dec 18: filling the gaps (20 spot drawings, 9 stray scenes)
+
+### Spot drawings (20)
+
+Same as section 1: one object, centered, on plain paper, square, bold enough to read small. They use
+Hunt glyphs until these land. Add each with `python3 scripts/prep-card-art.py <drawing> <card-id>`.
+Template: *"Naturalist engraving of [subject], fine ink cross-hatching on plain cream paper, mostly
+black and gray with a single hint of [color], isolated object, centered, light from upper left, no
+background, no text, no border."*
+
+| Card id | Subject | Hint of color |
+|---|---|---|
+| `night-shift-trucker` | A trucker's cap and a steaming thermos of coffee on the dashboard ledge of a big rig, a CB radio handset hanging beside them | amber of the dash light |
+| `sheriffs-deputy` | A small-town deputy's campaign hat resting on a notepad, a star badge pinned to the hatband and a pencil beside it | gold of the star badge |
+| `old-timer` | A corncob pipe and a pair of wire spectacles resting on a worn porch rail, a whittled walking stick leaning beside them | the ember in the pipe bowl |
+| `hunting-party` | Three blaze-orange hunting caps hung on the tines of a deer antler coat rack | blaze orange of the caps |
+| `local-reporter` | A press card tucked in a fedora's band, with a reporter's notebook and a flash camera with a round bulb reflector | the glint of the flash bulb |
+| `flash-flood` | A mailbox on a post standing in rushing floodwater, the water curling around it | muddy brown of the water |
+| `unmarked-graves` | Three small weathered fieldstones in a row, half sunk in grass, a few wildflowers between them | pale violet of the wildflowers |
+| `bookmobile` | A little old bookmobile van with its side open, shelves of books inside (no readable words) | the red stripe along its side |
+| `new-footbridge` | A short new wooden footbridge with rope rails, the fresh-cut planks lighter than the posts | pale yellow of the new wood |
+| `ghost-town` | A leaning false-front saloon with a broken swinging door and a tumbleweed caught against the step (no readable words) | dusty ochre of the boards |
+| `hoax-hunter` | A big magnifying glass held over a fake rubber Bigfoot foot, the zipper visible through the lens | the red zipper pull |
+| `bluebird-day` | A mountain bluebird perched on a fence post, feathers fluffed in the sun | sky blue of the bird |
+| `viral-video` | An old smartphone propped on a tripod, its screen showing a blurry tall figure, little heart icons floating up from it | red of the hearts |
+| `costume-contest` | A Bigfoot costume on a hanger with a blue-ribbon rosette pinned to its chest | blue of the ribbon |
+| `burnt-ends` | A paper boat of Kansas City burnt ends with sauce, a slice of white bread and two pickle chips | deep red-brown of the sauce |
+| `sopaipillas` | Three puffy sopaipillas on a plate with a small bottle of honey | gold of the honey |
+| `boiled-peanuts` | A paper sack of boiled peanuts, a few shells spilled beside it | pale tan of the shells |
+| `pasty` | A half-moon Upper Peninsula pasty with a crimped edge, one end broken open showing beef and rutabaga | golden crust |
+| `marionberry-pie` | A slice of marionberry pie on a plate, lattice crust, a fork beside it | deep purple of the berries |
+| `malasadas` | Three sugar-dusted malasadas in a small paper box | pale pink of the box |
+
+### Stray scenes (9), optional
+
+The strays already show their cryptid's own drawing. These full-art scenes would replace it, like
+section 6's strays. Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `bigfoot-big-island` | Bigfoot on a black-sand beach in Hawaii, palms and a volcano slope behind, holding a cup of shave ice | rainbow of the shave ice |
+| `mothman-kilauea` | Mothman hovering at night over the glowing lava lake of Kīlauea, wings spread, red eyes | orange glow of the lava |
+| `phantom-kangaroo-maui` | A ghostly kangaroo mid-hop along a Maui beach at dawn, surfboards stuck in the sand | pink of the dawn |
+| `skunk-ape-san-juan` | The Skunk Ape on a colorful old street in San Juan, Puerto Rico, among balconies with flowers | coral of the house fronts |
+| `lizard-man-el-yunque` | Lizard Man under a waterfall in the El Yunque rainforest, giant ferns all around | green of the ferns |
+| `jersey-devil-roswell` | The Jersey Devil perched on a desert water tower near Roswell, New Mexico, a flying saucer shape in the night sky | pale green of the saucer's light |
+| `dover-demon-sedona` | The Dover Demon standing among the red rocks of Sedona, Arizona, at sunset | red of the rocks |
+| `loveland-frog-lake-mead` | The Loveland Frog sunning itself on a houseboat deck on Lake Mead, the dam far off | turquoise of the water |
+| `wampus-cat-moab` | The Wampus Cat crouched under Delicate Arch near Moab, Utah, at night | rust of the arch |
