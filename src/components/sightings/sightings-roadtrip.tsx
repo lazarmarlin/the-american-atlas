@@ -6,7 +6,7 @@ import { REGIONS } from "@/lib/sightings/cards";
 import { AI_LEVELS } from "@/lib/sightings/ai";
 import { newSolo, saveSolo, type SoloSave } from "@/lib/sightings/solo";
 
-export function RoadTrip({ deck, fastDraw, onPlay }: { deck: { name: string; cards: string[] } | null; fastDraw: boolean; onPlay: (save: SoloSave) => void }) {
+export function RoadTrip({ deck, fastDraw, caught = [], onPlay }: { deck: { name: string; cards: string[] } | null; fastDraw: boolean; caught?: string[]; onPlay: (save: SoloSave) => void }) {
   const [cleared, setCleared] = useState<string[] | null>(null);
   useEffect(() => {
     void import("@/lib/sightings/campaign")
@@ -17,7 +17,7 @@ export function RoadTrip({ deck, fastDraw, onPlay }: { deck: { name: string; car
   const next = STOPS.findIndex((s) => !(cleared ?? []).includes(s.id));
   const go = (s: Stop) => {
     if (!deck) return;
-    const save = newSolo({ level: s.level, myDeck: deck.cards, myDeckName: deck.name, aiDeck: stopDeck(s.id), aiDeckName: `${REGIONS[s.id].name.replace(/^the /, "The ")}`, fastDraw: fastDraw || !!s.twist.fastDraw, stop: s.id, twist: s.twist });
+    const save = newSolo({ level: s.level, myDeck: deck.cards, myDeckName: deck.name, aiDeck: stopDeck(s.id), aiDeckName: `${REGIONS[s.id].name.replace(/^the /, "The ")}`, fastDraw: fastDraw || !!s.twist.fastDraw, caught, stop: s.id, twist: s.twist });
     saveSolo(save);
     onPlay(save);
   };

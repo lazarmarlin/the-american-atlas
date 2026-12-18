@@ -10,7 +10,7 @@ import { newSightings, type Sightings } from "@/lib/sightings/rules";
 export const SOLO_YOU = "you";
 export const SOLO_AI = "computer";
 
-export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean; stop?: string; twist?: import("@/lib/sightings/campaign").Twist };
+export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean; caught?: string[]; place?: { kind: import("@/lib/cryptids").HuntKind; name: string } | null; stop?: string; twist?: import("@/lib/sightings/campaign").Twist };
 export type SoloSave = SoloSetup & { v: 1; game: Sightings; started: number };
 
 const SAVE = "sightings-solo";
@@ -31,8 +31,13 @@ export function pickAiDeck(myDeckName: string, choice: string): { cards: string[
 }
 
 export function newSolo(setup: SoloSetup): SoloSave {
-  let game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0, undefined, { fastDraw: !!setup.fastDraw, report: setup.twist ? undefined : (({ week, sky }) => ({ week, sky }))(reportFor()) });
+  let game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0, undefined, { fastDraw: !!setup.fastDraw, caught: [setup.caught ?? null, null], report: setup.twist ? undefined : (({ week, sky }) => ({ week, sky }))(reportFor()) });
   if (setup.twist) game = applyTwist(game, setup.twist);
+  else if (setup.place) {
+    // Where you are becomes the middle Haunt (unless it's already on the table).
+    if (!game.haunts.includes(setup.place.kind)) game.haunts[1] = setup.place.kind;
+    game.place = { slot: game.haunts.indexOf(setup.place.kind), name: setup.place.name };
+  }
   return { ...setup, v: 1, game, started: Date.now() };
 }
 

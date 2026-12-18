@@ -362,5 +362,16 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("a field report sets the week's Sky", t.sky === r.sky && t.report?.sky === r.sky);
 }
 
+{
+  // A cryptid you caught in the Hunt plays with +1 Grit.
+  const g = table((g) => {
+    g.players[0].slots[2] = cryptid("mothman");
+    g.players[1].slots[2] = cryptid("mothman");
+    g.players[0].caught = ["mothman"];
+    g.clock = "day";
+  });
+  check("caught in the Hunt: +1 Grit, yours only", gritNow(g, g.players[0].slots[2] as never) === gritNow(g, g.players[1].slots[2] as never) + 1);
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

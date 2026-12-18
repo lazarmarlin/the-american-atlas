@@ -10,6 +10,7 @@ import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
 import { DraftSheet } from "@/components/sightings/sightings-draft";
 import { reportFor } from "@/lib/sightings/report";
+import { localHaunt, type LocalHaunt } from "@/lib/sightings/local-haunt";
 import { RoadTrip } from "@/components/sightings/sightings-roadtrip";
 import { aiName, loadFastDraw, saveFastDraw, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
 import { SoloMatch, PuzzleMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
@@ -46,6 +47,11 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
   const [mine, setMine] = useState(decks[0]!.id);
   const [theirs, setTheirs] = useState("any");
   const [drafting, setDrafting] = useState(false);
+  // Where you are, if you're near a Hunt spot: it becomes a Haunt in games against the computer.
+  const [place, setPlace] = useState<LocalHaunt | null>(null);
+  useEffect(() => {
+    void localHaunt().then(setPlace).catch(() => {});
+  }, []);
   const [fastDraw, setFastDraw] = useState(() => loadFastDraw());
   const myDeck = decks.find((d) => d.id === mine) ?? decks[0]!;
   const top = (cards: string[]) =>
@@ -63,7 +69,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
     }
     setNote(null);
     const ai = pickAiDeck(myDeck.name, theirs);
-    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name, fastDraw });
+    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name, fastDraw, caught: Object.keys(col?.from.caught ?? {}), place });
     saveSolo(save);
     setPlaying({ kind: "solo", save });
   };
@@ -207,6 +213,11 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
         <button type="button" onClick={start} className={pill + " mt-3 w-full bg-ink text-bg"} data-testid="sg-start-solo">
           {saved && saved.game.phase !== "over" ? "Start a new game instead" : `Play ${AI_LEVELS.find((l) => l.id === level)!.name}`}
         </button>
+        {place ? (
+          <p className="mt-2 text-center text-xs text-muted" data-testid="sg-local-haunt">
+            You're near {place.name}: it'll be one of the Haunts.
+          </p>
+        ) : null}
         <button type="button" onClick={() => setDrafting(true)} className={pill + " mt-2 w-full border border-line"} data-testid="sg-start-draft">
           Draft a deck instead
         </button>
@@ -226,7 +237,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
 
       <Ladder />
 
-      <RoadTrip deck={myDeck} fastDraw={fastDraw} onPlay={(save) => setPlaying({ kind: "solo", save })} />
+      <RoadTrip deck={myDeck} fastDraw={fastDraw} caught={Object.keys(col?.from.caught ?? {})} onPlay={(save) => setPlaying({ kind: "solo", save })} />
 
       {/* Printed cards */}
       <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-companion-card">

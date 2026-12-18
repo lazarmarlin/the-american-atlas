@@ -229,7 +229,14 @@ export const playGame = createServerFn({ method: "POST" })
       }
       let next: GameState;
       try {
-        next = applyMove(game.state, move, context.userId, game.people.map((p) => p.id));
+        let moveIn = move;
+        // A Sightings deck: the server adds the player's Hunt catches (never the phone's word for it).
+        if (game.state.k === "sightings" && (move as { t?: string }).t === "sg-deck") {
+          const { ownedBy } = await import("@/lib/sightings/collection");
+          const { caught } = await ownedBy(sql, context.userId);
+          moveIn = { ...(move as object), caught: Object.keys(caught) } as typeof move;
+        }
+        next = applyMove(game.state, moveIn, context.userId, game.people.map((p) => p.id));
       } catch (err) {
         if (err instanceof GameError) return { ...out(data.id, context.userId, game), error: err.message };
         throw err;

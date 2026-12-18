@@ -79,6 +79,8 @@ export type Player = {
   scares?: number;
   /** The Cemetery has sent a cryptid of yours back to your hand this game. */
   buried?: boolean;
+  /** Cryptids this player has caught in the Hunt (card ids): theirs play with +1 Grit. */
+  caught?: string[];
   /** A Game Feeder: the next Beast Lured this turn costs 1 more less. */
   feeder?: boolean;
   /** A Blurry Video: no Rumor on this player's next turn. */
@@ -117,6 +119,8 @@ export type Sightings = {
   fastDraw?: boolean;
   /** The weekly field report this game was started under: its Sky's cryptids get +1 Power. */
   report?: { week: string; sky: Sky };
+  /** A Haunt from where you really are (games against the computer): its slot and the real place's name. */
+  place?: { slot: number; name: string };
   /** The guided first game: the basic rules (no Haunt rules, pairings, Night changes or kinds of Proof). */
   basic?: boolean;
 };
@@ -175,7 +179,7 @@ const cryptidOf = (id: string) => {
   return card.type === "cryptid" ? card : null;
 };
 
-export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean; report?: { week: string; sky: Sky } } = {}): Sightings {
+export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean; report?: { week: string; sky: Sky }; caught?: [string[] | null, string[] | null] } = {}): Sightings {
   const game: Sightings = {
     k: "sightings",
     month,
@@ -195,6 +199,7 @@ export function newSightings(ids: [string, string], decks: [string[], string[]],
     last: [],
     nextUid: 1,
   };
+  opts.caught?.forEach((c, i) => c?.length && (game.players[i]!.caught = c.slice(0, 600)));
   const kinds = [...HAUNT_KINDS];
   shuffle(game, kinds);
   game.haunts = [kinds[0]!, kinds[1]!, kinds[2]!];
@@ -356,6 +361,8 @@ export function gritNow(game: Sightings, slot: InPlay): number {
     const i = game.players[side].slots.indexOf(slot);
     if (i < 0) continue;
     if (game.haunts[i] === "water" && card.body === "serpent") grit += 1;
+    // One you caught yourself in the Hunt.
+    if (game.players[side].caught?.includes(card.of ?? card.id)) grit += 1;
     const mates = (test: (c: CryptidCard) => boolean) => hasInPlay(game, side, (c, j) => j !== i && test(c));
     // Lake monsters together; cryptids from the same state together.
     if (card.body === "serpent" && card.habitats.includes("water") && mates((c) => c.body === "serpent" && c.habitats.includes("water"))) grit += 1;

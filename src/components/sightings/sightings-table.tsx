@@ -449,13 +449,13 @@ export function SightingsTable({
           {[0, 1, 2].map((i) => (
             <button key={i} type="button" onClick={() => setHauntTip(hauntTip === i ? null : i)} aria-expanded={hauntTip === i} aria-label={`${HAUNTS[view.haunts[i]!]}: what it does`} className="overflow-hidden rounded-md text-center shadow-[0_2px_6px_rgba(0,0,0,0.35)]" style={{ width: slotW, background: "linear-gradient(#2a3a2e, #1f2c23)", border: `1px solid ${hauntTip === i ? SG.brass : SG.brass + "55"}`, color: SG.bone }} data-testid={`sg-haunt-${i}`}>
               {hauntArtUrl(view.haunts[i]!) ? <img src={hauntArtUrl(view.haunts[i]!)!} alt="" className="block w-full object-cover" style={{ height: Math.round(slotW * 0.42) }} /> : null}
-              <span className="block truncate px-2 py-1 font-serif text-[13px] italic">{HAUNTS[view.haunts[i]!]}</span>
+              <span className="block truncate px-2 py-1 font-serif text-[13px] italic">{view.place?.slot === i ? view.place.name : HAUNTS[view.haunts[i]!]}</span>
             </button>
           ))}
         </div>
         {hauntTip !== null && !view.basic ? (
           <p className="mx-auto max-w-sm rounded-lg px-3 py-1.5 text-center text-xs" style={{ background: "rgba(0,0,0,0.45)", color: SG.bone }} data-testid="sg-haunt-tip">
-            <b>{HAUNTS[view.haunts[hauntTip]!]}.</b> {HAUNT_RULES[view.haunts[hauntTip]!]}
+            <b>{HAUNTS[view.haunts[hauntTip]!]}{view.place?.slot === hauntTip ? ` (${view.place.name}, where you are)` : ""}.</b> {HAUNT_RULES[view.haunts[hauntTip]!]}
           </p>
         ) : null}
         {row(me)}
