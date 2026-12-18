@@ -9,7 +9,7 @@ import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
 import { TRAITS, type Body } from "@/lib/sightings/cards";
-import { photoOk } from "@/lib/sightings/cards";
+import { goldOk, photoOk } from "@/lib/sightings/cards";
 import { CARDS, CARD_BACKS, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
@@ -309,10 +309,19 @@ function InPacksNow() {
  * the field variants by kind (weather, season, migration, stray), each with how to get it.
  */
 /** One example of each print, for people who don't have one yet. */
-const SAMPLE: Record<(typeof VARIANT_IDS)[number], string> = (() => {
-  const full = CARDS.find((c) => c.type === "cryptid" && c.rarity === "legendary" && photoOk(c)) ?? CARDS.find(photoOk);
-  const id = full?.id ?? "mothman";
-  return { shimmer: `${id}~shimmer`, nightvision: `${id}~nightvision`, photo: `${id}~photo`, gold: `${id}~gold~7` } as Record<(typeof VARIANT_IDS)[number], string>;
+const SAMPLES: Record<(typeof VARIANT_IDS)[number], string[]> = (() => {
+  // A spread of cards for each print: different tiers and kinds, the same every visit.
+  const pick = (test: (c: Card) => boolean, n: number) => {
+    const all = CARDS.filter(test);
+    return Array.from({ length: Math.min(n, all.length) }, (_, k) => all[Math.floor((k * all.length) / n)]!.id);
+  };
+  const cry = (r: string) => (c: Card) => c.type === "cryptid" && !c.of && c.rarity === r;
+  return {
+    shimmer: [...pick(cry("common"), 1), ...pick(cry("uncommon"), 1), ...pick(cry("rare"), 1), ...pick((c) => c.type === "gear", 1), ...pick((c) => c.type === "weather", 1), ...pick(cry("legendary"), 1)].map((id) => `${id}~shimmer`),
+    nightvision: [...pick(cry("common"), 2), ...pick(cry("rare"), 2), ...pick(cry("legendary"), 2)].map((id) => `${id}~nightvision`),
+    photo: [...pick((c) => cry("rare")(c) && photoOk(c), 2), ...pick((c) => cry("ultra")(c) && photoOk(c), 2), ...pick((c) => cry("legendary")(c) && photoOk(c), 2)].map((id) => `${id}~photo`),
+    gold: [...pick((c) => cry("ultra")(c) && goldOk(c), 3), ...pick((c) => cry("legendary")(c) && goldOk(c), 3)].map((id, k) => `${id}~gold~${[3, 11, 1, 25, 7, 18][k] ?? 1}`),
+  } as Record<(typeof VARIANT_IDS)[number], string[]>;
 })();
 
 function SpecialCards({ col, have, cardW, onZoom, onZoomVariant }: { col: Collection | null; have: "all" | "yours" | "missing"; cardW: number; onZoom: (c: Card) => void; onZoomVariant: (id: string) => void }) {
@@ -341,12 +350,15 @@ function SpecialCards({ col, have, cardW, onZoom, onZoomVariant }: { col: Collec
                 {VARIANTS[v].name} <span className="font-normal text-muted">· you have {ids.length}</span>
               </p>
               <p className="mb-1.5 text-xs text-muted">{VARIANTS[v].blurb} {how[v]}</p>
-              {!ids.length ? (
-                <button type="button" onClick={() => onZoomVariant(SAMPLE[v])} className="flex items-center gap-2 text-left" aria-label={`See an example ${VARIANTS[v].name}`} data-testid={`sg-special-sample-${v}`}>
-                  <CardPic id={SAMPLE[v]} width={cardW} />
-                  <span className="text-xs text-muted">Example. Tap to see it big.</span>
-                </button>
-              ) : null}
+              <p className="mb-1 text-xs text-muted">Examples. Tap one to see it big.</p>
+              <div className="-mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1" data-testid={`sg-special-sample-${v}`}>
+                {SAMPLES[v].map((id) => (
+                  <button key={id} type="button" onClick={() => onZoomVariant(id)} className="shrink-0" aria-label={`See an example: ${nameWithVariant(id)}`}>
+                    <CardPic id={id} width={Math.round(cardW * 0.85)} />
+                  </button>
+                ))}
+              </div>
+              {ids.length ? <p className="mb-1 text-xs font-medium">Yours</p> : null}
               {ids.length ? (
                 <div className="flex flex-wrap gap-2">
                   {ids.map((id) => (
