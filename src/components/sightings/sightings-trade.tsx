@@ -67,10 +67,10 @@ export function TradePanel({ game, me, busy, name, send }: { game: SightingsBoar
   );
 }
 
-function TradeSheet({ onClose, onSend }: { onClose: () => void; onSend: (give: string[], get: string[]) => void }) {
+export function TradeSheet({ onClose, onSend, initialGive = [], title = "Offer a trade" }: { onClose: () => void; onSend: (give: string[], get: string[]) => void; initialGive?: string[]; title?: string }) {
   useBackClose(onClose);
   const [mine, setMine] = useState<{ id: string; count: number }[] | null>(null);
-  const [give, setGive] = useState<string[]>([]);
+  const [give, setGive] = useState<string[]>(initialGive);
   const [get, setGet] = useState<string[]>([]);
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -88,7 +88,7 @@ function TradeSheet({ onClose, onSend }: { onClose: () => void; onSend: (give: s
   return createPortal(
     <div role="dialog" aria-label="Offer a trade" className="fixed inset-0 z-[90] flex flex-col bg-bg" data-testid="sg-trade-sheet">
       <div className="flex items-center gap-2 border-b border-line px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-3">
-        <p className="flex-1 font-serif text-xl">Offer a trade</p>
+        <p className="min-w-0 flex-1 truncate font-serif text-xl">{title}</p>
         <button type="button" onClick={onClose} aria-label="Close" className="grid size-10 place-items-center rounded-full bg-elevated">
           <X className="size-5" />
         </button>
@@ -133,6 +133,75 @@ function TradeSheet({ onClose, onSend }: { onClose: () => void; onSend: (give: s
         <button type="button" disabled={!give.length || !get.length} onClick={() => onSend(give, get)} className="h-12 w-full rounded-full bg-ink text-bg disabled:opacity-40" data-testid="sg-trade-send">
           Send the offer
         </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * A trade with a friend, started anywhere (a card in your collection, the Market): pick the friend,
+ * then the cards. It goes to your chat with them as a Sightings card holding the offer.
+ */
+export function TradeStarter({ card, onClose }: { card?: string; onClose: () => void }) {
+  const [friends, setFriends] = useState<{ id: string; name: string }[] | null>(null);
+  const [friend, setFriend] = useState<{ id: string; name: string } | null>(null);
+  const [state, setState] = useState<"pick" | "cards" | "sending" | "sent" | string>("pick");
+  useBackClose(state === "cards" ? () => setState("pick") : onClose);
+  useEffect(() => {
+    void import("@/lib/friends")
+      .then((m) => m.listFriends())
+      .then((rows) => setFriends(rows.map((r) => ({ id: r.id, name: r.name }))))
+      .catch(() => setFriends([]));
+  }, []);
+  async function send(give: string[], get: string[]) {
+    if (!friend) return;
+    setState("sending");
+    try {
+      const boards = await import("@/lib/boards");
+      const made = await boards.createBoard({ data: { kind: "sightings" } });
+      await boards.sendBoardTo({ data: { id: made.id, thread: { kind: "friend", id: friend.id }, role: "check" } });
+      const { playGame } = await import("@/lib/board-play");
+      const r = (await playGame({ data: { id: made.id, move: { t: "sg-trade", give, get } } })) as { error?: string };
+      setState(r?.error ? r.error : "sent");
+    } catch (err) {
+      setState(err instanceof Error ? err.message : "Couldn't send it.");
+    }
+  }
+  if (state === "cards" && friend) return <TradeSheet title={`Trade with ${friend.name}`} initialGive={card ? [card] : []} onClose={() => setState("pick")} onSend={(g, w) => void send(g, w)} />;
+  return createPortal(
+    <div role="dialog" aria-label="Trade with a friend" className="fixed inset-0 z-[90] flex flex-col bg-bg" data-testid="sg-trade-starter">
+      <div className="flex items-center gap-2 border-b border-line px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-3">
+        <p className="flex-1 font-serif text-xl">Trade with a friend</p>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid size-10 place-items-center rounded-full bg-elevated">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 py-3">
+        {state === "sent" ? (
+          <div className="py-10 text-center" data-testid="sg-trade-sent">
+            <p className="font-serif text-xl">Offer sent</p>
+            <p className="mt-1 text-sm text-muted">It's in your chat with {friend?.name}. The cards move when they accept.</p>
+            <button type="button" onClick={onClose} className="mt-5 h-11 rounded-full bg-ink px-6 text-bg">Done</button>
+          </div>
+        ) : state === "sending" ? (
+          <p className="py-10 text-center text-sm text-muted">Sending…</p>
+        ) : (
+          <>
+            {state !== "pick" ? <p className="mb-3 text-sm text-[#a23a2c]">{state}</p> : null}
+            <p className="text-sm text-muted">Who do you want to trade with?</p>
+            {friends === null ? <p className="mt-3 text-sm text-muted">Loading your friends…</p> : !friends.length ? <p className="mt-3 text-sm text-muted">Add a friend first, in Chats.</p> : null}
+            <ul className="mt-2 divide-y divide-line">
+              {(friends ?? []).map((f) => (
+                <li key={f.id}>
+                  <button type="button" onClick={() => (setFriend(f), setState("cards"))} className="flex h-12 w-full items-center text-left font-medium" data-testid="sg-trade-friend">
+                    {f.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
     </div>,
     document.body,

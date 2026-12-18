@@ -8,11 +8,13 @@ import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
+import { TRAITS, type Body } from "@/lib/sightings/cards";
 import { CARDS, CARD_BACKS, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
+import { TradeStarter } from "@/components/sightings/sightings-trade";
 import { PlayTab } from "@/components/sightings/sightings-play";
 import { MarketTab } from "@/components/sightings/sightings-market";
 import { WINS_PER_PACK } from "@/lib/sightings/market-prices";
@@ -107,6 +109,7 @@ function CollectionTab({ col }: { col: Collection | null }) {
   // Variant copies you have of the cards in this list.
   const variantList = Object.entries(col?.owned ?? {}).filter(([id, n]) => variantOf(id) && n > 0 && inKind.some((c) => c.id === baseOf(id))) as [string, number][];
   const [zoomVariant, setZoomVariant] = useState<string | null>(null);
+  const [trading, setTrading] = useState<string | null>(null);
   const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
   const where = (id: string) => {
     if (!col) return "";
@@ -173,13 +176,24 @@ function CollectionTab({ col }: { col: Collection | null }) {
             A {VARIANTS[variantOf(zoomVariant)!].name} {cardOf(zoomVariant).name}: {VARIANTS[variantOf(zoomVariant)!].blurb.toLowerCase()} It plays like the card and is worth {VARIANTS[variantOf(zoomVariant)!].mult}×.
             {variantOf(zoomVariant) === "gold" ? ` This is #${goldSerial(zoomVariant)} of ${GOLD_PER_CARD}.` : ""}
           </p>
+          {(col?.owned[zoomVariant] ?? 0) > 0 ? (
+            <button type="button" onClick={() => (setTrading(zoomVariant), setZoomVariant(null))} className="mt-3 h-11 rounded-full bg-white px-5 font-medium text-black" data-testid="sg-trade-card">
+              Trade it to a friend
+            </button>
+          ) : null}
         </CardZoom>
       ) : null}
       {zoom ? (
         <CardZoom id={zoom.id} onClose={() => setZoom(null)}>
           <p>{where(zoom.id)}</p>
+          {(col?.owned[zoom.id] ?? 0) > 0 ? (
+            <button type="button" onClick={() => (setTrading(zoom.id), setZoom(null))} className="mt-3 h-11 rounded-full bg-white px-5 font-medium text-black" data-testid="sg-trade-card">
+              Trade it to a friend
+            </button>
+          ) : null}
         </CardZoom>
       ) : null}
+      {trading ? <TradeStarter card={trading} onClose={() => setTrading(null)} /> : null}
     </div>
   );
 }
@@ -565,6 +579,9 @@ function DecksTab({ col, onSaved }: { col: Collection | null; onSaved: () => voi
   );
 }
 
+/** Cryptid types, as players say them (with each one's trait on the card). */
+const BODY_LABEL: Record<Body, string> = { biped: "Bipeds", beast: "Beasts", hound: "Hounds", serpent: "Serpents", winged: "Winged", small: "Small", glow: "Glowing", hopper: "Hoppers" };
+
 /** Is a season or trip variant in its months right now? (null: it doesn't depend on the month.) */
 function timely(c: Card): boolean | null {
   if (c.type !== "cryptid" || !c.field) return null;
@@ -618,7 +635,26 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
     }
   }
   const sacredOn = useSacredOn();
-  const pool = CARDS.filter((c) => KINDS[kind]![1](c) && owned(c.id) > 0 && (sacredOn || !isSacred(c.id)));
+  const [q, setQ] = useState("");
+  const [body, setBody] = useState<Body | null>(null);
+  const [sort, setSort] = useState<"no" | "cost" | "power" | "name">("no");
+  const pool = CARDS.filter(
+    (c) =>
+      KINDS[kind]![1](c) &&
+      owned(c.id) > 0 &&
+      (sacredOn || !isSacred(c.id)) &&
+      (!body || (c.type === "cryptid" && c.body === body)) &&
+      (!q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase())),
+  ).sort((a, b) => {
+    const pw = (c: Card) => (c.type === "cryptid" ? c.power : -1);
+    if (sort === "cost") return a.cost - b.cost || a.no - b.no;
+    if (sort === "power") return pw(b) - pw(a) || a.no - b.no;
+    if (sort === "name") return a.name.localeCompare(b.name);
+    return a.no - b.no;
+  });
+  // The deck's cost curve: how many cards at each cost (6 means 6 and up).
+  const curve = [0, 1, 2, 3, 4, 5, 6].map((n) => cards.filter((id) => Math.min(6, cardOf(id).cost) === n).length);
+  const tallest = Math.max(1, ...curve);
   return (
     <div className="px-4" data-testid="sg-builder">
       <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} aria-label="Deck name" className="h-11 w-full rounded-lg border border-line bg-bg px-3 font-serif text-lg outline-none" />
@@ -635,6 +671,32 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
         </button>
       </div>
       {note ? <p className="mb-2 text-sm text-[#a23a2c]">{note}</p> : null}
+      <div className="mb-2 flex items-end gap-1.5" aria-label={`Cost curve: ${curve.map((n, c) => `${n} at ${c === 6 ? "6+" : c}`).join(", ")}`} data-testid="sg-curve">
+        {curve.map((n, c) => (
+          <div key={c} className="flex flex-1 flex-col items-center">
+            <span className="text-[10px] text-muted">{n || ""}</span>
+            <div className="w-full rounded-t bg-[#a38b4f]" style={{ height: 4 + (n / tallest) * 36, opacity: n ? 1 : 0.25 }} />
+            <span className="mt-0.5 text-[10px] text-muted">{c === 6 ? "6+" : c}</span>
+          </div>
+        ))}
+        <span className="mb-4 ml-1 text-[10px] leading-tight text-muted">Lure<br />cost</span>
+      </div>
+      <div className="mb-2 flex gap-2">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search cards by name" className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm" data-testid="sg-builder-search" />
+        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort cards" className="h-10 rounded-full border border-line bg-surface px-3 text-sm" data-testid="sg-builder-sort">
+          <option value="no">Set order</option>
+          <option value="cost">Cost</option>
+          <option value="power">Power</option>
+          <option value="name">Name</option>
+        </select>
+      </div>
+      <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Cryptid type">
+        {(Object.keys(TRAITS) as Body[]).map((b) => (
+          <button key={b} type="button" onClick={() => setBody(body === b ? null : b)} aria-pressed={body === b} className={"h-8 shrink-0 rounded-full border px-3 text-xs " + (body === b ? "border-ink bg-ink text-bg" : "border-line text-muted")} title={TRAITS[b].text}>
+            {BODY_LABEL[b]}
+          </button>
+        ))}
+      </div>
       <div className="flex gap-1.5 overflow-x-auto pb-2">
         {KINDS.map(([label], i) => (
           <button key={label} type="button" onClick={() => setKind(i)} className={"h-8 shrink-0 rounded-full px-3 text-xs " + (kind === i ? "bg-elevated font-medium text-ink" : "text-muted")}>
