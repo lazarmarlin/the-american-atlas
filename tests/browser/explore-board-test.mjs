@@ -19,7 +19,7 @@ await page.evaluate(([lat, lon]) => localStorage.setItem("atlas.last-fix", JSON.
 // Start one from Boards.
 await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Boards/ }).click(); await page.waitForTimeout(1500);
 const boards = page.getByRole("dialog", { name: "Boards" });
-await if (!(await boards.getByTestId("board-starters").count())) { await boards.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await boards.getByTestId("board-starters").getByRole("button", { name: /^Explorer/ }).first().click(); await page.waitForTimeout(3500);
+if (!(await boards.getByTestId("board-starters").count())) { await boards.getByRole("button", { name: "New board" }).click(); await page.waitForTimeout(300); } await boards.getByTestId("board-starters").getByRole("button", { name: /^Explorer/ }).first().click(); await page.waitForTimeout(3500);
 const list = boards.getByRole("list", { name: "Places to explore" });
 await list.waitFor({ timeout: 15000 }).catch(() => {});
 let text = await boards.innerText();
@@ -32,6 +32,12 @@ check("…Allowed to go: no Check access or Private ones", badges.length > 0 && 
 await boards.getByRole("group", { name: "How far" }).getByRole("button", { name: "25 mi" }).click(); await page.waitForTimeout(800);
 check("…25 miles: fewer", /within 25 miles/.test(await boards.innerText()));
 await boards.getByRole("group", { name: "How far" }).getByRole("button", { name: "100 mi" }).click(); await page.waitForTimeout(800);
+await boards.getByRole("group", { name: "Order" }).getByRole("button", { name: "Farthest first" }).click(); await page.waitForTimeout(800);
+const farFirst = await list.getByRole("listitem").first().innerText();
+const farMi = Number((farFirst.match(/([\d,.]+) mi/) ?? [, "0"])[1].replace(/,/g, ""));
+check("Farthest first: one near the edge of the 100 miles", farMi > 50 && farMi <= 100, farFirst);
+await page.screenshot({ path: "/tmp/far-explore.png" });
+await boards.getByRole("group", { name: "Order" }).getByRole("button", { name: "Nearest first" }).click(); await page.waitForTimeout(800);
 
 // Open Bodie: why you can go, its story, research links.
 await list.getByRole("button", { name: /^Bodie/ }).first().click(); await page.waitForTimeout(1500);
