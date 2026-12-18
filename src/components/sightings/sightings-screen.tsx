@@ -8,7 +8,7 @@ import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { chooseCardBack, useCardBack } from "@/lib/sightings/card-back";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { CARDS, CARD_BACKS, SEASONS, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, CARD_BACKS, SEASONS, fieldText, seasonOfMonth, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -226,25 +226,35 @@ function Goals({ goals }: { goals: Collection["goals"] }) {
 /** Card backs: one for everyone, the rest earned with goals. Only you see yours. */
 function CardBacks({ goals }: { goals: Collection["goals"] }) {
   const mine = useCardBack();
+  const [peek, setPeek] = useState<(typeof CARD_BACKS)[number] | null>(null);
   const met = new Set(goals.filter((g) => g.done).map((g) => g.id));
   const goalName = (id: string) => goals.find((g) => g.id === id)?.name ?? "";
+  const isOpen = (b: (typeof CARD_BACKS)[number]) => !b.goal || met.has(b.goal);
   return (
     <div className="mt-3" data-testid="sg-backs">
       <p className="font-medium">Card backs</p>
-      <p className="text-xs text-muted">Earned with goals. Yours shows on your packs and your face-down cards.</p>
-      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-        {CARD_BACKS.map((b) => {
-          const open = !b.goal || met.has(b.goal);
-          return (
-            <button key={b.id} type="button" disabled={!open} onClick={() => chooseCardBack(b.id)} className="shrink-0 text-center disabled:opacity-100" aria-pressed={mine === b.id} aria-label={open ? `Use the ${b.name} back` : `${b.name}: ${goalName(b.goal!)}`} data-testid="sg-back">
-              <span className={"block rounded-[7px] p-0.5 " + (mine === b.id ? "ring-2 ring-ink" : "")}>
-                <CardPic id={b.id === "classic" ? "back~classic" : `back~${b.id}`} width={46} dim={!open} />
-              </span>
-              <span className="mt-0.5 block w-14 text-[10px] leading-tight text-muted">{open ? b.name : goalName(b.goal!)}</span>
-            </button>
-          );
-        })}
+      <p className="text-xs text-muted">Earned with goals. Yours shows on your packs and your face-down cards. Tap one to see it.</p>
+      <div className="mt-2 flex items-start gap-2 overflow-x-auto pb-1">
+        {CARD_BACKS.map((b) => (
+          <button key={b.id} type="button" onClick={() => setPeek(b)} className="w-14 shrink-0 text-center" aria-pressed={mine === b.id} aria-label={`See the ${b.name} back`} data-testid="sg-back">
+            <span className={"block rounded-[7px] p-0.5 " + (mine === b.id ? "ring-2 ring-ink" : "")}>
+              <CardPic id={`back~${b.id}`} width={46} dim={!isOpen(b)} />
+            </span>
+            <span className="mt-0.5 line-clamp-3 block h-[3.75em] text-[10px] leading-[1.25em] text-muted">{isOpen(b) ? b.name : goalName(b.goal!)}</span>
+          </button>
+        ))}
       </div>
+      {peek ? (
+        <CardZoom id={`back~${peek.id}`} onClose={() => setPeek(null)}>
+          <p className="font-medium">{peek.name}</p>
+          <p className="mt-1">{!peek.goal ? "Everyone's back." : isOpen(peek) ? `Earned: ${goalName(peek.goal)}.` : `To earn it: ${goalName(peek.goal)}.`}</p>
+          {isOpen(peek) ? (
+            <button type="button" disabled={mine === peek.id} onClick={() => (chooseCardBack(peek.id), setPeek(null))} className="mt-3 h-11 rounded-full bg-white px-5 font-medium text-black disabled:opacity-50" data-testid="sg-back-use">
+              {mine === peek.id ? "Your back" : "Use this back"}
+            </button>
+          ) : null}
+        </CardZoom>
+      ) : null}
     </div>
   );
 }
@@ -255,18 +265,24 @@ function InPacksNow() {
   const season = seasonOfMonth(month);
   const now = CARDS.filter((c) => c.type === "cryptid" && ((c.field?.kind === "season" && c.field.season === season) || (c.field?.kind === "trip" && c.field.months.includes(month))));
   const monthName = new Date().toLocaleString("en-US", { month: "long" });
+  const [zoom, setZoom] = useState<Card | null>(null);
   return (
     <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm" data-testid="sg-in-packs-now">
       <p className="font-medium">In packs this {monthName}</p>
       <p className="text-xs text-muted">These only turn up in their season or on their trip. Open a pack in a trip's state for a better chance at it.</p>
       <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
         {now.map((c) => (
-          <div key={c.id} className="w-16 shrink-0 text-center">
+          <button key={c.id} type="button" onClick={() => setZoom(c)} className="w-16 shrink-0 text-center" aria-label={`See ${c.name}`}>
             <CardPic id={c.id} width={64} label={c.name} />
             <p className="mt-0.5 text-[10px] leading-tight text-muted">{c.type === "cryptid" && c.field?.kind === "trip" ? c.field.states.join(", ") : SEASONS[season].name}</p>
-          </div>
+          </button>
         ))}
       </div>
+      {zoom ? (
+        <CardZoom id={zoom.id} onClose={() => setZoom(null)}>
+          <p>{zoom.type === "cryptid" && zoom.field ? `${fieldText(zoom.field).name}: ${fieldText(zoom.field).text}` : null}</p>
+        </CardZoom>
+      ) : null}
     </div>
   );
 }
