@@ -12,7 +12,7 @@
  *  - hermit: looks two moves ahead within its turn and is careful with Rumors.
  */
 import { cardOf, isLegend, type CryptidCard } from "@/lib/sightings/cards";
-import { applySightings, evOf, fieldFits, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
+import { applySightings, evOf, TRACKS_PER_GAME, fieldFits, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
 
 export type AiLevel = "rookie" | "ranger" | "hermit";
 export const AI_LEVELS: { id: AiLevel; name: string; line: string }[] = [
@@ -64,7 +64,8 @@ export function scorePosition(g: Sightings, side: Side) {
     const ev = evOf(p);
     return (ev.photo > 0 ? 1 : 0) + (ev.footprint > 0 ? 1 : 0) + (ev.witness > 0 ? 1 : 0);
   };
-  const caseScore = g.basic ? 0 : (kinds(me) - kinds(them)) * 35 + ((me.scares ?? 0) - (them.scares ?? 0)) * 25;
+  const tracksLeft = (p: typeof me) => ((p.tracks ?? 0) < TRACKS_PER_GAME ? (p.scares ?? 0) : 0);
+  const caseScore = g.basic ? 0 : (kinds(me) - kinds(them)) * 35 + (tracksLeft(me) - tracksLeft(them)) * 25;
   return (me.proof - them.proof) * 100 + caseScore + (me.proof >= 4 ? 40 : 0) - (them.proof >= 4 ? 40 : 0) + value(g, side) - value(g, other(side)) + threats(g, side) * 100 * mineNext - threats(g, other(side)) * 100 * theirsNext;
 }
 
@@ -93,7 +94,24 @@ function judge(g: Sightings, side: Side, m: Move, careful: boolean, seen: number
     const card = cardOf(g.players[side].hand.find((x) => x.uid === m.uid)?.card ?? "");
     // Trail Camera on a Rumor it can't see: half the time it clears a slot to score in.
     if (card.type === "gear" && card.gear === "trailcam") return { score: base + 22 - card.cost * 3, after: null };
+    // Debunk on one it hasn't seen is a look, like a Trail Camera that can't clear it.
+    if (card.type === "gear" && card.gear === "debunk") return { score: base + 12 - card.cost * 3, after: null };
     if (card.type === "weather") return { score: base + 6 - card.cost * 3, after: null };
+  }
+  // Debunk on a Rumor it's seen: a real cryptid it stops is worth what it would have cost them; a Hoax cleared is a safe lane.
+  if (m.t === "play" && m.target && m.target.side !== side) {
+    const card = cardOf(g.players[side].hand.find((x) => x.uid === m.uid)?.card ?? "");
+    const r = g.players[m.target.side].slots[m.target.slot];
+    if (card.type === "gear" && card.gear === "debunk" && r?.kind === "rumor" && seen.includes(r.inst.uid)) {
+      const hidden = cardOf(r.inst.card);
+      try {
+        const after = applySightings(g, side, m);
+        return { score: scorePosition(after, side) + (hidden.type === "cryptid" ? 20 + hidden.cost * 8 : hidden.type === "hoax" ? 25 : 5) - card.cost * 3, after };
+      } catch (err) {
+        if (err instanceof RuleError) return null;
+        throw err;
+      }
+    }
   }
   try {
     const after = applySightings(g, side, m);

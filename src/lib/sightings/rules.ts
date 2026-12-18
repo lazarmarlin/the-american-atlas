@@ -13,6 +13,10 @@ export const PROOF_TO_WIN = 5;
 export const PROOF_ANY_MIX = 7;
 /** A full case file (a Photo, a Footprint and a Witness) wins with this many Proof in all. */
 export const CASE_CLOSED = 4;
+/** Every this-many enemy cryptids you Scare Off leave you a Footprint. */
+export const SCARES_FOR_TRACKS = 2;
+/** …but only once a game (Dec 18: every second scare decided 94% of wins and games ran 16 turns). */
+export const TRACKS_PER_GAME = 1;
 export type EvKind = "photo" | "footprint" | "witness";
 export type Evidence = Record<EvKind, number>;
 export const EV_NAMES: Record<EvKind, string> = { photo: "Photo", footprint: "Footprint", witness: "Witness" };
@@ -77,6 +81,8 @@ export type Player = {
   ev?: Evidence;
   /** Enemy cryptids Scared Off toward the next Footprint. */
   scares?: number;
+  /** Footprints this player has had from Tracks this game. */
+  tracks?: number;
   /** The Cemetery has sent a cryptid of yours back to your hand this game. */
   buried?: boolean;
   /** Cryptids this player has caught in the Hunt (card ids): theirs play with +1 Grit. */
@@ -252,6 +258,7 @@ function gainProof(game: Sightings, side: Side, n: number, kind: EvKind = "photo
   const p = game.players[side];
   const ev = { ...evOf(p) };
   if (n >= 0) ev[kind] += n;
+  else if (kind !== "photo" && ev[kind] >= -n) ev[kind] += n;
   else {
     // Losing Proof takes a Photo first (a doctored one), then whatever's most.
     for (let k = 0; k < -n; k++) {
@@ -273,6 +280,13 @@ export function caseMade(p: Player): "five" | "seven" | "closed" | null {
   if (p.proof >= PROOF_TO_WIN && kinds >= 2) return "five";
   if (p.proof >= PROOF_ANY_MIX) return "seven";
   return null;
+}
+
+/** One more Proof, of some kind, would make this player's case. */
+export function nearCase(p: Player): boolean {
+  if (caseMade(p)) return false;
+  const ev = evOf(p);
+  return (["photo", "footprint", "witness"] as EvKind[]).some((k) => caseMade({ ...p, proof: p.proof + 1, ev: { ...ev, [k]: ev[k] + 1 } }) !== null);
 }
 
 function checkWin(game: Sightings) {
@@ -513,13 +527,15 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
     }
   }
   if (isLegend(card)) gainProof(game, otherSide(side), 1, "footprint");
-  // Tracks: every second enemy cryptid you Scare Off leaves you a Footprint.
-  if (!over(game) && !game.basic && killer && killer.side !== side) {
+  // Tracks: your second enemy Scare Off leaves you a Footprint, once a game.
+  if (!over(game) && !game.basic && killer && killer.side !== side && (game.players[killer.side].tracks ?? 0) < TRACKS_PER_GAME) {
     const kp = game.players[killer.side];
     kp.scares = (kp.scares ?? 0) + 1;
-    if (kp.scares >= 2) {
+    if (kp.scares < SCARES_FOR_TRACKS) say(game, killer.side, `Scare Off ${kp.scares} of ${SCARES_FOR_TRACKS} toward Tracks (a Footprint, once a game).`);
+    if (kp.scares >= SCARES_FOR_TRACKS) {
       kp.scares = 0;
-      say(game, killer.side, "Tracks left behind: +1 Proof (a Footprint).");
+      kp.tracks = (kp.tracks ?? 0) + 1;
+      say(game, killer.side, "Tracks left behind: a second Scare Off is +1 Proof (a Footprint). That's the tracks for this game.");
       gainProof(game, killer.side, 1, "footprint");
     }
   }
@@ -1020,6 +1036,18 @@ function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCa
       case "trailcam":
         enemyRumor(game, side, move.target, "gear");
         return;
+      case "debunk":
+        enemyRumor(game, side, move.target, "gear");
+        return;
+      case "unreliable":
+        if (!(evOf(game.players[otherSide(side)]).witness > 0)) throw new RuleError("Your rival has no Witness to discredit.");
+        return;
+      case "skeptic":
+        if (game.players[otherSide(side)].proof < 1) throw new RuleError("Your rival has no Proof yet.");
+        return;
+      case "retraction":
+        if (!nearCase(game.players[otherSide(side)])) throw new RuleError("Retraction is for when your rival is 1 Proof from making their case.");
+        return;
       case "thermal":
         enemyTarget(game, side, move.target, "gear");
         return;
@@ -1107,6 +1135,33 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
         }
         return;
       }
+      case "debunk": {
+        const t = move.target!;
+        const r = game.players[t.side].slots[t.slot] as Rumor;
+        if (!game.players[side].seen.includes(r.inst.uid)) {
+          peekAt(game, side, t);
+          say(game, side, "Debunk: a closer look at that Rumor first.");
+          return;
+        }
+        game.players[t.side].slots[t.slot] = null;
+        game.players[t.side].discard.push(r.inst);
+        forget(game, r.inst.uid);
+        game.last.push({ e: "bluff", side: t.side, at: t.slot, card: r.inst.card });
+        say(game, side, `Debunked: ${nameOf(r.inst)} is discarded before it could be Confirmed.`);
+        return;
+      }
+      case "unreliable":
+        say(game, side, "Their witness changed their story: your rival loses a Witness.");
+        gainProof(game, otherSide(side), -1, "witness");
+        return;
+      case "skeptic":
+        say(game, side, "A skeptic's report: your rival loses 1 Proof.");
+        gainProof(game, otherSide(side), -1);
+        return;
+      case "retraction":
+        say(game, side, "Retraction: your rival's story falls apart, and they lose 2 Proof.");
+        gainProof(game, otherSide(side), -2);
+        return;
       case "thermal": {
         const s = at(game, move.target!.side, move.target!.slot)!;
         if (cryptidOf(s.inst.card)!.ability === "bounce") {
@@ -1508,7 +1563,7 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
     if (card.type === "hoax" || playCost(game, side, card) > p.lure) continue;
     const tries: Extract<Move, { t: "play" }>[] = [];
     if (card.type === "gear") {
-      if (card.gear === "trailcam") {
+      if (card.gear === "trailcam" || card.gear === "debunk") {
         for (const target of enemyRumors) tries.push({ t: "play", uid: inst.uid, target });
       } else if (card.gear === "thermal") {
         for (const target of enemyCryptids) tries.push({ t: "play", uid: inst.uid, target });

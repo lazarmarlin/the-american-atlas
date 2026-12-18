@@ -394,5 +394,46 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("…and the tape is hidden until the game's over", viewSightings(g, "a").tape !== undefined && viewSightings({ ...g, phase: "play" }, "a").tape === undefined);
 }
 
+{
+  // Dec 18: Debunk, Unreliable Witness, Skeptic's Report, Retraction.
+  const { nearCase } = await import("../src/lib/sightings/rules");
+  const ev = (g: Sightings, side: Side, photo: number, footprint: number, witness: number) => {
+    g.players[side].ev = { photo, footprint, witness };
+    g.players[side].proof = photo + footprint + witness;
+  };
+  let g = table((g) => (g.players[1].slots[1] = rumor("bessie")));
+  let u = give(g, 0, "debunk");
+  const looked = move(g, 0, { t: "play", uid: u, target: { side: 1, slot: 1 } });
+  check("Debunk on a Rumor you haven't seen: you look at it instead", looked.players[1].slots[1]?.kind === "rumor" && looked.players[0].seen.includes((g.players[1].slots[1] as Extract<Slot, { kind: "rumor" }>).inst.uid));
+  g.players[0].seen.push((g.players[1].slots[1] as Extract<Slot, { kind: "rumor" }>).inst.uid);
+  g = move(g, 0, { t: "play", uid: u, target: { side: 1, slot: 1 } });
+  check("…then it's discarded before it can be Confirmed", g.players[1].slots[1] === null && g.players[1].discard.some((x) => x.card === "bessie"));
+
+  g = table((g) => ev(g, 1, 2, 1, 0));
+  u = give(g, 0, "unreliable-witness");
+  throws("Unreliable Witness needs a Witness to take", () => move(g, 0, { t: "play", uid: u }));
+  g = table((g) => ev(g, 1, 2, 0, 1));
+  u = give(g, 0, "unreliable-witness");
+  g = move(g, 0, { t: "play", uid: u });
+  check("Unreliable Witness takes their Witness, not a Photo", g.players[1].ev!.witness === 0 && g.players[1].ev!.photo === 2 && g.players[1].proof === 2);
+
+  g = table((g) => ev(g, 1, 1, 2, 0));
+  u = give(g, 0, "skeptics-report");
+  g = move(g, 0, { t: "play", uid: u });
+  check("Skeptic's Report: they lose a Photo first", g.players[1].proof === 2 && g.players[1].ev!.photo === 0 && g.players[1].ev!.footprint === 2);
+
+  g = table((g) => ev(g, 1, 3, 0, 0));
+  check("3 Photos isn't 1 from a case", !nearCase(g.players[1]));
+  u = give(g, 0, "retraction");
+  throws("Retraction can't be played early", () => move(g, 0, { t: "play", uid: u }));
+  g = table((g) => ev(g, 1, 3, 1, 0));
+  check("4 Proof of two kinds is 1 from a case", nearCase(g.players[1]));
+  u = give(g, 0, "retraction");
+  g = move(g, 0, { t: "play", uid: u });
+  check("Retraction: 2 Proof gone, Photos first", g.players[1].proof === 2 && g.players[1].ev!.photo === 1 && g.players[1].ev!.footprint === 1 && g.phase !== "over");
+  g = table((g) => ev(g, 1, 2, 1, 0));
+  check("2 Photos and a Footprint: a Witness would close the case file, so that's 1 from a case", nearCase(g.players[1]));
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

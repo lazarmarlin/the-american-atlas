@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { HAUNTS, cardOf, isLegend, type CryptidCard } from "@/lib/sightings/cards";
-import { HAND_LIMIT, PROOF_TO_WIN, powerOf, type Side, type Sightings, type SightingsView } from "@/lib/sightings/rules";
+import { HAND_LIMIT, PROOF_TO_WIN, nearCase, playCost, powerOf, type Side, type Sightings, type SightingsView } from "@/lib/sightings/rules";
 
 export type Hint = { key: string; text: string };
 
@@ -77,6 +77,20 @@ export function hintFor(view: SightingsView): Hint | null {
   const reach = (slot: number) => ((cardOf(cryptidAt(me, slot)!.inst.card) as CryptidCard).body === "winged" ? [0, 1, 2] : [slot]);
   const handCards = mine.hand.flatMap((x) => (x.card ? [{ uid: x.uid, card: cardOf(x.card) }] : []));
   const empties = [0, 1, 2].filter((i) => !mine.slots[i]);
+
+  // 0. Your rival is about to make their case: a Retraction, a Skeptic's Report, or a Debunk.
+  if (!view.basic && nearCase(theirs as never)) {
+    const answer = handCards.find((h) => h.card.type === "gear" && (h.card.gear === "retraction" || h.card.gear === "skeptic") && playCost(game, me, h.card) <= mine.lure);
+    if (answer) return { key: `hail-${view.turn}`, text: `Your rival is 1 Proof from making their case. ${answer.card.name} takes ${answer.card.type === "gear" && answer.card.gear === "retraction" ? "2 Proof" : "1 Proof"} away from them. Play it now.` };
+  }
+  {
+    const debunk = handCards.find((h) => h.card.type === "gear" && h.card.gear === "debunk" && playCost(game, me, h.card) <= mine.lure);
+    const known = [0, 1, 2].find((i) => {
+      const s = theirs.slots[i];
+      return s?.kind === "rumor" && s.inst.card && cardOf(s.inst.card).type === "cryptid";
+    });
+    if (debunk && known !== undefined) return { key: `debunk-${known}-${view.turn}`, text: `You know their ${haunt(known)} Rumor is a real cryptid. Debunk it before they can Confirm it.` };
+  }
 
   // 1. A free Proof: a ready cryptid facing an empty enemy slot.
   for (const slot of ready) {
