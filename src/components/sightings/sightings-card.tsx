@@ -10,21 +10,38 @@ export function CardPic({ id: asked, width, className = "", dim = false, label }
   const back = useCardBack();
   const id = asked === "back" && back !== "classic" ? `back~${back}` : asked;
   const [src, setSrc] = useState<string | null>(null);
-  // Sharp on any screen, but never huge: two sizes cover it.
-  const px = width * (typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1) > 380 ? 720 : 380;
+  // Sharp on any screen, but never bigger than it needs: three sizes cover it (the smallest, for
+  // grids, drawn with the small drawings).
+  const need = width * (typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1);
+  const px = need > 380 ? 720 : need > 240 ? 380 : 240;
+  // Only drawn once it's on screen or nearly: a collection of hundreds draws as you scroll.
+  const box = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
   useEffect(() => {
+    const el = box.current;
+    if (!el || near) return;
+    if (typeof IntersectionObserver === "undefined") return setNear(true);
+    const io = new IntersectionObserver((seen) => seen.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "600px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  useEffect(() => {
+    if (!near) return;
     let dead = false;
     void import("@/lib/sightings/card-images").then(({ cardPicture }) =>
-      cardPicture(id, px).then((url) => {
-        if (!dead) setSrc(url);
-      }),
+      cardPicture(id, px).then(
+        (url) => {
+          if (!dead) setSrc(url);
+        },
+        () => {},
+      ),
     );
     return () => {
       dead = true;
     };
-  }, [id, px]);
+  }, [id, px, near]);
   return (
-    <span className={"relative block shrink-0 overflow-hidden rounded-[6%/4.3%] bg-[#e9dfc6] shadow-sm " + (src && id.endsWith("~shimmer") && !dim ? "sg-shimmer-edge " : "") + className} style={{ width, height: width * 1.4 }} role="img" aria-label={label}>
+    <span ref={box} className={"relative block shrink-0 overflow-hidden rounded-[6%/4.3%] bg-[#e9dfc6] shadow-sm " + (src && id.endsWith("~shimmer") && !dim ? "sg-shimmer-edge " : "") + className} style={{ width, height: width * 1.4 }} role="img" aria-label={label}>
       {src ? <img src={src} alt="" draggable={false} className={"absolute inset-0 h-full w-full select-none " + (dim ? "opacity-35 grayscale" : "")} /> : null}
       {src && id.endsWith("~shimmer") && !dim ? <span aria-hidden className="sg-sheen pointer-events-none absolute inset-0" /> : null}
     </span>

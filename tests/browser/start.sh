@@ -23,6 +23,6 @@ ANTHROPIC_API_KEY=test-key ANTHROPIC_URL=http://127.0.0.1:8096/v1/messages \
 OPEN_METEO_URL=http://127.0.0.1:8097/ OVERPASS_URL=http://127.0.0.1:8099/ LRCLIB_URL=http://127.0.0.1:8092 \
 R2_ENDPOINT=http://127.0.0.1:8098 R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s R2_BUCKET=atlas \
 BETTER_AUTH_SECRET=devsecretdevsecretdevsecretdevsecret \
-setsid nohup npm run dev >"$RUN/dev.log" 2>&1 < /dev/null &
+SG_KEEP_CARDS=${SG_KEEP_CARDS:-} setsid nohup npm run dev >"$RUN/dev.log" 2>&1 < /dev/null &
 for i in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
 curl -s -o /dev/null -w "dev server: %{http_code}\n" http://127.0.0.1:8080/
