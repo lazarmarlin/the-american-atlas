@@ -94,7 +94,7 @@ check("a match: someone's turn", !!first, first);
 const [x, y] = first === "ana" ? [p, q] : [q, p];
 await x.screenshot({ path: "tests/browser/.run/sc/sg-table.png" });
 check("hints show in a game with a friend too", (await x.getByTestId("sg-hint").count()) === 1);
-check("the clock starts at Day", /Day, clear/.test(await x.getByTestId("sg-clock").textContent()));
+check("the clock starts at Day, under a clear sky, with the month", /Day[\s\S]*Clear[\s\S]*(January|February|March|April|May|June|July|August|September|October|November|December)/.test(await x.getByTestId("sg-clock").textContent()));
 check("1 Lure on the first turn", /^1/.test((await x.getByTestId("sg-lure").textContent()).trim()));
 check("you see your own hand, not theirs", (await x.getByTestId("sg-hand").getByRole("button").count()) === 5 && (await y.getByTestId("sg-hand").getByRole("button").count()) === 5);
 // Play a card: a 1-cost cryptid if there is one, else spread a Rumor.
