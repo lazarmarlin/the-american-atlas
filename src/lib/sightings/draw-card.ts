@@ -40,6 +40,7 @@ const FRAME: Record<string, { frame: string; accent: string; label?: string }> =
   rare: { frame: "#1f3d5c", accent: "#7fa6c9" },
   ultra: { frame: "#4a2452", accent: "#c59ad0" },
   legendary: { frame: "#5a1d1a", accent: "#c9a24a" },
+  sacred: { frame: "#123f45", accent: "#d8c58f" },
   gear: { frame: "#37464f", accent: "#9fb3bd", label: "GEAR" },
   weather: { frame: "#2a4669", accent: "#a9c3df", label: "WEATHER" },
   hoax: { frame: "#47294f", accent: "#c08bd0", label: "HOAX" },
@@ -693,6 +694,13 @@ function rarityMark(ctx: Ctx, card: Card, cx: number, cy: number, r: number, col
   ctx.fillStyle = color;
   ctx.beginPath();
   if (card.rarity === "common") ctx.arc(cx, cy, r * 0.6, 0, Math.PI * 2);
+  else if (card.rarity === "sacred") {
+    // A ring around a dot.
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2, true);
+    ctx.moveTo(cx + r * 0.32, cy);
+    ctx.arc(cx, cy, r * 0.32, 0, Math.PI * 2);
+  }
   else if (card.rarity === "uncommon") {
     ctx.moveTo(cx, cy - r);
     ctx.lineTo(cx + r * 0.75, cy);
@@ -735,7 +743,7 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
   rr(ctx, 0, 0, w, h, 4.5 * u);
   ctx.fillStyle = frame;
   ctx.fill();
-  if (card.rarity === "legendary") {
+  if (card.rarity === "legendary" || card.rarity === "sacred") {
     // Gilt edge.
     rr(ctx, 1.2 * u, 1.2 * u, w - 2.4 * u, h - 2.4 * u, 3.6 * u);
     ctx.strokeStyle = accent;
@@ -836,7 +844,7 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
   ctx.strokeStyle = frame;
   ctx.lineWidth = 0.55 * u;
   ctx.stroke();
-  if (card.rarity === "legendary") {
+  if (card.rarity === "legendary" || card.rarity === "sacred") {
     rr(ctx, art_.x + 1 * u, art_.y + 1 * u, art_.w - 2 * u, art_.h - 2 * u, 1 * u);
     ctx.strokeStyle = accent;
     ctx.lineWidth = 0.35 * u;
@@ -854,7 +862,7 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
   ctx.fillText(kind, 50 * u, 130.6 * u);
   ctx.font = `500 ${1.9 * u}px ${SANS}`;
   ctx.fillText(`SIGHTINGS · ${String(card.no).padStart(3, "0")}/${CARDS.length}`, 50 * u, 134 * u);
-  rarityMark(ctx, card, 50 * u, 126.2 * u, 1.5 * u, card.rarity === "legendary" ? "#b48a2c" : frame);
+  rarityMark(ctx, card, 50 * u, 126.2 * u, 1.5 * u, card.rarity === "legendary" ? "#b48a2c" : card.rarity === "sacred" ? "#9c8642" : frame);
   ctx.restore();
 }
 

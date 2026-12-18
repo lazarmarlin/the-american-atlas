@@ -1,8 +1,9 @@
 // The Play tab of the Cards screen: Your first game, a game against the computer (or carrying on
 // one), the table helper for printed cards, and the hints setting.
 import { useState, type ReactNode } from "react";
-import { Check, Lightbulb, Printer, Users } from "lucide-react";
-import { STARTERS, cardOf } from "@/lib/sightings/cards";
+import { Check, Feather, Lightbulb, Printer, Users } from "lucide-react";
+import { STARTERS, cardOf, isSacred } from "@/lib/sightings/cards";
+import { turnSacred, useSacredOn } from "@/lib/sightings/prefs";
 import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
@@ -30,6 +31,8 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
   const saved = loadSolo();
   const record = soloRecord();
   const hintsOn = useHintsOn();
+  const sacredOn = useSacredOn();
+  const [note, setNote] = useState<string | null>(null);
 
   const decks = [
     ...STARTERS.map((s) => ({ id: s.id, name: s.name, cards: s.cards })),
@@ -48,6 +51,11 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
       .map((c) => c.id);
 
   const start = () => {
+    if (!sacredOn && myDeck.cards.some(isSacred)) {
+      setNote("This deck has sacred figures, and you play without them. Pick another deck, or turn them on below.");
+      return;
+    }
+    setNote(null);
     const ai = pickAiDeck(myDeck.name, theirs);
     const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name });
     saveSolo(save);
@@ -160,6 +168,11 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
         <div className="mt-3 flex justify-center">
           <Fan ids={top(myDeck.cards)} width={46} />
         </div>
+        {note ? (
+          <p className="mt-3 text-sm text-[#8a3a2c]" role="alert" data-testid="sg-solo-note">
+            {note}
+          </p>
+        ) : null}
         <button type="button" onClick={start} className={pill + " mt-3 w-full bg-ink text-bg"} data-testid="sg-start-solo">
           {saved && saved.game.phase !== "over" ? "Start a new game instead" : `Play ${AI_LEVELS.find((l) => l.id === level)!.name}`}
         </button>
@@ -187,6 +200,18 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
           <span className="block text-sm text-muted">A tip on what to try next, in every game: against the computer and with friends. Turn them off once you know the ropes.</span>
         </span>
         <input type="checkbox" checked={hintsOn} onChange={(e) => setHintsOn(e.target.checked)} className="mt-1 size-5 accent-[#1d3024]" aria-label="Hints at the table" data-testid="sg-hints-toggle" />
+      </label>
+
+      {/* Sacred figures */}
+      <label className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4" data-testid="sg-sacred-setting">
+        <Feather className="mt-0.5 size-5 shrink-0 text-muted" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Sacred figures</span>
+          <span className="block text-sm text-muted">
+            Cards of figures from the living traditions of Native nations and Native Hawaiians. People feel differently about playing with them, so it's your choice. Off, you won't see or pull their cards, and if you or your rival has them off, neither of you can use them in that game.
+          </span>
+        </span>
+        <input type="checkbox" checked={sacredOn} onChange={(e) => void turnSacred(e.target.checked).catch(() => {})} className="mt-1 size-5 accent-[#1d3024]" aria-label="Play with sacred figures" data-testid="sg-sacred-toggle" />
       </label>
 
       {playing?.kind === "tutorial" ? (

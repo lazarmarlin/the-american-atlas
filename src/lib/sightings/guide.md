@@ -68,6 +68,7 @@ Every cryptid in the Hunt has a card, and each card has a tier. The tier says wh
 
 | Tier | What it gets |
 | --- | --- |
+| Sacred (gold ring) | A figure from the living traditions of Native nations and Native Hawaiians, with a great ability of its own and a perk. Only 1 of each in a deck; if one is Scared Off, the other player gains 1 Proof. People feel differently about playing with them, so anyone can turn them off in Play: then neither player can use them in that game. |
 | Legendary (gold star) | Its own ability and a perk. Only 1 of each in a deck. If one is Scared Off, the other player gains 1 Proof. |
 | Ultra Rare (purple sun) | A big ability and a perk. |
 | Rare (blue triangle) | An ability. |

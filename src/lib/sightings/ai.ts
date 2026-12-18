@@ -11,8 +11,8 @@
  *  - ranger: the best next move each time (the bot the balance tests use);
  *  - hermit: looks two moves ahead within its turn and is careful with Rumors.
  */
-import { cardOf, type CryptidCard } from "@/lib/sightings/cards";
-import { applySightings, legalMoves, powerOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
+import { cardOf, isLegend, type CryptidCard } from "@/lib/sightings/cards";
+import { applySightings, gritNow, legalMoves, powerOf, reachOf, RuleError, START_HAND, type Move, type Side, type Sightings } from "@/lib/sightings/rules";
 
 export type AiLevel = "rookie" | "ranger" | "hermit";
 export const AI_LEVELS: { id: AiLevel; name: string; line: string }[] = [
@@ -32,7 +32,8 @@ function value(g: Sightings, side: Side) {
     const s = p.slots[i];
     if (s?.kind === "cryptid") {
       const c = cardOf(s.inst.card) as CryptidCard;
-      v += powerOf(g, side, i) * 1.2 + (c.grit - s.wounds) + (c.rarity === "legendary" ? -2 : 0);
+      // A Legendary or Sacred card on the table is a Proof your rival can take.
+      v += powerOf(g, side, i) * 1.2 + (gritNow(g, s) - s.wounds) + (isLegend(c) ? -2 : 0);
     } else if (s?.kind === "rumor") v += 2.5;
   }
   return v + p.hand.length * 1.5;
@@ -46,8 +47,7 @@ function threats(g: Sightings, side: Side) {
     const s = g.players[side].slots[i];
     if (s?.kind !== "cryptid") continue;
     const c = cardOf(s.inst.card) as CryptidCard;
-    const reach = c.body === "winged" ? [0, 1, 2] : [i];
-    if (reach.some((to) => !foe.slots[to] && !foe.wards.includes(to))) n++;
+    if (reachOf(c, i).some((to) => !foe.slots[to] && !foe.wards.includes(to))) n++;
   }
   return Math.min(n, 3);
 }

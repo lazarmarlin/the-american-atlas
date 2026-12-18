@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { Minus, Plus, Printer } from "lucide-react";
 import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
-import { CARDS, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, type Card } from "@/lib/sightings/cards";
+import { useSacredOn } from "@/lib/sightings/prefs";
+import { CARDS, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -30,6 +31,7 @@ const KINDS: [string, (c: Card) => boolean][] = [
   ["Rare", (c) => c.rarity === "rare"],
   ["Ultra Rare", (c) => c.rarity === "ultra"],
   ["Legendary", (c) => c.rarity === "legendary"],
+  ["Sacred", (c) => c.rarity === "sacred"],
   ["Gear", (c) => c.type === "gear"],
   ["Weather", (c) => c.type === "weather"],
   ["Hoaxes", (c) => c.type === "hoax"],
@@ -95,7 +97,9 @@ function CollectionTab({ col }: { col: Collection | null }) {
   const [zoom, setZoom] = useState<Card | null>(null);
   const { cardW } = useColumns();
   const owned = (id: string) => (col?.owned[id] ?? 0) > 0;
-  const inKind = SET.filter((c) => KINDS[kind]![1](c));
+  const sacredOn = useSacredOn();
+  // Off: the sacred figures' cards aren't shown (any you already have still are).
+  const inKind = SET.filter((c) => KINDS[kind]![1](c) && (sacredOn || !isSacred(c.id) || owned(c.id)));
   const yours = inKind.filter((c) => owned(c.id)).length;
   const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
   const where = (id: string) => {
@@ -285,7 +289,7 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
     return m;
   }, [cards]);
   const owned = (id: string) => col?.owned[id] ?? 0;
-  const max = (c: Card) => Math.min(c.rarity === "legendary" ? 1 : 2, owned(c.id));
+  const max = (c: Card) => Math.min(isLegend(c) ? 1 : 2, owned(c.id));
   const problem = deckProblem(cards);
   const cryptids = cards.filter((id) => cardOf(id).type === "cryptid").length;
   async function save() {
@@ -314,7 +318,8 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
       setBusy(false);
     }
   }
-  const pool = CARDS.filter((c) => KINDS[kind]![1](c) && owned(c.id) > 0);
+  const sacredOn = useSacredOn();
+  const pool = CARDS.filter((c) => KINDS[kind]![1](c) && owned(c.id) > 0 && (sacredOn || !isSacred(c.id)));
   return (
     <div className="px-4" data-testid="sg-builder">
       <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} aria-label="Deck name" className="h-11 w-full rounded-lg border border-line bg-bg px-3 font-serif text-lg outline-none" />
@@ -472,7 +477,7 @@ function PrintTab({ col }: { col: Collection | null }) {
         <input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} /> The 8 Haunts and the Clock & Sky card
       </label>
       <label className="mt-1 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} /> The rules ({PRINT_PAGES.rules} page)
+        <input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} /> The rules ({PRINT_PAGES.rules} page{PRINT_PAGES.rules === 1 ? "" : "s"})
       </label>
       <label className="mt-1 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={guide} onChange={(e) => setGuide(e.target.checked)} /> The beginner's guide ({PRINT_PAGES.guide} pages)

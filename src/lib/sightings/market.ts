@@ -17,7 +17,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { CARDS, cardOf } from "@/lib/sightings/cards";
+import { CARDS, cardOf, isSacred } from "@/lib/sightings/cards";
 import { MARKET_FEE, MAX_LISTINGS, PACK, PACKS_PER_DAY, TOWN_AFTER_MS, WINS_PER_PACK, buyPrice, packSellPrice, packTownValue, counterStock, deckCap, marketDay, packPrice, sellPrice, townValue } from "@/lib/sightings/market-prices";
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
@@ -132,6 +132,9 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
     import("@/lib/sightings/collection").then((m) => m.ownedBy(sql, me)),
   ]);
   const packsNow = await (await import("@/lib/sightings/collection")).packsFor(sql, me);
+  // Playing without the sacred figures: their cards aren't offered (any you have can still be sold).
+  const sacredOk = await (await import("@/lib/sightings/prefs")).sacredOn(sql, me);
+  const offered = (id: string) => sacredOk || !isSacred(id);
   const { nameOf } = await import("@/lib/bounty");
   const names = new Map<string, string>();
   for (const id of new Set([...theirs.map((r) => r.seller_id), ...mine.flatMap((r) => (r.buyer_id ? [r.buyer_id] : []))])) names.set(id, await nameOf(sql, id));
@@ -140,7 +143,7 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
   return {
     day,
     cash,
-    stock: counterStock(day).map((id) => ({ id, price: buyPrice(id, day), bought: boughtToday.has(`single:${day}:${id}`) })),
+    stock: counterStock(day).filter(offered).map((id) => ({ id, price: buyPrice(id, day), bought: boughtToday.has(`single:${day}:${id}`) })),
     pack: { price: packPrice(day), left: Math.max(0, PACKS_PER_DAY - packsBought) },
     packs: { have: packsNow.left, sell: packSellPrice(day), town: packTownValue(day) },
     sellable: pulled
@@ -150,7 +153,7 @@ async function viewFor(sql: Sql, me: string): Promise<MarketView> {
         return { id: r.card_id, count: Number(r.count), owned: all, spare: Math.min(Number(r.count), Math.max(0, all - deckCap(r.card_id))), price: sellPrice(r.card_id, day) };
       })
       .sort((a, b) => b.spare - a.spare || b.price - a.price),
-    listings: theirs.map((r) => ({ id: r.id, card: r.card_id, price: Number(r.price), seller: names.get(r.seller_id) ?? "A hunter", at: ms(r.created_at) })),
+    listings: theirs.filter((r) => offered(r.card_id)).map((r) => ({ id: r.id, card: r.card_id, price: Number(r.price), seller: names.get(r.seller_id) ?? "A hunter", at: ms(r.created_at) })),
     mine: mine.map((r) => ({
       id: r.id,
       card: r.card_id,
@@ -230,6 +233,7 @@ export const buyFromCounter = createServerFn({ method: "POST" })
     const me = context.userId;
     const day = marketDay();
     if (!counterStock(day).includes(data.card)) throw new Error("That one's not at the counter today.");
+    if (isSacred(data.card) && !(await (await import("@/lib/sightings/prefs")).sacredOn(sql, me))) throw new Error("You play without the sacred figures.");
     await guard(sql, me);
     const ref = `single:${day}:${data.card}`;
     const claimed = await sql`insert into sightings_rewards (user_id, ref, kind) values (${me}, ${ref}, 'single') on conflict do nothing returning ref`;
@@ -315,6 +319,7 @@ export const buyListing = createServerFn({ method: "POST" })
     const l = (await sql<{ seller_id: string; card_id: string; price: number }>`select seller_id, card_id, price from sightings_listings where id = ${data.id} and sold_at is null and closed_at is null`)[0];
     if (!l) throw new Error("Someone beat you to it.");
     if (l.seller_id === me) throw new Error("That's your own listing.");
+    if (isSacred(l.card_id) && !(await (await import("@/lib/sightings/prefs")).sacredOn(sql, me))) throw new Error("You play without the sacred figures. Turn them on in Play to buy that one.");
     const price = Number(l.price);
     if (!(await charge(sql, me, price, `card ${data.id}`))) throw new Error(`That's $${price}. Not enough Bounty Bucks.`);
     const took = await sql`update sightings_listings set sold_at = now(), buyer_id = ${me} where id = ${data.id} and sold_at is null and closed_at is null returning id`;

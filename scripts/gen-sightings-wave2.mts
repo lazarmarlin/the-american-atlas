@@ -1,6 +1,6 @@
 /**
- * Makes src/lib/sightings/cards-wave2.ts: a regular Sightings card for every Hunt cryptid that
- * didn't have one (sacred figures excepted: the Hunt meets them, it doesn't catch or trade them).
+ * Makes src/lib/sightings/cards-wave2.ts: a Sightings card for every Hunt cryptid that didn't have
+ * one. The sacred figures get the Sacred tier (above Legendary); players can turn them off (prefs.ts).
  *
  * Each cryptid rolls its card tier once (a fixed seed, so it never changes), by its Hunt rarity;
  * the tier decides what the card gets (cards.ts, TIERS). Stats come from the stat budget, split by
@@ -29,6 +29,7 @@ const ODDS: Record<Creature["tier"], [Tier, number][]> = {
   legendary: [["ultra", 0.45], ["legendary", 0.55]],
 };
 function tierOf(c: Creature): Tier {
+  if (c.sacred) return "sacred";
   const r = hash01(`tier|${c.id}`);
   let acc = 0;
   for (const [t, p] of ODDS[c.tier]) {
@@ -42,7 +43,7 @@ const HOUR: Record<Creature["when"], Hour | null> = { any: null, day: "day", dus
 const SKY: Record<string, Sky> = { fog: "fog", rain: "rain", "after rain": "rain", storm: "storm", snow: "snow", wind: "wind", "full moon": "moon", clear: "clear", "calm water": "clear" };
 
 /** Cost range by tier. */
-const COST: Record<Tier, [number, number]> = { common: [1, 3], uncommon: [2, 4], rare: [2, 5], ultra: [3, 6], legendary: [4, 6] };
+const COST: Record<Tier, [number, number]> = { common: [1, 3], uncommon: [2, 4], rare: [2, 5], ultra: [3, 6], legendary: [4, 6], sacred: [5, 6] };
 /** Power + Grit for a cost, by tier (the budget; see tests/sightings-test.mts). */
 const BUDGET: Record<Tier, (cost: number) => number> = {
   common: (c) => 2 * c + 1,
@@ -50,6 +51,7 @@ const BUDGET: Record<Tier, (cost: number) => number> = {
   rare: (c) => 2 * c,
   ultra: (c) => 2 * c,
   legendary: (c) => 2 * c + 2,
+  sacred: (c) => 2 * c + 3,
 };
 /** How much of the budget goes to Power, by body. */
 const SHARE: Record<CryptidCard["body"], number> = { biped: 0.47, beast: 0.55, hound: 0.58, serpent: 0.45, winged: 0.55, small: 0.5, glow: 0.38, hopper: 0.5 };
@@ -102,6 +104,29 @@ const ULTRA: Partial<Record<Ability, Fit>> = {
   eclipse: (_c, d) => d.hour === "night" || d.body === "winged",
 };
 
+/**
+ * The sacred figures: a tier above Legendary, each with an ability of its own, written from the
+ * figure's own story. A setting lets anyone play without them (prefs.ts): then nobody in their games
+ * can use them.
+ */
+const SACRED: Record<string, { ability: Ability; abilityName: string; text: string }> = {
+  kushtaka: { ability: "fogShape", abilityName: "Land Otter People", text: "When it arrives, set the Sky to Fog. While the Sky is Fog, enemy cryptids can't Prowl into it." },
+  tizheruk: { ability: "fromDeep", abilityName: "From the Deep", text: "When it Ambushes, the cryptid it hits is Scared Off." },
+  skinwalker: { ability: "darkPath", abilityName: "Dark Path", text: "When it Scares Off a cryptid in a Clash, that cryptid goes into your hand." },
+  tahquitz: { ability: "peakSpirit", abilityName: "Spirit of the Peak", text: "Enemy cryptids at its Haunt and the Haunts next to it have −2 Power." },
+  thunderbird: { ability: "thunderWings", abilityName: "Wings of Thunder", text: "When it arrives, set the Sky to Storm and deal 2 Wounds to each enemy cryptid." },
+  menehune: { ability: "byMorning", abilityName: "Built by Morning", text: "At the start of your turn, put the top card of your deck face-down as a Rumor in each of your empty slots." },
+  moo: { ability: "guardian", abilityName: "Guardian of the Waters", text: "Your other cryptids at its Haunt and next to it can't be Scared Off: they stop 1 Wound short." },
+  nightmarchers: { ability: "nightMarch", abilityName: "Night March", text: "At the start of your turn, if it's Night, deal 2 Wounds to each enemy cryptid." },
+  "piasa-bird": { ability: "bluffPainting", abilityName: "Painted on the Bluffs", text: "When it Scares Off a cryptid in a Clash, gain 1 Proof." },
+  pukwudgie: { ability: "trickster", abilityName: "Trickster", text: "When it arrives, your rival discards 2 random cards." },
+  "pukwudgie-of-indiana": { ability: "moundKeeper", abilityName: "Keeper of the Mounds", text: "When it Prowls into a Rumor, that card goes into your hand and it's a Sighting." },
+  wendigo: { ability: "hunger", abilityName: "Winter Hunger", text: "When it Scares Off a cryptid in a Clash, its Wounds wash off and it gets +1 Power for the rest of the game." },
+  miniwashitu: { ability: "flood", abilityName: "The River Floods", text: "When it arrives, every other cryptid at its Haunt and next to it goes back to its owner's hand." },
+  "stick-people": { ability: "astray", abilityName: "Led Astray", text: "Enemy cryptids can't Prowl into the slots next to it." },
+  sasquatch: { ability: "giant", abilityName: "Giant of the Forest", text: "It takes no damage in Clashes from cryptids with less Power than it." },
+};
+
 /** The Legendary cards' own abilities (written for their legends). */
 const SIGNATURE: Record<string, { ability: Ability; abilityName: string; text: string }> = {
   gumberoo: { ability: "bounce", abilityName: "Bounces Bullets", text: "Enemy Gear can't Wound it. The Wounds go to the enemy cryptid at its Haunt instead." },
@@ -150,7 +175,7 @@ export const ABILITY_WORDS: Partial<Record<Ability, { name: string; text: string
 };
 
 const used = new Set(CARDS.filter((c): c is CryptidCard => c.type === "cryptid").map((c) => c.art));
-const fresh = CREATURES.filter((c) => !used.has(c.id) && !c.sacred);
+const fresh = CREATURES.filter((c) => !used.has(c.id));
 
 const counts = new Map<string, number>();
 function pickFrom<K extends string>(pool: Partial<Record<K, Fit>>, c: Creature, d: Draft, salt: string, avoid: string[] = []): K {
@@ -166,7 +191,8 @@ function pickFrom<K extends string>(pool: Partial<Record<K, Fit>>, c: Creature, 
 
 const out: Draft[] = [];
 // By tier (Legendaries first), then the catalog's order.
-const ORDER: Tier[] = ["legendary", "ultra", "rare", "uncommon", "common"];
+// Sacred last, so the cards made before them keep their numbers and picks.
+const ORDER: Tier[] = ["legendary", "ultra", "rare", "uncommon", "common", "sacred"];
 const sorted = [...fresh].sort((a, b) => ORDER.indexOf(tierOf(a)) - ORDER.indexOf(tierOf(b)));
 for (const c of sorted) {
   const tier = tierOf(c);
@@ -197,13 +223,14 @@ for (const c of sorted) {
     states: c.states ?? (c.state ? [c.state] : []),
     ...(sky ? { sky } : {}),
   };
-  if (tier === "uncommon" || tier === "ultra" || tier === "legendary") d.perk = pickFrom(PERK_FIT, c, d, "perk");
+  if (tier === "uncommon" || tier === "ultra" || tier === "legendary" || tier === "sacred") d.perk = pickFrom(PERK_FIT, c, d, "perk");
   if (tier === "rare" || tier === "ultra") {
     const ability = pickFrom(tier === "rare" ? RARE : ULTRA, c, d, tier);
     d.ability = ability;
     d.abilityName = ABILITY_WORDS[ability]!.name;
     d.text = ABILITY_WORDS[ability]!.text;
   }
+  if (tier === "sacred") Object.assign(d, SACRED[c.id] ?? (() => { throw new Error(`No sacred ability for ${c.name}`); })());
   if (tier === "legendary") {
     const sig = SIGNATURE[c.id];
     if (!sig) throw new Error(`No signature for ${c.name}`);
@@ -213,14 +240,22 @@ for (const c of sorted) {
   out.push(d);
 }
 
+/** Balance changes from tests/sightings-balance.mts (the deck holding it won far more or less than half). */
+const TUNE: Record<string, Partial<Pick<CryptidCard, "cost" | "power" | "grit">>> = {
+  // Dec 17: 40.6% and 40.7% over 2,500 games.
+  tripodero: { grit: 3 },
+  "wolfman-of-defiance": { grit: 5 },
+};
+for (const d of out) Object.assign(d, TUNE[d.id] ?? {});
+
 const lines = out.map((d, i) => {
   const { tier: _t, ...card } = d;
   return `  ${JSON.stringify({ ...card, no: 81 + i })},`;
 });
 writeFileSync(
   new URL("../src/lib/sightings/cards-wave2.ts", import.meta.url),
-  `// Made by scripts/gen-sightings-wave2.mts: a regular card for every Hunt cryptid that had none
-// (sacred figures excepted). Plain data: fine to edit by hand.
+  `// Made by scripts/gen-sightings-wave2.mts: a card for every Hunt cryptid that had none (the sacred
+// figures as Sacred cards, which players can turn off). Plain data: fine to edit by hand.
 import type { CryptidCard } from "@/lib/sightings/cards";
 
 export const WAVE2: CryptidCard[] = [

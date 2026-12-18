@@ -6,7 +6,7 @@
  * Shuffles use a seeded generator kept in the state, so a game replays the same from the same moves.
  */
 import type { HuntKind } from "@/lib/cryptids";
-import { CARDS, HAUNT_KINDS, cardOf, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, HAUNT_KINDS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
 
 export const PROOF_TO_WIN = 5;
 export const MAX_CAMP = 6;
@@ -34,6 +34,8 @@ export type InPlay = {
   again?: number;
   /** The turn its Next Aisle was used (once a turn). */
   dodged?: number;
+  /** Power it has gained for good (the Wendigo's hunger). */
+  fed?: number;
 };
 export type Slot = Rumor | InPlay | null;
 
@@ -238,7 +240,10 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   if (card.body === "beast" && ctx.prowling && ctx.clash) power += 1;
   if (game.clock === "night" && hasInPlay(game, side, (c, i) => i !== slot && c.ability === "nightLights")) power += 1;
   for (const [s, n] of game.boosts) if (s === side) power += n;
+  power += me.fed ?? 0;
   const foe = otherSide(side);
+  // The spirit of the peak: at its Haunt and the ones next to it.
+  if (hasInPlay(game, foe, (c, i) => c.ability === "peakSpirit" && Math.abs(i - slot) <= 1)) power -= 2;
   // Flatwoods' fumes: at its Haunt and the ones next to it.
   if (hasInPlay(game, foe, (c, i) => c.ability === "fumes" && Math.abs(i - slot) <= 1)) power -= 1;
   // In a Clash with the Skunk Ape.
@@ -286,6 +291,8 @@ function blocked(game: Sightings, side: Side, to: number): string | null {
   const foe = otherSide(side);
   if (game.players[foe].wards.includes(to)) return "A Salt Line keeps cryptids out of there until their next turn.";
   const there = at(game, foe, to);
+  if (there && cryptidOf(there.inst.card)!.ability === "fogShape" && game.sky === "fog") return `${nameOf(there.inst)} can't be reached in the fog.`;
+  if (hasInPlay(game, foe, (c, i) => c.ability === "astray" && Math.abs(i - to) === 1)) return "The Stick People lead it astray: it can't Prowl in there.";
   if (there && cryptidOf(there.inst.card)!.ability === "trees" && (game.haunts[to] === "woods" || game.haunts[to] === "high")) return `${nameOf(there.inst)} is among the trees: nothing can Prowl into it here.`;
   return null;
 }
@@ -319,6 +326,11 @@ function settle(game: Sightings, killers: Map<number, Target> = new Map()) {
       for (let slot = 0; slot < 3; slot++) {
         const s = at(game, side, slot);
         if (!s || s.wounds < gritOf(game, s)) continue;
+        // Mo'o, guardian of the waters: the ones near it stop 1 Wound short.
+        if (game.players[side].slots.some((g, i) => g !== s && g?.kind === "cryptid" && Math.abs(i - slot) <= 1 && cryptidOf(g.inst.card)!.ability === "guardian")) {
+          s.wounds = gritOf(game, s) - 1;
+          continue;
+        }
         any = true;
         scareOff(game, side, slot, killers.get(s.inst.uid) ?? null, killers);
         if (over(game)) return;
@@ -335,7 +347,12 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
   p.slots[slot] = null;
   game.last.push({ e: "scared", side, slot, card: card.id });
   say(game, side, `${card.name} was Scared Off.`);
-  if (card.ability === "curse") {
+  const k0 = killer ? at(game, killer.side, killer.slot) : null;
+  const taker = k0 && cryptidOf(k0.inst.card)!.ability === "darkPath" && card.ability !== "curse" ? killer!.side : null;
+  if (taker !== null) {
+    game.players[taker].hand.push(s.inst);
+    say(game, taker, `${card.name} is taken onto a dark path.`);
+  } else if (card.ability === "curse") {
     p.hand.push(s.inst);
     say(game, side, `${card.name} slinks back to their hand.`);
   } else if (card.ability === "haunting") {
@@ -357,6 +374,12 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
       p.discard.push(gone!);
       say(game, side, `${nameOf(k.inst)} snatched a card from their hand.`);
     }
+    const kc = k ? cryptidOf(k.inst.card)! : null;
+    if (k && kc!.ability === "bluffPainting") gainProof(game, killer.side, 1);
+    if (k && kc!.ability === "hunger") {
+      k.wounds = 0;
+      k.fed = (k.fed ?? 0) + 1;
+    }
     if (k && card.ability === "burnBack") {
       wound(game, killer.side, killer.slot, 2, false);
     }
@@ -367,7 +390,7 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
       killers.delete(k.inst.uid);
     }
   }
-  if (card.rarity === "legendary") gainProof(game, otherSide(side), 1);
+  if (isLegend(card)) gainProof(game, otherSide(side), 1);
 }
 
 // ---------------------------------------------------------------- the flow of turns
@@ -389,6 +412,9 @@ function startTurn(game: Sightings) {
     s.spent = s.stuck;
     s.stuck = false;
   }
+  // A perk's extra Grit can end with the hour: anything worn out is Scared Off now.
+  settle(game);
+  if (over(game)) return;
   // The very first turn of the game: the first player doesn't draw.
   if (game.turn > 1) draw(game, side, 1);
   if (over(game)) return;
@@ -398,6 +424,23 @@ function startTurn(game: Sightings) {
       const s = at(game, side, i);
       if (s && s.wounds > 0) s.wounds -= 1;
     }
+  }
+  // The Menehune build by morning.
+  if (hasInPlay(game, side, (c) => c.ability === "byMorning")) {
+    for (let i = 0; i < 3; i++) {
+      if (p.slots[i]) continue;
+      const inst = p.deck.shift();
+      if (!inst) break;
+      p.slots[i] = { kind: "rumor", inst, set: game.turn };
+      game.last.push({ e: "rumor", side, slot: i });
+    }
+  }
+  // The Nightmarchers.
+  if (game.clock === "night" && hasInPlay(game, side, (c) => c.ability === "nightMarch")) {
+    for (let i = 0; i < 3; i++) wound(game, otherSide(side), i, 2, false);
+    say(game, side, "The Nightmarchers pass: 2 Wounds on each enemy cryptid.");
+    settle(game);
+    if (over(game)) return;
   }
   // Mothman's omen.
   if (game.clock === "night" && hasInPlay(game, side, (c) => c.ability === "omen")) {
@@ -647,6 +690,11 @@ function enemyRumor(game: Sightings, side: Side, target: Target | undefined, by?
 
 /** When a cryptid is Lured or Confirmed. */
 function arrive(game: Sightings, side: Side, slot: number, target: Target | undefined) {
+  arriveEffects(game, side, slot, target);
+  // The Clock or the Sky may have changed (a perk's Grit with it).
+  settle(game);
+}
+function arriveEffects(game: Sightings, side: Side, slot: number, target: Target | undefined) {
   const me = at(game, side, slot)!;
   const card = cryptidOf(me.inst.card)!;
   const p = game.players[side];
@@ -761,6 +809,34 @@ function arrive(game: Sightings, side: Side, slot: number, target: Target | unde
       }
       break;
     }
+    case "fogShape":
+      game.sky = "fog";
+      break;
+    case "thunderWings":
+      game.sky = "storm";
+      for (let i = 0; i < 3; i++) wound(game, foe, i, 2, false);
+      settle(game);
+      break;
+    case "trickster": {
+      const them = game.players[foe];
+      for (let n = 0; n < 2 && them.hand.length; n++) {
+        const [gone] = them.hand.splice(Math.floor(next(game) * them.hand.length), 1);
+        them.discard.push(gone!);
+      }
+      say(game, side, "A trick: 2 cards gone from their hand.");
+      break;
+    }
+    case "flood":
+      for (const sd of [0, 1] as Side[])
+        for (const i of [slot - 1, slot, slot + 1]) {
+          if (i < 0 || i > 2 || (sd === side && i === slot)) continue;
+          const there = at(game, sd, i);
+          if (!there || cryptidOf(there.inst.card)!.perk === "stubborn") continue;
+          game.players[sd].slots[i] = null;
+          game.players[sd].hand.push(there.inst);
+        }
+      say(game, side, "The river floods.");
+      break;
     case "thunder":
       game.sky = "storm";
       // A cryptid's thunder, not Weather: it Wounds even the Dover Demon.
@@ -918,6 +994,14 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
     sighting(game, side, slot, to);
     return;
   }
+  if (there.kind === "rumor" && card.ability === "moundKeeper") {
+    them.slots[to] = null;
+    forget(game, there.inst.uid);
+    game.players[side].hand.push(there.inst);
+    say(game, side, "The Rumor is kept: it goes into their hand.");
+    sighting(game, side, slot, to);
+    return;
+  }
   if (there.kind === "rumor") {
     const hidden = cardOf(there.inst.card);
     forget(game, there.inst.uid);
@@ -935,6 +1019,7 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
         return;
       }
       wound(game, side, slot, dealt, false);
+      if (hidden.ability === "fromDeep") me.wounds = Math.max(me.wounds, gritOf(game, me));
       if (hidden.ability === "undertow") me.stuck = true;
       settle(game);
       return;
@@ -997,6 +1082,9 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
   const sturdy = (c: CryptidCard) => (c.body === "biped" ? 1 : 0);
   let dealt = Math.max(0, pa - sturdy(theirCard));
   let took = Math.max(0, pd - sturdy(card));
+  // The giant of the forest takes nothing from a weaker cryptid.
+  if (card.ability === "giant" && pd < pa) took = 0;
+  if (theirCard.ability === "giant" && pa < pd) dealt = 0;
   // Spikes: taking Wounds in a Clash hurts the other one back.
   if (card.ability === "spikes" && took > 0) dealt += 1;
   if (theirCard.ability === "spikes" && dealt > 0) took += 1;

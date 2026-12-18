@@ -91,4 +91,4 @@ export function parseGuide(md: string): GuideSection[] {
 export const GUIDE: GuideSection[] = parseGuide(GUIDE_MD);
 
 /** Pages the rulebook and this guide take in the printable PDF (the Cards screen test checks them). */
-export const PRINT_PAGES = { rules: 1, guide: 12 };
+export const PRINT_PAGES = { rules: 2, guide: 12 };

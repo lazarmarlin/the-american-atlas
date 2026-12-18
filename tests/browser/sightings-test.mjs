@@ -53,7 +53,7 @@ const missingLabel = await p.getByTestId("sg-have-missing").textContent();
 check("Your cards opens the collection, with the ones you're missing", missing > 0 && missingLabel === `Missing ${missing}`, { missing, missingLabel });
 await p.getByTestId("sg-have-yours").click(); await p.waitForTimeout(300);
 const yoursN = await p.getByTestId("sg-collection").getByRole("button").count();
-check("…and the ones you have (together, all 341)", yoursN + missing === 341 && !(await p.getByTestId("sg-collection").getByRole("button", { name: /not yet/ }).count()), { yoursN, missing });
+check("…and the ones you have (together, all 356)", yoursN + missing === 356 && !(await p.getByTestId("sg-collection").getByRole("button", { name: /not yet/ }).count()), { yoursN, missing });
 await p.screenshot({ path: "tests/browser/.run/sc/sg-yours.png" });
 await p.getByTestId("sg-screen").getByRole("button", { name: "Back" }).first().click(); await p.waitForTimeout(600);
 await p.getByTestId("sg-how").last().click(); await p.waitForTimeout(600);

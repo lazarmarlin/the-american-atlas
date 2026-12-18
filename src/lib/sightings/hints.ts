@@ -4,7 +4,7 @@
  * start with and can be turned off (and on again) on this device.
  */
 import { useSyncExternalStore } from "react";
-import { HAUNTS, cardOf, type CryptidCard } from "@/lib/sightings/cards";
+import { HAUNTS, cardOf, isLegend, type CryptidCard } from "@/lib/sightings/cards";
 import { HAND_LIMIT, PROOF_TO_WIN, powerOf, type Side, type Sightings, type SightingsView } from "@/lib/sightings/rules";
 
 export type Hint = { key: string; text: string };
@@ -102,7 +102,7 @@ export function hintFor(view: SightingsView): Hint | null {
       const theyGo = them.wounds + dealt >= theirCard.grit;
       const iStay = meNow.wounds + took < card.grit;
       if (theyGo && iStay) {
-        const legend = theirCard.rarity === "legendary" ? " It's a Legendary, so that's +1 Proof too." : "";
+        const legend = isLegend(theirCard) ? " It's a Legendary, so that's +1 Proof too." : "";
         return { key: `clash-${slot}-${to}`, text: `${card.name} would win a Clash with ${theirCard.name}: it deals ${dealt}, enough to Scare it Off, and survives what comes back.${legend}` };
       }
     }
