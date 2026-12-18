@@ -353,3 +353,15 @@ Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
 
 The prompts are in `RARE-SCENES.txt`, Ultra Rares first. Each scene also unlocks the card's Field Photo
 print. Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
+
+## 9. Dec 18: spot drawings for Debunk and the Discredit cards (4)
+
+Same as section 1: one object, centered, on plain paper, square, bold enough to read small. They use
+Hunt glyphs until these land. Add each with `python3 scripts/prep-card-art.py <drawing> <card-id>`.
+
+| Card id | Subject | Hint of color |
+|---|---|---|
+| `debunk` | A face-down playing-card-sized photograph torn in half, the two pieces drifting apart, a magnifying glass lying across them | red of a pushpin through one half |
+| `unreliable-witness` | An old rocking chair on a porch board, a man's straw hat left on the seat and a half-empty jug of moonshine beside it, rocking slightly (motion lines) | amber of the jug |
+| `skeptics-report` | A thick stapled report on a clipboard, a fountain pen across it and a big ink stamp mark on the cover (no readable words: a blank oval stamp) | red of the stamp mark |
+| `retraction` | A small-town newspaper folded open to a tiny correction box, with a big ink X drawn over a grainy photo of a tall hairy figure (no readable words) | red of the ink X |
