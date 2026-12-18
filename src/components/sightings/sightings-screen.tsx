@@ -7,7 +7,7 @@ import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { CARDS, VARIANTS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, VARIANTS, VARIANT_IDS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -33,7 +33,7 @@ const KINDS: [string, (c: Card) => boolean][] = [
   ["Ultra Rare", (c) => c.rarity === "ultra"],
   ["Legendary", (c) => c.rarity === "legendary"],
   ["Sacred", (c) => c.rarity === "sacred"],
-  ["Weather & season", (c) => c.type === "cryptid" && !!c.of],
+  ["Special", (c) => c.type === "cryptid" && !!c.of],
   ["Gear", (c) => c.type === "gear"],
   ["Weather", (c) => c.type === "weather"],
   ["Hoaxes", (c) => c.type === "hoax"],
@@ -137,6 +137,8 @@ function CollectionTab({ col }: { col: Collection | null }) {
           </button>
         ))}
       </div>
+      {KINDS[kind]![0] === "Special" ? <SpecialCards col={col} have={have} cardW={cardW} onZoom={setZoom} onZoomVariant={setZoomVariant} /> : null}
+      {KINDS[kind]![0] === "Special" ? null : <>
       {have === "missing" && shown.length ? <p className="mb-2 text-xs text-muted">Catch them in the Hunt or find them in packs. Tap one to see where it lives.</p> : null}
       {have === "missing" && !shown.length ? <p className="py-8 text-center text-sm text-muted">You have every one of these.</p> : null}
       {variantList.length ? (
@@ -163,6 +165,7 @@ function CollectionTab({ col }: { col: Collection | null }) {
           );
         })}
       </div>
+      </>}
       {zoomVariant ? (
         <CardZoom id={zoomVariant} onClose={() => setZoomVariant(null)}>
           <p>
@@ -219,6 +222,74 @@ function Goals({ goals }: { goals: Collection["goals"] }) {
 }
 
 /** The exact odds of a pack, shown in full. */
+/**
+ * The Special category: every rare look you have (Shimmer, Night Vision, Field Photo, Gold Cast), then
+ * the field variants by kind (weather, season, migration, stray), each with how to get it.
+ */
+function SpecialCards({ col, have, cardW, onZoom, onZoomVariant }: { col: Collection | null; have: "all" | "yours" | "missing"; cardW: number; onZoom: (c: Card) => void; onZoomVariant: (id: string) => void }) {
+  const owned = (id: string) => col?.owned[id] ?? 0;
+  const prints = VARIANT_IDS.map((v) => ({ v, ids: Object.entries(col?.owned ?? {}).filter(([id, n]) => n > 0 && variantOf(id) === v).map(([id]) => id) }));
+  const how: Record<string, string> = {
+    shimmer: `${Math.round(VARIANTS.shimmer.odds * 100)}% of any card in a pack.`,
+    nightvision: `${Math.round(VARIANTS.nightvision.odds * 1000) / 10}% of cryptids in packs, or catch one in the Hunt between 8pm and 5am.`,
+    photo: `${Math.round(VARIANTS.photo.odds * 100)}% of Legendary and Sacred cryptids with full art, in a pack's last slot.`,
+    gold: `1 in ${Math.round(1 / VARIANTS.gold.odds)} packs, in the last slot.`,
+  };
+  const fields: [string, string, (c: Card) => boolean][] = [
+    ["Weather variants", "Strongest under their Sky. More likely in packs when the real weather where you are matches.", (c) => c.type === "cryptid" && c.field?.kind === "weather"],
+    ["Season variants", "Strongest in their real months, and only in packs then.", (c) => c.type === "cryptid" && c.field?.kind === "season"],
+    ["Migration variants", "On their real trips. In packs during the trip, or catch the cryptid in the Hunt while it's away.", (c) => c.type === "cryptid" && c.field?.kind === "trip"],
+    ["Strays", "Far from home, any time of year. Rarer in packs.", (c) => c.type === "cryptid" && c.field?.kind === "stray"],
+  ];
+  return (
+    <div data-testid="sg-special">
+      {have !== "missing" ? (
+        <>
+          <p className="mb-1 font-serif text-lg">Print variants</p>
+          {prints.map(({ v, ids }) => (
+            <div key={v} className="mb-3" data-testid={`sg-special-${v}`}>
+              <p className="text-sm font-medium">
+                {VARIANTS[v].name} <span className="font-normal text-muted">· you have {ids.length}</span>
+              </p>
+              <p className="mb-1.5 text-xs text-muted">{VARIANTS[v].blurb} {how[v]}</p>
+              {ids.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {ids.map((id) => (
+                    <button key={id} type="button" onClick={() => onZoomVariant(id)} className="relative" aria-label={`${nameWithVariant(id)}, you have ${owned(id)}`}>
+                      <CardPic id={id} width={cardW} />
+                      {owned(id) > 1 ? <span className="absolute top-1 right-1 rounded-full bg-black/75 px-1.5 text-[11px] font-bold text-white">×{owned(id)}</span> : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </>
+      ) : null}
+      {fields.map(([title, note, test]) => {
+        const all = SET.filter(test);
+        const shown = all.filter((c) => have === "all" || (have === "yours") === owned(c.id) > 0);
+        return (
+          <div key={title} className="mb-4">
+            <p className="font-serif text-lg">
+              {title} <span className="font-sans text-sm text-muted">{all.filter((c) => owned(c.id) > 0).length} of {all.length}</span>
+            </p>
+            <p className="mb-1.5 text-xs text-muted">{note}</p>
+            <div className="flex flex-wrap gap-2">
+              {shown.map((c) => (
+                <button key={c.id} type="button" onClick={() => onZoom(c)} className="relative" aria-label={`${c.name}${owned(c.id) ? `, you have ${owned(c.id)}` : ", not yet"}`}>
+                  <CardPic id={c.id} width={cardW} dim={!!col && !owned(c.id)} />
+                  {owned(c.id) ? <span className="absolute top-1 right-1 rounded-full bg-black/75 px-1.5 text-[11px] font-bold text-white">×{owned(c.id)}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function PackOdds() {
   const sacredOn = useSacredOn();
   const { sacred, legendary, ultra } = PACK_ODDS;
