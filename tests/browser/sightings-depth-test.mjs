@@ -30,6 +30,27 @@ await p.getByTestId("sg-scares-you").click(); await p.waitForTimeout(400);
 check("a ghost counter says how close you are to Tracks", /Scare Off 2 enemy cryptids[\s\S]*once a game/.test((await p.getByTestId("sg-scares-tip-you").textContent()) ?? ""));
 await p.screenshot({ path: "/tmp/dp4.png" });
 await p.getByTestId("sg-scares-tip-you").click(); await p.waitForTimeout(300);
+// Hold a card in your hand: it opens big, like the eye button, and doesn't get picked.
+{
+  const card = p.getByTestId("sg-hand").getByRole("button").first();
+  const b = await card.boundingBox();
+  await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); await p.waitForTimeout(500);
+  const zoomed = (await p.getByRole("dialog", { name: "Card", exact: true }).count()) === 1;
+  if (zoomed) await p.getByRole("dialog", { name: "Card", exact: true }).click({ position: { x: 10, y: 10 } }); await p.waitForTimeout(400);
+  check("hold a card in your hand: it opens big, and isn't picked", zoomed && (await p.getByTestId("sg-actions").count()) === 0);
+  await card.click(); await p.waitForTimeout(400);
+  check("…a tap still picks it", (await p.getByRole("dialog", { name: "Card", exact: true }).count()) === 0);
+  await card.click(); await p.waitForTimeout(300);
+}
+// The hint waits behind a ?.
+if (await p.getByTestId("sg-hint-button").count()) {
+  check("the hint waits behind a ?", (await p.getByTestId("sg-hint").count()) === 0);
+  await p.screenshot({ path: "/tmp/hint-closed.png" });
+  await p.getByTestId("sg-hint-button").click(); await p.waitForTimeout(300);
+  check("…and opens when tapped", (await p.getByTestId("sg-hint").count()) === 1);
+  await p.screenshot({ path: "/tmp/hint-opened.png" });
+  await p.getByTestId("sg-hint-button").click(); await p.waitForTimeout(300);
+}
 await p.getByRole("button", { name: "Leave the table" }).click(); await p.waitForTimeout(1000);
 await p.getByRole("tab", { name: "Collection" }).click(); await p.waitForTimeout(1500);
 await p.getByRole("button", { name: "Albums", exact: true }).click(); await p.waitForTimeout(1500);

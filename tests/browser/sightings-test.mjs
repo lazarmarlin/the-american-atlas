@@ -76,7 +76,7 @@ for (let i = 0; i < 12 && !(await p.getByTestId("sg-opening").count()); i++) {
   await p.waitForTimeout(1000);
 }
 check("the table opens on your opening hand", (await p.getByTestId("sg-opening").count()) === 1);
-check("5 cards in it", (await p.getByTestId("sg-opening").getByRole("button").count()) === 5 + 2);
+check("5 cards in it", (await p.getByTestId("sg-opening").getByRole("button").count()) - (await p.getByTestId("sg-hint-button").count()) === 5 + 2);
 await p.getByRole("button", { name: "Keep", exact: true }).click(); await p.waitForTimeout(2000);
 for (let i = 0; i < 12 && !(await q.getByTestId("sg-opening").count()); i++) {
   if (await q.getByTestId("sg-open-table").count()) await q.getByTestId("sg-open-table").last().click().catch(() => {});
@@ -93,7 +93,7 @@ for (let i = 0; i < 10 && !first; i++) {
 check("a match: someone's turn", !!first, first);
 const [x, y] = first === "ana" ? [p, q] : [q, p];
 await x.screenshot({ path: "tests/browser/.run/sc/sg-table.png" });
-check("hints show in a game with a friend too", (await x.getByTestId("sg-hint").count()) === 1);
+check("hints show in a game with a friend too (behind a ?)", (await x.getByTestId("sg-hint-button").count()) === 1);
 check("the clock starts at Day, under this week's sky, with the month", /Day[\s\S]*(Clear|Fog|Rain|Storm|Snow|Full Moon|Wind|Heat)[\s\S]*(January|February|March|April|May|June|July|August|September|October|November|December)/.test(await x.getByTestId("sg-clock").textContent()));
 check("1 Lure on the first turn", /^1/.test((await x.getByTestId("sg-lure").textContent()).trim()));
 check("you see your own hand, not theirs", (await x.getByTestId("sg-hand").getByRole("button").count()) === 5 && (await y.getByTestId("sg-hand").getByRole("button").count()) === 5);

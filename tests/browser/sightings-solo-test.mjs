@@ -78,7 +78,9 @@ check("the first game shows as done", /Done/.test(await p.getByTestId("sg-first-
 await p.getByRole("radio", { name: /Junior Ranger/ }).click();
 await p.getByTestId("sg-start-solo").click(); await p.waitForTimeout(1500);
 check("a game against the computer opens on your opening hand", (await p.getByTestId("sg-opening").count()) === 1);
-check("…with a hint about the hand", (await p.getByTestId("sg-hint").count()) === 1, await p.getByTestId("sg-opening").textContent());
+check("…with a hint about the hand, behind a ?", (await p.getByTestId("sg-hint-button").count()) === 1 && (await p.getByTestId("sg-hint").count()) === 0, await p.getByTestId("sg-opening").textContent());
+await p.getByTestId("sg-hint-button").click(); await p.waitForTimeout(300);
+check("…tap it and the hint opens", /cheap cryptid|Keep it|Redraw/.test((await p.getByTestId("sg-hint").textContent()) ?? ""));
 await p.getByRole("button", { name: "Keep", exact: true }).click(); await p.waitForTimeout(2500);
 // Play a few turns: end yours, the computer plays its own.
 let computerPlayed = false;
@@ -86,7 +88,11 @@ let sawHint = false;
 for (let t = 0; t < 6; t++) {
   for (let k = 0; k < 30 && !(await p.getByTestId("sg-end").count()); k++) await p.waitForTimeout(500);
   if (!(await p.getByTestId("sg-end").count())) break;
-  if (await p.getByTestId("sg-hint").count()) sawHint = true;
+  if (await p.getByTestId("sg-hint-button").count()) {
+    sawHint = true;
+    if (!(await p.getByTestId("sg-hint").count())) await p.getByTestId("sg-hint-button").click();
+    await p.waitForTimeout(300);
+  }
   if (t === 1) await p.screenshot({ path: "tests/browser/.run/sc/sg-solo-hint.png" });
   await p.screenshot({ path: `tests/browser/.run/sc/sg-solo-${t}.png` });
   // Lure the first cryptid the hint suggests, then end the turn (discarding down to 7 if asked).
@@ -117,10 +123,13 @@ await p.getByRole("button", { name: "Leave the table" }).click(); await p.waitFo
 check("a game in progress can be carried on", (await p.getByTestId("sg-resume").count()) === 1);
 await p.getByTestId("sg-resume-go").click(); await p.waitForTimeout(1500);
 check("…and it comes back as it was", (await p.getByTestId("sg-table").count()) === 1 && (await p.getByTestId("sg-clock").count()) === 1);
-for (let k = 0; k < 30 && !(await p.getByTestId("sg-hint").count()); k++) await p.waitForTimeout(500);
-if (await p.getByTestId("sg-hint").count()) {
+for (let k = 0; k < 30 && !(await p.getByTestId("sg-hint-button").count()); k++) await p.waitForTimeout(500);
+if (await p.getByTestId("sg-hint-button").count()) {
+  if (!(await p.getByTestId("sg-hint").count())) await p.getByTestId("sg-hint-button").click();
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: "/tmp/hint-open.png" });
   await p.getByTestId("sg-hints-off").click(); await p.waitForTimeout(400);
-  check("Turn off hints hides them", (await p.getByTestId("sg-hint").count()) === 0);
+  check("Turn off hints hides them, ? and all", (await p.getByTestId("sg-hint").count()) === 0 && (await p.getByTestId("sg-hint-button").count()) === 0);
 }
 await p.getByRole("button", { name: "Leave the table" }).click(); await p.waitForTimeout(800);
 check("…and the setting shows off", !(await p.getByTestId("sg-hints-toggle").isChecked()));

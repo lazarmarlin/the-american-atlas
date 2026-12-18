@@ -1,7 +1,7 @@
 // The SIGHTINGS table: a match, full screen. Your rival's three slots on top, the three Haunts, yours
 // below, your hand along the bottom. Tap a card for what it can do; targets light up. Every move is
 // checked on the server (rules.ts), so the table only has to offer sensible ones.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, CircleHelp, Eye, Footprints, Ghost, Lightbulb, ScrollText } from "lucide-react";
 import { HAUNTS, HAUNT_RULES, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
@@ -96,6 +96,10 @@ export function SightingsTable({
   const [dismissed, setDismissed] = useState<string[]>([]);
   const hint = !coach && hintsOn ? hintFor(view) : null;
   const showHint = hint && !dismissed.includes(hint.key) && !sel && !pick && !discarding ? hint : null;
+  // Hints wait behind a small floating "?" and open when tapped; a new one makes it glow.
+  const [hintOpen, setHintOpen] = useState(false);
+  const [hintSeen, setHintSeen] = useState<string | null>(null);
+  useEffect(() => setHintOpen(false), [showHint?.key]);
 
   // Clear choices whenever the game moves on.
   const stamp = `${view.turn}:${view.log.length}:${mine.hand.length}`;
@@ -412,10 +416,53 @@ export function SightingsTable({
     if (id) setZoom(id);
   };
 
+  // Hold a card (in your hand, or yours on the table) to see it big, like the eye button. A drag
+  // (scrolling the hand) cancels it; the tap that ends a hold doesn't also pick the card.
+  const holdTimer = useRef<number | null>(null);
+  const holdFrom = useRef<{ x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const stopHold = () => {
+    if (holdTimer.current) window.clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    holdFrom.current = null;
+  };
+  const holdToLook = (id: string | null | undefined): HoldProps =>
+    id
+      ? {
+          onPointerDown: (e) => {
+            held.current = false;
+            stopHold();
+            holdFrom.current = { x: e.clientX, y: e.clientY };
+            holdTimer.current = window.setTimeout(() => {
+              held.current = true;
+              holdTimer.current = null;
+              navigator.vibrate?.(12);
+              setZoom(id);
+            }, 450);
+          },
+          onPointerMove: (e) => {
+            const f = holdFrom.current;
+            if (f && Math.hypot(e.clientX - f.x, e.clientY - f.y) > 8) stopHold();
+          },
+          onPointerUp: stopHold,
+          onPointerLeave: stopHold,
+          onPointerCancel: stopHold,
+          onContextMenu: (e) => e.preventDefault(),
+        }
+      : {};
+  /** True (once) when this click is the end of a hold. */
+  const wasHold = () => {
+    const h = held.current;
+    held.current = false;
+    return h;
+  };
+
+  const slotCard = (side: Side, slot: number) => view.players[side].slots[slot]?.inst.card ?? null;
+
   const row = (side: Side) => (
     <div className="flex justify-center gap-2">
       {[0, 1, 2].map((slot) => (
-        <SlotView key={slot} fx={fx.filter((f) => f.side === side && f.slot === slot)} view={view} game={game} side={side} slot={slot} me={me} width={slotW} selected={sel?.kind === "slot" && sel.side === side && sel.slot === slot} target={isSpot(side, slot) || (side === me ? coach?.glow?.mine === slot : coach?.glow?.theirs === slot)} flash={flash.has(`${side}:${slot}`)} warded={view.players[side].wards.includes(slot)} onTap={() => tapSlot(side, slot)} />
+        <SlotView key={slot} fx={fx.filter((f) => f.side === side && f.slot === slot)} view={view} game={game} side={side} slot={slot} me={me} width={slotW} selected={sel?.kind === "slot" && sel.side === side && sel.slot === slot} target={isSpot(side, slot) || (side === me ? coach?.glow?.mine === slot : coach?.glow?.theirs === slot)} flash={flash.has(`${side}:${slot}`)} warded={view.players[side].wards.includes(slot)} hold={side === me ? holdToLook(slotCard(side, slot)) : {}} onTap={() => !wasHold() && tapSlot(side, slot)} />
       ))}
     </div>
   );
@@ -436,11 +483,14 @@ export function SightingsTable({
           <ChevronLeft className="size-6" />
         </button>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-serif text-lg leading-tight" style={{ color: SG.bone }}>{name(theirs.id)}</p>
-          <div className="flex items-center gap-2 text-[11px]" style={{ color: SG.mist }}>
+          {/* Cards in hand go by the name, so the Proof row never runs under the buttons. */}
+          <p className="flex min-w-0 items-baseline gap-2 leading-tight">
+            <span className="truncate font-serif text-lg" style={{ color: SG.bone }}>{name(theirs.id)}</span>
+            <span className="shrink-0 whitespace-nowrap text-[11px]" style={{ color: SG.mist }} aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
+          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: SG.mist }}>
             <ProofEyes n={theirs.proof} label={name(theirs.id)} />
             {view.basic ? null : <EvidenceChips p={theirs} who="them" />}
-            <span className="whitespace-nowrap" aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
           </div>
         </div>
         {onHelp ? (
@@ -487,16 +537,17 @@ export function SightingsTable({
           ) : null}
         </TableBubble>
       ) : showHint && view.phase !== "opening" ? (
-        <TableBubble icon text={showHint.text} testId="sg-hint">
-          <div className="mt-1.5 flex gap-3 text-xs font-semibold">
-            <button type="button" onClick={() => setDismissed((d) => [...d, showHint.key])} className="h-7">
-              Got it
-            </button>
-            <button type="button" onClick={() => setHintsOn(false)} className="h-7 opacity-60" data-testid="sg-hints-off">
-              Turn off hints
-            </button>
-          </div>
-        </TableBubble>
+        <HintFloat
+          hint={showHint}
+          open={hintOpen}
+          fresh={hintSeen !== showHint.key}
+          onOpen={() => {
+            setHintOpen(true);
+            setHintSeen(showHint.key);
+          }}
+          onClose={() => setHintOpen(false)}
+          onGotIt={() => setDismissed((d) => [...d, showHint.key])}
+        />
       ) : null}
       {/* Me */}
       <div className="relative px-3 pb-1">
@@ -567,13 +618,15 @@ export function SightingsTable({
               key={x.uid}
               type="button"
               aria-label={x.card ? cardOf(x.card).name : "A card"}
+              {...holdToLook(x.card)}
               onClick={() => {
+                if (wasHold()) return;
                 if (discarding) return setDiscarding(discarding.includes(x.uid) ? discarding.filter((u) => u !== x.uid) : [...discarding, x.uid]);
                 if (!myTurn) return x.card && setZoom(x.card);
                 setPick(null);
                 setSel(chosen ? null : { kind: "hand", uid: x.uid });
               }}
-              className={"-mr-3 shrink-0 rounded-[6%/4.3%] shadow-[0_6px_14px_rgba(0,0,0,0.5)] transition-transform duration-150 last:mr-0 motion-reduce:transition-none " + (chosen ? "relative z-10 -translate-y-3" : "")}
+              className={"-mr-3 shrink-0 select-none rounded-[6%/4.3%] shadow-[0_6px_14px_rgba(0,0,0,0.5)] [-webkit-touch-callout:none] transition-transform duration-150 last:mr-0 motion-reduce:transition-none " + (chosen ? "relative z-10 -translate-y-3" : "")}
             >
               <CardPic id={x.card ?? "back"} width={handW} className={chosen ? "ring-2 ring-[#d8b86a]" : coach?.glow?.hand && x.card === coach.glow.hand ? "animate-pulse ring-2 ring-[#d8b86a]" : ""} />
             </button>
@@ -613,7 +666,17 @@ export function SightingsTable({
               ) : null}
             </TableBubble>
           ) : showHint ? (
-            <TableBubble icon text={showHint.text} testId="sg-hint" />
+            <HintFloat
+              hint={showHint}
+              open={hintOpen}
+              fresh={hintSeen !== showHint.key}
+              inline
+              onOpen={() => {
+                setHintOpen(true);
+                setHintSeen(showHint.key);
+              }}
+              onClose={() => setHintOpen(false)}
+            />
           ) : null}
           <p className="font-serif text-2xl">Your opening hand</p>
           <div className="flex flex-wrap justify-center gap-1.5">
@@ -694,6 +757,47 @@ export function SightingsTable({
 }
 
 /** A paper slip on the table: the coach talking, or a hint. */
+/** A hint behind a small floating "?": tap it to read the hint, tap again (or Got it) to put it away. */
+function HintFloat({ hint, open, fresh, inline, onOpen, onClose, onGotIt }: { hint: { key: string; text: string }; open: boolean; fresh: boolean; inline?: boolean; onOpen: () => void; onClose: () => void; onGotIt?: () => void }) {
+  const button = (
+    <button
+      type="button"
+      onClick={open ? onClose : onOpen}
+      aria-label={open ? "Hide the hint" : "Show a hint"}
+      aria-expanded={open}
+      className={"grid size-9 place-items-center rounded-full font-serif text-lg font-bold shadow-[0_6px_16px_rgba(0,0,0,0.5)] " + (fresh && !open ? "animate-pulse ring-2 ring-[#e7cf8f]/70" : "")}
+      style={{ background: SG.brass, color: "#1d2a1f" }}
+      data-testid="sg-hint-button"
+    >
+      ?
+    </button>
+  );
+  const bubble = open ? (
+    <TableBubble icon text={hint.text} testId="sg-hint">
+      <div className="mt-1.5 flex gap-3 text-xs font-semibold">
+        {onGotIt ? (
+          <button type="button" onClick={onGotIt} className="h-7">
+            Got it
+          </button>
+        ) : null}
+        <button type="button" onClick={() => setHintsOn(false)} className="h-7 opacity-60" data-testid="sg-hints-off">
+          Turn off hints
+        </button>
+      </div>
+    </TableBubble>
+  ) : null;
+  if (inline) return <div className="flex w-full flex-col items-center gap-2">{bubble}{button}</div>;
+  // Floats over the table just above your row, taking no room of its own.
+  return (
+    <div className="relative z-30 h-0">
+      <div className="absolute inset-x-0 bottom-1 flex flex-col items-end gap-1.5">
+        {bubble ? <div className="w-full">{bubble}</div> : null}
+        <div className="pr-3">{button}</div>
+      </div>
+    </div>
+  );
+}
+
 function TableBubble({ title, text, icon, warn, testId, children }: { title?: string; text: string; icon?: boolean; warn?: boolean; testId: string; children?: ReactNode }) {
   return (
     <div className="relative z-20 mx-3 mb-1.5 flex gap-2.5 rounded-xl px-3.5 py-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)]" style={{ background: warn ? "#f3d9cf" : SG.bone, color: "#2b2118" }} role="status" aria-live="polite" data-testid={testId}>
@@ -707,7 +811,16 @@ function TableBubble({ title, text, icon, warn, testId, children }: { title?: st
   );
 }
 
-function SlotView({ view, game, side, slot, me, width, selected, target, flash, warded, onTap, fx }: { view: SightingsView; game: Sightings; side: Side; slot: number; me: Side; width: number; selected: boolean; target: boolean; flash: boolean; warded: boolean; onTap: () => void; fx: Fx[] }) {
+type HoldProps = {
+  onPointerDown?: (e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerMove?: (e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerUp?: () => void;
+  onPointerLeave?: () => void;
+  onPointerCancel?: () => void;
+  onContextMenu?: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+};
+
+function SlotView({ view, game, side, slot, me, width, selected, target, flash, warded, onTap, hold, fx }: { view: SightingsView; game: Sightings; side: Side; slot: number; me: Side; width: number; selected: boolean; target: boolean; flash: boolean; warded: boolean; onTap: () => void; hold?: HoldProps; fx: Fx[] }) {
   // What just happened here, animated: the card moving (one at a time), and marks over it.
   const move = fx.find((f) => f.kind === "lunge") ?? fx.find((f) => f.kind === "hit") ?? fx.find((f) => f.kind === "arrive");
   const moveClass = !move ? "" : move.kind === "lunge" ? (side === me ? "sg-fx-lunge-up" : "sg-fx-lunge-down") : move.kind === "hit" ? "sg-fx-shake" : "sg-fx-arrive";
@@ -717,7 +830,7 @@ function SlotView({ view, game, side, slot, me, width, selected, target, flash, 
   // A cryptid that has acted is turned a little, the way spent cards are on a real table.
   const spent = s?.kind === "cryptid" && game.players[side].slots[slot]?.kind === "cryptid" && (game.players[side].slots[slot] as { spent?: boolean }).spent;
   return (
-    <button type="button" onClick={onTap} aria-label={`${side === me ? "Your" : "Their"} ${HAUNTS[view.haunts[slot]!]} slot: ${label}`} className={"relative rounded-[6%/4.3%] transition-transform duration-300 motion-reduce:transition-none " + (s ? "shadow-[0_8px_18px_rgba(0,0,0,0.5)] " : "") + (spent ? "rotate-[5deg] " : "") + moveClass + " " + ring} style={{ width, height: width * 1.4, animationDelay: move ? `${move.delay}ms` : undefined, zIndex: move?.kind === "lunge" ? 5 : undefined }} data-testid={`sg-slot-${side === me ? "me" : "them"}-${slot}`} data-kind={s?.kind ?? "empty"}>
+    <button type="button" {...hold} onClick={onTap} aria-label={`${side === me ? "Your" : "Their"} ${HAUNTS[view.haunts[slot]!]} slot: ${label}`} className={"relative select-none rounded-[6%/4.3%] [-webkit-touch-callout:none] transition-transform duration-300 motion-reduce:transition-none " + (s ? "shadow-[0_8px_18px_rgba(0,0,0,0.5)] " : "") + (spent ? "rotate-[5deg] " : "") + moveClass + " " + ring} style={{ width, height: width * 1.4, animationDelay: move ? `${move.delay}ms` : undefined, zIndex: move?.kind === "lunge" ? 5 : undefined }} data-testid={`sg-slot-${side === me ? "me" : "them"}-${slot}`} data-kind={s?.kind ?? "empty"}>
       {!s ? (
         <span className="absolute inset-0 rounded-[6%/4.3%]" style={{ background: target ? "rgba(216,184,106,0.14)" : "rgba(0,0,0,0.16)", boxShadow: "inset 0 2px 8px rgba(0,0,0,0.35)" }}>
           {/* Photo corners: a place in the album waiting for its picture. */}
