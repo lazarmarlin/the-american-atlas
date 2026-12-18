@@ -332,5 +332,20 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("an empty deck costs 1 Proof, not 3", move(dry, 0, { t: "end" }).players[0].proof === dry.players[0].proof + 1);
 }
 
+{
+  // The Road Trip: every stop's deck is legal, its twist sets the table, and a game there finishes.
+  const { STOPS, stopDeck, applyTwist } = await import("../src/lib/sightings/campaign");
+  check("8 stops, every rival deck legal", STOPS.length === 8 && STOPS.every((s) => deckProblem3(stopDeck(s.id)) === null), STOPS.map((s) => deckProblem3(stopDeck(s.id))));
+  const last = STOPS[7]!;
+  let r = 5;
+  const rnd = () => ((r = (r * 16807) % 2147483647) - 1) / 2147483646;
+  let g = applyTwist(newSightings(["a", "b"], [STARTERS[0]!.cards, stopDeck(last.id)], 9), last.twist);
+  check("the twist: their Haunts and head start", g.haunts.join() === last.twist.haunts!.join() && g.players[1].proof === 2);
+  g = applySightings(g, 0, { t: "keep" });
+  g = applySightings(g, 1, { t: "keep" });
+  for (let n = 0; n < 2000 && g.phase !== "over"; n++) g = applySightings(g, g.active, aiMove(g, g.active, "ranger", rnd));
+  check("…and a game there finishes", g.phase === "over");
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

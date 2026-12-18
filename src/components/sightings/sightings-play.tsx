@@ -9,6 +9,7 @@ import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
 import { DraftSheet } from "@/components/sightings/sightings-draft";
+import { RoadTrip } from "@/components/sightings/sightings-roadtrip";
 import { aiName, loadFastDraw, saveFastDraw, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
 import { SoloMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
 import { CompanionTable } from "@/components/sightings/sightings-companion";
@@ -199,6 +200,8 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
         </button>
         <p className="mt-1 text-center text-xs text-muted">Open 5 practice packs, keep 20 cards, play with those.</p>
       </section>
+
+      <RoadTrip deck={myDeck} fastDraw={fastDraw} onPlay={(save) => setPlaying({ kind: "solo", save })} />
 
       {/* Printed cards */}
       <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-companion-card">

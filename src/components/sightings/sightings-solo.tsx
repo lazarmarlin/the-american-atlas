@@ -54,7 +54,16 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
     recorded.current = true;
     recordResult(save.level, g.winner === 0);
     saveSolo(null);
-    if (g.winner === 0)
+    if (g.winner === 0 && save.stop)
+      void import("@/lib/sightings/campaign")
+        .then((m) => m.claimStop({ data: { stop: save.stop! } }))
+        .then(async (r) => {
+          if (!r.card) return;
+          const { cardOf } = await import("@/lib/sightings/cards");
+          setReward(`Stop cleared! ${cardOf(r.card).name} joins your collection, and the next stop is open.`);
+        })
+        .catch(() => {});
+    else if (g.winner === 0)
       void import("@/lib/sightings/market")
         .then((m) => m.claimSoloWin({ data: { level: save.level } }))
         .then((r) => r.pack && setReward(`Your first win against ${aiName(save.level)}: a pack for you, on the Packs tab.`))

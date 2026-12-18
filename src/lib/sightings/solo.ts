@@ -1,5 +1,6 @@
 // SIGHTINGS against the computer: the game runs on this device (rules.ts and ai.ts), kept in
 // localStorage so it can be picked up later, with a win record per opponent.
+import { applyTwist } from "@/lib/sightings/campaign";
 import { STARTERS } from "@/lib/sightings/cards";
 import { RIVAL_DECKS } from "@/lib/sightings/rival-decks";
 import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
@@ -8,7 +9,7 @@ import { newSightings, type Sightings } from "@/lib/sightings/rules";
 export const SOLO_YOU = "you";
 export const SOLO_AI = "computer";
 
-export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean };
+export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean; stop?: string; twist?: import("@/lib/sightings/campaign").Twist };
 export type SoloSave = SoloSetup & { v: 1; game: Sightings; started: number };
 
 const SAVE = "sightings-solo";
@@ -29,7 +30,8 @@ export function pickAiDeck(myDeckName: string, choice: string): { cards: string[
 }
 
 export function newSolo(setup: SoloSetup): SoloSave {
-  const game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0, undefined, { fastDraw: !!setup.fastDraw });
+  let game = newSightings([SOLO_YOU, SOLO_AI], [setup.myDeck, setup.aiDeck], (Math.random() * 2 ** 31) >>> 0, undefined, { fastDraw: !!setup.fastDraw });
+  if (setup.twist) game = applyTwist(game, setup.twist);
   return { ...setup, v: 1, game, started: Date.now() };
 }
 
