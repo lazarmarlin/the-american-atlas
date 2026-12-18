@@ -86,14 +86,14 @@ function shimmer(ctx: CanvasRenderingContext2D, w: number, no: number) {
   ctx.clip();
   const g = ctx.createLinearGradient(0, 0, w, h);
   const hues = [330, 40, 90, 170, 220, 280, 330];
-  hues.forEach((hue, i) => g.addColorStop(i / (hues.length - 1), `hsla(${hue}, 85%, 70%, 0.38)`));
+  hues.forEach((hue, i) => g.addColorStop(i / (hues.length - 1), `hsla(${hue}, 90%, 62%, 0.5)`));
   ctx.globalCompositeOperation = "soft-light";
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
   ctx.globalCompositeOperation = "screen";
   const band = ctx.createLinearGradient(0, h * 0.15, w, h * 0.55);
   band.addColorStop(0, "rgba(255,255,255,0)");
-  band.addColorStop(0.5, "rgba(255,255,255,0.22)");
+  band.addColorStop(0.5, "rgba(255,255,255,0.4)");
   band.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = band;
   ctx.fillRect(0, 0, w, h);
