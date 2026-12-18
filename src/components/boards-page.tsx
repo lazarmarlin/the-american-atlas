@@ -14,6 +14,7 @@ import { ExploreBoard } from "@/components/board-explore";
 import { LyricsBoard } from "@/components/board-lyrics";
 import { CollectBoard } from "@/components/board-collect";
 import { AlongBoard } from "@/components/board-along";
+import { TripIdeas } from "@/components/trip-ideas";
 import { ReachBoard } from "@/components/board-reach";
 import { TodayBoard } from "@/components/board-today";
 import { DateField } from "@/components/date-field";
@@ -912,11 +913,14 @@ function BoardEditor({
       ) : board.kind === "split" ? (
         <SplitList board={board} canEdit={canEdit} onSave={update} onRemove={remove} />
       ) : board.kind === "trip" ? (
+        <>
+        <TripIdeas api={api} days={days} />
         <ol className="mx-4 mt-4">
           {items.map((item, index) => (
             <TripStop key={item.id} {...rowProps(item, index)} last={index === items.length - 1} />
           ))}
         </ol>
+        </>
       ) : (
         <>
           {left.length ? (

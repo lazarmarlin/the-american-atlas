@@ -9,6 +9,14 @@ http.createServer((req, res) => {
     fs.writeFileSync("tests/browser/.run/claude-last.json", body);
     const u = j.messages?.[0]?.content ?? "";
     let text;
+    // Trip ideas (trip-ideas-ai.ts): picks the last two destinations, in reverse, with a reason each.
+    if (/trip ideas/.test(j.system ?? "")) {
+      fs.writeFileSync("tests/browser/.run/claude-trip.json", body);
+      const ids = [...u.matchAll(/- id (\S+):/g)].map((m) => m[1].replace(/:$/, ""));
+      const picks = ids.slice(-2).reverse().map((id) => ({ id, why: `Picked for you: ${id} fits what you said.` }));
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ picks }) }], stop_reason: "end_turn" }));
+    }
     // Place write-ups (write-up-ai.ts): a search, then a few sentences citing it; "Nowhere" finds nothing.
     if (/short write-ups for places/.test(j.system ?? "")) {
       fs.appendFileSync("tests/browser/.run/claude-writeups.log", u.replace(/\n/g, " | ") + "\n");

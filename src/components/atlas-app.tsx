@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { tagsFor } from "@/lib/place-tags";
+import { historyFrom } from "@/lib/trip-ideas";
 import { PlaceOpenContext, type OpenablePlace } from "@/lib/place-open";
 // First: the phone app goes quiet in the background (repeating timers pause).
 import { keepTicking, quietNow } from "@/lib/background-quiet";
@@ -3293,6 +3294,7 @@ function AtlasShell() {
   const boardPlaces = useMemo(
     () => ({
       visited: new Set(marks.filter((m) => m.visitedOn || m.visits?.length).map((m) => m.id)),
+      history: historyFrom(marks.map((m) => ({ category: m.category, state: m.state, visited: !!(m.visitedOn || m.visits?.length) }))),
       open: (place: OpenablePlace) => {
         setBoardsOpen(false);
         setBoardsTabbed(false);
