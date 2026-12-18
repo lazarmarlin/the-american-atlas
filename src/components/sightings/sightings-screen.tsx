@@ -226,25 +226,35 @@ function Goals({ goals }: { goals: Collection["goals"] }) {
 /** Card backs: one for everyone, the rest earned with goals. Only you see yours. */
 function CardBacks({ goals }: { goals: Collection["goals"] }) {
   const mine = useCardBack();
+  const [peek, setPeek] = useState<(typeof CARD_BACKS)[number] | null>(null);
   const met = new Set(goals.filter((g) => g.done).map((g) => g.id));
   const goalName = (id: string) => goals.find((g) => g.id === id)?.name ?? "";
+  const isOpen = (b: (typeof CARD_BACKS)[number]) => !b.goal || met.has(b.goal);
   return (
     <div className="mt-3" data-testid="sg-backs">
       <p className="font-medium">Card backs</p>
-      <p className="text-xs text-muted">Earned with goals. Yours shows on your packs and your face-down cards.</p>
-      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-        {CARD_BACKS.map((b) => {
-          const open = !b.goal || met.has(b.goal);
-          return (
-            <button key={b.id} type="button" disabled={!open} onClick={() => chooseCardBack(b.id)} className="shrink-0 text-center disabled:opacity-100" aria-pressed={mine === b.id} aria-label={open ? `Use the ${b.name} back` : `${b.name}: ${goalName(b.goal!)}`} data-testid="sg-back">
-              <span className={"block rounded-[7px] p-0.5 " + (mine === b.id ? "ring-2 ring-ink" : "")}>
-                <CardPic id={b.id === "classic" ? "back~classic" : `back~${b.id}`} width={46} dim={!open} />
-              </span>
-              <span className="mt-0.5 block w-14 text-[10px] leading-tight text-muted">{open ? b.name : goalName(b.goal!)}</span>
-            </button>
-          );
-        })}
+      <p className="text-xs text-muted">Earned with goals. Yours shows on your packs and your face-down cards. Tap one to see it.</p>
+      <div className="mt-2 flex items-start gap-2 overflow-x-auto pb-1">
+        {CARD_BACKS.map((b) => (
+          <button key={b.id} type="button" onClick={() => setPeek(b)} className="w-14 shrink-0 text-center" aria-pressed={mine === b.id} aria-label={`See the ${b.name} back`} data-testid="sg-back">
+            <span className={"block rounded-[7px] p-0.5 " + (mine === b.id ? "ring-2 ring-ink" : "")}>
+              <CardPic id={`back~${b.id}`} width={46} dim={!isOpen(b)} />
+            </span>
+            <span className="mt-0.5 line-clamp-3 block h-[3.75em] text-[10px] leading-[1.25em] text-muted">{isOpen(b) ? b.name : goalName(b.goal!)}</span>
+          </button>
+        ))}
       </div>
+      {peek ? (
+        <CardZoom id={`back~${peek.id}`} onClose={() => setPeek(null)}>
+          <p className="font-medium">{peek.name}</p>
+          <p className="mt-1">{!peek.goal ? "Everyone's back." : isOpen(peek) ? `Earned: ${goalName(peek.goal)}.` : `To earn it: ${goalName(peek.goal)}.`}</p>
+          {isOpen(peek) ? (
+            <button type="button" disabled={mine === peek.id} onClick={() => (chooseCardBack(peek.id), setPeek(null))} className="mt-3 h-11 rounded-full bg-white px-5 font-medium text-black disabled:opacity-50" data-testid="sg-back-use">
+              {mine === peek.id ? "Your back" : "Use this back"}
+            </button>
+          ) : null}
+        </CardZoom>
+      ) : null}
     </div>
   );
 }
