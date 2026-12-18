@@ -4,7 +4,7 @@
  * The phone and the backpack are always at the bottom, and Head out goes back to the map.
  * The places, rooms and what each action opens live in lib/hollow-creek.ts.
  */
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Backpack, BookOpen, Cctv, ChefHat, ClipboardList, Handshake, IdCard, Map as MapIcon, Newspaper, Smartphone, Star, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
@@ -12,6 +12,8 @@ import { goToScreen } from "@/components/screen-tabs";
 import { useBackClose } from "@/lib/sheet-back";
 import { MAIN_STREET, PLACES, placeBadge, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
+
+const LongRoad = lazy(() => import("@/components/long-road"));
 
 const PAPER = "#f5eede";
 const INK = "#2a2620";
@@ -48,7 +50,7 @@ export function HollowCreek({
   cash: number | null;
   level: { level: number; rank: string };
   /** Open a Hunt screen (everything but a reveal, which shows in the room). */
-  onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void;
+  onGo: (go: Exclude<HollowGo, { to: "reveal" } | { to: "road" }>) => void;
   onBag?: (bag: HuntBag) => void;
   /** The old Basecamp sheet, for anything the town doesn't reach yet. */
   onClassic: () => void;
@@ -57,9 +59,11 @@ export function HollowCreek({
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"phone" | "pack" | null>(null);
+  const [road, setRoad] = useState(false);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
   const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
+    if (go.to === "road") return setRoad(true);
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
     onGo(go);
   };
@@ -109,6 +113,11 @@ export function HollowCreek({
         </button>
       </nav>
 
+      {road ? (
+        <Suspense fallback={null}>
+          <LongRoad onClose={() => setRoad(false)} />
+        </Suspense>
+      ) : null}
       {sheet ? (
         <Sheet title={sheet === "phone" ? "Your phone" : "Your backpack"} onClose={() => setSheet(null)}>
           {sheet === "phone" ? (

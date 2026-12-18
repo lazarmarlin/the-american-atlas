@@ -14,6 +14,8 @@ export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 export type HollowGo =
   | { to: "basecamp"; tab: BasecampTab; key?: "money" | "town" | "station"; view?: string; sub?: string }
   | { to: "cards" | "papers" | "cams" | "level" | "shelf" | "guide" }
+  /** The Long Road (the RPG), from the truck stop. */
+  | { to: "road" }
   /** No screen: a line of text shows in the room instead (a gag, a hint). */
   | { to: "reveal"; text: string };
 
@@ -310,7 +312,7 @@ export const PLACES: HollowPlace[] = [
   {
     id: "truck",
     name: "Truck stop",
-    who: "Down the road: the Long Road",
+    who: "Nancy: the Long Road starts here",
     x: 59.7, y: 77.3, w: 0, h: 0,
     room: {
       aspect: 1.5,
@@ -319,8 +321,8 @@ export const PLACES: HollowPlace[] = [
       sub: "Nancy Greer’s place, where the highway starts",
       spots: [
         { id: "counter", name: "Nancy", x: 34, y: 55, who: "Nancy Greer", mark: "N", tint: "#6a4528",
-          says: "Everybody who leaves Hollow Creek stops here first. When the road opens, you will too.",
-          actions: [{ label: "The Long Road", note: "Not open yet", go: { to: "reveal", text: "Nancy taps the map. “Not yet, hon. When it opens, you’ll be the first to know. I’ll put the coffee on.”" } }] },
+          says: "Everybody who leaves Hollow Creek stops here first. Fill the tank, take a coffee for the road, and mind the Silver Bridge.",
+          actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
         { id: "map", name: "Highway map", x: 70, y: 28, who: "The highway map", mark: "M", tint: "#45301c",
           says: "Pins all the way to the coast. Somebody drew a little coyote at Route 66, with sunglasses.",
           actions: [{ label: "Look closer", note: "At the coyote", go: { to: "reveal", text: "Under the coyote, in ballpoint: “He’ll want a ride. Let him drive.”" } }] },

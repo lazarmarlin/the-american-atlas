@@ -10,7 +10,7 @@ import { newSightings, type Sightings } from "@/lib/sightings/rules";
 export const SOLO_YOU = "you";
 export const SOLO_AI = "computer";
 
-export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean; caught?: string[]; place?: { kind: import("@/lib/cryptids").HuntKind; name: string } | null; stop?: string; twist?: import("@/lib/sightings/campaign").Twist };
+export type SoloSetup = { level: AiLevel; myDeck: string[]; myDeckName: string; aiDeck: string[]; aiDeckName: string; fastDraw?: boolean; caught?: string[]; place?: { kind: import("@/lib/cryptids").HuntKind; name: string } | null; stop?: string; twist?: import("@/lib/sightings/campaign").Twist; /** An encounter on the Long Road: no packs or record, and the road hears the result. */ road?: boolean };
 export type SoloSave = SoloSetup & { v: 1; game: Sightings; started: number };
 
 const SAVE = "sightings-solo";
