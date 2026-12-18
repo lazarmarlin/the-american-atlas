@@ -1,0 +1,53 @@
+// Field swaps between two hunters in the same place, and the Road Trip's first stop paying out.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "")); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome" });
+const stamp = Date.now().toString(36);
+async function person(tag, lat, lon) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: lat, longitude: lon } });
+  await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+  const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE + "/"); await page.waitForTimeout(2500);
+  await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: email.split("-")[0] }) }), `${tag}-${stamp}@test.dev`);
+  await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+  const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+  return { page, call, errs };
+}
+const A = await person("cal", 39.0, -105.0), B = await person("dee", 39.0005, -105.0), C = await person("far", 39.5, -105.0);
+const F = "/src/lib/sightings/field-swap.ts", M = "/src/lib/sightings/market.ts";
+await A.call(M, "devGiveCard", { card: "mothman" });
+await B.call(M, "devGiveCard", { card: "jersey-devil" });
+const a1 = await A.call(F, "fieldHere", { lat: 39.0, lon: -105.0 });
+const b1 = await B.call(F, "fieldHere", { lat: 39.0005, lon: -105.0 });
+await C.call(F, "fieldHere", { lat: 39.5, lon: -105.0 });
+const aSees = (await A.call(F, "fieldHere", { lat: 39.0, lon: -105.0 })).ok.people;
+check("two hunters 55 m apart see each other, not one 50 km off", aSees.length === 1 && b1.ok.people.length === 1, { aSees, b: b1.ok?.people });
+const bId = aSees[0].id;
+const o1 = (await A.call(F, "fieldOffer", { to: bId, card: "mothman" })).ok;
+check("an offer waits for the other side", o1 && !o1.done && !o1.error, o1);
+const bSees = (await B.call(F, "fieldHere", { lat: 39.0005, lon: -105.0 })).ok.people;
+check("…who sees it", bSees[0]?.offerToMe === "mothman", bSees);
+const o2 = (await B.call(F, "fieldOffer", { to: bSees[0].id, card: "jersey-devil" })).ok;
+check("both offered: the cards swap", o2?.done?.got === "mothman" && o2.done.gave === "jersey-devil", o2);
+const owned = async (who) => (await who.call("/src/lib/sightings/collection.ts", "myCollection")).ok.owned;
+const [ao, bo] = [await owned(A), await owned(B)];
+check("…in both collections", (ao["jersey-devil"] ?? 0) === 1 && (ao["mothman"] ?? 0) === 0 && (bo["mothman"] ?? 0) === 1, { ao: ao["jersey-devil"], bo: bo["mothman"] });
+const a2 = (await A.call(F, "fieldHere", { lat: 39.0, lon: -105.0 })).ok;
+check("…and the first to offer hears about it", a2.swapped?.got === "jersey-devil", a2);
+// The Road Trip: stop 2 is locked until stop 1 is won, and stop 1 pays out once.
+const P = "/src/lib/sightings/campaign.ts";
+const locked = await A.call(P, "claimStop", { stop: "northeast" });
+check("the second stop is locked at first", !!locked.err, locked);
+const first = (await A.call(P, "claimStop", { stop: "appalachia" })).ok;
+const again = (await A.call(P, "claimStop", { stop: "appalachia" })).ok;
+check("the first stop pays a card once", !!first?.card && again?.card === null, { first, again });
+const prog = (await A.call(P, "campaignProgress")).ok;
+check("…and shows as cleared", prog.cleared.includes("appalachia"), prog);
+const lad = (await A.call("/src/lib/sightings/ladder.ts", "monthLadder")).ok;
+check("the ladder has you on it", lad?.rows?.some((r) => r.me), lad);
+check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
+await browser.close();
+console.log(fails ? `\n${fails} FAILED` : "\nall passed");
+process.exit(fails ? 1 : 0);

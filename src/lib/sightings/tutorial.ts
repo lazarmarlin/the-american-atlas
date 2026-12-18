@@ -173,6 +173,7 @@ export const TUTORIAL_DONE_TEXT = "You won your first game. You know enough now 
 /** The game, set up: stacked decks, these Haunts, you go first. */
 export function tutorialGame(): Sightings {
   const g = newSightings([TUTORIAL_YOU, TUTORIAL_RIVAL], [YOUR_CARDS, THEIR_CARDS], 1);
+  g.basic = true;
   g.haunts = [...HAUNTS];
   g.active = 0;
   for (const [side, order] of [

@@ -6,9 +6,16 @@
  * Shuffles use a seeded generator kept in the state, so a game replays the same from the same moves.
  */
 import type { HuntKind } from "@/lib/cryptids";
-import { CARDS, HAUNT_KINDS, REGIONS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, FEARSOME, HAUNT_KINDS, REGIONS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
 
 export const PROOF_TO_WIN = 5;
+/** Five Proof must be at least two kinds; at this many, any mix wins. */
+export const PROOF_ANY_MIX = 7;
+/** A full case file (a Photo, a Footprint and a Witness) wins with this many Proof in all. */
+export const CASE_CLOSED = 4;
+export type EvKind = "photo" | "footprint" | "witness";
+export type Evidence = Record<EvKind, number>;
+export const EV_NAMES: Record<EvKind, string> = { photo: "Photo", footprint: "Footprint", witness: "Witness" };
 export const MAX_CAMP = 6;
 /** At the start of your turn your hand is topped up to this many (after your usual draw). */
 export const HAND_TOP_UP = 3;
@@ -66,6 +73,14 @@ export type Player = {
   bait?: number;
   /** Painted on the Bluffs has given its Proof this game. */
   painted?: boolean;
+  /** Each Proof by kind: Photos (Sightings), Footprints (Scaring Off), Witnesses (Confirming, a rival out of cards). */
+  ev?: Evidence;
+  /** Enemy cryptids Scared Off toward the next Footprint. */
+  scares?: number;
+  /** The Cemetery has sent a cryptid of yours back to your hand this game. */
+  buried?: boolean;
+  /** Cryptids this player has caught in the Hunt (card ids): theirs play with +1 Grit. */
+  caught?: string[];
   /** A Game Feeder: the next Beast Lured this turn costs 1 more less. */
   feeder?: boolean;
   /** A Blurry Video: no Rumor on this player's next turn. */
@@ -102,6 +117,14 @@ export type Sightings = {
   month?: number;
   /** Fast draw (a game option): 2 cards a turn instead of 1. */
   fastDraw?: boolean;
+  /** The weekly field report this game was started under: its Sky's cryptids get +1 Power. */
+  report?: { week: string; sky: Sky };
+  /** A Haunt from where you really are (games against the computer): its slot and the real place's name. */
+  place?: { slot: number; name: string };
+  /** Every move of the game from its start, for the replay (kept by the table, not the engine's search). */
+  tape?: { start: Sightings; moves: [Side, Move][] };
+  /** The guided first game: the basic rules (no Haunt rules, pairings, Night changes or kinds of Proof). */
+  basic?: boolean;
 };
 
 export type Event =
@@ -158,16 +181,17 @@ const cryptidOf = (id: string) => {
   return card.type === "cryptid" ? card : null;
 };
 
-export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean } = {}): Sightings {
+export function newSightings(ids: [string, string], decks: [string[], string[]], seed: number, month = new Date().getMonth() + 1, opts: { fastDraw?: boolean; report?: { week: string; sky: Sky }; caught?: [string[] | null, string[] | null] } = {}): Sightings {
   const game: Sightings = {
     k: "sightings",
     month,
     ...(opts.fastDraw ? { fastDraw: true } : {}),
+    ...(opts.report ? { report: opts.report } : {}),
     rng: seed >>> 0,
     players: [blankPlayer(ids[0]), blankPlayer(ids[1])],
     haunts: ["woods", "water", "park"],
     clock: "night",
-    sky: "clear",
+    sky: opts.report?.sky ?? "clear",
     turn: 0,
     active: 0,
     phase: "opening",
@@ -177,6 +201,7 @@ export function newSightings(ids: [string, string], decks: [string[], string[]],
     last: [],
     nextUid: 1,
   };
+  opts.caught?.forEach((c, i) => c?.length && (game.players[i]!.caught = c.slice(0, 600)));
   const kinds = [...HAUNT_KINDS];
   shuffle(game, kinds);
   game.haunts = [kinds[0]!, kinds[1]!, kinds[2]!];
@@ -209,8 +234,8 @@ function draw(game: Sightings, side: Side, n: number, deckOutCounts = true) {
     const inst = p.deck.shift();
     if (!inst) {
       if (deckOutCounts) {
-        say(game, side, "Out of cards: their rival gains a Proof.");
-        gainProof(game, otherSide(side), 1);
+        say(game, side, "Out of cards: their rival gains a Proof (a Witness).");
+        gainProof(game, otherSide(side), 1, "witness");
       }
       break;
     }
@@ -220,20 +245,45 @@ function draw(game: Sightings, side: Side, n: number, deckOutCounts = true) {
   if (drawn) game.last.push({ e: "draw", side, n: drawn });
 }
 
-function gainProof(game: Sightings, side: Side, n: number) {
+/** A player's Proof by kind (a game from before kinds counts all of it as Photos). */
+export const evOf = (p: Player): Evidence => (p.ev && p.ev.photo + p.ev.footprint + p.ev.witness === p.proof ? p.ev : { photo: p.proof, footprint: 0, witness: 0 });
+
+function gainProof(game: Sightings, side: Side, n: number, kind: EvKind = "photo") {
   const p = game.players[side];
-  p.proof = Math.max(0, p.proof + n);
+  const ev = { ...evOf(p) };
+  if (n >= 0) ev[kind] += n;
+  else {
+    // Losing Proof takes a Photo first (a doctored one), then whatever's most.
+    for (let k = 0; k < -n; k++) {
+      const from: EvKind = ev.photo > 0 ? "photo" : ev.footprint >= ev.witness ? "footprint" : "witness";
+      if (ev[from] > 0) ev[from] -= 1;
+    }
+  }
+  p.ev = ev;
+  p.proof = ev.photo + ev.footprint + ev.witness;
   game.last.push({ e: "proof", side, n });
   checkWin(game);
 }
 
+/** Has this player made the case? 5 Proof of at least two kinds, 7 of any, or a full case file (one of each) at 4. */
+export function caseMade(p: Player): "five" | "seven" | "closed" | null {
+  const ev = evOf(p);
+  const kinds = (["photo", "footprint", "witness"] as EvKind[]).filter((k) => ev[k] > 0).length;
+  if (kinds === 3 && p.proof >= CASE_CLOSED) return "closed";
+  if (p.proof >= PROOF_TO_WIN && kinds >= 2) return "five";
+  if (p.proof >= PROOF_ANY_MIX) return "seven";
+  return null;
+}
+
 function checkWin(game: Sightings) {
   if (game.phase === "over") return;
-  const [a, b] = [game.players[0].proof >= PROOF_TO_WIN, game.players[1].proof >= PROOF_TO_WIN];
+  const made = (p: Player) => (game.basic ? (p.proof >= PROOF_TO_WIN ? ("five" as const) : null) : caseMade(p));
+  const [a, b] = [made(game.players[0]), made(game.players[1])];
   if (!a && !b) return;
   game.winner = a && b ? game.active : a ? 0 : 1;
   game.phase = "over";
-  say(game, game.winner, "Wins with 5 Proof!");
+  const how = (a && b ? (game.active === 0 ? a : b) : (a ?? b))!;
+  say(game, game.winner, how === "closed" ? "Case closed: a Photo, a Footprint and a Witness. They win!" : how === "seven" ? "Wins with 7 Proof!" : "Wins with 5 Proof!");
 }
 
 const over = (game: Sightings) => game.phase === "over";
@@ -256,6 +306,15 @@ export function powerOf(game: Sightings, side: Side, slot: number, ctx: { prowli
   if (card.hour && card.hour === game.clock) power += 1;
   if (card.habitats.includes(game.haunts[slot]!)) power += 1;
   if (card.sky && card.sky === game.sky) power += 1;
+  if (game.report && card.sky === game.report.sky) power += 1;
+  if (!game.basic) {
+    // The Overlook: charging downhill.
+    if (ctx.prowling && game.haunts[slot] === "high") power += 1;
+    // Night: day cryptids are out of their element.
+    if (game.clock === "night" && card.hour === "day") power -= 1;
+    // Fearsome Critters run together.
+    if (FEARSOME.has(card.art) && hasInPlay(game, side, (c, i) => i !== slot && FEARSOME.has(c.art))) power += 1;
+  }
   if (card.body === "hound" && hasInPlay(game, side, (c, i) => i !== slot && c.body === "hound")) power += 1;
   if (card.body === "beast" && ctx.prowling && ctx.clash) power += 1;
   if (game.clock === "night" && hasInPlay(game, side, (c, i) => i !== slot && c.ability === "nightLights")) power += 1;
@@ -296,15 +355,35 @@ export function gritNow(game: Sightings, slot: InPlay): number {
   if (card.perk === "element" && card.hour && card.hour === game.clock) grit += 1;
   if (card.perk === "weatherwise" && card.sky && card.sky === game.sky) grit += 1;
   if (card.field && (card.field.kind === "weather" || card.field.kind === "season") && fieldFits(game, card)) grit += 1;
+  if (game.basic) return grit;
+  // Night: night cryptids grow bolder.
+  if (game.clock === "night" && card.hour === "night") grit += 1;
+  // Where it stands and who's with it (gritNow doesn't know the slot, so look it up).
+  for (const side of [0, 1] as Side[]) {
+    const i = game.players[side].slots.indexOf(slot);
+    if (i < 0) continue;
+    if (game.haunts[i] === "water" && card.body === "serpent") grit += 1;
+    // One you caught yourself in the Hunt.
+    if (game.players[side].caught?.includes(card.of ?? card.id)) grit += 1;
+    const mates = (test: (c: CryptidCard) => boolean) => hasInPlay(game, side, (c, j) => j !== i && test(c));
+    // Lake monsters together; cryptids from the same state together.
+    if (card.body === "serpent" && card.habitats.includes("water") && mates((c) => c.body === "serpent" && c.habitats.includes("water"))) grit += 1;
+    if (mates((c) => c.states.some((st) => card.states.includes(st)))) grit += 1;
+  }
   return grit;
 }
 const gritOf = gritNow;
 
 /** What a cryptid of yours costs to Lure right now. */
-export function lureCost(game: Sightings, side: Side, card: CryptidCard): number {
+export function lureCost(game: Sightings, side: Side, card: CryptidCard, slot?: number): number {
   const p = game.players[side];
   const lost = card.field?.kind === "trip" && !fieldFits(game, card) ? 1 : 0;
-  return Math.max(0, card.cost - lost - p.discount - (p.discount > 0 && p.feeder && card.body === "beast" ? 1 : 0) - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
+  const base = Math.max(0, card.cost - lost - p.discount - (p.discount > 0 && p.feeder && card.body === "beast" ? 1 : 0) - (card.perk === "localLegend" && (p.bait ?? 0) > 0 ? 1 : 0));
+  // The Trailhead: 1 less to Lure there (never below 1). With no slot named, the cheapest open one.
+  const trail = (i: number) => game.haunts[i] === "woods" && !p.slots[i];
+  if (game.basic) return base;
+  const atTrail = slot === undefined ? [0, 1, 2].some(trail) : game.haunts[slot] === "woods";
+  return atTrail && base > 1 ? base - 1 : base;
 }
 /** What a Gear, Weather or Bait card costs you right now (the Registrar's Form Denied). */
 export function playCost(game: Sightings, side: Side, card: Card): number {
@@ -390,6 +469,10 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
   } else if (card.ability === "curse") {
     p.hand.push(s.inst);
     say(game, side, `${card.name} slinks back to their hand.`);
+  } else if (!game.basic && game.haunts[slot] === "graves" && !p.buried) {
+    p.buried = true;
+    p.hand.push(s.inst);
+    say(game, side, `${card.name} rises from the Cemetery, back to their hand.`);
   } else if (card.ability === "haunting") {
     p.slots[slot] = { kind: "rumor", inst: s.inst, set: game.turn };
     game.last.push({ e: "rumor", side, slot });
@@ -413,7 +496,7 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
     // Painted on the Bluffs: once a game (Dec 17 balance: 64% when it was every time).
     if (k && kc!.ability === "bluffPainting" && !game.players[killer.side].painted) {
       game.players[killer.side].painted = true;
-      gainProof(game, killer.side, 1);
+      gainProof(game, killer.side, 1, "footprint");
     }
     if (k && kc!.ability === "hunger") {
       k.wounds = 0;
@@ -429,7 +512,17 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
       killers.delete(k.inst.uid);
     }
   }
-  if (isLegend(card)) gainProof(game, otherSide(side), 1);
+  if (isLegend(card)) gainProof(game, otherSide(side), 1, "footprint");
+  // Tracks: every second enemy cryptid you Scare Off leaves you a Footprint.
+  if (!over(game) && !game.basic && killer && killer.side !== side) {
+    const kp = game.players[killer.side];
+    kp.scares = (kp.scares ?? 0) + 1;
+    if (kp.scares >= 2) {
+      kp.scares = 0;
+      say(game, killer.side, "Tracks left behind: +1 Proof (a Footprint).");
+      gainProof(game, killer.side, 1, "footprint");
+    }
+  }
 }
 
 // ---------------------------------------------------------------- the flow of turns
@@ -466,6 +559,11 @@ function startTurn(game: Sightings) {
     if (short > 0 && !over(game)) draw(game, side, short, false);
   }
   if (over(game)) return;
+  // The Park: a cryptid of yours resting there heals 1 Wound.
+  for (let i = 0; i < 3 && !game.basic; i++) {
+    const s = at(game, side, i);
+    if (s && game.haunts[i] === "park" && s.wounds > 0) s.wounds -= 1;
+  }
   // Mend, and the Sanatorium Hill Hound's rounds at Night.
   if (hasInPlay(game, side, (c) => c.ability === "mend") || (game.clock === "night" && hasInPlay(game, side, (c) => c.ability === "rounds"))) {
     for (let i = 0; i < 3; i++) {
@@ -529,8 +627,18 @@ export function applySightings(prev: Sightings, side: Side, move: Move): Sightin
   return game;
 }
 
+/** A move made for real at a table: kept on the game's tape (up to 800), for the replay afterwards. */
+export function taped(prev: Sightings, side: Side, move: Move, next: Sightings): Sightings {
+  const { tape, ...rest } = prev;
+  const start = tape?.start ?? (structuredClone({ ...rest, recent: [], last: [], log: [] }) as Sightings);
+  const moves = [...(tape?.moves ?? []), [side, move] as [Side, Move]];
+  return moves.length > 800 ? next : { ...next, tape: { start, moves } };
+}
+
 function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
-  const game = structuredClone(prev);
+  const { tape, ...bare } = prev;
+  const game = structuredClone(bare) as Sightings;
+  if (tape) game.tape = tape;
   game.last = [];
   if (move.t === "concede") {
     if (over(game)) throw new RuleError("The game's over.");
@@ -582,7 +690,7 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       const card = cryptidOf(p.hand[i]!.card);
       if (!card) throw new RuleError("Only cryptids can be Lured.");
       if (p.slots[move.slot]) throw new RuleError("That slot isn't empty.");
-      const cost = lureCost(game, side, card);
+      const cost = lureCost(game, side, card, move.slot);
       pay(cost);
       if (p.discount > 0 && cost < card.cost) {
         p.discount = 0;
@@ -593,6 +701,7 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       game.last.push({ e: "lure", side, slot: move.slot, card: card.id });
       say(game, side, `Lured ${card.name}.`);
       arrive(game, side, move.slot, move.target);
+      if (!over(game) && !game.basic && game.haunts[move.slot] === "library") draw(game, side, 1);
       return game;
     }
     case "rumor": {
@@ -613,12 +722,17 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       if (s.set === game.turn) throw new RuleError("A Rumor can be Confirmed from your next turn.");
       const card = cryptidOf(s.inst.card);
       if (!card) throw new RuleError("Only a cryptid Rumor can be Confirmed.");
-      pay(Math.max(1, card.cost - 1));
+      pay(Math.max(1, card.cost - 1 - (!game.basic && game.haunts[move.slot] === "ruins" ? 1 : 0)));
       p.slots[move.slot] = { kind: "cryptid", inst: s.inst, wounds: 0, fresh: true, spent: false, stuck: false };
       forget(game, s.inst.uid);
       game.last.push({ e: "confirm", side, slot: move.slot, card: card.id });
       say(game, side, `Confirmed ${card.name}.`);
       arrive(game, side, move.slot, move.target);
+      // Seen where it belongs: a Witness.
+      if (!over(game) && !game.basic && card.habitats.includes(game.haunts[move.slot]!) && at(game, side, move.slot)) {
+        say(game, side, `Seen at home: +1 Proof (a Witness).`);
+        gainProof(game, side, 1, "witness");
+      }
       return game;
     }
     case "scrap": {
@@ -1142,6 +1256,14 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
 /** A cryptid Prowls from `slot` into the enemy slot at `to`. */
 function prowl(game: Sightings, side: Side, slot: number, to: number, slip: boolean) {
   const foe = otherSide(side);
+  // The Footbridge's toll: 1 Wound to cross into it.
+  if (!game.basic && game.haunts[to] === "bridge") {
+    const t = at(game, side, slot)!;
+    t.wounds += 1;
+    say(game, side, `${nameOf(t.inst)} pays the Footbridge's toll: 1 Wound.`);
+    settle(game);
+    if (over(game) || !at(game, side, slot)) return;
+  }
   const me = at(game, side, slot)!;
   const card = cryptidOf(me.inst.card)!;
   const them = game.players[foe];
@@ -1343,8 +1465,9 @@ export function viewSightings(game: Sightings, viewer: string): SightingsView {
     };
   }) as [PlayerView, PlayerView];
   // The log never names a hidden card; `last` may (an Ambush, a Hoax): those are public by then.
-  const { rng: _rng, players: _p, ...rest } = game;
-  return { ...rest, players, me };
+  // The tape shows everything (both hands, the deck order), so only once the game's over.
+  const { rng: _rng, players: _p, tape, ...rest } = game;
+  return { ...rest, ...(done && tape ? { tape } : {}), players, me };
 }
 
 // ---------------------------------------------------------------- every move there is (bots, hints, tests)
@@ -1379,7 +1502,7 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
     if (p.rumors > 0) for (const slot of empties) out.push({ t: "rumor", uid: inst.uid, slot });
     if (dup) continue;
     if (card.type === "cryptid") {
-      if (lureCost(game, side, card) <= p.lure) for (const slot of empties) for (const target of targetsFor(card)) out.push({ t: "lure", uid: inst.uid, slot, ...(target ? { target } : {}) });
+      for (const slot of empties) if (lureCost(game, side, card, slot) <= p.lure) for (const target of targetsFor(card)) out.push({ t: "lure", uid: inst.uid, slot, ...(target ? { target } : {}) });
       continue;
     }
     if (card.type === "hoax" || playCost(game, side, card) > p.lure) continue;

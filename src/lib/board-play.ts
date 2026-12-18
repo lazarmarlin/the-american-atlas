@@ -229,7 +229,14 @@ export const playGame = createServerFn({ method: "POST" })
       }
       let next: GameState;
       try {
-        next = applyMove(game.state, move, context.userId, game.people.map((p) => p.id));
+        let moveIn = move;
+        // A Sightings deck: the server adds the player's Hunt catches (never the phone's word for it).
+        if (game.state.k === "sightings" && (move as { t?: string }).t === "sg-deck") {
+          const { ownedBy } = await import("@/lib/sightings/collection");
+          const { caught } = await ownedBy(sql, context.userId);
+          moveIn = { ...(move as object), caught: Object.keys(caught) } as typeof move;
+        }
+        next = applyMove(game.state, moveIn, context.userId, game.people.map((p) => p.id));
       } catch (err) {
         if (err instanceof GameError) return { ...out(data.id, context.userId, game), error: err.message };
         throw err;
@@ -252,7 +259,7 @@ export const playGame = createServerFn({ method: "POST" })
       if (next.k === "sightings" && game.state.k === "sightings" && !next.open && game.state.game?.phase !== "over" && next.game?.phase === "over" && next.game.winner !== null) {
         const winner = next.game.players[next.game.winner].id;
         const { recordFriendWin } = await import("@/lib/sightings/market");
-        await recordFriendWin(sql, winner, data.id, next.rounds).catch(() => undefined);
+        await recordFriendWin(sql, winner, data.id, next.rounds, next.game.report?.week).catch(() => undefined);
       }
       // A new round of trivia: its questions, made now.
       if ((next.k === "roadtrivia" || (next.k === "quiz" && next.topic)) && !next.qs.length) return out(data.id, context.userId, await load(sql, context.userId, data.id));

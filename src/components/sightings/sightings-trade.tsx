@@ -207,3 +207,115 @@ export function TradeStarter({ card, onClose }: { card?: string; onClose: () => 
     document.body,
   );
 }
+
+/**
+ * Field swap: everyone here (within 200 m) who has this open. Pick someone, pick a card to offer;
+ * when they offer you one back, the cards change hands.
+ */
+export function FieldSwap({ onClose }: { onClose: () => void }) {
+  useBackClose(onClose);
+  const [people, setPeople] = useState<{ id: string; name: string; offerToMe: string | null; myOffer: string | null }[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ gave: string; got: string } | null>(null);
+  const [choosing, setChoosing] = useState<{ id: string; name: string } | null>(null);
+  const [mine, setMine] = useState<{ id: string; count: number }[] | null>(null);
+  useEffect(() => {
+    let dead = false;
+    let fix: { lat: number; lon: number } | null = null;
+    const tick = async () => {
+      try {
+        if (!fix) {
+          const { readDeviceLocation } = await import("@/lib/nearby");
+          fix = await readDeviceLocation();
+        }
+        const { fieldHere } = await import("@/lib/sightings/field-swap");
+        const r = await fieldHere({ data: { lat: fix.lat, lon: fix.lon } });
+        if (dead) return;
+        setPeople(r.people);
+        if (r.swapped) setDone(r.swapped);
+        setErr(null);
+      } catch (e) {
+        if (!dead) setErr(e instanceof Error ? e.message : "Couldn't look around.");
+      }
+    };
+    void tick();
+    const t = window.setInterval(() => void tick(), 3000);
+    void import("@/lib/sightings/market")
+      .then((m) => m.cardMarket())
+      .then((v) => !dead && setMine(v.sellable.map((s) => ({ id: s.id, count: s.count }))))
+      .catch(() => setMine([]));
+    return () => {
+      dead = true;
+      window.clearInterval(t);
+    };
+  }, []);
+  const offer = async (to: string, card: string | null) => {
+    const { fieldOffer } = await import("@/lib/sightings/field-swap");
+    const r = await fieldOffer({ data: { to, card } });
+    if (r.error) setErr(r.error);
+    if (r.done) setDone(r.done);
+    setChoosing(null);
+    setPeople((ps) => ps?.map((p) => (p.id === to ? { ...p, myOffer: r.done ? null : card } : p)) ?? ps);
+  };
+  return createPortal(
+    <div role="dialog" aria-label="Field swap" className="fixed inset-0 z-[90] flex flex-col bg-bg" data-testid="sg-field-swap">
+      <div className="flex items-center gap-2 border-b border-line px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-serif text-xl">Field swap</p>
+          <p className="text-xs text-muted">For hunters standing together. Each offers one card; when both have, they swap.</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid size-10 place-items-center rounded-full bg-elevated">
+          <X className="size-5" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 py-3">
+        {done ? (
+          <div className="mb-4 rounded-xl bg-elevated p-3 text-center" data-testid="sg-field-done">
+            <p className="font-medium">Swapped!</p>
+            <div className="mt-2 flex items-center justify-center gap-3">
+              <CardPic id={done.gave} width={70} />
+              <ArrowLeftRight className="size-5 text-muted" />
+              <CardPic id={done.got} width={70} />
+            </div>
+            <p className="mt-2 text-xs text-muted">You gave {nameWithVariant(done.gave)} and got {nameWithVariant(done.got)}.</p>
+          </div>
+        ) : null}
+        {err ? <p className="mb-2 text-sm text-[#a23a2c]">{err}</p> : null}
+        {people === null ? <p className="text-sm text-muted">Looking around…</p> : !people.length ? <p className="text-sm text-muted">No one here yet. Ask them to open Field swap too: you'll see each other within a few seconds.</p> : null}
+        <ul className="divide-y divide-line">
+          {(people ?? []).map((p) => (
+            <li key={p.id} className="py-3" data-testid="sg-field-person">
+              <div className="flex items-center gap-3">
+                <p className="min-w-0 flex-1 truncate font-medium">{p.name}</p>
+                <button type="button" onClick={() => setChoosing(p)} className="h-9 rounded-full bg-ink px-3 text-sm text-bg" data-testid="sg-field-offer">
+                  {p.myOffer ? "Change offer" : "Offer a card"}
+                </button>
+              </div>
+              <div className="mt-2 flex gap-4 text-xs text-muted">
+                <span className="flex items-center gap-2">They offer: {p.offerToMe ? <CardPic id={p.offerToMe} width={40} /> : "nothing yet"}</span>
+                <span className="flex items-center gap-2">You offer: {p.myOffer ? <CardPic id={p.myOffer} width={40} /> : "nothing yet"}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {choosing ? (
+        <div className="border-t border-line bg-bg px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]" data-testid="sg-field-pick">
+          <p className="mb-2 text-sm font-medium">Offer {choosing.name} one card</p>
+          {!mine?.length ? <p className="text-sm text-muted">Only cards from packs and the market can be swapped.</p> : null}
+          <div className="flex gap-2 overflow-x-auto pb-2">
+            {(mine ?? []).map((m) => (
+              <button key={m.id} type="button" onClick={() => void offer(choosing.id, m.id)} aria-label={`Offer ${nameWithVariant(m.id)}`}>
+                <CardPic id={m.id} width={60} />
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setChoosing(null)} className="h-10 w-full rounded-full border border-line text-sm">
+            Cancel
+          </button>
+        </div>
+      ) : null}
+    </div>,
+    document.body,
+  );
+}

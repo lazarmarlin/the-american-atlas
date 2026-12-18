@@ -118,10 +118,10 @@ throws("only fliers Prowl into another Haunt", () => move(table((g) => (g.player
   });
   check("fit: hour and place, +2", powerOf(g, 0, 1) === 4, powerOf(g, 0, 1));
   g.clock = "night";
-  check("fit: out of its hour, +1", powerOf(g, 0, 1) === 3);
+  check("fit: out of its hour at Night, +1 −1 (a day cryptid in the dark)", powerOf(g, 0, 1) === 2, powerOf(g, 0, 1));
   g.players[0].slots[0] = g.players[0].slots[1];
   g.players[0].slots[1] = null;
-  check("fit: away from its habitat, +0", powerOf(g, 0, 0) === 2);
+  check("fit: away from its habitat at Night, −1", powerOf(g, 0, 0) === 1, powerOf(g, 0, 0));
   const h = table((g) => {
     g.players[0].slots[1] = cryptid("will-o-the-wisp");
     g.clock = "night";
@@ -350,8 +350,8 @@ throws("Weather can't target the Hide-Behind", () => {
   const moon = give(g, 0, "full-moon");
   const dog = give(g, 0, "dogman");
   g = move(g, 0, { t: "play", uid: moon });
-  g = move(g, 0, { t: "lure", uid: dog, slot: 0 });
-  check("Full Moon: the next Lure costs 1 less", g.players[0].lure === 0 && g.players[0].slots[0]?.kind === "cryptid" && g.players[0].discount === 0);
+  g = move(g, 0, { t: "lure", uid: dog, slot: 2 });
+  check("Full Moon: the next Lure costs 1 less", g.players[0].lure === 0 && g.players[0].slots[2]?.kind === "cryptid" && g.players[0].discount === 0);
 }
 {
   let g = table((g) => {
@@ -530,6 +530,7 @@ throws("Weather can't target the Hide-Behind", () => {
   const g = move(
     table((g) => {
       g.players[0].proof = 4;
+      g.players[0].ev = { photo: 3, footprint: 1, witness: 0 };
       g.players[0].slots[0] = cryptid("black-dog");
     }),
     0,

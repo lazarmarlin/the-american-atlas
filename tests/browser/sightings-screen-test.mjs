@@ -60,7 +60,7 @@ check("can't add past what you own", await builder.getByRole("button", { name: "
 await builder.getByRole("button", { name: "One more Cassie" }).click();
 await p.getByRole("textbox", { name: "Deck name" }).fill("Lake Monsters");
 await p.getByTestId("sg-save-deck").click(); await p.waitForTimeout(2500);
-check("saved: it's in your decks", (await p.getByRole("button", { name: /Lake Monsters/ }).count()) === 1);
+check("saved: it's in your decks", (await p.getByRole("button", { name: /^Lake Monsters/ }).count()) === 1);
 
 // Rules and printing.
 await p.getByRole("tab", { name: "How to play" }).click(); await p.waitForTimeout(400);

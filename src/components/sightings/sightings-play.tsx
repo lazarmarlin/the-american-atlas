@@ -1,6 +1,6 @@
 // The Play tab of the Cards screen: Your first game, a game against the computer (or carrying on
 // one), the table helper for printed cards, and the hints setting.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Check, Feather, Lightbulb, Printer, Users } from "lucide-react";
 import { STARTERS, cardOf, isSacred } from "@/lib/sightings/cards";
 import { turnSacred, useSacredOn } from "@/lib/sightings/prefs";
@@ -9,8 +9,11 @@ import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
 import { DraftSheet } from "@/components/sightings/sightings-draft";
+import { reportFor } from "@/lib/sightings/report";
+import { localHaunt, type LocalHaunt } from "@/lib/sightings/local-haunt";
+import { RoadTrip } from "@/components/sightings/sightings-roadtrip";
 import { aiName, loadFastDraw, saveFastDraw, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
-import { SoloMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
+import { SoloMatch, PuzzleMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
 import { CompanionTable } from "@/components/sightings/sightings-companion";
 import { Fan, SG, TableLight } from "@/components/sightings/sightings-theme";
 
@@ -26,7 +29,7 @@ function Panel({ children, testId }: { children: ReactNode; testId?: string }) {
 const pill = "h-11 rounded-full px-5 text-[15px] font-semibold";
 
 export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () => void }) {
-  const [playing, setPlaying] = useState<null | { kind: "tutorial" } | { kind: "solo"; save: SoloSave } | { kind: "companion" }>(null);
+  const [playing, setPlaying] = useState<null | { kind: "tutorial" } | { kind: "solo"; save: SoloSave } | { kind: "companion" } | { kind: "puzzle" }>(null);
   const [, bump] = useState(0);
   const refresh = () => bump((n) => n + 1);
   const done = tutorialDone();
@@ -44,6 +47,11 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
   const [mine, setMine] = useState(decks[0]!.id);
   const [theirs, setTheirs] = useState("any");
   const [drafting, setDrafting] = useState(false);
+  // Where you are, if you're near a Hunt spot: it becomes a Haunt in games against the computer.
+  const [place, setPlace] = useState<LocalHaunt | null>(null);
+  useEffect(() => {
+    void localHaunt().then(setPlace).catch(() => {});
+  }, []);
   const [fastDraw, setFastDraw] = useState(() => loadFastDraw());
   const myDeck = decks.find((d) => d.id === mine) ?? decks[0]!;
   const top = (cards: string[]) =>
@@ -61,7 +69,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
     }
     setNote(null);
     const ai = pickAiDeck(myDeck.name, theirs);
-    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name, fastDraw });
+    const save = newSolo({ level, myDeck: myDeck.cards, myDeckName: myDeck.name, aiDeck: ai.cards, aiDeckName: ai.name, fastDraw, caught: Object.keys(col?.from.caught ?? {}), place });
     saveSolo(save);
     setPlaying({ kind: "solo", save });
   };
@@ -72,6 +80,17 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
 
   return (
     <div className="mx-auto max-w-prose space-y-4 px-4 pt-1" data-testid="sg-play">
+      {/* This week's field report */}
+      {(() => {
+        const r = reportFor();
+        return (
+          <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-report">
+            <p className="text-xs text-muted">Field report, week of {new Date(r.week + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
+            <p className="font-serif text-2xl leading-tight">{r.title}</p>
+            <p className="mt-1 text-sm text-muted">{r.line}</p>
+          </section>
+        );
+      })()}
       {/* Your first game */}
       <Panel testId="sg-first-game">
         <div className="flex items-start gap-3">
@@ -194,11 +213,31 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
         <button type="button" onClick={start} className={pill + " mt-3 w-full bg-ink text-bg"} data-testid="sg-start-solo">
           {saved && saved.game.phase !== "over" ? "Start a new game instead" : `Play ${AI_LEVELS.find((l) => l.id === level)!.name}`}
         </button>
+        {place ? (
+          <p className="mt-2 text-center text-xs text-muted" data-testid="sg-local-haunt">
+            You're near {place.name}: it'll be one of the Haunts.
+          </p>
+        ) : null}
         <button type="button" onClick={() => setDrafting(true)} className={pill + " mt-2 w-full border border-line"} data-testid="sg-start-draft">
           Draft a deck instead
         </button>
         <p className="mt-1 text-center text-xs text-muted">Open 5 practice packs, keep 20 cards, play with those.</p>
       </section>
+
+      {/* Today's puzzle */}
+      <section className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4" data-testid="sg-puzzle-card">
+        <div className="min-w-0 flex-1">
+          <p className="font-serif text-2xl leading-tight">Today's puzzle</p>
+          <p className="mt-1 text-sm text-muted">A table set up mid-game: make your case this turn. A new one every day; every 5th solved earns a pack.</p>
+        </div>
+        <button type="button" onClick={() => setPlaying({ kind: "puzzle" })} className={pill + " shrink-0 bg-ink text-bg"} data-testid="sg-open-puzzle">
+          Solve
+        </button>
+      </section>
+
+      <Ladder />
+
+      <RoadTrip deck={myDeck} fastDraw={fastDraw} caught={Object.keys(col?.from.caught ?? {})} onPlay={(save) => setPlaying({ kind: "solo", save })} />
 
       {/* Printed cards */}
       <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-companion-card">
@@ -248,6 +287,39 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
       {drafting ? <DraftSheet level={level} sacred={sacredOn} fastDraw={fastDraw} onClose={() => setDrafting(false)} onPlay={(save) => (setDrafting(false), setPlaying({ kind: "solo", save }))} /> : null}
       {playing?.kind === "solo" ? <SoloMatch start={playing.save} onClose={close} /> : null}
       {playing?.kind === "companion" ? <CompanionTable onClose={close} /> : null}
+      {playing?.kind === "puzzle" ? <PuzzleMatch onClose={close} /> : null}
     </div>
+  );
+}
+
+/** This month's ladder: wins against friends. */
+function Ladder() {
+  const [data, setData] = useState<{ rows: { id: string; name: string; wins: number; me: boolean }[]; minWins: number } | null>(null);
+  useEffect(() => {
+    void import("@/lib/sightings/ladder")
+      .then((m) => m.monthLadder())
+      .then(setData)
+      .catch(() => setData({ rows: [], minWins: 3 }));
+  }, []);
+  const month = new Date().toLocaleString("en-US", { month: "long" });
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-ladder">
+      <p className="font-serif text-2xl leading-tight">{month}'s ladder</p>
+      <p className="mt-1 text-sm text-muted">Wins against friends this month. Top it at the month's end (with {data?.minWins ?? 3}+ wins) for the Champion card back.</p>
+      {data === null ? <p className="mt-2 text-sm text-muted">Loading…</p> : data.rows.length <= 1 ? <p className="mt-2 text-sm text-muted">Add friends in Chats, then send them a game.</p> : null}
+      {data && data.rows.length > 1 ? (
+        <ol className="mt-2 divide-y divide-line">
+          {data.rows.slice(0, 10).map((r, i) => (
+            <li key={r.id} className={"flex items-center gap-3 py-1.5 text-sm " + (r.me ? "font-semibold" : "")}>
+              <span className="w-5 text-right text-muted">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <span>
+                {r.wins} win{r.wins === 1 ? "" : "s"}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
   );
 }

@@ -4,7 +4,7 @@ import { aiMove, aiTurn } from "../src/lib/sightings/ai";
 import { CARDS, STARTERS, cardOf as cardOf3, deckProblem as deckProblem3, goldOk, goldSerial, isCardId, nameWithVariant, photoOk, variantOf, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
 import { rollPack } from "../src/lib/sightings/collection";
 import { counterStock } from "../src/lib/sightings/market-prices";
-import { applySightings, gritNow, legalMoves, lureCost, newSightings, powerOf, RuleError, type Move, type Side, type Sightings, type Slot } from "../src/lib/sightings/rules";
+import { applySightings, viewSightings, gritNow, legalMoves, lureCost, newSightings, powerOf, RuleError, type Move, type Side, type Sightings, type Slot } from "../src/lib/sightings/rules";
 
 let fails = 0;
 const check = (label: string, ok: boolean, extra?: unknown) => {
@@ -123,8 +123,8 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
 {
   const g = table((g) => (g.players[0].lure = 1 + beast.cost - 2));
   let g2 = move(g, 0, { t: "play", uid: give(g, 0, "game-feeder") });
-  g2 = move(g2, 0, { t: "lure", uid: give(g2, 0, beast.id), slot: 0 });
-  check("Game Feeder: a Beast costs 2 less", !!slot(g2, 0, 0) && g2.players[0].lure === 0);
+  g2 = move(g2, 0, { t: "lure", uid: give(g2, 0, beast.id), slot: 2 });
+  check("Game Feeder: a Beast costs 2 less", !!slot(g2, 0, 2) && g2.players[0].lure === 0);
 }
 {
   const g = table((g) => {
@@ -330,6 +330,68 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
     g.players[1].deck = [];
   });
   check("an empty deck costs 1 Proof, not 3", move(dry, 0, { t: "end" }).players[0].proof === dry.players[0].proof + 1);
+}
+
+{
+  // The Road Trip: every stop's deck is legal, its twist sets the table, and a game there finishes.
+  const { STOPS, stopDeck, applyTwist } = await import("../src/lib/sightings/campaign");
+  check("8 stops, every rival deck legal", STOPS.length === 8 && STOPS.every((s) => deckProblem3(stopDeck(s.id)) === null), STOPS.map((s) => deckProblem3(stopDeck(s.id))));
+  const last = STOPS[7]!;
+  let r = 5;
+  const rnd = () => ((r = (r * 16807) % 2147483647) - 1) / 2147483646;
+  let g = applyTwist(newSightings(["a", "b"], [STARTERS[0]!.cards, stopDeck(last.id)], 9), last.twist);
+  check("the twist: their Haunts and head start", g.haunts.join() === last.twist.haunts!.join() && g.players[1].proof === 2);
+  g = applySightings(g, 0, { t: "keep" });
+  g = applySightings(g, 1, { t: "keep" });
+  for (let n = 0; n < 2000 && g.phase !== "over"; n++) g = applySightings(g, g.active, aiMove(g, g.active, "ranger", rnd));
+  check("…and a game there finishes", g.phase === "over");
+}
+
+{
+  // The daily puzzle: the same for everyone on a day, winnable this turn, not in one move.
+  const { dailyPuzzle, solve } = await import("../src/lib/sightings/puzzle");
+  const { reportFor } = await import("../src/lib/sightings/report");
+  const day = new Date(2026, 11, 20);
+  const a = dailyPuzzle(day), b = dailyPuzzle(day);
+  check("a day's puzzle is the same every time", JSON.stringify(a.game) === JSON.stringify(b.game));
+  let g = a.game;
+  for (const m of solve(g, a.par, { n: 20000 }) ?? []) g = applySightings(g, 0, m);
+  check("…it can be won this turn, in its par", g.phase === "over" && g.winner === 0 && a.par >= 2, a.par);
+  const r = reportFor(day);
+  const t = newSightings(["a", "b"], [STARTERS[0]!.cards, STARTERS[1]!.cards], 3, 12, { report: { week: r.week, sky: r.sky } });
+  check("a field report sets the week's Sky", t.sky === r.sky && t.report?.sky === r.sky);
+}
+
+{
+  // A cryptid you caught in the Hunt plays with +1 Grit.
+  const g = table((g) => {
+    g.players[0].slots[2] = cryptid("mothman");
+    g.players[1].slots[2] = cryptid("mothman");
+    g.players[0].caught = ["mothman"];
+    g.clock = "day";
+  });
+  check("caught in the Hunt: +1 Grit, yours only", gritNow(g, g.players[0].slots[2] as never) === gritNow(g, g.players[1].slots[2] as never) + 1);
+}
+
+{
+  // Deck codes round-trip every starter and rival deck; a replay rebuilds the game from its tape.
+  const { deckCode, fromDeckCode } = await import("../src/lib/sightings/deck-code");
+  const { RIVAL_DECKS } = await import("../src/lib/sightings/rival-decks");
+  const decks = [...STARTERS, ...RIVAL_DECKS].map((d) => d.cards);
+  check("deck codes round-trip", decks.every((d) => JSON.stringify((fromDeckCode(deckCode(d)) as { cards: string[] }).cards.sort()) === JSON.stringify([...d].sort())));
+  const { taped } = await import("../src/lib/sightings/rules");
+  let r = 21;
+  const rnd = () => ((r = (r * 16807) % 2147483647) - 1) / 2147483646;
+  let g = newSightings(["a", "b"], [STARTERS[0]!.cards, STARTERS[1]!.cards], 4);
+  for (let n = 0; n < 2000 && g.phase !== "over"; n++) {
+    const side = g.phase === "opening" ? (g.players[0].ready ? 1 : 0) : g.active;
+    const m = g.phase === "opening" ? ({ t: "keep" } as const) : aiMove(g, side, "ranger", rnd);
+    g = taped(g, side, m, applySightings(g, side, m));
+  }
+  let h = g.tape!.start;
+  for (const [side, m] of g.tape!.moves) h = applySightings(h, side, m);
+  check("a replay from the tape ends just like the game", h.phase === "over" && h.winner === g.winner && h.players[0].proof === g.players[0].proof && h.turn === g.turn);
+  check("…and the tape is hidden until the game's over", viewSightings(g, "a").tape !== undefined && viewSightings({ ...g, phase: "play" }, "a").tape === undefined);
 }
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");

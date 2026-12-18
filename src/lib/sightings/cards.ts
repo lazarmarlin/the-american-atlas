@@ -73,6 +73,19 @@ export const HAUNTS: Record<HuntKind, string> = {
   library: "Library",
 };
 export const HAUNT_KINDS = Object.keys(HAUNTS) as HuntKind[];
+/** What each Haunt does at the table, for whoever is there. */
+export const HAUNT_RULES: Record<HuntKind, string> = {
+  woods: "Lure a cryptid here for 1 less Lure (never below 1).",
+  high: "A cryptid here gets +1 Power when it Prowls (it charges downhill).",
+  water: "Serpents here get +1 Grit.",
+  park: "At the start of your turn, a cryptid of yours here heals 1 Wound.",
+  graves: "The first cryptid of yours Scared Off here each game goes back to your hand.",
+  ruins: "Confirming a Rumor here costs 1 less.",
+  bridge: "Prowling into the Footbridge costs 1 Wound first (the troll's toll).",
+  library: "When you Lure a cryptid here, draw a card.",
+};
+/** The Fearsome Critters of the old logging camps: they get +1 Power with another in play. */
+export const FEARSOME = new Set<string>(["gumberoo", "slide-rock-bolter", "wapaloosie", "agropelter", "splinter-cat", "squonk", "sidehill-gouger", "hide-behind", "hugag", "upland-trout", "teakettler", "axehandle-hound", "goofus-bird", "gillygaloo", "whirling-whimpus", "cactus-cat", "snoligoster", "rumptifusel", "tripodero", "tote-road-shagamaw"]);
 export const REGIONS: Record<Region, { name: string; states: string[] }> = {
   appalachia: { name: "Appalachia", states: ["WV", "KY", "TN", "NC", "VA", "PA", "MD"] },
   northwest: { name: "the Pacific Northwest", states: ["WA", "OR", "CA", "ID", "AK", "MT"] },
@@ -560,7 +573,7 @@ export const RULES: { title: string; body: string[] }[] = [
   {
     title: "The idea",
     body: [
-      "You and a rival are on the trail of cryptids. Lure them out, set Rumors and Hoaxes, and send your cryptids prowling to be seen. Each Sighting is a piece of Proof. The first hunter with 5 Proof wins.",
+      "You and a rival are on the trail of cryptids. Lure them out, set Rumors and Hoaxes, and send your cryptids prowling to be seen. Every Sighting, every set of tracks and every witness is Proof. Make your case first and you win.",
     ],
   },
   {
@@ -604,6 +617,29 @@ export const RULES: { title: string; body: string[] }[] = [
     body: [
       "A cryptid gets +1 Power for each of these that fits it: the Clock matches its hour (Day, Dusk or Night; cryptids about at any hour never get this one), its Haunt is one of its habitats, and the Sky matches its weather.",
       "These are the real creature's habits: Mothman is out at Night, Bessie by day on the water.",
+    ],
+  },
+  {
+    title: "Night",
+    body: [
+      "Night is the dangerous hour. Night cryptids get +1 Grit at Night (on top of their +1 Power for the hour). Day cryptids get −1 Power at Night: they're out of their element.",
+    ],
+  },
+  {
+    title: "Haunts",
+    body: [
+      "Each Haunt does something for whoever's cryptid is there. Tap a Haunt at the table to see what.",
+      ...Object.entries(HAUNT_RULES).map(([k, t]) => `${HAUNTS[k as HuntKind]}: ${t}`),
+    ],
+  },
+  {
+    title: "Pairings",
+    body: [
+      "Some cryptids are stronger together, while both are in play:",
+      "Fearsome Critters (the logging-camp tall tales, like the Squonk and the Hide-Behind): +1 Power each.",
+      "Lake monsters (serpents of the water): +1 Grit each.",
+      "Two cryptids from the same state: +1 Grit each.",
+      "Hounds already run in packs: +1 Power with another Hound.",
     ],
   },
   {
@@ -670,7 +706,9 @@ export const RULES: { title: string; body: string[] }[] = [
   {
     title: "Winning",
     body: [
-      "The first to 5 Proof wins at once. If both reach 5 at the same moment, the player whose turn it is wins.",
+      "Proof comes in three kinds. A Photo: each Sighting. A Footprint: Scaring Off a Legendary or Sacred card, and every second enemy cryptid you Scare Off. A Witness: Confirming a Rumor at a Haunt it likes, or your rival running out of cards.",
+      "You win at once with 5 Proof of at least two kinds, or a full case file (a Photo, a Footprint and a Witness) with 4 Proof in all, or 7 Proof of any kind.",
+      "If both make their case at the same moment, the player whose turn it is wins. The guided first game keeps it simple: 5 Proof of any kind.",
     ],
   },
 ];
@@ -686,6 +724,7 @@ export const CARD_BACKS = [
   { id: "night", name: "Night Shift", goal: "variant:nightvision", bg: "#0f1f12", pine: "#17301b", line: "#5fd47a", eye: "#9cf5ae" },
   { id: "foil", name: "Foil", goal: "variant:shimmer", bg: "#2a2440", pine: "#363052", line: "#b3a6e6", eye: "#e2dbff" },
   { id: "gold", name: "Gold Cast", goal: "variant:gold", bg: "#16130c", pine: "#241f14", line: "#d6b15a", eye: "#f6d57e" },
+  { id: "champion", name: "Champion", goal: "ladder:champion", bg: "#3a0f14", pine: "#4d1620", line: "#e7c35c", eye: "#ffe08a" },
 ] as const;
 export type CardBack = (typeof CARD_BACKS)[number]["id"];
 export const backOf = (id: string) => CARD_BACKS.find((b) => b.id === id) ?? CARD_BACKS[0];

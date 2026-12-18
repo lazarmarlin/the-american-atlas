@@ -363,17 +363,48 @@ export const claimSoloWin = createServerFn({ method: "POST" })
     return { pack: got.length > 0 };
   });
 
+/** Today's puzzle solved (once a day): every 5th solved earns a pack. */
+export const claimPuzzle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ id: String((input as { id?: unknown })?.id ?? "") }))
+  .handler(async ({ context, data }) => {
+    const { puzzleId } = await import("@/lib/sightings/puzzle");
+    // Today's (or yesterday's, for a puzzle started before midnight UTC) only.
+    const ok = [puzzleId(), puzzleId(new Date(Date.now() - 864e5)), puzzleId(new Date(Date.now() + 864e5))].includes(data.id);
+    if (!ok) return { solved: 0, pack: false };
+    const sql = await sqlNow();
+    const got = await sql`insert into sightings_rewards (user_id, ref, kind) values (${context.userId}, ${`puzzle:${data.id}`}, 'puzzle') on conflict do nothing returning ref`;
+    const n = await sql<{ n: number }>`select count(*)::int as n from sightings_rewards where user_id = ${context.userId} and kind = 'puzzle'`;
+    const solved = Number(n[0]?.n ?? 0);
+    return { solved, pack: got.length > 0 && solved % 5 === 0 };
+  });
+
+/** A win under this week's field report: a pack, once a week. */
+export const claimReportWin = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ week: String((input as { week?: unknown })?.week ?? "") }))
+  .handler(async ({ context, data }) => {
+    const { reportFor } = await import("@/lib/sightings/report");
+    if (data.week !== reportFor().week) return { pack: false };
+    const sql = await sqlNow();
+    const got = await sql`insert into sightings_rewards (user_id, ref, kind) values (${context.userId}, ${`report:${data.week}`}, 'report') on conflict do nothing returning ref`;
+    return { pack: got.length > 0 };
+  });
+
 /** A win against a friend (board-play.ts calls this when a Sightings game ends). */
-export async function recordFriendWin(sql: Sql, userId: string, boardId: string, round: number) {
+export async function recordFriendWin(sql: Sql, userId: string, boardId: string, round: number, report?: string) {
   await sql`insert into sightings_rewards (user_id, ref, kind) values (${userId}, ${`win:${boardId}:${round}`}, 'win') on conflict do nothing`;
+  const { reportFor } = await import("@/lib/sightings/report");
+  if (report && report === reportFor().week) await sql`insert into sightings_rewards (user_id, ref, kind) values (${userId}, ${`report:${report}`}, 'report') on conflict do nothing`;
 }
 
 /** Packs earned besides travel: bought, first wins against the computer, every few wins against friends. */
 export async function bonusPacks(sql: Sql, userId: string): Promise<{ bought: number; solo: number; wins: number; goals: number; packs: number }> {
-  const rows = await sql<{ kind: string; n: number }>`select kind, count(*)::int as n from sightings_rewards where user_id = ${userId} and kind in ('buy', 'solo', 'win', 'got', 'goal') group by kind`;
+  const rows = await sql<{ kind: string; n: number }>`select kind, count(*)::int as n from sightings_rewards where user_id = ${userId} and kind in ('buy', 'solo', 'win', 'got', 'goal', 'report', 'puzzle') group by kind`;
   const n = (k: string) => Number(rows.find((r) => r.kind === k)?.n ?? 0);
   // bought: at the counter or from another hunter. goals: a pack for each collection goal met.
-  return { bought: n("buy") + n("got"), solo: n("solo"), wins: n("win"), goals: n("goal"), packs: n("buy") + n("got") + n("solo") + n("goal") + Math.floor(n("win") / WINS_PER_PACK) };
+  // report: the first win under each week's field report. puzzle: every 5th daily puzzle solved.
+  return { bought: n("buy") + n("got"), solo: n("solo"), wins: n("win"), goals: n("goal"), packs: n("buy") + n("got") + n("solo") + n("goal") + n("report") + Math.floor(n("puzzle") / 5) + Math.floor(n("win") / WINS_PER_PACK) };
 }
 
 /** Sell an unopened pack to the counter. */

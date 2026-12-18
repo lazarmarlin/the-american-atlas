@@ -5,6 +5,8 @@
  * Collection play (the default): a deck has to be cards you own (checked on the server, board-play.ts).
  * Open play: any cards (like a printed set at the table).
  */
+import { taped } from "@/lib/sightings/rules";
+import { reportFor } from "@/lib/sightings/report";
 import { GameError } from "@/lib/game-error";
 import { cardOf, deckProblem, isCardId } from "@/lib/sightings/cards";
 import { RuleError, applySightings, newSightings, sideOf, viewSightings, type Move, type Sightings, type SightingsView } from "@/lib/sightings/rules";
@@ -25,6 +27,8 @@ export type SightingsBoard = {
   /** A card-for-card trade on offer (one at a time), and how the last one went. */
   trade?: Trade | null;
   traded?: string | null;
+  /** Each seat's Hunt catches (card ids), filled in by the server with their deck: +1 Grit on those. */
+  caught?: (string[] | null)[];
   /** Fast draw for this table: 2 cards a turn. Set by whoever started it, before decks are in. */
   fastDraw?: boolean;
 };
@@ -36,7 +40,7 @@ export type SightingsMove =
   | { t: "sg-trade"; give: string[]; get: string[] }
   | { t: "sg-trade-ok" }
   | { t: "sg-trade-no" }
-  | { t: "sg-open"; open: boolean } | { t: "sg-fast"; on: boolean } | { t: "sg-deck"; cards: string[]; name: string } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
+  | { t: "sg-open"; open: boolean } | { t: "sg-fast"; on: boolean } | { t: "sg-deck"; cards: string[]; name: string; caught?: string[] } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
 
 export function newSightingsBoard(owner: string): SightingsBoard {
   return { k: "sightings", seats: [owner], open: false, decks: [null, null], deckNames: [null, null], game: null, wins: {}, rounds: 0 };
@@ -47,7 +51,7 @@ const seed = () => (Math.floor(Math.random() * 2 ** 31) ^ Date.now()) >>> 0;
 function start(state: SightingsBoard): SightingsBoard {
   const [a, b] = state.decks;
   if (!a || !b || state.seats.length < 2) return state;
-  return { ...state, game: newSightings([state.seats[0]!, state.seats[1]!], [a, b], seed(), undefined, { fastDraw: !!state.fastDraw }) };
+  return { ...state, game: newSightings([state.seats[0]!, state.seats[1]!], [a, b], seed(), undefined, { fastDraw: !!state.fastDraw, caught: [state.caught?.[0] ?? null, state.caught?.[1] ?? null], report: state.open ? undefined : (({ week, sky }) => ({ week, sky }))(reportFor()) }) };
 }
 
 export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: string): SightingsBoard {
@@ -93,8 +97,10 @@ export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: st
       const decks = [...state.decks];
       const deckNames = [...state.deckNames];
       decks[seat] = [...move.cards];
+      const caught = [...(state.caught ?? [null, null])];
+      caught[seat] = move.caught ?? null;
       deckNames[seat] = move.name.slice(0, 40) || "A deck";
-      return start({ ...state, seats, decks, deckNames, game: null });
+      return start({ ...state, seats, decks, deckNames, caught, game: null });
     }
     case "sg": {
       const game = state.game;
@@ -103,7 +109,7 @@ export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: st
       if (side === null) throw new GameError("You're watching this one.");
       let next: Sightings;
       try {
-        next = applySightings(game, side, move.m);
+        next = taped(game, side, move.m, applySightings(game, side, move.m));
       } catch (err) {
         if (err instanceof RuleError) throw new GameError(err.message);
         throw err;
