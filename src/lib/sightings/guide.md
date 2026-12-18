@@ -433,6 +433,10 @@ A pack has 5 cards: 3 Commons, 1 Uncommon, and 1 Rare slot that’s a Sacred car
 
 Now and then a card comes out a **print variant**: a Shimmer card (a foil sheen, 4% of cards) or a Night Vision cryptid (the whole card in green through the goggles, 1%). A variant plays exactly like the card and counts as it in a deck. It's worth more: 3× and 6× at the market.
 
+**Weather and season variants** are versions of a cryptid caught in a certain weather or season, each with its own full-art scene: Snowbound Bigfoot, the Goatman on Halloween. While their weather is the Sky (or it's their season, by the real calendar), they get +1 Power and +1 Grit; otherwise they get −1 Power. One comes instead of the Uncommon in about 1 pack in 8, or 1 in 4 when the real weather where you open the pack matches one, and that weather's cryptids turn up more too. Season variants only come in their season. A variant counts as its card in a deck: 2 Bigfoots in all, whichever versions.
+
+**Night catches:** a cryptid caught in the Hunt at night (8pm to 5am) also gives you its card as a Night Vision print.
+
 **Collection goals** reward finishing a set: every cryptid from a region, every card of a tier, every Gear, Weather, Hoax or Bait card, and your first of each variant. Each goal met is a pack and a title.
 
 ### Deck rules

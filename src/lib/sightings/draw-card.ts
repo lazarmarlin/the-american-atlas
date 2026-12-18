@@ -5,7 +5,7 @@
  *
  * Sizes are in "u" (a hundredth of the card's width); a card is 100 × 140 u (2.5 × 3.5 in).
  */
-import { CARDS, HAUNTS, HOURS, PERKS, REGIONS, SKIES, TIERS, TRAITS, type Body, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, HAUNTS, HOURS, PERKS, fieldText, REGIONS, SKIES, TIERS, TRAITS, type Body, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
 import type { HuntKind } from "@/lib/cryptids";
 
 export const CARD_RATIO = 1.4;
@@ -945,6 +945,7 @@ function cryptidFace(ctx: Ctx, card: CryptidCard, u: number, w: number, h: numbe
         { text: trait.text, font: `400 ${s * u}px ${SANS}` },
       ],
       ...(card.perk ? [[{ text: `${PERKS[card.perk].name}.`, font: `700 ${s * u}px ${SANS}` }, { text: PERKS[card.perk].text, font: `400 ${s * u}px ${SANS}` }]] : []),
+      ...(card.field ? [[{ text: `${fieldText(card.field).name}.`, font: `700 ${s * u}px ${SANS}`, color: "#2a6f86" }, { text: fieldText(card.field).text, font: `400 ${s * u}px ${SANS}` }]] : []),
       ...(card.ability ? [[{ text: `${card.abilityName}.`, font: `700 ${s * u}px ${SANS}`, color: frame }, { text: card.text ?? "", font: `400 ${s * u}px ${SANS}` }]] : []),
       ...(extras.legend ? [[{ text: extras.legend, font: `italic 400 ${s * 1.02 * u}px ${SERIF}`, color: SOFT }]] : []),
     ],

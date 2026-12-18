@@ -6,7 +6,7 @@ import { Minus, Plus, Printer } from "lucide-react";
 import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { useSacredOn } from "@/lib/sightings/prefs";
-import { PACK_ODDS } from "@/lib/sightings/collection";
+import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
 import { CARDS, VARIANTS, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
@@ -33,6 +33,7 @@ const KINDS: [string, (c: Card) => boolean][] = [
   ["Ultra Rare", (c) => c.rarity === "ultra"],
   ["Legendary", (c) => c.rarity === "legendary"],
   ["Sacred", (c) => c.rarity === "sacred"],
+  ["Weather & season", (c) => c.type === "cryptid" && !!c.of],
   ["Gear", (c) => c.type === "gear"],
   ["Weather", (c) => c.type === "weather"],
   ["Hoaxes", (c) => c.type === "hoax"],
@@ -178,6 +179,12 @@ function CollectionTab({ col }: { col: Collection | null }) {
   );
 }
 
+const fieldOf = (id: string) => {
+  const c = cardOf(id);
+  return c.type === "cryptid" ? (c.field ?? null) : null;
+};
+const SKY_WORDS: Record<string, string> = { fog: "foggy", rain: "rainy", storm: "stormy", snow: "snowy", wind: "windy", moon: "moonlit", clear: "clear" };
+
 /** Collection goals: done ones first (with their titles), then the closest to done. */
 function Goals({ goals }: { goals: Collection["goals"] }) {
   const [all, setAll] = useState(false);
@@ -230,7 +237,11 @@ function PackOdds() {
         <li>Card 4: an Uncommon.</li>
         <li>Card 5: {slot.map(([t, n]) => `${t} ${pct(n)}`).join(", ")}.</li>
       </ul>
-      <p className="mt-2 font-medium">Variants</p>
+      <p className="mt-2 font-medium">Weather and season variants</p>
+      <p className="text-muted">
+        In about 1 pack in {Math.round(1 / FIELD_ODDS.base)}, a weather or season variant comes instead of the Uncommon: 1 in {Math.round(1 / FIELD_ODDS.matched)} when the real weather where you open it matches one. Season variants only come in their season. They're stronger when their weather or season fits, and weaker when it doesn't.
+      </p>
+      <p className="mt-2 font-medium">Print variants</p>
       <p className="text-muted">
         Any card can come out a print variant: a {VARIANTS.shimmer.name} card {pct(VARIANTS.shimmer.odds)} of the time, a {VARIANTS.nightvision.name} cryptid {pct(VARIANTS.nightvision.odds)}. That's about one pack in {Math.round(1 / (1 - (1 - VARIANTS.shimmer.odds) ** 5))} with a Shimmer. Variants play like the card and sell for more.
       </p>
@@ -243,13 +254,31 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
   const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [skyNote, setSkyNote] = useState<string | null>(null);
   const { cardW } = useColumns();
   async function open() {
     setBusy(true);
     setNote(null);
     try {
       const { openPack } = await import("@/lib/sightings/collection");
-      const { cards } = await openPack();
+      // Where you are, if the phone says quickly: the real weather shapes the pack a little.
+      const at = await new Promise<{ lat: number; lon: number } | null>((resolve) => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) return resolve(null);
+        const t = window.setTimeout(() => resolve(null), 2500);
+        navigator.geolocation.getCurrentPosition(
+          (p) => {
+            window.clearTimeout(t);
+            resolve({ lat: p.coords.latitude, lon: p.coords.longitude });
+          },
+          () => {
+            window.clearTimeout(t);
+            resolve(null);
+          },
+          { maximumAge: 15 * 60_000, timeout: 2500 },
+        );
+      });
+      const { cards, sky } = await openPack({ data: at ?? {} });
+      setSkyNote(sky && sky !== "clear" ? `It's ${SKY_WORDS[sky]} where you are: ${SKY_WORDS[sky]} cryptids turned up more.` : null);
       setOpening(cards);
       setShown(0);
       onOpened();
@@ -265,11 +294,13 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
       {opening ? (
         <div className="flex flex-col items-center" data-testid="sg-pack">
           <p className="font-serif text-xl">{shown < opening.length ? "Tap to turn each card" : "Your pack"}</p>
+          {skyNote ? <p className="mt-1 text-center text-xs text-muted" data-testid="sg-sky-note">{skyNote}</p> : null}
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {opening.map((id, i) => (
               <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? nameWithVariant(id) : "A face-down card"}>
-                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && variantOf(id) ? "shadow-[0_0_26px_#b6f0ff] animate-[sg-fx-pop_0.6s_ease-out]" : i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
+                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && (variantOf(id) || fieldOf(id)) ? "shadow-[0_0_26px_#b6f0ff] animate-[sg-fx-pop_0.6s_ease-out]" : i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
                 {i < shown && variantOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-variant-pulled">{VARIANTS[variantOf(id)!].name}!</span> : null}
+                {i < shown && !variantOf(id) && fieldOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-field-pulled">{fieldOf(id)!.kind === "weather" ? "Weather variant!" : "Season variant!"}</span> : null}
               </button>
             ))}
           </div>

@@ -357,6 +357,8 @@ export const catchCryptid = createServerFn({ method: "POST" })
       await giveBackGear(sql, context.userId, used);
       throw new Error("You already caught the one here.");
     }
+    // Caught at night (by the sun where it was): its Sightings card comes as a Night Vision print too.
+    await (await import("@/lib/sightings/collection")).nightCatchCard(sql, context.userId, creature.id, now, spot[4]).catch(() => null);
     return afterCatch(sql, context.userId, creature, rowToSpecimen(rows[0] as Record<string, unknown>));
   });
 

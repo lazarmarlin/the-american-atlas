@@ -176,7 +176,26 @@ export type CryptidCard = Base & {
   /** Its flavor line, when the Hunt's legend doesn't suit a card. */
   flavor?: string;
   perk?: Perk;
+  /** A field variant: the card it's a version of (sharing its copy limit), and when it's strong. */
+  of?: string;
+  field?: Field;
 };
+/** When a field variant is at its best: a Sky, or a season (real months). */
+export type Field = { kind: "weather"; sky: Sky } | { kind: "season"; season: Season };
+export type Season = "spring" | "summer" | "autumn" | "winter";
+export const SEASONS: Record<Season, { name: string; months: number[]; span: string }> = {
+  spring: { name: "Spring", months: [3, 4, 5], span: "Mar–May" },
+  summer: { name: "Summer", months: [6, 7, 8], span: "Jun–Aug" },
+  autumn: { name: "Autumn", months: [9, 10, 11], span: "Sep–Nov" },
+  winter: { name: "Winter", months: [12, 1, 2], span: "Dec–Feb" },
+};
+export const seasonOfMonth = (month: number): Season => (Object.keys(SEASONS) as Season[]).find((s) => SEASONS[s].months.includes(month))!;
+/** A field variant's words, as printed. */
+export function fieldText(f: Field): { name: string; text: string } {
+  if (f.kind === "weather") return { name: `In the ${SKIES[f.sky]}`, text: `While the Sky is ${SKIES[f.sky]}: +1 Power and +1 Grit. Under any other Sky: −1 Power.` };
+  const s = SEASONS[f.season];
+  return { name: `${s.name} (${s.span})`, text: `In its season (the real months): +1 Power and +1 Grit. Out of season: −1 Power.` };
+}
 export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" | "recorder" | "drone" | "emf" | "spotlight" | "blind" | "journal" | "feeder" };
 /** Weather sets the Sky; `fx` names what a second card of the same Sky does instead. */
 export type WeatherCard = Base & { type: "weather"; sky: Sky; fx?: "hail" | "blizzard" | "dust" | "drizzle" | "harvest" | "mist" };
@@ -324,8 +343,48 @@ export const WAVE1_KIT: Card[] = [
   { id: "shoofly-pie", no: n0 + 23, name: "Shoofly Pie", rarity: "common", type: "bait", region: "appalachia", food: "Shoofly pie", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from Appalachia in play." },
 ];
 
-/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), then Wave 1's kit. */
-export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT];
+/**
+ * Wave 2: field variants. The same cryptid caught in a certain weather or season, stronger when it
+ * fits and weaker when it doesn't. A field variant shares its card's copy limit in a deck.
+ */
+const FIELD_LIST: [string, string, string, Field][] = [
+  ["champ-clear", "champ", "Champ on a Clear Day", { kind: "weather", sky: "clear" }],
+  ["bessie-clear", "bessie", "Bessie on a Clear Day", { kind: "weather", sky: "clear" }],
+  ["honey-island-fog", "honey-island", "Honey Island Swamp Monster in the Fog", { kind: "weather", sky: "fog" }],
+  ["cadborosaurus-fog", "cadborosaurus", "Cadborosaurus in the Fog", { kind: "weather", sky: "fog" }],
+  ["skunk-ape-rain", "skunk-ape", "Skunk Ape in the Rain", { kind: "weather", sky: "rain" }],
+  ["loveland-frog-rain", "loveland-frog", "Loveland Frog in the Rain", { kind: "weather", sky: "rain" }],
+  ["mothman-storm", "mothman", "Mothman in the Storm", { kind: "weather", sky: "storm" }],
+  ["batsquatch-storm", "batsquatch", "Batsquatch in the Storm", { kind: "weather", sky: "storm" }],
+  ["bigfoot-snowbound", "bigfoot", "Snowbound Bigfoot", { kind: "weather", sky: "snow" }],
+  ["wampus-cat-snow", "wampus-cat", "Wampus Cat in the Snow", { kind: "weather", sky: "snow" }],
+  ["jersey-devil-wind", "jersey-devil", "Jersey Devil on the Wind", { kind: "weather", sky: "wind" }],
+  ["hide-behind-wind", "hide-behind", "Hide-Behind in the Wind", { kind: "weather", sky: "wind" }],
+  ["beast-of-bray-road-moon", "beast-of-bray-road", "Beast of Bray Road under the Full Moon", { kind: "weather", sky: "moon" }],
+  ["rougarou-moon", "rougarou", "Rougarou under the Full Moon", { kind: "weather", sky: "moon" }],
+  ["not-deer-spring", "not-deer", "Not Deer in Spring", { kind: "season", season: "spring" }],
+  ["squonk-spring", "squonk", "Squonk in Spring", { kind: "season", season: "spring" }],
+  ["lizard-man-summer", "lizard-man", "Lizard Man in Summer", { kind: "season", season: "summer" }],
+  ["ohio-grassman-summer", "ohio-grassman", "Ohio Grassman in Summer", { kind: "season", season: "summer" }],
+  ["goatman-autumn", "goatman-of-old-alton-bridge", "Goatman on Halloween", { kind: "season", season: "autumn" }],
+  ["black-dog-autumn", "black-dog", "Black Dog in Autumn", { kind: "season", season: "autumn" }],
+  ["hodag-winter", "hodag", "Hodag in Winter", { kind: "season", season: "winter" }],
+  ["sheepsquatch-winter", "sheepsquatch", "Sheepsquatch in Winter", { kind: "season", season: "winter" }],
+];
+const n1 = n0 + WAVE1_KIT.length;
+export const FIELD_VARIANTS: CryptidCard[] = FIELD_LIST.map(([id, of, name, field], i) => {
+  const base = [...BASE_CARDS, ...WAVE2].find((c) => c.id === of) as CryptidCard;
+  // Its weather is the one it's caught in; the rest is the card's own.
+  return { ...base, id, no: n1 + 1 + i, name, of, field, ...(field.kind === "weather" ? { sky: field.sky } : {}) };
+});
+
+/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), Wave 1's kit, Wave 2's field variants. */
+export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT, ...FIELD_VARIANTS];
+/** The card a field variant is a version of (the deck's copy limit goes by it). */
+export const familyOf = (id: string) => {
+  const c = CARD_BY_ID.get(id);
+  return c && c.type === "cryptid" && c.of ? c.of : id;
+};
 
 export const CARD_BY_ID = new Map(CARDS.map((card) => [card.id, card]));
 export const cardOf = (id: string): Card => {
@@ -374,7 +433,8 @@ export function deckProblem(ids: string[]): string | null {
   for (const id of ids) {
     const card = CARD_BY_ID.get(id);
     if (!card) return "There's a card in it that isn't in the set.";
-    count.set(id, (count.get(id) ?? 0) + 1);
+    // A field variant counts as the card it's a version of.
+    count.set(familyOf(id), (count.get(familyOf(id)) ?? 0) + 1);
   }
   for (const [id, n] of count) {
     const card = cardOf(id);
@@ -495,6 +555,7 @@ export const RULES: { title: string; body: string[] }[] = [
       "Commons have only their body's trait. Uncommons add a perk. Rares have an ability. Ultra Rares have an ability and a perk. Legendary and Sacred cards have their own ability and a perk.",
       "Legendary and Sacred cards: only 1 of each in a deck, and Scaring one Off gains you 1 Proof (on top of anything else that happens).",
       "Print variants (Shimmer, Night Vision) are rare looks of a card: they play exactly as the card and count as it for the deck rules.",
+      "Weather and season variants (Snowbound Bigfoot, say) are versions of a card with their own rule: +1 Power and +1 Grit while their weather is the Sky, or in their season by the real calendar; −1 Power otherwise. They count as their card for the deck rules: up to 2 in all, or 1 of a Legendary.",
     ],
   },
   {

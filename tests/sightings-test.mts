@@ -29,9 +29,9 @@ check("card ids are unique", new Set(CARDS.map((c) => c.id)).size === CARDS.leng
   const { TIERS, PERKS } = await import("@/lib/sightings/cards");
   const cry = CARDS.filter((c): c is CryptidCard => c.type === "cryptid");
   check("Commons have no extras", cry.filter((c) => c.rarity === "common").every((c) => !c.perk && !c.ability));
-  check("Uncommons have a perk", cry.filter((c) => c.rarity === "uncommon" && c.no > 80).every((c) => !!c.perk && !c.ability));
+  check("Uncommons have a perk", cry.filter((c) => c.rarity === "uncommon" && c.no > 80 && !c.of).every((c) => !!c.perk && !c.ability));
   check("Rares have an ability", cry.filter((c) => c.rarity === "rare").every((c) => !!c.ability));
-  check("Ultra Rares, Legendaries and Sacred cards have an ability (and the new ones a perk)", cry.filter((c) => c.rarity === "ultra" || c.rarity === "legendary" || c.rarity === "sacred").every((c) => !!c.ability && (c.no <= 80 || !!c.perk)));
+  check("Ultra Rares, Legendaries and Sacred cards have an ability (and the new ones a perk)", cry.filter((c) => c.rarity === "ultra" || c.rarity === "legendary" || c.rarity === "sacred").every((c) => !!c.ability && (c.no <= 80 || !!c.of || !!c.perk)));
   check("every tier and perk has words", Object.values(TIERS).every((t) => !!t.name) && Object.values(PERKS).every((p) => !!p.name && !!p.text));
 }
 for (const s of STARTERS) check(`starter "${s.name}" is a legal deck`, deckProblem(s.cards) === null, deckProblem(s.cards));
