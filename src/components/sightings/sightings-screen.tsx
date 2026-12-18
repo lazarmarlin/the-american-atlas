@@ -15,6 +15,7 @@ import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { TradeStarter } from "@/components/sightings/sightings-trade";
+import { GoldReveal, PackCard, chime } from "@/components/sightings/sightings-pack";
 import { PlayTab } from "@/components/sightings/sightings-play";
 import { MarketTab } from "@/components/sightings/sightings-market";
 import { WINS_PER_PACK } from "@/lib/sightings/market-prices";
@@ -473,24 +474,42 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
     }
   }
   const left = col?.packs.left ?? 0;
+  const [gold, setGold] = useState<string | null>(null);
+  // Turn one card: a chime, and a Gold Cast gets its own moment.
+  const turn = (i: number) => {
+    if (!opening || i < shown) return;
+    const id = opening[i]!;
+    setShown((s) => Math.max(s, i + 1));
+    chime(id);
+    if (variantOf(id) === "gold") setGold(id);
+  };
+  const turnAll = () => {
+    if (!opening) return;
+    const best = opening.slice(shown).sort((a, b) => Number(variantOf(b) === "gold") - Number(variantOf(a) === "gold"))[0];
+    setShown(opening.length);
+    if (best) chime(best);
+    const g = opening.slice(shown).find((id) => variantOf(id) === "gold");
+    if (g) setGold(g);
+  };
   return (
     <div className="px-4">
+      {gold ? <GoldReveal id={gold} onDone={() => setGold(null)} /> : null}
       {opening ? (
         <div className="flex flex-col items-center" data-testid="sg-pack">
           <p className="font-serif text-xl">{shown < opening.length ? "Tap to turn each card" : "Your pack"}</p>
           {skyNote ? <p className="mt-1 text-center text-xs text-muted" data-testid="sg-sky-note">{skyNote}</p> : null}
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {opening.map((id, i) => (
-              <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? nameWithVariant(id) : "A face-down card"}>
-                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && (variantOf(id) || fieldOf(id)) ? "shadow-[0_0_26px_#b6f0ff] animate-[sg-fx-pop_0.6s_ease-out]" : i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
+              <div key={i} className="flex flex-col items-center">
+                <PackCard id={id} up={i < shown} width={Math.min(cardW * 1.25, 150)} onTurn={() => turn(i)} />
                 {i < shown && variantOf(id) ? <span className={"mt-1 block text-xs font-semibold tracking-wide " + (variantOf(id) === "gold" ? "text-[#9a7420]" : "text-[#2a6f86]")} data-testid="sg-variant-pulled">{variantOf(id) === "gold" ? `Gold Cast #${goldSerial(id)} of ${GOLD_PER_CARD}!` : `${VARIANTS[variantOf(id)!].name}!`}</span> : null}
                 {i < shown && !variantOf(id) && fieldOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-field-pulled">{({ weather: "Weather variant!", season: "Season variant!", trip: "Migration variant!", stray: "A stray!" } as const)[fieldOf(id)!.kind]}</span> : null}
-              </button>
+              </div>
             ))}
           </div>
           <div className="mt-4 flex gap-2">
             {shown < opening.length ? (
-              <button type="button" onClick={() => setShown(opening.length)} className="h-10 rounded-full border border-line px-4 text-sm">
+              <button type="button" onClick={() => turnAll()} className="h-10 rounded-full border border-line px-4 text-sm">
                 Turn them all
               </button>
             ) : (
@@ -671,6 +690,7 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
         </button>
       </div>
       {note ? <p className="mb-2 text-sm text-[#a23a2c]">{note}</p> : null}
+      <p className="text-xs text-muted">Cards by Lure cost</p>
       <div className="mb-2 flex items-end gap-1.5" aria-label={`Cost curve: ${curve.map((n, c) => `${n} at ${c === 6 ? "6+" : c}`).join(", ")}`} data-testid="sg-curve">
         {curve.map((n, c) => (
           <div key={c} className="flex flex-1 flex-col items-center">
@@ -679,7 +699,6 @@ function DeckBuilder({ col, start, onDone, onSaved }: { col: Collection | null; 
             <span className="mt-0.5 text-[10px] text-muted">{c === 6 ? "6+" : c}</span>
           </div>
         ))}
-        <span className="mb-4 ml-1 text-[10px] leading-tight text-muted">Lure<br />cost</span>
       </div>
       <div className="mb-2 flex gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search cards by name" className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm" data-testid="sg-builder-search" />
