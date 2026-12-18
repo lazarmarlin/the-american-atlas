@@ -8,6 +8,7 @@ import { RIVAL_DECKS } from "@/lib/sightings/rival-decks";
 import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
+import { DraftSheet } from "@/components/sightings/sightings-draft";
 import { aiName, loadSolo, newSolo, pickAiDeck, saveSolo, soloRecord, tutorialDone, type SoloSave } from "@/lib/sightings/solo";
 import { SoloMatch, TutorialMatch } from "@/components/sightings/sightings-solo";
 import { CompanionTable } from "@/components/sightings/sightings-companion";
@@ -42,6 +43,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
   const [level, setLevel] = useState<AiLevel>(done ? "ranger" : "rookie");
   const [mine, setMine] = useState(decks[0]!.id);
   const [theirs, setTheirs] = useState("any");
+  const [drafting, setDrafting] = useState(false);
   const myDeck = decks.find((d) => d.id === mine) ?? decks[0]!;
   const top = (cards: string[]) =>
     [...new Set(cards)]
@@ -184,6 +186,10 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
         <button type="button" onClick={start} className={pill + " mt-3 w-full bg-ink text-bg"} data-testid="sg-start-solo">
           {saved && saved.game.phase !== "over" ? "Start a new game instead" : `Play ${AI_LEVELS.find((l) => l.id === level)!.name}`}
         </button>
+        <button type="button" onClick={() => setDrafting(true)} className={pill + " mt-2 w-full border border-line"} data-testid="sg-start-draft">
+          Draft a deck instead
+        </button>
+        <p className="mt-1 text-center text-xs text-muted">Open 5 practice packs, keep 20 cards, play with those.</p>
       </section>
 
       {/* Printed cards */}
@@ -231,6 +237,7 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
           }}
         />
       ) : null}
+      {drafting ? <DraftSheet level={level} sacred={sacredOn} onClose={() => setDrafting(false)} onPlay={(save) => (setDrafting(false), setPlaying({ kind: "solo", save }))} /> : null}
       {playing?.kind === "solo" ? <SoloMatch start={playing.save} onClose={close} /> : null}
       {playing?.kind === "companion" ? <CompanionTable onClose={close} /> : null}
     </div>

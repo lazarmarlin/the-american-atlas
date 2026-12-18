@@ -1,6 +1,6 @@
 // SIGHTINGS Wave 1: the new Gear, Weather, Hoaxes and Bait, each on a set-up table.
 // Run: npx tsx --tsconfig tsconfig.json tests/sightings-kit.mts < /dev/null
-import { aiTurn } from "../src/lib/sightings/ai";
+import { aiMove, aiTurn } from "../src/lib/sightings/ai";
 import { CARDS, STARTERS, cardOf as cardOf3, deckProblem as deckProblem3, goldOk, goldSerial, isCardId, nameWithVariant, photoOk, variantOf, type Ability, type CryptidCard, type Perk } from "../src/lib/sightings/cards";
 import { rollPack } from "../src/lib/sightings/collection";
 import { counterStock } from "../src/lib/sightings/market-prices";
@@ -293,6 +293,23 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   const gc = CARDS.find(goldOk)!.id;
   check("a numbered Gold Cast is a real card id up to 25", isCardId(`${gc}~gold~1`) && isCardId(`${gc}~gold~25`) && !isCardId(`${gc}~gold~26`) && !isCardId(`${gc}~gold~0`) && !isCardId("bigfoot-florida~gold~1"));
   check("…and names itself", nameWithVariant(`${gc}~gold~7`).includes("#7"));
+}
+
+{
+  // Draft: 5 packs, the best 20, and a whole game between two drafts.
+  const { draftPool, bestDraft, DRAFT_DECK } = await import("../src/lib/sightings/draft");
+  let t = 77;
+  const rnd = () => ((t = (t * 16807) % 2147483647) - 1) / 2147483646;
+  const pool = draftPool(rnd);
+  const pick = bestDraft(pool);
+  check("a draft pool is 25 plain cards", pool.length === 25 && pool.every((id) => !id.includes("~")));
+  check("…and the best 20 are 20 different cards of it", pick.length === DRAFT_DECK && new Set(pick).size === DRAFT_DECK && pick.every((i) => i >= 0 && i < 25));
+  const other = draftPool(rnd);
+  let g = newSightings(["a", "b"], [pick.map((i) => pool[i]!), bestDraft(other).map((i) => other[i]!)], 5);
+  g = applySightings(g, 0, { t: "keep" });
+  g = applySightings(g, 1, { t: "keep" });
+  for (let n = 0; n < 2000 && g.phase !== "over"; n++) g = applySightings(g, g.active, aiMove(g, g.active, "ranger", rnd));
+  check("two drafted decks play a whole game", g.phase === "over", { phase: g.phase, turn: g.turn });
 }
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
