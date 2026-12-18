@@ -435,5 +435,81 @@ const winged = cryptids.find((c) => c.rarity === "common" && c.body === "winged"
   check("2 Photos and a Footprint: a Witness would close the case file, so that's 1 from a case", nearCase(g.players[1]));
 }
 
+{
+  // Dec 18 gap fillers: Witness cards, Haunt cards, Hoax Hunter, Bluebird Day, the rare Hoaxes, strays, more Haunts.
+  const sightNow = (g: Sightings) => {
+    g.players[0].slots[0] = cryptid("black-dog");
+    return move(g, 0, { t: "prowl", slot: 0 });
+  };
+  let g = table();
+  let u = give(g, 0, "sheriffs-deputy");
+  throws("Sheriff's Deputy needs a Sighting this turn", () => move(g, 0, { t: "play", uid: u }));
+  g = sightNow(g);
+  check("…a Sighting is a Photo", g.players[0].ev?.photo === 1);
+  g = move(g, 0, { t: "play", uid: u });
+  check("…then the Deputy is a Witness", g.players[0].ev?.witness === 1 && g.players[0].proof === 2);
+  const u2 = give(g, 0, "local-reporter");
+  throws("…and only one Witness card a turn", () => move(g, 0, { t: "play", uid: u2 }));
+
+  g = table();
+  g = sightNow(g);
+  u = give(g, 0, "night-shift-trucker");
+  throws("Night-Shift Trucker needs it to be Night", () => move(g, 0, { t: "play", uid: u }));
+  g.clock = "night";
+  g = move(g, 0, { t: "play", uid: u });
+  check("…at Night it's a Witness", g.players[0].ev?.witness === 1);
+
+  g = table((g) => (g.players[0].slots[2] = cryptid("black-dog")));
+  u = give(g, 0, "old-timer");
+  check("Old-Timer: Black Dog likes the Park", g.haunts[2] === "park");
+  g = move(g, 0, { t: "play", uid: u });
+  check("…so it's a Witness", g.players[0].ev?.witness === 1);
+
+  g = table();
+  u = give(g, 0, "flash-flood");
+  g = move(g, 0, { t: "play", uid: u, target: { side: 0, slot: 2 } });
+  check("Flash Flood: the Park is a Water's Edge now", g.haunts[2] === "water");
+  u = give(g, 0, "flash-flood");
+  throws("…not twice", () => move(g, 0, { t: "play", uid: u, target: { side: 0, slot: 2 } }));
+
+  g = table((g) => {
+    g.players[1].slots[0] = rumor("guy-in-a-suit");
+    g.players[1].slots[1] = rumor("bessie");
+  });
+  u = give(g, 0, "hoax-hunter");
+  g = move(g, 0, { t: "play", uid: u });
+  check("Hoax Hunter: the Hoax is discarded, the cryptid Rumor stays but is seen", g.players[1].slots[0] === null && g.players[1].slots[1]?.kind === "rumor" && g.players[0].seen.length === 1);
+
+  g = table((g) => (g.players[0].slots[0] = cryptid("black-dog", { wounds: 1 })));
+  u = give(g, 0, "bluebird-day");
+  g = move(g, 0, { t: "play", uid: u });
+  check("Bluebird Day: Clear, and a Wound heals", g.sky === "clear" && slot(g, 0, 0)!.wounds === 0);
+
+  g = table((g) => {
+    g.players[0].slots[0] = cryptid("black-dog");
+    g.players[0].ev = { photo: 2, footprint: 0, witness: 0 };
+    g.players[0].proof = 2;
+    g.players[1].slots[0] = rumor("viral-video");
+  });
+  const handB = g.players[1].hand.length;
+  g = move(g, 0, { t: "prowl", slot: 0 });
+  check("Viral Video: the one who Prowled into it loses a Photo, the owner draws", g.players[0].proof === 1 && g.players[1].hand.length === handB + 1);
+
+  g = table((g) => {
+    g.players[0].slots[0] = cryptid("black-dog");
+    g.players[0].slots[1] = cryptid("grave-hound");
+    g.players[1].slots[0] = rumor("costume-contest");
+  });
+  g = move(g, 0, { t: "prowl", slot: 0 });
+  check("Costume Contest: every enemy cryptid takes a Wound", slot(g, 0, 0)!.wounds >= 1 && slot(g, 0, 1)!.wounds === 1);
+
+  const { CARD_BY_ID, CARDS: ALL } = await import("../src/lib/sightings/cards");
+  check("strays: Bigfoot on the Big Island is from Hawaii", (CARD_BY_ID.get("bigfoot-big-island") as CryptidCard).states[0] === "HI");
+  check("Mothman likes the Footbridge now (the Silver Bridge)", (CARD_BY_ID.get("mothman") as CryptidCard).habitats.includes("bridge"));
+  const { CATALOG } = await import("../src/lib/cryptid-catalog");
+  check("…but the Hunt's catalog keeps its own habitats", !CATALOG.find((c) => c.id === "mothman")!.habitats.includes("bridge"));
+  check("card numbers are 1 to N, no gaps", ALL.map((c) => c.no).sort((a, b) => a - b).every((n, i) => n === i + 1), ALL.length);
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

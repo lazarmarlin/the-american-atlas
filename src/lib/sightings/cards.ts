@@ -221,10 +221,15 @@ export function fieldText(f: Field): { name: string; text: string } {
   const s = SEASONS[f.season];
   return { name: `${s.name} (${s.span})`, text: `In its season (the real months): +1 Power and +1 Grit. Out of season: −1 Power.` };
 }
-export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" | "recorder" | "drone" | "emf" | "spotlight" | "blind" | "journal" | "feeder" | "debunk" | "skeptic" | "unreliable" | "retraction" };
+export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" | "recorder" | "drone" | "emf" | "spotlight" | "blind" | "journal" | "feeder" | "debunk" | "skeptic" | "unreliable" | "retraction" | "witness" | "haunt" | "hoaxhunter";
+  /** A Witness card: when it gives you a Witness (gear "witness"). */
+  when?: "sighting" | "nightSighting" | "atHome" | "scare" | "always";
+  /** A Haunt card: what the Haunt becomes (gear "haunt"). */
+  becomes?: HuntKind;
+};
 /** Weather sets the Sky; `fx` names what a second card of the same Sky does instead. */
-export type WeatherCard = Base & { type: "weather"; sky: Sky; fx?: "hail" | "blizzard" | "dust" | "drizzle" | "harvest" | "mist" };
-export type HoaxCard = Base & { type: "hoax"; hoax: "suit" | "footprints" | "photo" | "decoy" | "balloon" | "mask" | "puppet" | "blurry" | "hair" | "tale" };
+export type WeatherCard = Base & { type: "weather"; sky: Sky; fx?: "hail" | "blizzard" | "dust" | "drizzle" | "harvest" | "mist" | "bluebird" };
+export type HoaxCard = Base & { type: "hoax"; hoax: "suit" | "footprints" | "photo" | "decoy" | "balloon" | "mask" | "puppet" | "blurry" | "hair" | "tale" | "viral" | "contest" };
 export type BaitCard = Base & { type: "bait"; region: Region; food: string };
 export type Card = CryptidCard | GearCard | WeatherCard | HoaxCard | BaitCard;
 
@@ -455,8 +460,84 @@ export const DISCREDIT_KIT: Card[] = [
   { id: "retraction", no: n2 + 4, name: "Retraction", rarity: "rare", type: "gear", gear: "retraction", cost: 2, text: "Play only when your rival is 1 Proof from making their case. They lose 2 Proof (Photos first)." },
 ];
 
-/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), Wave 1's kit, Wave 2's field variants, the Discredit kit. */
-export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT, ...FIELD_VARIANTS, ...DISCREDIT_KIT];
+/**
+ * Dec 18, filling the gaps: Witness cards (the rarest kind of Proof had almost no source), Haunt cards
+ * (nothing could change the board), an answer to Hoaxes, a second Bait for the regions with one, a
+ * second Clear sky, rare Hoaxes, and strays to fill out the Islands and the Southwest.
+ */
+const n3 = n2 + DISCREDIT_KIT.length;
+const GAP_KIT: Card[] = [
+  { id: "night-shift-trucker", no: n3 + 1, name: "Night-Shift Trucker", rarity: "common", type: "gear", gear: "witness", when: "nightSighting", cost: 1, text: "If you made a Sighting this turn and it's Night, gain a Witness." },
+  { id: "sheriffs-deputy", no: n3 + 2, name: "Sheriff's Deputy", rarity: "uncommon", type: "gear", gear: "witness", when: "sighting", cost: 2, text: "If you made a Sighting this turn, gain a Witness." },
+  { id: "old-timer", no: n3 + 3, name: "Old-Timer", rarity: "common", type: "gear", gear: "witness", when: "atHome", cost: 2, text: "If one of your cryptids is at a Haunt it likes, gain a Witness." },
+  { id: "hunting-party", no: n3 + 4, name: "Hunting Party", rarity: "uncommon", type: "gear", gear: "witness", when: "scare", cost: 2, text: "If you Scared Off an enemy cryptid this turn, gain a Witness." },
+  { id: "local-reporter", no: n3 + 5, name: "Local Reporter", rarity: "rare", type: "gear", gear: "witness", when: "always", cost: 4, text: "Gain a Witness." },
+  { id: "flash-flood", no: n3 + 6, name: "Flash Flood", rarity: "common", type: "gear", gear: "haunt", becomes: "water", cost: 1, text: "A Haunt becomes a Water's Edge." },
+  { id: "unmarked-graves", no: n3 + 7, name: "Unmarked Graves", rarity: "uncommon", type: "gear", gear: "haunt", becomes: "graves", cost: 1, text: "A Haunt becomes a Cemetery." },
+  { id: "bookmobile", no: n3 + 8, name: "Bookmobile", rarity: "common", type: "gear", gear: "haunt", becomes: "library", cost: 1, text: "A Haunt becomes a Library." },
+  { id: "new-footbridge", no: n3 + 9, name: "New Footbridge", rarity: "common", type: "gear", gear: "haunt", becomes: "bridge", cost: 0, text: "A Haunt becomes a Footbridge." },
+  { id: "ghost-town", no: n3 + 10, name: "Ghost Town", rarity: "uncommon", type: "gear", gear: "haunt", becomes: "ruins", cost: 1, text: "A Haunt becomes Ruins." },
+  { id: "hoax-hunter", no: n3 + 11, name: "Hoax Hunter", rarity: "uncommon", type: "gear", gear: "hoaxhunter", cost: 2, text: "Look at every enemy Rumor. Any Hoax among them is discarded." },
+  { id: "bluebird-day", no: n3 + 12, name: "Bluebird Day", rarity: "uncommon", type: "weather", sky: "clear", fx: "bluebird", cost: 1, text: "Each of your cryptids heals 1 Wound." },
+  { id: "viral-video", no: n3 + 13, name: "Viral Video", rarity: "rare", type: "hoax", hoax: "viral", cost: 0, text: "The player who Prowled into it loses 1 Proof (a Photo first), and you draw a card." },
+  { id: "costume-contest", no: n3 + 14, name: "Bigfoot Costume Contest", rarity: "rare", type: "hoax", hoax: "contest", cost: 0, text: "Every enemy cryptid takes 1 Wound." },
+  { id: "burnt-ends", no: n3 + 15, name: "Burnt Ends", rarity: "common", type: "bait", region: "plains", food: "Burnt ends", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Plains in play." },
+  { id: "sopaipillas", no: n3 + 16, name: "Sopaipillas", rarity: "common", type: "bait", region: "southwest", food: "Sopaipillas with honey", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Southwest in play." },
+  { id: "boiled-peanuts", no: n3 + 17, name: "Boiled Peanuts", rarity: "common", type: "bait", region: "south", food: "Boiled peanuts", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the South in play." },
+  { id: "pasty", no: n3 + 18, name: "Pasty", rarity: "common", type: "bait", region: "lakes", food: "A Yooper pasty", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Great Lakes in play." },
+  { id: "marionberry-pie", no: n3 + 19, name: "Marionberry Pie", rarity: "common", type: "bait", region: "northwest", food: "Marionberry pie", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Northwest in play." },
+  { id: "malasadas", no: n3 + 20, name: "Malasadas", rarity: "common", type: "bait", region: "islands", food: "Malasadas", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Islands in play." },
+];
+/** Strays to the Islands and the Southwest (built like Wave 3's: −1 all round, a perk from the new place). */
+const GAP_STRAYS: [string, string, string, string, Perk, string][] = [
+  ["bigfoot-big-island", "bigfoot", "Bigfoot on the Big Island", "HI", "thickHide", "Came for the hiking. Stayed for the shave ice."],
+  ["mothman-kilauea", "mothman", "Mothman over Kīlauea", "HI", "lookout", "Drawn to the glow of the lava, like a moth."],
+  ["phantom-kangaroo-maui", "phantom-kangaroo", "Phantom Kangaroo on Maui", "HI", "shy", "Hops the beach at dawn and is gone by the tourists."],
+  ["skunk-ape-san-juan", "skunk-ape", "Skunk Ape in San Juan", "PR", "localLegend", "Followed the humidity south."],
+  ["lizard-man-el-yunque", "lizard-man", "Lizard Man in El Yunque", "PR", "scavenger", "Finally, a place with enough rain."],
+  ["jersey-devil-roswell", "jersey-devil", "Jersey Devil in Roswell", "NM", "tracker", "Asked about the aliens. Nobody would talk."],
+  ["dover-demon-sedona", "dover-demon", "Dover Demon in Sedona", "AZ", "lightSleeper", "Says the vortex feels like home."],
+  ["loveland-frog-lake-mead", "loveland-frog", "Loveland Frog at Lake Mead", "NV", "stubborn", "Ohio's frog, sunning on the houseboats."],
+  ["wampus-cat-moab", "wampus-cat", "Wampus Cat in Moab", "UT", "lookout", "Watches the arches at night."],
+];
+const nStray = n3 + GAP_KIT.length;
+const GAP_STRAY_CARDS: CryptidCard[] = GAP_STRAYS.map(([id, of, name, where, perk, note], i) => {
+  const base = [...BASE_CARDS, ...WAVE2].find((c) => c.id === of) as CryptidCard;
+  const { ability: _a, abilityName: _n, text: _t, ...rest } = base;
+  const field: Field = { kind: "stray", where, note };
+  // A perk is an extra, and Commons have none: a stray from a Common is Uncommon.
+  const rarity = base.rarity === "common" ? "uncommon" : base.rarity;
+  const tune: Partial<CryptidCard> = id === "loveland-frog-lake-mead" ? { grit: 4 } : {};
+  return { ...tune, ...rest, id, no: nStray + 1 + i, name, of, field, rarity, cost: Math.max(1, base.cost - 1), power: Math.max(1, base.power - 1), grit: Math.max(1, base.grit - 1), states: [where], habitats: ["park"], perk, flavor: note, ...tune };
+});
+
+/**
+ * Haunts that fit their stories (Dec 18: only 3 cryptids liked the Cemetery, 6 the Library, 10 the
+ * Footbridge). Cards only: the Hunt's catalog keeps its own habitats.
+ */
+const MORE_HAUNTS: Record<string, HuntKind[]> = {
+  "lady-in-white": ["graves", "bridge"],
+  "ghost-town-tumbler": ["graves"],
+  "sandhills-crane-ghost": ["graves"],
+  "tombstone-thunderbird": ["graves"],
+  "southern-swamp-ghost": ["graves"],
+  "lamplit-miner": ["graves"],
+  "mall-ghoul": ["graves"],
+  "trail-cam-ghost": ["graves"],
+  "mailbox-mimic": ["library"],
+  "schoolhouse-bell": ["library", "graves"],
+  glawackus: ["library"],
+  mothman: ["bridge"],
+  "maryland-goatman": ["bridge"],
+  "phantom-hitchhiker": ["bridge"],
+};
+for (const c of [...BASE_CARDS, ...WAVE2, ...FIELD_VARIANTS]) {
+  const more = c.type === "cryptid" && !(c.field?.kind === "stray") ? MORE_HAUNTS[c.of ?? c.id] : undefined;
+  if (more && c.type === "cryptid") c.habitats = [...c.habitats, ...more.filter((h) => !c.habitats.includes(h))];
+}
+
+/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), Wave 1's kit, Wave 2's field variants, the Discredit kit, the gap fillers. */
+export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT, ...FIELD_VARIANTS, ...DISCREDIT_KIT, ...GAP_KIT, ...GAP_STRAY_CARDS];
 /** The card a field variant is a version of (the deck's copy limit goes by it). */
 export const familyOf = (id: string) => {
   const c = CARD_BY_ID.get(id);
@@ -637,7 +718,7 @@ export const RULES: { title: string; body: string[] }[] = [
   {
     title: "Haunts",
     body: [
-      "Each Haunt does something for whoever's cryptid is there. Tap a Haunt at the table to see what.",
+      "Each Haunt does something for whoever's cryptid is there. Tap a Haunt at the table to see what. A Haunt card (Flash Flood, Bookmobile…) changes one for the rest of the game.",
       ...Object.entries(HAUNT_RULES).map(([k, t]) => `${HAUNTS[k as HuntKind]}: ${t}`),
     ],
   },
@@ -715,7 +796,7 @@ export const RULES: { title: string; body: string[] }[] = [
   {
     title: "Winning",
     body: [
-      "Proof comes in three kinds. A Photo: each Sighting. A Footprint: Scaring Off a Legendary or Sacred card, and your second enemy Scare Off (Tracks, once a game; the ghost counter shows how close you are). A Witness: Confirming a Rumor at a Haunt it likes, or your rival running out of cards.",
+      "Proof comes in three kinds. A Photo: each Sighting. A Footprint: Scaring Off a Legendary or Sacred card, and your second enemy Scare Off (Tracks, once a game; the ghost counter shows how close you are). A Witness: Confirming a Rumor at a Haunt it likes, a Witness card (one a turn), or your rival running out of cards.",
       "You win at once with 5 Proof of at least two kinds, or a full case file (a Photo, a Footprint and a Witness) with 4 Proof in all, or 7 Proof of any kind.",
       "If both make their case at the same moment, the player whose turn it is wins. The guided first game keeps it simple: 5 Proof of any kind.",
     ],

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, CircleHelp, Eye, Footprints, Ghost, Lightbulb, ScrollText } from "lucide-react";
 import { HAUNTS, HAUNT_RULES, HOURS, SKIES, TRAITS, cardOf, type Card, type CryptidCard } from "@/lib/sightings/cards";
-import { HAND_LIMIT, SCARES_FOR_TRACKS, TRACKS_PER_GAME, blocked, evOf, nearCase, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
+import { HAND_LIMIT, SCARES_FOR_TRACKS, TRACKS_PER_GAME, blocked, evOf, nearCase, witnessMissing, gritNow, lureCost, nearby, pickable, playCost, powerOf, quick, reachOf, type Event, type Move, type Side, type Sightings, type SightingsView, type Target } from "@/lib/sightings/rules";
 import { useBackClose } from "@/lib/sheet-back";
 import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { HourIcon, ProofEyes, SG, TableLight } from "@/components/sightings/sightings-theme";
@@ -237,6 +237,18 @@ export function SightingsTable({
             break;
           case "retraction":
             why = nearCase(theirs as never) ? undefined : "Only when they're 1 Proof from winning";
+            break;
+          case "witness":
+            why = mine.witnessTurn === game.turn ? "One Witness card a turn" : (witnessMissing(game, me, card.when ?? "always") ?? undefined);
+            break;
+          case "haunt": {
+            const spots = [0, 1, 2].filter((i) => game.haunts[i] !== card.becomes).map((slot) => ({ side: me, slot }));
+            why = spots.length ? undefined : `Every Haunt is a ${HAUNTS[card.becomes!]} already`;
+            act = () => choose(`${card.name}: which Haunt becomes a ${HAUNTS[card.becomes!]}?`, spots);
+            break;
+          }
+          case "hoaxhunter":
+            why = lookable.length ? undefined : enemyRumors.length ? "A Lookout watches their Rumors" : "No enemy Rumor";
             break;
           case "thermal": {
             const ok = enemyCryptids.filter(gearOk);

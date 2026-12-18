@@ -6,7 +6,7 @@
  * Shuffles use a seeded generator kept in the state, so a game replays the same from the same moves.
  */
 import type { HuntKind } from "@/lib/cryptids";
-import { CARDS, FEARSOME, HAUNT_KINDS, REGIONS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type Hour, type Sky } from "@/lib/sightings/cards";
+import { CARDS, FEARSOME, HAUNTS, HAUNT_KINDS, REGIONS, SEASONS, cardOf, isLegend, regionsOf, type Card, type CryptidCard, type GearCard, type Hour, type Sky } from "@/lib/sightings/cards";
 
 export const PROOF_TO_WIN = 5;
 /** Five Proof must be at least two kinds; at this many, any mix wins. */
@@ -83,6 +83,10 @@ export type Player = {
   scares?: number;
   /** Footprints this player has had from Tracks this game. */
   tracks?: number;
+  /** This turn's Sightings and enemy Scare Offs (for Witness cards), and the turn a Witness card was last played. */
+  turnPhotos?: number;
+  turnScares?: number;
+  witnessTurn?: number;
   /** The Cemetery has sent a cryptid of yours back to your hand this game. */
   buried?: boolean;
   /** Cryptids this player has caught in the Hunt (card ids): theirs play with +1 Grit. */
@@ -526,6 +530,7 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
       killers.delete(k.inst.uid);
     }
   }
+  if (killer && killer.side !== side) game.players[killer.side].turnScares = (game.players[killer.side].turnScares ?? 0) + 1;
   if (isLegend(card)) gainProof(game, otherSide(side), 1, "footprint");
   // Tracks: your second enemy Scare Off leaves you a Footprint, once a game.
   if (!over(game) && !game.basic && killer && killer.side !== side && (game.players[killer.side].tracks ?? 0) < TRACKS_PER_GAME) {
@@ -551,6 +556,8 @@ function startTurn(game: Sightings) {
   p.camp = Math.min(MAX_CAMP, p.camp + 1);
   p.lure = p.camp + (p.tale ?? 0);
   p.rumors = p.quiet ? 0 : 1;
+  p.turnPhotos = 0;
+  p.turnScares = 0;
   p.discount = 0;
   p.bait = 0;
   p.feeder = false;
@@ -1029,6 +1036,25 @@ function arriveEffects(game: Sightings, side: Side, slot: number, target: Target
   }
 }
 
+/** Why a Witness card can't be played now, or null when it can. */
+export function witnessMissing(game: Sightings, side: Side, when: NonNullable<GearCard["when"]>): string | null {
+  const p = game.players[side];
+  if (when === "sighting" && !(p.turnPhotos ?? 0)) return "Make a Sighting this turn first.";
+  if (when === "nightSighting" && (!(p.turnPhotos ?? 0) || game.clock !== "night")) return "Make a Sighting at Night first.";
+  if (when === "scare" && !(p.turnScares ?? 0)) return "Scare Off an enemy cryptid this turn first.";
+  if (when === "atHome" && ![0, 1, 2].some((i) => {
+    const c = at(game, side, i);
+    return c && cryptidOf(c.inst.card)!.habitats.includes(game.haunts[i]!);
+  })) return "None of your cryptids is at a Haunt it likes.";
+  return null;
+}
+
+/** Enemy Rumors Gear can look at (not under a Lookout). */
+function lookableRumors(game: Sightings, side: Side): Target[] {
+  const foe = otherSide(side);
+  return [0, 1, 2].filter((i) => game.players[foe].slots[i]?.kind === "rumor" && !nearby(game, foe, i, (c) => c.perk === "lookout")).map((slot) => ({ side: foe, slot }));
+}
+
 function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCard>, move: Extract<Move, { t: "play" }>) {
   const p = game.players[side];
   if (card.type === "gear") {
@@ -1047,6 +1073,19 @@ function checkTargets(game: Sightings, side: Side, card: Exclude<Card, CryptidCa
         return;
       case "retraction":
         if (!nearCase(game.players[otherSide(side)])) throw new RuleError("Retraction is for when your rival is 1 Proof from making their case.");
+        return;
+      case "witness": {
+        if (p.witnessTurn === game.turn) throw new RuleError("One Witness card a turn.");
+        const why = witnessMissing(game, side, card.when ?? "always");
+        if (why) throw new RuleError(why);
+        return;
+      }
+      case "haunt":
+        if (!move.target || move.target.slot < 0 || move.target.slot > 2) throw new RuleError("Pick a Haunt.");
+        if (game.haunts[move.target.slot] === card.becomes) throw new RuleError(`That's already a ${HAUNTS[card.becomes!]}.`);
+        return;
+      case "hoaxhunter":
+        if (!lookableRumors(game, side).length) throw new RuleError("No enemy Rumor to look at.");
         return;
       case "thermal":
         enemyTarget(game, side, move.target, "gear");
@@ -1162,6 +1201,36 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
         say(game, side, "Retraction: your rival's story falls apart, and they lose 2 Proof.");
         gainProof(game, otherSide(side), -2);
         return;
+      case "witness":
+        game.players[side].witnessTurn = game.turn;
+        say(game, side, `${card.name} saw it too: +1 Proof (a Witness).`);
+        gainProof(game, side, 1, "witness");
+        return;
+      case "haunt": {
+        const slot = move.target!.slot;
+        const was = game.haunts[slot]!;
+        game.haunts[slot] = card.becomes!;
+        if (game.place?.slot === slot) delete game.place;
+        say(game, side, `${card.name}: the ${HAUNTS[was]} is a ${HAUNTS[card.becomes!]} now.`);
+        settle(game);
+        return;
+      }
+      case "hoaxhunter": {
+        const foe = otherSide(side);
+        let found = 0;
+        for (const t of lookableRumors(game, side)) {
+          const r = game.players[foe].slots[t.slot] as Rumor;
+          if (cardOf(r.inst.card).type === "hoax") {
+            game.players[foe].slots[t.slot] = null;
+            game.players[foe].discard.push(r.inst);
+            forget(game, r.inst.uid);
+            game.last.push({ e: "bluff", side: foe, at: t.slot, card: r.inst.card });
+            found++;
+          } else peekAt(game, side, t);
+        }
+        say(game, side, found ? `The Hoax Hunter exposed ${found === 1 ? "a Hoax" : `${found} Hoaxes`}.` : "The Hoax Hunter found no Hoax, but saw what's there.");
+        return;
+      }
       case "thermal": {
         const s = at(game, move.target!.side, move.target!.slot)!;
         if (cryptidOf(s.inst.card)!.ability === "bounce") {
@@ -1261,6 +1330,12 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
       }
       case "harvest":
         game.boosts.push([side, 1, "hound"]);
+        return;
+      case "bluebird":
+        for (let i = 0; i < 3; i++) {
+          const c = at(game, side, i);
+          if (c && c.wounds > 0) c.wounds -= 1;
+        }
         return;
       case "mist": {
         const slot = move.target!.slot;
@@ -1381,6 +1456,14 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
         case "balloon":
           draw(game, foe, 2);
           break;
+        case "viral":
+          if (game.players[side].proof > 0) gainProof(game, side, -1);
+          if (!over(game)) draw(game, foe, 1);
+          break;
+        case "contest":
+          for (let i = 0; i < 3; i++) if (at(game, side, i)) wound(game, side, i, 1, false);
+          settle(game);
+          break;
         case "mask":
           // Back to its owner's hand, not the discard pile.
           them.discard.pop();
@@ -1480,6 +1563,7 @@ function sighting(game: Sightings, side: Side, slot: number, to: number) {
   const me = at(game, side, slot);
   game.last.push({ e: "sighting", side, slot, at: to });
   say(game, side, `A Sighting${me ? ` of ${nameOf(me.inst)}` : ""}: +1 Proof.`);
+  game.players[side].turnPhotos = (game.players[side].turnPhotos ?? 0) + 1;
   gainProof(game, side, 1);
   if (over(game) || !me) return;
   const ability = cryptidOf(me.inst.card)!.ability;
@@ -1575,6 +1659,8 @@ export function legalMoves(game: Sightings, side: Side): Move[] {
         for (const target of [...enemyCryptids, ...enemyRumors]) tries.push({ t: "play", uid: inst.uid, target });
       } else if (card.gear === "spotlight") {
         for (const target of enemyCryptids) tries.push({ t: "play", uid: inst.uid, target });
+      } else if (card.gear === "haunt") {
+        for (let i = 0; i < 3; i++) tries.push({ t: "play", uid: inst.uid, target: { side, slot: i } });
       } else tries.push({ t: "play", uid: inst.uid });
     } else if (card.type === "weather" && card.fx === "dust") {
       for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) tries.push({ t: "play", uid: inst.uid, target: { side, slot: a }, to: b });
