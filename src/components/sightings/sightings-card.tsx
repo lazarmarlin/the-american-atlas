@@ -23,6 +23,7 @@ export function CardPic({ id, width, className = "", dim = false, label }: { id:
   return (
     <span className={"relative block shrink-0 overflow-hidden rounded-[6%/4.3%] bg-[#e9dfc6] shadow-sm " + className} style={{ width, height: width * 1.4 }} role="img" aria-label={label}>
       {src ? <img src={src} alt="" draggable={false} className={"absolute inset-0 h-full w-full select-none " + (dim ? "opacity-35 grayscale" : "")} /> : null}
+      {src && id.endsWith("~shimmer") && !dim ? <span aria-hidden className="sg-sheen pointer-events-none absolute inset-0" /> : null}
     </span>
   );
 }

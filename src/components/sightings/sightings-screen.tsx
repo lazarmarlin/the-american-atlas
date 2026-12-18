@@ -6,7 +6,8 @@ import { Minus, Plus, Printer } from "lucide-react";
 import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { useSacredOn } from "@/lib/sightings/prefs";
-import { CARDS, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { PACK_ODDS } from "@/lib/sightings/collection";
+import { CARDS, VARIANTS, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -55,7 +56,7 @@ export default function SightingsScreen({ onClose, start = "play" }: { onClose: 
   return createPortal(
     <div role="dialog" aria-label="Sightings cards" className="fixed inset-0 z-[75] flex flex-col bg-bg text-ink" data-testid="sg-screen">
       <div className="pt-[env(safe-area-inset-top)]">
-        <ScreenHeader eyebrow="The cryptid card game" title="Sightings" onBack={onClose} subtitle={col ? `${Object.values(col.owned).filter(Boolean).length} of ${SET.length} cards · ${col.packs.left} pack${col.packs.left === 1 ? "" : "s"} to open` : undefined} />
+        <ScreenHeader eyebrow="The cryptid card game" title="Sightings" onBack={onClose} subtitle={col ? `${Object.entries(col.owned).filter(([id, n]) => n > 0 && !variantOf(id)).length} of ${SET.length} cards · ${col.packs.left} pack${col.packs.left === 1 ? "" : "s"} to open` : undefined} />
         <div className="flex gap-1 overflow-x-auto px-3 pb-2" role="tablist">
           {TABS.map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={"h-9 shrink-0 rounded-full px-3.5 text-sm " + (tab === id ? "bg-ink text-bg" : "border border-line text-muted")}>
@@ -101,6 +102,9 @@ function CollectionTab({ col }: { col: Collection | null }) {
   // Off: the sacred figures' cards aren't shown (any you already have still are).
   const inKind = SET.filter((c) => KINDS[kind]![1](c) && (sacredOn || !isSacred(c.id) || owned(c.id)));
   const yours = inKind.filter((c) => owned(c.id)).length;
+  // Variant copies you have of the cards in this list.
+  const variantList = Object.entries(col?.owned ?? {}).filter(([id, n]) => variantOf(id) && n > 0 && inKind.some((c) => c.id === baseOf(id))) as [string, number][];
+  const [zoomVariant, setZoomVariant] = useState<string | null>(null);
   const shown = inKind.filter((c) => have === "all" || (have === "yours") === owned(c.id));
   const where = (id: string) => {
     if (!col) return "";
@@ -134,6 +138,19 @@ function CollectionTab({ col }: { col: Collection | null }) {
       </div>
       {have === "missing" && shown.length ? <p className="mb-2 text-xs text-muted">Catch them in the Hunt or find them in packs. Tap one to see where it lives.</p> : null}
       {have === "missing" && !shown.length ? <p className="py-8 text-center text-sm text-muted">You have every one of these.</p> : null}
+      {variantList.length ? (
+        <div className="mb-3" data-testid="sg-variants">
+          <p className="mb-1.5 text-xs font-medium text-muted">Your variants</p>
+          <div className="flex flex-wrap gap-2">
+            {variantList.map(([vid, n]) => (
+              <button key={vid} type="button" onClick={() => setZoomVariant(vid)} className="relative" aria-label={`${nameWithVariant(vid)}, you have ${n}`}>
+                <CardPic id={vid} width={cardW} />
+                <span className="absolute top-1 right-1 rounded-full bg-black/75 px-1.5 text-[11px] font-bold text-white">×{n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-2" data-testid="sg-collection">
         {shown.map((c) => {
           const n = col?.owned[c.id] ?? 0;
@@ -145,11 +162,78 @@ function CollectionTab({ col }: { col: Collection | null }) {
           );
         })}
       </div>
+      {zoomVariant ? (
+        <CardZoom id={zoomVariant} onClose={() => setZoomVariant(null)}>
+          <p>
+            A {VARIANTS[variantOf(zoomVariant)!].name} {cardOf(zoomVariant).name}: {VARIANTS[variantOf(zoomVariant)!].blurb.toLowerCase()} It plays like the card and is worth {VARIANTS[variantOf(zoomVariant)!].mult}×.
+          </p>
+        </CardZoom>
+      ) : null}
       {zoom ? (
         <CardZoom id={zoom.id} onClose={() => setZoom(null)}>
           <p>{where(zoom.id)}</p>
         </CardZoom>
       ) : null}
+    </div>
+  );
+}
+
+/** Collection goals: done ones first (with their titles), then the closest to done. */
+function Goals({ goals }: { goals: Collection["goals"] }) {
+  const [all, setAll] = useState(false);
+  const sorted = [...goals].sort((a, b) => Number(b.done) - Number(a.done) || b.have / b.need - a.have / a.need);
+  const done = goals.filter((g) => g.done);
+  const list = all ? sorted : sorted.slice(0, done.length + 4);
+  return (
+    <div className="mt-3 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm" data-testid="sg-goals">
+      <p className="font-medium">Collection goals</p>
+      <p className="text-muted">Each one met is a pack, and a title. {done.length ? `Your titles: ${done.map((g) => g.title).join(", ")}.` : ""}</p>
+      <ul className="mt-2 space-y-2">
+        {list.map((g) => (
+          <li key={g.id} data-testid="sg-goal">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={g.done ? "font-medium" : ""}>{g.name}</span>
+              <span className="shrink-0 text-xs text-muted">{g.done ? "Done" : `${g.have} of ${g.need}`}</span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/10">
+              <div className="h-full rounded-full" style={{ width: `${Math.round((100 * g.have) / g.need)}%`, background: g.done ? "#2d4b37" : "#a38b4f" }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {sorted.length > list.length || all ? (
+        <button type="button" onClick={() => setAll(!all)} className="mt-2 text-xs font-medium underline">
+          {all ? "Show fewer" : `All ${goals.length} goals`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The exact odds of a pack, shown in full. */
+function PackOdds() {
+  const sacredOn = useSacredOn();
+  const { sacred, legendary, ultra } = PACK_ODDS;
+  const rare = 1 - sacred - legendary - ultra;
+  const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
+  const slot: [string, number][] = [
+    ["Rare", rare],
+    ["Ultra Rare", ultra],
+    ["Legendary", legendary + (sacredOn ? 0 : sacred)],
+    ...(sacredOn ? ([["Sacred", sacred]] as [string, number][]) : []),
+  ];
+  return (
+    <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm" data-testid="sg-pack-odds">
+      <p className="font-medium">What's in a pack</p>
+      <ul className="mt-1 space-y-0.5 text-muted">
+        <li>Cards 1–3: a Common each.</li>
+        <li>Card 4: an Uncommon.</li>
+        <li>Card 5: {slot.map(([t, n]) => `${t} ${pct(n)}`).join(", ")}.</li>
+      </ul>
+      <p className="mt-2 font-medium">Variants</p>
+      <p className="text-muted">
+        Any card can come out a print variant: a {VARIANTS.shimmer.name} card {pct(VARIANTS.shimmer.odds)} of the time, a {VARIANTS.nightvision.name} cryptid {pct(VARIANTS.nightvision.odds)}. That's about one pack in {Math.round(1 / (1 - (1 - VARIANTS.shimmer.odds) ** 5))} with a Shimmer. Variants play like the card and sell for more.
+      </p>
     </div>
   );
 }
@@ -183,8 +267,9 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
           <p className="font-serif text-xl">{shown < opening.length ? "Tap to turn each card" : "Your pack"}</p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {opening.map((id, i) => (
-              <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? cardOf(id).name : "A face-down card"}>
-                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
+              <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? nameWithVariant(id) : "A face-down card"}>
+                <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && variantOf(id) ? "shadow-[0_0_26px_#b6f0ff] animate-[sg-fx-pop_0.6s_ease-out]" : i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
+                {i < shown && variantOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-variant-pulled">{VARIANTS[variantOf(id)!].name}!</span> : null}
               </button>
             ))}
           </div>
@@ -213,12 +298,14 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
             </span>
           </div>
           <p className="mt-4 font-serif text-2xl">{left ? `${left} pack${left === 1 ? "" : "s"} to open` : "No packs right now"}</p>
-          <p className="mt-1 max-w-sm text-sm text-muted">Five cards a pack: three Commons, an Uncommon, and a Rare that might turn out Ultra Rare or Legendary.</p>
+          <p className="mt-1 max-w-sm text-sm text-muted">Five cards a pack: three Commons, an Uncommon, and a Rare that might turn out Ultra Rare, Legendary or Sacred.</p>
           <button type="button" disabled={!left || busy} onClick={() => void open()} className="mt-4 h-12 rounded-full bg-[#1d3024] px-8 font-medium text-[#e7cf8f] disabled:opacity-40" data-testid="sg-open-pack">
             {busy ? "Opening…" : "Open a pack"}
           </button>
           {note ? <p className="mt-2 text-sm text-[#a23a2c]">{note}</p> : null}
-          <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm">
+          <PackOdds />
+          {col?.goals?.length ? <Goals goals={col.goals} /> : null}
+          <div className="mt-3 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm">
             <p className="font-medium">How you earn packs</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">
               <li>3 to start with.</li>
@@ -230,6 +317,7 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
               <li>
                 One for every {WINS_PER_PACK} wins against friends ({col?.packs.bonus.wins ?? 0} win{col?.packs.bonus.wins === 1 ? "" : "s"} so far).
               </li>
+              <li>Each collection goal you meet ({col?.packs.bonus.goals ?? 0} so far).</li>
               <li>Buy one in the Market, with Bounty Bucks from the Hunt.</li>
               <li>And every cryptid you catch in the Hunt is a card of its own.</li>
             </ul>

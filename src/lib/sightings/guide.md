@@ -429,7 +429,11 @@ You start with both starter decks, and your collection grows from the rest of th
 | The Cryptid Hunt | Every cryptid you catch is its card: up to 2 copies, or 1 of a Legendary. |
 | Packs | 3 to start, then 1 for each state where you’ve collected a county, and 1 for every 10 counties. |
 
-A pack has 5 cards: 3 Commons, 1 Uncommon, and 1 Rare slot that’s a Legendary 10% of the time, an Ultra Rare 25%, or a Rare 65%.
+A pack has 5 cards: 3 Commons, 1 Uncommon, and 1 Rare slot that’s a Sacred card 2% of the time, a Legendary 10%, an Ultra Rare 25%, or a Rare 63%. (With Sacred figures turned off, their 2% goes to Legendaries.) The Packs tab always shows the exact odds.
+
+Now and then a card comes out a **print variant**: a Shimmer card (a foil sheen, 4% of cards) or a Night Vision cryptid (the whole card in green through the goggles, 1%). A variant plays exactly like the card and counts as it in a deck. It's worth more: 3× and 6× at the market.
+
+**Collection goals** reward finishing a set: every cryptid from a region, every card of a tier, every Gear, Weather, Hoax or Bait card, and your first of each variant. Each goal met is a pack and a title.
 
 ### Deck rules
 

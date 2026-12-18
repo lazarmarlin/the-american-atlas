@@ -1,6 +1,7 @@
 // SIGHTINGS against the computer: the game runs on this device (rules.ts and ai.ts), kept in
 // localStorage so it can be picked up later, with a win record per opponent.
 import { STARTERS } from "@/lib/sightings/cards";
+import { RIVAL_DECKS } from "@/lib/sightings/rival-decks";
 import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import { newSightings, type Sightings } from "@/lib/sightings/rules";
 
@@ -19,7 +20,7 @@ export const aiName = (level: AiLevel) => AI_LEVELS.find((l) => l.id === level)?
 /** The computer's deck: the starter you're not using, unless you asked for one. */
 export function pickAiDeck(myDeckName: string, choice: string): { cards: string[]; name: string } {
   if (choice !== "any") {
-    const s = STARTERS.find((x) => x.id === choice);
+    const s = STARTERS.find((x) => x.id === choice) ?? RIVAL_DECKS.find((x) => x.id === choice);
     if (s) return { cards: s.cards, name: s.name };
   }
   const notMine = STARTERS.filter((x) => x.name !== myDeckName);

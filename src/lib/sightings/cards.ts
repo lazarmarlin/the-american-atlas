@@ -15,7 +15,7 @@ import { WAVE2 } from "@/lib/sightings/cards-wave2";
 export type Body = "biped" | "beast" | "hound" | "serpent" | "winged" | "small" | "glow" | "hopper";
 export type Hour = "day" | "dusk" | "night";
 export type Sky = "clear" | "fog" | "rain" | "storm" | "snow" | "wind" | "moon";
-export type Region = "appalachia" | "northwest" | "lakes" | "south" | "northeast";
+export type Region = "appalachia" | "northwest" | "lakes" | "south" | "northeast" | "southwest" | "plains" | "islands";
 /** A card's tier: what it gets (TIERS), tied closely (not exactly) to how rare the cryptid is in the Hunt. */
 export type Tier = "common" | "uncommon" | "rare" | "ultra" | "legendary" | "sacred";
 export type Rarity = Tier;
@@ -78,6 +78,9 @@ export const REGIONS: Record<Region, { name: string; states: string[] }> = {
   lakes: { name: "the Great Lakes", states: ["MI", "WI", "MN", "OH", "IL", "IN", "IA"] },
   south: { name: "the South", states: ["TX", "LA", "FL", "GA", "AL", "MS", "SC", "AR", "OK"] },
   northeast: { name: "the Northeast", states: ["NJ", "NY", "VT", "MA", "CT", "ME", "NH", "RI", "DE"] },
+  southwest: { name: "the Southwest", states: ["AZ", "NM", "NV", "UT", "CO"] },
+  plains: { name: "the Plains and Rockies", states: ["MT", "WY", "ND", "SD", "NE", "KS", "MO"] },
+  islands: { name: "the Islands", states: ["HI", "PR"] },
 };
 
 /** What a card's ability does (the engine's switch); its words are `text`. */
@@ -174,9 +177,10 @@ export type CryptidCard = Base & {
   flavor?: string;
   perk?: Perk;
 };
-export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" };
-export type WeatherCard = Base & { type: "weather"; sky: Sky };
-export type HoaxCard = Base & { type: "hoax"; hoax: "suit" | "footprints" | "photo" | "decoy" | "balloon" };
+export type GearCard = Base & { type: "gear"; gear: "trailcam" | "thermal" | "nightvision" | "plaster" | "binoculars" | "newspaper" | "lantern" | "saltline" | "recorder" | "drone" | "emf" | "spotlight" | "blind" | "journal" | "feeder" };
+/** Weather sets the Sky; `fx` names what a second card of the same Sky does instead. */
+export type WeatherCard = Base & { type: "weather"; sky: Sky; fx?: "hail" | "blizzard" | "dust" | "drizzle" | "harvest" | "mist" };
+export type HoaxCard = Base & { type: "hoax"; hoax: "suit" | "footprints" | "photo" | "decoy" | "balloon" | "mask" | "puppet" | "blurry" | "hair" | "tale" };
 export type BaitCard = Base & { type: "bait"; region: Region; food: string };
 export type Card = CryptidCard | GearCard | WeatherCard | HoaxCard | BaitCard;
 
@@ -292,14 +296,69 @@ export const BASE_CARDS: Card[] = [
   { id: "pork-roll", no: 80, name: "Pork Roll", rarity: "common", type: "bait", region: "northeast", food: "Pork roll", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Northeast in play." },
 ];
 
-/** Every card: the first set, then a regular card for every other Hunt cryptid (cards-wave2.ts). */
-export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2];
+/** Wave 1: more Gear, Weather, Hoaxes and Bait (numbered after the cryptids). */
+const n0 = BASE_CARDS.length + WAVE2.length;
+export const WAVE1_KIT: Card[] = [
+  { id: "audio-recorder", no: n0 + 1, name: "Audio Recorder", rarity: "common", type: "gear", gear: "recorder", cost: 1, text: "Draw a card. If it's a cryptid, draw another." },
+  { id: "camera-drone", no: n0 + 2, name: "Camera Drone", rarity: "uncommon", type: "gear", gear: "drone", cost: 2, text: "Look at every enemy Rumor." },
+  { id: "emf-meter", no: n0 + 3, name: "EMF Meter", rarity: "common", type: "gear", gear: "emf", cost: 1, text: "Deal 2 Wounds to an enemy Glow cryptid, or look at an enemy Rumor." },
+  { id: "spotlight", no: n0 + 4, name: "Spotlight", rarity: "common", type: "gear", gear: "spotlight", cost: 1, text: "An enemy cryptid has −2 Power this turn (−3 at Night)." },
+  { id: "hunting-blind", no: n0 + 5, name: "Hunting Blind", rarity: "common", type: "gear", gear: "blind", cost: 1, text: "Until your next turn, enemy Gear and Weather can't target one of your cryptids." },
+  { id: "field-journal", no: n0 + 6, name: "Field Journal", rarity: "uncommon", type: "gear", gear: "journal", cost: 1, text: "Draw a card for each Proof you're behind (at least 1)." },
+  { id: "game-feeder", no: n0 + 7, name: "Game Feeder", rarity: "common", type: "gear", gear: "feeder", cost: 1, text: "The next cryptid you Lure this turn costs 1 less, or 2 less if it's a Beast." },
+  { id: "hail", no: n0 + 8, name: "Hail", rarity: "common", type: "weather", sky: "storm", fx: "hail", cost: 1, text: "Deal 1 Wound to each Winged cryptid." },
+  { id: "blizzard", no: n0 + 9, name: "Blizzard", rarity: "rare", type: "weather", sky: "snow", fx: "blizzard", cost: 2, text: "Every cryptid at an Overlook or a Trailhead becomes Stuck." },
+  { id: "dust-devil", no: n0 + 10, name: "Dust Devil", rarity: "common", type: "weather", sky: "wind", fx: "dust", cost: 1, text: "Move one of your cryptids to another of your slots. If one's there, they swap." },
+  { id: "drizzle", no: n0 + 11, name: "Drizzle", rarity: "common", type: "weather", sky: "rain", fx: "drizzle", cost: 0, text: "Discard a card from your hand, then draw 2." },
+  { id: "harvest-moon", no: n0 + 12, name: "Harvest Moon", rarity: "uncommon", type: "weather", sky: "moon", fx: "harvest", cost: 1, text: "Your Hounds have +1 Power this turn." },
+  { id: "morning-mist", no: n0 + 13, name: "Morning Mist", rarity: "uncommon", type: "weather", sky: "fog", fx: "mist", cost: 1, text: "Confirm one of your cryptid Rumors for free (not one Spread this turn)." },
+  { id: "rubber-mask", no: n0 + 14, name: "Rubber Mask", rarity: "common", type: "hoax", hoax: "mask", cost: 0, text: "The cryptid that Prowled into it takes 2 Wounds. The mask goes back to your hand." },
+  { id: "fishing-line-puppet", no: n0 + 15, name: "Fishing-Line Puppet", rarity: "uncommon", type: "hoax", hoax: "puppet", cost: 0, text: "The cryptid that Prowled into it becomes Stuck, and its owner discards a card at random." },
+  { id: "blurry-video", no: n0 + 16, name: "Blurry Video", rarity: "common", type: "hoax", hoax: "blurry", cost: 0, text: "The player who Prowled into it can't Spread a Rumor on their next turn." },
+  { id: "planted-hair-sample", no: n0 + 17, name: "Planted Hair Sample", rarity: "uncommon", type: "hoax", hoax: "hair", cost: 0, text: "The player who Prowled into it discards a Gear card from their hand, at random, if they have one." },
+  { id: "tall-tale", no: n0 + 18, name: "Tall Tale", rarity: "common", type: "hoax", hoax: "tale", cost: 0, text: "You gain 2 extra Lure on your next turn." },
+  { id: "green-chile-stew", no: n0 + 19, name: "Green Chile Stew", rarity: "common", type: "bait", region: "southwest", food: "Green chile stew", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Southwest in play." },
+  { id: "runza", no: n0 + 20, name: "Runza", rarity: "common", type: "bait", region: "plains", food: "Runza", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Plains and Rockies in play." },
+  { id: "spam-musubi", no: n0 + 21, name: "Spam Musubi", rarity: "common", type: "bait", region: "islands", food: "Spam musubi", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Islands in play." },
+  { id: "clam-chowder", no: n0 + 22, name: "Clam Chowder", rarity: "common", type: "bait", region: "northeast", food: "Clam chowder", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from the Northeast in play." },
+  { id: "shoofly-pie", no: n0 + 23, name: "Shoofly Pie", rarity: "common", type: "bait", region: "appalachia", food: "Shoofly pie", cost: 0, text: "Gain 1 Lure this turn, or 2 if you have a cryptid from Appalachia in play." },
+];
+
+/** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), then Wave 1's kit. */
+export const CARDS: Card[] = [...BASE_CARDS, ...WAVE2, ...WAVE1_KIT];
 
 export const CARD_BY_ID = new Map(CARDS.map((card) => [card.id, card]));
 export const cardOf = (id: string): Card => {
-  const card = CARD_BY_ID.get(id);
+  const card = CARD_BY_ID.get(id) ?? CARD_BY_ID.get(baseOf(id));
   if (!card) throw new Error(`No card ${id}`);
   return card;
+};
+
+// ---------------------------------------------------------------- print variants
+
+/**
+ * Print variants: rare looks of a card, pulled from packs now and then. They play exactly like the
+ * card (a deck counts one as the card itself); only the look and the value change. A variant copy's
+ * id is the card's id, "~", and the variant: `black-dog~shimmer`.
+ */
+export type Variant = "shimmer" | "nightvision";
+export const VARIANTS: Record<Variant, { name: string; mult: number; odds: number; cryptidsOnly: boolean; blurb: string }> = {
+  shimmer: { name: "Shimmer", mult: 3, odds: 0.04, cryptidsOnly: false, blurb: "A foil sheen that catches the light." },
+  nightvision: { name: "Night Vision", mult: 6, odds: 0.01, cryptidsOnly: true, blurb: "The whole card through night-vision goggles." },
+};
+export const VARIANT_IDS = Object.keys(VARIANTS) as Variant[];
+export const baseOf = (id: string) => id.split("~")[0]!;
+export const variantOf = (id: string): Variant | null => {
+  const v = id.split("~")[1];
+  return v && v in VARIANTS ? (v as Variant) : null;
+};
+export const variantId = (id: string, v: Variant) => `${id}~${v}`;
+/** A card or variant id the set knows. */
+export const isCardId = (id: string) => CARD_BY_ID.has(id) || (CARD_BY_ID.has(baseOf(id)) && !!variantOf(id) && (!VARIANTS[variantOf(id)!].cryptidsOnly || CARD_BY_ID.get(baseOf(id))!.type === "cryptid"));
+/** "Shimmer Black Dog", or the card's name. */
+export const nameWithVariant = (id: string) => {
+  const v = variantOf(id);
+  return v ? `${VARIANTS[v].name} ${cardOf(id).name}` : cardOf(id).name;
 };
 
 /** The regions a cryptid is from (by its home states). */
@@ -435,6 +494,7 @@ export const RULES: { title: string; body: string[] }[] = [
       "Each card's tier is printed at its foot, with a mark: Common (dot), Uncommon (diamond), Rare (triangle), Ultra Rare (sun), Legendary (star) or Sacred (ring).",
       "Commons have only their body's trait. Uncommons add a perk. Rares have an ability. Ultra Rares have an ability and a perk. Legendary and Sacred cards have their own ability and a perk.",
       "Legendary and Sacred cards: only 1 of each in a deck, and Scaring one Off gains you 1 Proof (on top of anything else that happens).",
+      "Print variants (Shimmer, Night Vision) are rare looks of a card: they play exactly as the card and count as it for the deck rules.",
     ],
   },
   {

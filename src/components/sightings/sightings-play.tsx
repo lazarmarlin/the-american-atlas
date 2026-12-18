@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Check, Feather, Lightbulb, Printer, Users } from "lucide-react";
 import { STARTERS, cardOf, isSacred } from "@/lib/sightings/cards";
 import { turnSacred, useSacredOn } from "@/lib/sightings/prefs";
+import { RIVAL_DECKS } from "@/lib/sightings/rival-decks";
 import { AI_LEVELS, type AiLevel } from "@/lib/sightings/ai";
 import type { Collection } from "@/lib/sightings/collection";
 import { setHintsOn, useHintsOn } from "@/lib/sightings/hints";
@@ -162,6 +163,13 @@ export function PlayTab({ col, onPrint }: { col: Collection | null; onPrint: () 
                   {s.name}
                 </option>
               ))}
+              <optgroup label="The computer's own decks">
+                {RIVAL_DECKS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
         </div>

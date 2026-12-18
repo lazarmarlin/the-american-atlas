@@ -8,7 +8,7 @@
  * than it costs however its cards are sold (about $20 at the counter, under $40 to townsfolk after the
  * fee; a pack is $40 to $52).
  */
-import { CARDS, cardOf, isLegend, type Card } from "@/lib/sightings/cards";
+import { CARDS, VARIANTS, baseOf, cardOf, isLegend, variantOf, type Card } from "@/lib/sightings/cards";
 import { marketDay } from "@/lib/photo-market";
 
 export { marketDay };
@@ -33,12 +33,18 @@ function hash01(s: string) {
 /** 0.75 to 1.3: today's mood for this card. */
 const swing = (id: string, day: number) => 0.75 + hash01(`card|${id}|${day}`) * 0.55;
 
+/** A print variant is worth its multiple of the card (VARIANTS). */
+const mult = (id: string) => {
+  const v = variantOf(id);
+  return v ? VARIANTS[v].mult : 1;
+};
+const swingOf = (id: string, day: number) => swing(baseOf(id), day);
 /** What the counter pays you for one. */
-export const sellPrice = (id: string, day = marketDay()) => Math.max(1, Math.round(BASE[cardOf(id).rarity] * swing(id, day)));
+export const sellPrice = (id: string, day = marketDay()) => Math.max(1, Math.round(BASE[cardOf(id).rarity] * mult(id) * swingOf(id, day)));
 /** What the counter charges for one in today's stock. */
 export const buyPrice = (id: string, day = marketDay()) => Math.max(4, Math.round(BASE[cardOf(id).rarity] * 4 * swing(id, day)));
 /** What a townsperson thinks one's worth: they'll buy a listing at this or under. */
-export const townValue = (id: string, day = marketDay()) => Math.max(2, Math.round(BASE[cardOf(id).rarity] * 2 * swing(id, day)));
+export const townValue = (id: string, day = marketDay()) => Math.max(2, Math.round(BASE[cardOf(id).rarity] * mult(id) * 2 * swingOf(id, day)));
 /** An unopened pack in the market: its id where a card's would be. */
 export const PACK = "pack";
 /** What the counter pays for an unopened pack (less than its cards would fetch: opening is worth it). */
