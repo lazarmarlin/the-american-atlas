@@ -195,7 +195,7 @@ Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
 | `goatman-autumn` | Autumn: a goat-headed figure on an old iron truss bridge on Halloween night, fallen leaves blowing across the planks | orange of a carved pumpkin's glow |
 | `black-dog-autumn` | Autumn: a huge black dog among leaning headstones in an old cemetery, autumn leaves falling | orange of the leaves |
 | `hodag-winter` | Winter: a horned, spiny, fanged creature on a frozen Wisconsin lake at dusk, ice-fishing shacks in the distance | ember glow in its eyes |
-| `sheepsquatch-winter` | Winter: a huge white woolly creature in a snowy West Virginia hollow, icicles on a creek's rocks | none; white wool against the ink |
+| `sheepsquatch-winter` | Winter: the Sheepsquatch standing upright on two legs in a snowy West Virginia hollow, icicles on a creek's rocks. It's a sheep-and-ape creature: thick white sheep's wool, curled ram's horns, a long goat-like face, ape-like arms. Not a bear: no bear face, no round ears, not on all fours | none; white wool against the ink |
 
 ---
 
@@ -254,7 +254,7 @@ anywhere: signs, shop fronts and plates are suggested with ink lines.
 | `skunk-ape-carolinas` | The Skunk Ape wading through a Carolina tidal marsh at sunset in summer, a shrimp boat far off | orange of the sunset on the water |
 | `tahoe-tessie-havasu` | Tahoe Tessie's long back rising in Lake Havasu's blue water, red desert cliffs and a stone bridge behind | warm red of the cliffs |
 | `ozark-bigfoot-spring-break` | The Ozark Bigfoot on a South Padre Island beach at spring break: beach umbrellas, a volleyball net, gulls | yellow of a beach umbrella |
-| `champ-florida-springs` | Champ in a clear Florida spring with manatees drifting beside it, cypress trees around the water | aqua of the spring |
+| `champ-florida-springs` | Champ is the subject: a long-necked lake serpent with a small plesiosaur head and dark humps, rising out of a clear Florida spring, filling most of the frame. Two small manatees drift low in the water beside it for scale, cypress trees around the spring. The serpent must be clearly visible, bigger than the manatees | aqua of the spring |
 | `gloucester-sea-serpent-maine` | The sea serpent's coils off a rocky Maine coast in summer: a lighthouse, lobster buoys bobbing | red of a lobster buoy |
 | `smoky-mountain-bigfoot-myrtle-beach` | The Smoky Mountain Bigfoot on its beach week at Myrtle Beach: a pier, a Ferris wheel, a sand bucket at its feet | blue of the sand bucket |
 | `maryland-goatman-reunion` | Two goat-headed figures on Old Alton Bridge in Texas at night in October: the family reunion, a lantern between them | orange of the lantern |
@@ -283,7 +283,7 @@ anywhere: signs, shop fronts and plates are suggested with ink lines.
 | `utah-lake-monster` | A serpent in Utah Lake at dawn with the Wasatch peaks behind and an early settler's wagon on the shore | pale gold of the dawn |
 | `pigman-of-vermont` | A pig-faced man at the edge of the Devil's Washbowl gully in the Vermont woods at night | pink of its snout |
 | `big-sky-antler-hawk` | A hawk with small antlers diving over a Montana prairie under an enormous sky, a jackalope bolting below | gold of the prairie grass |
-| `the-associate` | A store associate in a vest and blank name tag standing in a long, empty big-box store aisle under fluorescent lights, the same figure tiny in the next aisle | blue of the vest |
+| `the-associate` | An uncanny, too-tall store associate with a smooth blank face and no features, in a vest and blank name tag, standing in a long, empty big-box store aisle under fluorescent lights; the same figure tiny at the end of the next aisle. No animals anywhere | blue of the vest |
 | `the-registrar` | A many-handed figure with no mouth behind a long office counter, rubber stamp raised, stacks of forms everywhere | red of the wet stamp ink |
 | `bozho` | Madison's lake serpent tipping a canoe on Lake Mendota, the Wisconsin capitol dome across the water | green of the canoe |
 | `i-80-road-coyote` | The neon-green coyote trotting along I-80 across the Nebraska plains at dusk, a long road to the horizon | neon green of the coyote |
@@ -308,7 +308,7 @@ to be fought. No faces in close-up for the Nightmarchers; no gore or menace for 
 | `nightmarchers` | A calm procession seen from far away along an old trail through a valley at night: figures in feathered cloaks and helmets carrying kāhili and torches | the torch flames |
 | `piasa-bird` | The Piasa painted on the limestone bluffs above the Mississippi at Alton, and the great bird itself flying past them | red of the painting |
 | `pukwudgie` | Small trickster folk among the rocks and pines of Freetown–Fall River State Forest, one peeking from behind a boulder | none |
-| `pukwudgie-of-indiana` | Small trickster folk on the grassy earthworks at Mounds State Park, Indiana, at dusk | gold of the evening grass |
+| `pukwudgie-of-indiana` | One knee-high creature, not a person: gray skin, large pointed ears, a row of porcupine quills down its back, crouched on the grassy earthworks at Mounds State Park, Indiana, at dusk. No people, no robes, no clothing, no crowd | gold of the evening grass |
 | `wendigo` | A gaunt figure seen far off across a frozen northern lake in a winter storm, bare trees, deep snow | icy blue |
 | `miniwashitu` | A one-eyed, horned water creature in the Missouri River at dusk, the river bluffs behind | red of the sunset on the water |
 | `stick-people` | Thin forest beings among the trees of the Plateau, a trail winding off into the dark, a traveler's lantern far down it | warm amber of the lantern |
