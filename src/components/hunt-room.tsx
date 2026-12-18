@@ -51,6 +51,7 @@ export function IsoRoom({
   onBuyFinish,
   squawk,
   onPeek,
+  tall = false,
 }: {
   layout: Layout;
   station: string;
@@ -71,6 +72,8 @@ export function IsoRoom({
   squawk?: string | null;
   /** Your own room: the window shows what's outside, and tapping what peeks in photographs it. */
   onPeek?: (slot: number, kind: string) => void;
+  /** Portrait (Hollow Creek's station): walls nearly twice as tall, hangings kept their size and lifted to mid-wall. */
+  tall?: boolean;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -105,7 +108,10 @@ export function IsoRoom({
   // Geometry: tiles twice as wide as tall, the back corner at the top.
   const tw = Math.min(110, (width * 2) / (size.w + size.d));
   const th = tw / 2;
-  const wallH = tw * 1.35;
+  // Hangings (pictures, the window) are sized to the classic wall; a tall wall lifts them to its middle.
+  const hangH = tw * 1.35;
+  const wallH = tall ? tw * 2.5 : hangH;
+  const lift = (wallH - hangH) * 0.5;
   const ox = (size.d * tw) / 2;
   const oy = wallH + 6;
   const iso = (x: number, y: number): [number, number] => [ox + ((x - y) * tw) / 2, oy + ((x + y) * th) / 2];
@@ -350,17 +356,17 @@ export function IsoRoom({
   // A wall slot's picture: a quad on the wall plane (unit square → slot).
   const wallMatrix = (w: WallItem) => {
     const inset = 0.14;
-    const h = wallH * 0.48;
+    const h = hangH * 0.48;
     if (w.wall === "r") {
       const [x0, y0] = iso(w.at + inset, 0);
       const ux = (tw / 2) * (1 - 2 * inset);
       const uy = (th / 2) * (1 - 2 * inset);
-      return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - wallH * 0.72})`;
+      return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - hangH * 0.72 - lift})`;
     }
     const [x0, y0] = iso(0, w.at + inset);
     const ux = -(tw / 2) * (1 - 2 * inset);
     const uy = (th / 2) * (1 - 2 * inset);
-    return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - wallH * 0.72})`;
+    return `matrix(${ux} ${uy} 0 ${h} ${x0} ${y0 - hangH * 0.72 - lift})`;
   };
   // The window (your own room): the first free wall spot from the far left; it moves if you hang something there.
   const windowAt = (() => {
@@ -372,15 +378,15 @@ export function IsoRoom({
   })();
   const windowQuad = (w: { wall: "l" | "r"; at: number }): Quad => {
     const inset = 0.08;
-    const h = wallH * 0.62;
+    const h = hangH * 0.62;
     const [x0, y0] = w.wall === "r" ? iso(w.at + inset, 0) : iso(0, w.at + inset);
     const ux = (w.wall === "r" ? 1 : -1) * (tw / 2) * (1 - 2 * inset);
     const uy = (th / 2) * (1 - 2 * inset);
-    return [ux, uy, 0, h, x0, y0 - wallH * 0.84];
+    return [ux, uy, 0, h, x0, y0 - hangH * 0.84 - lift];
   };
   const slotCenter = (wall: "l" | "r", at: number): [number, number] => {
     const p = wall === "r" ? iso(at + 0.5, 0) : iso(0, at + 0.5);
-    return [p[0], p[1] - wallH * 0.48];
+    return [p[0], p[1] - hangH * 0.48 - lift];
   };
 
   const sprites: { key: string; z: number; el: React.ReactElement }[] = [];
@@ -487,10 +493,10 @@ export function IsoRoom({
             ) : null}
             {wallTex ? (
               <>
-                <pattern id={`wallr-${shownFinish.wall}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                <pattern id={`wallr-${shownFinish.wall}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${tw / 2} ${th / 2} 0 ${hangH} ${corner[0]} ${corner[1] - wallH})`}>
                   <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
                 </pattern>
-                <pattern id={`walll-${shownFinish.wall}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${-tw / 2} ${th / 2} 0 ${wallH} ${corner[0]} ${corner[1] - wallH})`}>
+                <pattern id={`walll-${shownFinish.wall}`} patternUnits="userSpaceOnUse" width={1} height={1} patternTransform={`matrix(${-tw / 2} ${th / 2} 0 ${hangH} ${corner[0]} ${corner[1] - wallH})`}>
                   <image href={wallTex} width={1} height={1} preserveAspectRatio="none" />
                 </pattern>
               </>

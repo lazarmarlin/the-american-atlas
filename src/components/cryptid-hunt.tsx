@@ -65,6 +65,8 @@ import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/compon
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
+import { HollowCreek } from "@/components/hollow-creek";
+import { hollowCreekOn, type HollowGo } from "@/lib/hollow-creek";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
 import { MASTERY_TRACKS_X } from "@/lib/research";
@@ -685,8 +687,24 @@ export function CryptidHunt({
   /** Trail cameras in your bag (bought, or picked up at an outdoor store): each can go out as a trail cam too. */
   const bagCams = bag?.gear["trail-cam"] ?? 0;
   const [bagOpen, setBagOpen] = useState(false);
+  /** Hollow Creek, the town (test app, or ?hollowcreek=1): Basecamp opens it instead of the sheet. */
+  const [hollowOn] = useState(() => hollowCreekOn(TEST_APP));
+  const [townOpen, setTownOpen] = useState(false);
+  const townCash = useWallet((st) => st.wallet?.cash ?? null);
+  const townGo = (go: Exclude<HollowGo, { to: "reveal" }>) => {
+    if (go.to === "basecamp") {
+      // Hollow Creek has already pointed Basecamp's screens (goToScreen) before calling this.
+      setBagTab(go.tab);
+      setBagOpen(true);
+    } else if (go.to === "cards") setCardsOpen(true);
+    else if (go.to === "papers") setPapersOpen({ id: null });
+    else if (go.to === "cams") setCamsOpen({ id: null });
+    else if (go.to === "level") setLevelOpen(true);
+    else if (go.to === "shelf") setShelfOpen(true);
+    else if (go.to === "guide") setGuide(true);
+  };
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
-  const [bagTab, setBagTab] = useState<"town" | "money" | null>(null);
+  const [bagTab, setBagTab] = useState<"bag" | "craft" | "money" | "station" | "town" | null>(null);
   const refreshBag = useCallback(() => {
     void import("@/lib/hunt")
       .then(({ huntBag }) => huntBag())
@@ -1106,7 +1124,7 @@ export function CryptidHunt({
             <div className="min-w-0 flex-1">
               <p className="font-serif text-lg leading-tight">Cryptid Hunt</p>
             </div>
-            <button type="button" aria-label="Basecamp" onClick={() => setBagOpen(true)} className="grid size-10 place-items-center rounded-full border border-line">
+            <button type="button" aria-label="Basecamp" onClick={() => (hollowOn ? setTownOpen(true) : setBagOpen(true))} className="grid size-10 place-items-center rounded-full border border-line">
               <Tent className="size-5" />
             </button>
             <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="grid size-10 place-items-center rounded-full border border-line">
@@ -1410,6 +1428,20 @@ export function CryptidHunt({
       ) : null}
       {levelOpen ? <LevelSheet info={level} onManual={() => setManualOpen(true)} onClose={() => setLevelOpen(false)} /> : null}
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
+      {townOpen ? (
+        <HollowCreek
+          counts={{ papers: unreadIssues(issues), cams: unseenShots(cams), cards: cardPacks, dish: bag?.cooking && bag.cooking.readyAt <= Date.now() ? 1 : 0 }}
+          cash={townCash}
+          level={{ level: level.level, rank: level.rank }}
+          onGo={townGo}
+          onBag={setBag}
+          onClassic={() => {
+            setBagTab(null);
+            setBagOpen(true);
+          }}
+          onClose={() => setTownOpen(false)}
+        />
+      ) : null}
       {bagOpen ? (
         <BagSheet
           bag={bag}

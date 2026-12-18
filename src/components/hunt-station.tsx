@@ -349,7 +349,7 @@ const stationSubs = (): Partial<Record<StationView_, { id: string; label: string
 /** Open Station on a screen from elsewhere in the app. */
 export const openStation = (view: StationView_, sub?: string) => goToScreen("station", view, sub);
 
-export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
+export function StationTab({ onBag, tall = false }: { onBag?: (bag: HuntBag) => void; /** Hollow Creek: the room drawn portrait, with tall walls. */ tall?: boolean } = {}) {
   const den = useDen((s) => s.den);
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
@@ -379,7 +379,8 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
     <ScreenTabs label="Station" screens={STATION_VIEWS} view={view} onPick={pick} subs={subs} sub={sub} onSub={pickSub} />
     <section className="mt-3 grid gap-3">
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
-      {view === "home" ? <StationView friendId="" /> : null}
+      {/* Hollow Creek (tall): the room comes first, the station's stats after it. */}
+      {view === "home" && !tall ? <StationView friendId="" /> : null}
       {view === "pets" ? (
       <>
       <div>
@@ -402,6 +403,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
       {view === "home" && den?.gifts?.length ? <GiftsCard gifts={den.gifts} setNote={setNote} /> : null}
       {view === "home" && den ? (
         <IsoRoom
+          tall={tall}
           squawk={hoax}
           onPeek={async (slot, kind) => {
             try {
@@ -444,6 +446,7 @@ export function StationTab({ onBag }: { onBag?: (bag: HuntBag) => void } = {}) {
           }}
         />
       ) : null}
+      {view === "home" && tall ? <StationView friendId="" /> : null}
       {view === "home" && den ? <StorageCard den={den} setNote={setNote} /> : null}
       {view === "shop" ? <FurnitureShop group={sub ?? "furniture"} owned={den?.owned ?? []} cash={wallet?.cash ?? 0} sets={den ? setsOut(den.layout) : []} setNote={setNote} /> : null}
       {view === "research" ? <ResearchTree /> : null}
