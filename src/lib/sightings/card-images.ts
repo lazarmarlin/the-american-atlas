@@ -39,11 +39,22 @@ export function hauntArt(kind: string): Promise<HTMLImageElement | null> {
 
 const scenes = new Map<string, Promise<CardArt>>();
 /** A card's words and, for the full-art versions, the painted scene that fills its picture. */
+/** The Haunt faded behind a card's drawing: where the cryptid lives; the woods for Gear, ruins for a Hoax, a park for Bait. */
+export function backdropKind(card: Card): string | null {
+  const have = DRAWN.haunt as string[];
+  if (card.type === "cryptid") return card.habitats.find((h) => have.includes(h)) ?? (have.includes("woods") ? "woods" : null);
+  const kind = ({ gear: "woods", hoax: "ruins", bait: "park" } as Record<string, string>)[card.type];
+  return kind && have.includes(kind) ? kind : null;
+}
+
 export async function cardExtras(card: Card, fullArt = false): Promise<CardExtras> {
   // Full art: a field variant's own scene, a Weather card's sky, or a Field Photo print. A plain
   // Legendary or Sacred card shows its creature, like the rest.
   const own = (card.type === "cryptid" && !!card.of) || card.type === "weather";
-  if (!(DRAWN.scene as string[]).includes(card.id) || !(own || fullArt)) return legendOf(card);
+  if (!(DRAWN.scene as string[]).includes(card.id) || !(own || fullArt)) {
+    const kind = backdropKind(card);
+    return { ...legendOf(card), ...(kind ? { backdrop: await hauntArt(kind) } : {}) };
+  }
   let job = scenes.get(card.id);
   if (!job) {
     job = loadImage(`/sightings-art/${card.id}-scene.webp`).catch(() => null);

@@ -536,6 +536,36 @@ function hatch(ctx: Ctx, x: number, y: number, w: number, h: number, gap: number
   ctx.restore();
 }
 
+/**
+ * Where the creature lives, faded to an old print behind it (Dec 18: the user's pick over plain tints):
+ * the Haunt's picture at a third strength, taken to sepia with blend modes (no ctx.filter, which
+ * Safari's canvas lacks), and lightened in the middle so the drawing stands clear.
+ */
+function fadedHaunt(ctx: Ctx, img: NonNullable<CardArt>, r: { x: number; y: number; w: number; h: number }) {
+  ctx.save();
+  ctx.fillStyle = "#f1e8d2";
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  const s = Math.max(r.w / img.width, r.h / img.height);
+  ctx.globalAlpha = 0.33;
+  ctx.drawImage(img, r.x + (r.w - img.width * s) / 2, r.y + (r.h - img.height * s) / 2, img.width * s, img.height * s);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "saturation";
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.globalCompositeOperation = "color";
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = "#a8875a";
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  const g = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, r.h * 0.05, r.x + r.w / 2, r.y + r.h / 2, r.w * 0.55);
+  g.addColorStop(0, "rgba(246,239,222,0.75)");
+  g.addColorStop(1, "rgba(246,239,222,0.05)");
+  ctx.fillStyle = g;
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.restore();
+}
+
 const ART_TINT: Record<string, [string, string]> = {
   day: ["#f1e2b0", "#f8f1dc"],
   dusk: ["#e8c3b0", "#f5e6d8"],
@@ -757,7 +787,7 @@ function rarityMark(ctx: Ctx, card: Card, cx: number, cy: number, r: number, col
 // ---------------------------------------------------------------- the card
 
 export type CardArt = (CanvasImageSource & { width: number; height: number }) | null;
-export type CardExtras = { legend?: string; home?: string; scene?: CardArt };
+export type CardExtras = { legend?: string; home?: string; scene?: CardArt; /** A Haunt's picture, faded behind the drawing. */ backdrop?: CardArt };
 
 /** Draws a card at (x, y), `w` wide (its height is 1.4 × w). */
 export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, art: CardArt, extras: CardExtras = {}) {
@@ -831,6 +861,8 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
     ctx.drawImage(img, art_.x + (art_.w - img.width * s) / 2, art_.y + (art_.h - img.height * s) / 2, img.width * s, img.height * s);
   } else if (card.type === "weather") skyScene(ctx, card.sky, art_.x, art_.y, art_.w, art_.h, u);
   else {
+    if (extras.backdrop) fadedHaunt(ctx, extras.backdrop, art_);
+    else {
     const tint = ART_TINT[card.type === "cryptid" ? (card.hour ?? "any") : card.type] ?? ART_TINT.any!;
     const g = ctx.createRadialGradient(art_.x + art_.w / 2, art_.y + art_.h * 0.45, art_.h * 0.1, art_.x + art_.w / 2, art_.y + art_.h / 2, art_.w * 0.7);
     g.addColorStop(0, tint[1]);
@@ -838,6 +870,7 @@ export function drawCard(ctx: Ctx, card: Card, x: number, y: number, w: number, 
     ctx.fillStyle = g;
     ctx.fillRect(art_.x, art_.y, art_.w, art_.h);
     hatch(ctx, art_.x, art_.y, art_.w, art_.h, 1.4 * u, "rgba(60,45,30,0.07)");
+    }
     if (card.type === "cryptid") {
       // The ground line.
       ctx.strokeStyle = "rgba(60,45,30,0.25)";
