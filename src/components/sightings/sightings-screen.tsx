@@ -367,26 +367,54 @@ function PackOdds() {
     ["Legendary", legendary + (sacredOn ? 0 : sacred)],
     ...(sacredOn ? ([["Sacred", sacred]] as [string, number][]) : []),
   ];
+  const TIER_COLOR: Record<string, string> = { Common: "#8a8170", Uncommon: "#3f6b4f", Rare: "#2f5d86", "Ultra Rare": "#6b3f86", Legendary: "#a8782a", Sacred: "#8c2f2a", Variant: "#2a8a8a" };
+  const rows: { label: string; parts: [string, number][] }[] = [
+    { label: "Cards 1–3", parts: [["Common", 1]] },
+    { label: "Card 4", parts: [["Uncommon", 1 - FIELD_ODDS.base], ["Variant", FIELD_ODDS.base]] },
+    { label: "Card 5", parts: slot },
+  ];
+  const looks: [string, string][] = [
+    [VARIANTS.shimmer.name, `${pct(VARIANTS.shimmer.odds)} of any card`],
+    [VARIANTS.nightvision.name, `${pct(VARIANTS.nightvision.odds)} of cryptids`],
+    [VARIANTS.photo.name, `${pct(VARIANTS.photo.odds)} of card 5, with full art`],
+    [VARIANTS.gold.name, `1 in ${Math.round(1 / VARIANTS.gold.odds)} on card 5, ${GOLD_PER_CARD} of each ever`],
+  ];
   return (
     <div className="mt-6 w-full max-w-sm rounded-xl bg-elevated p-3 text-left text-sm" data-testid="sg-pack-odds">
       <p className="font-medium">What's in a pack</p>
-      <ul className="mt-1 space-y-0.5 text-muted">
-        <li>Cards 1–3: a Common each.</li>
-        <li>Card 4: an Uncommon.</li>
-        <li>Card 5: {slot.map(([t, n]) => `${t} ${pct(n)}`).join(", ")}.</li>
+      <div className="mt-2 space-y-2.5">
+        {rows.map((r) => (
+          <div key={r.label}>
+            <p className="text-xs text-muted">{r.label}</p>
+            <div className="mt-1 flex h-3 overflow-hidden rounded-full" role="img" aria-label={`${r.label}: ${r.parts.map(([t, n]) => `${t} ${pct(n)}`).join(", ")}`}>
+              {r.parts.map(([t, n]) => (
+                <span key={t} style={{ width: `${n * 100}%`, background: TIER_COLOR[t] }} />
+              ))}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+              {r.parts.map(([t, n]) => (
+                <span key={t} className="flex items-center gap-1">
+                  <span className="size-2 rounded-full" style={{ background: TIER_COLOR[t] }} />
+                  {t === "Variant" ? "Weather, season or trip variant" : t} {pct(n)}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-muted">
+        Card 4 is a variant 1 in {Math.round(1 / FIELD_ODDS.base)}, or 1 in {Math.round(1 / FIELD_ODDS.matched)} when the real weather where you open it matches one. Season variants come only in their season, trips only in their months (more often in the state they visit). Strays come any time, half as often.
+      </p>
+      <p className="mt-3 font-medium">Rare looks</p>
+      <ul className="mt-1 space-y-0.5 text-xs">
+        {looks.map(([n, t]) => (
+          <li key={n} className="flex justify-between gap-2">
+            <span>{n}</span>
+            <span className="text-right text-muted">{t}</span>
+          </li>
+        ))}
       </ul>
-      <p className="mt-2 font-medium">Weather and season variants</p>
-      <p className="text-muted">
-        In about 1 pack in {Math.round(1 / FIELD_ODDS.base)}, a weather or season variant comes instead of the Uncommon: 1 in {Math.round(1 / FIELD_ODDS.matched)} when the real weather where you open it matches one. Season variants only come in their season. They're stronger when their weather or season fits, and weaker when it doesn't.
-      </p>
-      <p className="mt-2 font-medium">Migration variants and strays</p>
-      <p className="text-muted">
-        Migration variants (like Bigfoot in Florida) can take that same spot during their trip months, more often when you open the pack in the state they're visiting. They get +1 power while on the trip and −1 when they're out of season. Strays are cryptids far from home: they can turn up any time, half as often, and always cost 1 less with 1 less Power and Grit.
-      </p>
-      <p className="mt-2 font-medium">Print variants</p>
-      <p className="text-muted">
-        Any card can come out a print variant: a {VARIANTS.shimmer.name} card {pct(VARIANTS.shimmer.odds)} of the time, a {VARIANTS.nightvision.name} cryptid {pct(VARIANTS.nightvision.odds)}. That's about one pack in {Math.round(1 / (1 - (1 - VARIANTS.shimmer.odds) ** 5))} with a Shimmer. When card 5 is a cryptid with full art, it comes out a {VARIANTS.photo.name} {pct(VARIANTS.photo.odds)} of the time. A {VARIANTS.gold.name} is 1 in {Math.round(1 / VARIANTS.gold.odds)} on card 5, and only {GOLD_PER_CARD} of each card will ever exist, numbered in the order they're pulled. Variants play like the card and sell for more.
-      </p>
+      <p className="mt-2 text-xs text-muted">Rare looks play exactly like the card and sell for more.</p>
     </div>
   );
 }
