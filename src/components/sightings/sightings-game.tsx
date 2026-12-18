@@ -5,6 +5,7 @@ import { STARTERS, cardOf } from "@/lib/sightings/cards";
 import type { SightingsBoard, SightingsMove } from "@/lib/sightings/game";
 import type { Collection } from "@/lib/sightings/collection";
 import { SightingsTable } from "@/components/sightings/sightings-table";
+import { TradePanel } from "@/components/sightings/sightings-trade";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
 import { TutorialMatch } from "@/components/sightings/sightings-solo";
 import { tutorialDone } from "@/lib/sightings/solo";
@@ -199,6 +200,8 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
             </p>
           ) : null}
         </div>
+
+        <TradePanel game={game} me={me} busy={busy} name={n} send={send} />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs" style={{ color: SG.mist }}>
           <span className="flex flex-wrap gap-2">

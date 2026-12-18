@@ -11,6 +11,7 @@
  */
 import type { HuntKind } from "@/lib/cryptids";
 import { WAVE2 } from "@/lib/sightings/cards-wave2";
+import DRAWN from "@/lib/sightings/drawn.json";
 
 export type Body = "biped" | "beast" | "hound" | "serpent" | "winged" | "small" | "glow" | "hopper";
 export type Hour = "day" | "dusk" | "night";
@@ -181,7 +182,13 @@ export type CryptidCard = Base & {
   field?: Field;
 };
 /** When a field variant is at its best: a Sky, or a season (real months). */
-export type Field = { kind: "weather"; sky: Sky } | { kind: "season"; season: Season };
+export type Field =
+  | { kind: "weather"; sky: Sky }
+  | { kind: "season"; season: Season }
+  /** A real trip from the Hunt: its months, where it goes, and the Hunt's note on it. */
+  | { kind: "trip"; months: number[]; states: string[]; note: string }
+  /** A made-up trip: where it ended up. */
+  | { kind: "stray"; where: string; note: string };
 export type Season = "spring" | "summer" | "autumn" | "winter";
 export const SEASONS: Record<Season, { name: string; months: number[]; span: string }> = {
   spring: { name: "Spring", months: [3, 4, 5], span: "Mar–May" },
@@ -191,7 +198,12 @@ export const SEASONS: Record<Season, { name: string; months: number[]; span: str
 };
 export const seasonOfMonth = (month: number): Season => (Object.keys(SEASONS) as Season[]).find((s) => SEASONS[s].months.includes(month))!;
 /** A field variant's words, as printed. */
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Jan–Feb", "Jul", "Dec–Feb". */
+export const monthSpan = (months: number[]) => (months.length === 1 ? MONTH_NAMES[months[0]! - 1]! : `${MONTH_NAMES[months[0]! - 1]}–${MONTH_NAMES[months.at(-1)! - 1]}`);
 export function fieldText(f: Field): { name: string; text: string } {
+  if (f.kind === "trip") return { name: `On the road (${monthSpan(f.months)})`, text: `During its trip (the real months): +1 Power, and it counts as from ${f.states.join(", ")} for Bait. Out of those months it's lost: −1 Power, but it costs 1 less.` };
+  if (f.kind === "stray") return { name: `Stray in ${f.where}`, text: `Far from home: it counts as from ${f.where} for Bait.` };
   if (f.kind === "weather") return { name: `In the ${SKIES[f.sky]}`, text: `While the Sky is ${SKIES[f.sky]}: +1 Power and +1 Grit. Under any other Sky: −1 Power.` };
   const s = SEASONS[f.season];
   return { name: `${s.name} (${s.span})`, text: `In its season (the real months): +1 Power and +1 Grit. Out of season: −1 Power.` };
@@ -371,11 +383,54 @@ const FIELD_LIST: [string, string, string, Field][] = [
   ["hodag-winter", "hodag", "Hodag in Winter", { kind: "season", season: "winter" }],
   ["sheepsquatch-winter", "sheepsquatch", "Sheepsquatch in Winter", { kind: "season", season: "winter" }],
 ];
+/** Wave 3: real trips from the Hunt (cryptid-migration.ts), and made-up strays. */
+const TRIP_LIST: [string, string, string, Field][] = [
+  ["bigfoot-florida", "bigfoot", "Bigfoot, Snowbird in Florida", { kind: "trip", months: [1, 2], states: ["FL"], note: "Winters in Florida like any snowbird." }],
+  ["route-66-road-coyote-chicago", "route-66-road-coyote", "Route 66 Road Coyote in Chicago", { kind: "trip", months: [1], states: ["IL"], note: "Starts the year in Chicago and drives Route 66 one stretch a month." }],
+  ["skunk-ape-carolinas", "skunk-ape", "Skunk Ape up the Coast", { kind: "trip", months: [6, 7, 8], states: ["GA", "SC", "NC"], note: "Too hot even for a skunk ape: summers up the coast visiting cousins." }],
+  ["tahoe-tessie-havasu", "tahoe-tessie", "Tahoe Tessie at Lake Havasu", { kind: "trip", months: [12, 1, 2], states: ["AZ"], note: "Winters at Lake Havasu, where the water's warmer." }],
+  ["ozark-bigfoot-spring-break", "ozark-bigfoot", "Ozark Bigfoot on Spring Break", { kind: "trip", months: [3], states: ["TX"], note: "Goes to spring break in South Padre. Nobody asks." }],
+  ["champ-florida-springs", "champ", "Champ in the Florida Springs", { kind: "trip", months: [12, 1, 2], states: ["FL"], note: "Lake Champlain freezes, so Champ winters with the manatees." }],
+  ["gloucester-sea-serpent-maine", "gloucester-sea-serpent", "Gloucester Sea Serpent in Maine", { kind: "trip", months: [7, 8], states: ["ME"], note: "Summers up in Maine, like everyone else from Boston." }],
+  ["smoky-mountain-bigfoot-myrtle-beach", "smoky-mountain-bigfoot", "Smoky Mountain Bigfoot at Myrtle Beach", { kind: "trip", months: [7], states: ["SC"], note: "Takes a beach week at Myrtle Beach every July." }],
+  ["maryland-goatman-reunion", "maryland-goatman", "Maryland Goatman at the Reunion", { kind: "trip", months: [10], states: ["TX"], note: "Every October: the goatman family reunion at Old Alton Bridge, Texas." }],
+  ["dogman-deer-season", "dogman", "Dogman in Deer Season", { kind: "trip", months: [11], states: ["WI", "OH"], note: "Follows deer season into Wisconsin and Ohio every November." }],
+  ["bluegrass-fiddle-cricket-convention", "bluegrass-fiddle-cricket", "Fiddle Cricket at the Convention", { kind: "trip", months: [8], states: ["NC", "VA"], note: "Plays the summer fiddlers' conventions in Virginia and North Carolina." }],
+  ["paul-bunyans-babe-out-west", "paul-bunyans-babe", "Babe the Blue Ox Out West", { kind: "trip", months: [5, 6, 7, 8], states: ["OR", "WA"], note: "Hauls logs out West every summer, then walks home across the plains." }],
+  ["champ-city-fountain", "champ", "Champ in a City Fountain", { kind: "stray", where: "NY", note: "Nobody knows how it got into the fountain." }],
+  ["mothman-vegas-chapel", "mothman", "Mothman in Las Vegas", { kind: "stray", where: "NV", note: "Seen at a wedding chapel. Nobody's saying whose." }],
+  ["jackalope-times-square", "jackalope", "Jackalope in Times Square", { kind: "stray", where: "NY", note: "A long way from Wyoming." }],
+  ["dover-demon-mardi-gras", "dover-demon", "Dover Demon at Mardi Gras", { kind: "stray", where: "LA", note: "Caught a parade and stayed for the beads." }],
+  ["hodag-santa-monica", "hodag", "Hodag in Santa Monica", { kind: "stray", where: "CA", note: "Wisconsin's beast, on the pier at sunset." }],
+  ["lizard-man-alaska", "lizard-man", "Lizard Man in Alaska", { kind: "stray", where: "AK", note: "Cold-blooded, and very far north." }],
+];
+/** A stray's perk, from where it ended up. */
+/** Wave 3 balance (2,500 games): the few that won or lost too often. */
+const FIELD_TUNE: Record<string, Partial<CryptidCard>> = {
+  "champ-city-fountain": { grit: 5 },
+  "dogman-deer-season": { grit: 3 },
+  "route-66-road-coyote-chicago": { grit: 4 },
+  "rougarou-moon": { grit: 4 },
+};
+const STRAY_PERK: Record<string, Perk> = {
+  "champ-city-fountain": "stubborn",
+  "mothman-vegas-chapel": "lookout",
+  "jackalope-times-square": "shy",
+  "dover-demon-mardi-gras": "lightSleeper",
+  "hodag-santa-monica": "scavenger",
+  "lizard-man-alaska": "thickHide",
+};
 const n1 = n0 + WAVE1_KIT.length;
-export const FIELD_VARIANTS: CryptidCard[] = FIELD_LIST.map(([id, of, name, field], i) => {
+export const FIELD_VARIANTS: CryptidCard[] = [...FIELD_LIST, ...TRIP_LIST].map(([id, of, name, field], i) => {
   const base = [...BASE_CARDS, ...WAVE2].find((c) => c.id === of) as CryptidCard;
+  if (field.kind === "stray") {
+    // Far from home: cheaper and smaller (−1 cost, Power and Grit), its ability left behind, a perk from its new place.
+    const { ability: _a, abilityName: _n, text: _t, ...rest } = base;
+    return { ...rest, id, no: n1 + 1 + i, name, of, field, cost: Math.max(1, base.cost - 1), power: Math.max(1, base.power - 1), grit: Math.max(1, base.grit - 1), states: [field.where], habitats: ["park"], perk: STRAY_PERK[id], flavor: field.note, ...FIELD_TUNE[id] };
+  }
+  if (field.kind === "trip") return { ...base, id, no: n1 + 1 + i, name, of, field, flavor: field.note, ...FIELD_TUNE[id] };
   // Its weather is the one it's caught in; the rest is the card's own.
-  return { ...base, id, no: n1 + 1 + i, name, of, field, ...(field.kind === "weather" ? { sky: field.sky } : {}) };
+  return { ...base, id, no: n1 + 1 + i, name, of, field, ...(field.kind === "weather" ? { sky: field.sky } : {}), ...FIELD_TUNE[id] };
 });
 
 /** Every card: the first set, a card for every other Hunt cryptid (cards-wave2.ts), Wave 1's kit, Wave 2's field variants. */
@@ -400,10 +455,28 @@ export const cardOf = (id: string): Card => {
  * card (a deck counts one as the card itself); only the look and the value change. A variant copy's
  * id is the card's id, "~", and the variant: `black-dog~shimmer`.
  */
-export type Variant = "shimmer" | "nightvision";
+export type Variant = "shimmer" | "nightvision" | "photo" | "gold";
+/**
+ * `odds`: the chance a card in a pack comes out this way (Field Photo and Gold Cast roll on the Rare
+ * slot only, and only for the cards they come in: `of`).
+ */
 export const VARIANTS: Record<Variant, { name: string; mult: number; odds: number; cryptidsOnly: boolean; blurb: string }> = {
   shimmer: { name: "Shimmer", mult: 3, odds: 0.04, cryptidsOnly: false, blurb: "A foil sheen that catches the light." },
   nightvision: { name: "Night Vision", mult: 6, odds: 0.01, cryptidsOnly: true, blurb: "The whole card through night-vision goggles." },
+  photo: { name: "Field Photo", mult: 10, odds: 0.2, cryptidsOnly: true, blurb: "Full art: the whole scene, caught on a trail cam." },
+  gold: { name: "Gold Cast", mult: 25, odds: 1 / 300, cryptidsOnly: true, blurb: "A gold plaster-cast frame and a serial number: only 25 of each card, across everyone." },
+};
+/** How many Gold Casts of each card there will ever be. */
+export const GOLD_PER_CARD = 25;
+/** Field Photo: the cards with full art (the Legendaries and the Sacred cards, for now). */
+export const photoOk = (card: Card) => card.type === "cryptid" && !card.of && (card.rarity === "legendary" || card.rarity === "sacred") && (DRAWN.scene as string[]).includes(card.id);
+/** Gold Cast: Ultra Rare and up. */
+export const goldOk = (card: Card) => card.type === "cryptid" && !card.of && (card.rarity === "ultra" || card.rarity === "legendary" || card.rarity === "sacred");
+/** A Gold Cast's serial, from its id ("mothman~gold~7" → 7), or null. */
+export const goldSerial = (id: string): number | null => {
+  const [, v, n] = id.split("~");
+  const k = Number(n);
+  return v === "gold" && Number.isInteger(k) && k >= 1 && k <= GOLD_PER_CARD ? k : null;
 };
 export const VARIANT_IDS = Object.keys(VARIANTS) as Variant[];
 export const baseOf = (id: string) => id.split("~")[0]!;
@@ -413,10 +486,20 @@ export const variantOf = (id: string): Variant | null => {
 };
 export const variantId = (id: string, v: Variant) => `${id}~${v}`;
 /** A card or variant id the set knows. */
-export const isCardId = (id: string) => CARD_BY_ID.has(id) || (CARD_BY_ID.has(baseOf(id)) && !!variantOf(id) && (!VARIANTS[variantOf(id)!].cryptidsOnly || CARD_BY_ID.get(baseOf(id))!.type === "cryptid"));
+export const isCardId = (id: string) => {
+  if (CARD_BY_ID.has(id)) return true;
+  const card = CARD_BY_ID.get(baseOf(id));
+  const v = variantOf(id);
+  if (!card || !v) return false;
+  if (v === "gold") return goldOk(card) && goldSerial(id) !== null;
+  if (id.split("~").length !== 2) return false;
+  if (v === "photo") return photoOk(card);
+  return !VARIANTS[v].cryptidsOnly || card.type === "cryptid";
+};
 /** "Shimmer Black Dog", or the card's name. */
 export const nameWithVariant = (id: string) => {
   const v = variantOf(id);
+  if (v === "gold") return `Gold Cast ${cardOf(id).name}${goldSerial(id) ? ` #${goldSerial(id)}` : ""}`;
   return v ? `${VARIANTS[v].name} ${cardOf(id).name}` : cardOf(id).name;
 };
 
@@ -572,6 +655,14 @@ export const RULES: { title: string; body: string[] }[] = [
     body: [
       "Some cryptids are figures from the living traditions of Native nations and Native Hawaiians. Their cards are the Sacred tier.",
       "People feel differently about playing with them, so it's each player's choice. In the app it's a setting in Play, on unless you turn it off. If either player has it off, neither can use Sacred cards in that game. With printed cards, agree before you start: if either player would rather not, both leave them out.",
+    ],
+  },
+  {
+    title: "Variants",
+    body: [
+      "Field variants are versions of a cryptid caught somewhere or sometime special. Each counts as that cryptid for the 2-copy limit. What it needs is printed on the card. Weather and season variants get +1 Power and +1 Grit when their sky or season fits, and −1 Power when it doesn't.",
+      "Migration variants (Bigfoot in Florida) get +1 Power during their trip months, and Bait counts them as from the states they're visiting. Out of those months they're lost: −1 Power, but they cost 1 less Lure. Strays are cryptids far from home: their printed cost, Power and Grit are already 1 lower, they have no ability, they get a perk from their new place, and Bait counts them as from where they strayed.",
+      "Print variants (Shimmer, Night Vision, Field Photo, Gold Cast) only change the look and the value. They play exactly like the card.",
     ],
   },
   {

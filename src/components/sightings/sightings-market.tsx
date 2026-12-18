@@ -172,6 +172,30 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
         )}
       </section>
 
+      {/* Gold Casts pulled lately, by everyone */}
+      {view.goldNews.length ? (
+        <section className="rounded-2xl border border-[#c9a24a] bg-surface p-4" data-testid="sg-gold-news">
+          <p className="font-serif text-xl">Gold Casts pulled lately</p>
+          <p className="text-xs text-muted">Only 25 of each card will ever exist.</p>
+          <ul className="mt-2 divide-y divide-line">
+            {view.goldNews.map((g) => (
+              <li key={g.card} className="flex items-center gap-3 py-2">
+                <button type="button" onClick={() => setZoom(g.card)} aria-label={nameOf(g.card)}>
+                  <CardPic id={g.card} width={44} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{nameOf(g.card)}</p>
+                  <p className="text-xs text-muted">
+                    {g.by}, {ago(g.at)}
+                    {g.last ? ". The last one there will ever be" : ""}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {/* Other hunters */}
       <section className="rounded-2xl border border-line bg-surface p-4" data-testid="sg-listings">
         <p className="font-serif text-xl">From other hunters</p>
@@ -186,6 +210,7 @@ export function MarketTab({ onChanged, onPacks }: { onChanged: () => void; onPac
                   <p className="truncate font-medium">{nameOf(l.card)}</p>
                   <p className="text-xs text-muted">
                     {l.seller}, {ago(l.at)}
+                    {view.goldBy[l.card] ? `. Pulled by ${view.goldBy[l.card]}` : ""}
                   </p>
                 </div>
                 <button type="button" disabled={busy || view.cash < l.price} onClick={() => void act((m) => m.buyListing({ data: { id: l.id } }))} className={btn + " bg-ink text-bg"} aria-label={`Buy ${nameOf(l.card)} for ${money(l.price)}`} data-testid="sg-buy-listing">

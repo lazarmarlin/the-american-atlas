@@ -194,6 +194,9 @@ export const playGame = createServerFn({ method: "POST" })
     const sql = await getSql();
     // The word games' place names are looked up here, never taken from the phone.
     const move = await withPlaces(data.move);
+    // A Sightings trade's cards move once, however many tries the save takes.
+    let swapped: number | null = null;
+    let lastTrade: { from: string; give: string[]; get: string[] } | null = null;
     // Two people moving at once: try again on top of what the other one saved.
     for (let attempt = 0; attempt < 4; attempt++) {
       const game = await load(sql, context.userId, data.id);
@@ -201,6 +204,22 @@ export const playGame = createServerFn({ method: "POST" })
       if (game.state.k === "sightings" && (move.t === "sg-deck" || move.t === "sg-again")) {
         const why = await sacredBlock(sql, game.state, context.userId, move.t === "sg-deck" && Array.isArray(move.cards) ? move.cards.map(String) : null);
         if (why) return { ...out(data.id, context.userId, game), error: why };
+      }
+      // The offer was taken back while this save was retried: put the cards back.
+      if (swapped !== null && game.state.k === "sightings" && game.state.trade?.at !== swapped && lastTrade) {
+        const { swapCards } = await import("@/lib/sightings/market");
+        await swapCards(sql, context.userId, lastTrade.give, lastTrade.from, lastTrade.get);
+        return { ...out(data.id, context.userId, game), error: "The offer was taken back just now." };
+      }
+      // Sightings: a trade accepted moves the cards first (all or nothing), then the board says so.
+      if (game.state.k === "sightings" && move.t === "sg-trade-ok" && game.state.trade && game.state.trade.from !== context.userId && swapped !== game.state.trade.at) {
+        const t = game.state.trade;
+        if (!game.people.some((p) => p.id === t.from)) return { ...out(data.id, context.userId, game), error: "They've left this chat." };
+        const { swapCards } = await import("@/lib/sightings/market");
+        const why = await swapCards(sql, t.from, t.give, context.userId, t.get);
+        if (why) return { ...out(data.id, context.userId, game), error: why };
+        swapped = t.at;
+        lastTrade = t;
       }
       // Sightings: a deck from your collection has to be cards you own (open play: any cards).
       if (game.state.k === "sightings" && move.t === "sg-deck" && !game.state.open && Array.isArray(move.cards)) {

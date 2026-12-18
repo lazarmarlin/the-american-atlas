@@ -7,7 +7,7 @@ import { GUIDE, PRINT_PAGES } from "@/lib/sightings/guide";
 import { GuideBlocks } from "@/components/sightings/sightings-guide";
 import { useSacredOn } from "@/lib/sightings/prefs";
 import { FIELD_ODDS, PACK_ODDS } from "@/lib/sightings/collection";
-import { CARDS, VARIANTS, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
+import { CARDS, VARIANTS, GOLD_PER_CARD, goldSerial, baseOf, nameWithVariant, variantOf, DECK_SIZE, RULES, STARTERS, cardOf, deckProblem, isLegend, isSacred, type Card } from "@/lib/sightings/cards";
 import { COUNTIES_PER_PACK, type Collection } from "@/lib/sightings/collection";
 import { useBackClose } from "@/lib/sheet-back";
 import { ScreenHeader } from "@/components/screen-header";
@@ -167,6 +167,7 @@ function CollectionTab({ col }: { col: Collection | null }) {
         <CardZoom id={zoomVariant} onClose={() => setZoomVariant(null)}>
           <p>
             A {VARIANTS[variantOf(zoomVariant)!].name} {cardOf(zoomVariant).name}: {VARIANTS[variantOf(zoomVariant)!].blurb.toLowerCase()} It plays like the card and is worth {VARIANTS[variantOf(zoomVariant)!].mult}×.
+            {variantOf(zoomVariant) === "gold" ? ` This is #${goldSerial(zoomVariant)} of ${GOLD_PER_CARD}.` : ""}
           </p>
         </CardZoom>
       ) : null}
@@ -241,9 +242,13 @@ function PackOdds() {
       <p className="text-muted">
         In about 1 pack in {Math.round(1 / FIELD_ODDS.base)}, a weather or season variant comes instead of the Uncommon: 1 in {Math.round(1 / FIELD_ODDS.matched)} when the real weather where you open it matches one. Season variants only come in their season. They're stronger when their weather or season fits, and weaker when it doesn't.
       </p>
+      <p className="mt-2 font-medium">Migration variants and strays</p>
+      <p className="text-muted">
+        Migration variants (like Bigfoot in Florida) can take that same spot during their trip months, more often when you open the pack in the state they're visiting. They get +1 power while on the trip and −1 when they're out of season. Strays are cryptids far from home: they can turn up any time, half as often, and always cost 1 less with 1 less Power and Grit.
+      </p>
       <p className="mt-2 font-medium">Print variants</p>
       <p className="text-muted">
-        Any card can come out a print variant: a {VARIANTS.shimmer.name} card {pct(VARIANTS.shimmer.odds)} of the time, a {VARIANTS.nightvision.name} cryptid {pct(VARIANTS.nightvision.odds)}. That's about one pack in {Math.round(1 / (1 - (1 - VARIANTS.shimmer.odds) ** 5))} with a Shimmer. Variants play like the card and sell for more.
+        Any card can come out a print variant: a {VARIANTS.shimmer.name} card {pct(VARIANTS.shimmer.odds)} of the time, a {VARIANTS.nightvision.name} cryptid {pct(VARIANTS.nightvision.odds)}. That's about one pack in {Math.round(1 / (1 - (1 - VARIANTS.shimmer.odds) ** 5))} with a Shimmer. When card 5 is a cryptid with full art, it comes out a {VARIANTS.photo.name} {pct(VARIANTS.photo.odds)} of the time. A {VARIANTS.gold.name} is 1 in {Math.round(1 / VARIANTS.gold.odds)} on card 5, and only {GOLD_PER_CARD} of each card will ever exist, numbered in the order they're pulled. Variants play like the card and sell for more.
       </p>
     </div>
   );
@@ -299,8 +304,8 @@ function PacksTab({ col, onOpened }: { col: Collection | null; onOpened: () => v
             {opening.map((id, i) => (
               <button key={i} type="button" onClick={() => setShown((s) => Math.max(s, i + 1))} className={"transition-transform duration-500 " + (i < shown ? "[transform:rotateY(0)]" : "")} aria-label={i < shown ? nameWithVariant(id) : "A face-down card"}>
                 <CardPic id={i < shown ? id : "back"} width={Math.min(cardW * 1.25, 150)} className={i < shown && (variantOf(id) || fieldOf(id)) ? "shadow-[0_0_26px_#b6f0ff] animate-[sg-fx-pop_0.6s_ease-out]" : i < shown && isLegend(cardOf(id)) ? "shadow-[0_0_18px_#e7cf8f]" : ""} />
-                {i < shown && variantOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-variant-pulled">{VARIANTS[variantOf(id)!].name}!</span> : null}
-                {i < shown && !variantOf(id) && fieldOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-field-pulled">{fieldOf(id)!.kind === "weather" ? "Weather variant!" : "Season variant!"}</span> : null}
+                {i < shown && variantOf(id) ? <span className={"mt-1 block text-xs font-semibold tracking-wide " + (variantOf(id) === "gold" ? "text-[#9a7420]" : "text-[#2a6f86]")} data-testid="sg-variant-pulled">{variantOf(id) === "gold" ? `Gold Cast #${goldSerial(id)} of ${GOLD_PER_CARD}!` : `${VARIANTS[variantOf(id)!].name}!`}</span> : null}
+                {i < shown && !variantOf(id) && fieldOf(id) ? <span className="mt-1 block text-xs font-semibold tracking-wide text-[#2a6f86]" data-testid="sg-field-pulled">{({ weather: "Weather variant!", season: "Season variant!", trip: "Migration variant!", stray: "A stray!" } as const)[fieldOf(id)!.kind]}</span> : null}
               </button>
             ))}
           </div>

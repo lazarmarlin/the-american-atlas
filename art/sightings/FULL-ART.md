@@ -313,3 +313,36 @@ to be fought. No faces in close-up for the Nightmarchers; no gore or menace for 
 | `miniwashitu` | A one-eyed, horned water creature in the Missouri River at dusk, the river bluffs behind | red of the sunset on the water |
 | `stick-people` | Thin forest beings among the trees of the Plateau, a trail winding off into the dark, a traveler's lantern far down it | warm amber of the lantern |
 | `sasquatch` | Sasq'ets standing calmly among old cedars by a river in the Sts'ailes homeland, mist on the water | green of the cedar boughs |
+
+---
+
+## 7. Weather cards: full-art skies (13)
+
+The 13 Weather cards still draw their sky in code (flat cloud shapes, triangle trees, rain lines) with
+a small spot drawing on top. A full-art scene replaces all of that. Landscape, about 16:10, **no
+creature**: the weather itself is the subject, over an American landscape. Weather cards show a
+squarer window than cryptid cards, so keep everything important in the middle three-quarters of the
+width. Same engraving style, one hint of color.
+
+Template: *"Naturalist engraving, a full landscape scene, fine ink cross-hatching on cream paper,
+mostly black and gray with a single hint of [color]. [Scene]. The weather fills the sky and is the
+subject; the important part is in the middle. Light from upper left. No people, no animals, no text,
+no border, no frame."*
+
+Add each with `python3 scripts/prep-card-art.py <drawing> <card-id> --scene`.
+
+| Card id | Scene | Hint of color |
+|---|---|---|
+| `clear-skies` | A wide clear sky over a quiet prairie and a lone windmill at mid-morning, a single wispy cloud | pale gold of the sun |
+| `fog-rolls-in` | A thick bank of fog rolling over a lake and swallowing a pine forest on the far shore, a dock fading into it | none; soft gray stippling |
+| `rain` | Steady rain over a hollow in the Appalachian hills, a tin-roofed barn and a muddy road with puddles | slate blue in the puddles |
+| `thunderstorm` | A towering thunderhead over open farmland at dusk, one forked lightning bolt striking a lone tree | yellow-white of the bolt |
+| `snowfall` | Large snowflakes falling over a quiet spruce forest and a snowed-in cabin with smoke from its chimney | icy blue in the snow's shadows |
+| `high-wind` | Wind tearing across a ridge: bare trees bent hard, leaves and a scrap of newspaper streaming away | none |
+| `full-moon` | A huge full moon rising over a swamp of cypress trees, its reflection on the black water | pale silver-yellow moonlight |
+| `hail` | Hailstones hammering a parked pickup and bouncing off a gravel lot under a dark green-gray cloud | icy white-blue of the hail |
+| `blizzard` | A whiteout on a mountain pass: snow driving sideways, a half-buried road sign and snow poles | icy blue |
+| `dust-devil` | A tall dust devil spinning across a desert flat in the Southwest, tumbleweeds and red buttes behind | dusty orange |
+| `drizzle` | A gray drizzly afternoon on a small-town main street, an open umbrella left leaning on a bench | none |
+| `harvest-moon` | A huge low orange moon rising over a field of stacked corn shocks and a red barn at dusk | warm orange of the moon |
+| `morning-mist` | Low mist lying over a pond at dawn, cattails at the edge and the first light through the trees | pale gold of first light |
