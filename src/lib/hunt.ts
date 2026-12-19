@@ -432,6 +432,19 @@ export const myHolds = createServerFn({ method: "POST" })
     return { holds: await holdsOf(sql, context.userId), left: Math.max(0, HOLDS_A_DAY - (today[0]?.n ?? 0)) };
   });
 
+/** The walkthrough's gift after your first catch: Hal's binoculars, once ever. */
+export const walkthroughGift = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ given: boolean }> => {
+    const sql = await openSql();
+    const caught = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and not test limit 1`;
+    if (!caught[0]) throw new Error("Catch your first one, then come see Hal.");
+    const first = await sql<{ user_id: string }>`insert into hunt_walkthrough (user_id) values (${context.userId}) on conflict (user_id) do nothing returning user_id`;
+    if (!first[0]) return { given: false };
+    await giveBackGear(sql, context.userId, ["binoculars"]);
+    return { given: true };
+  });
+
 async function holdsOf(sql: Sql, userId: string): Promise<Hold[]> {
   const rows = await sql<{ spot_id: string; tile: string; creature: string; win: number; held_until: Date | string }>`
     select h.spot_id, h.tile, h.creature, h.win, h.held_until from hunt_holds h

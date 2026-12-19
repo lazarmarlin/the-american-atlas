@@ -159,6 +159,10 @@ export function CryptidHunt({
       dead = true;
     };
   }, []);
+  const giftHere = useCallback(async (): Promise<boolean> => {
+    const { walkthroughGift } = await import("@/lib/hunt");
+    return (await walkthroughGift()).given;
+  }, []);
   const holdHere = async (f: Forecast): Promise<string | null> => {
     try {
       const { holdCryptid } = await import("@/lib/hunt");
@@ -1521,6 +1525,8 @@ export function CryptidHunt({
           forecast={forecast}
           holdsLeft={holdsLeft}
           onHold={holdHere}
+          catches={mine ? mine.length : null}
+          onGift={giftHere}
         />
       ) : null}
       {bagOpen ? (

@@ -7,6 +7,7 @@ let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "P
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 45.6366, longitude: -89.4121, accuracy: 8 }, permissions: ["geolocation"] });
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(3000);
+await page.evaluate(() => localStorage.setItem("hunt-walkthrough", "done")); // walkthrough-test covers that
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "tf" }) }), `tf-${Date.now()}@test.dev`);
 // Forty spots right around you (as the hunt test seeds them), so something's out this window.
 await page.evaluate(async () => {

@@ -13,8 +13,9 @@ import { Talk } from "@/components/talk";
 import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
 import { WINDOW_MS } from "@/lib/cryptids";
+import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
 import { useBackClose } from "@/lib/sheet-back";
-import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
@@ -59,7 +60,13 @@ export function HollowCreek({
   forecast = [],
   holdsLeft = 0,
   onHold,
+  catches = null,
+  onGift,
 }: {
+  /** Your catches so far (null until known): the first-day walkthrough runs for a new player. */
+  catches?: number | null;
+  /** The walkthrough's gift after the first catch (true when it was given just now). */
+  onGift?: () => Promise<boolean>;
   /** Holds left today, and holding what's at a spot now (an error message, or null when it worked). */
   holdsLeft?: number;
   onHold?: (f: Forecast) => Promise<string | null>;
@@ -77,7 +84,12 @@ export function HollowCreek({
   onClassic: () => void;
   onClose: () => void;
 }) {
+  const walk = useWalkthrough(catches, townFirst());
   const [placeId, setPlaceId] = useState<string | null>(null);
+  // The walkthrough happens at Luann's counter.
+  useEffect(() => {
+    if (walk.step === "start" || walk.step === "caught" || walk.step === "next") setPlaceId("diner");
+  }, [walk.step]);
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | null>(null);
   const [road, setRoad] = useState(false);
@@ -116,6 +128,22 @@ export function HollowCreek({
     else if (p.go && p.go.to !== "reveal") open(p.go);
   };
 
+  const walkCard =
+    walk.step !== "done" && !sheet ? (
+      <Walkthrough
+        inline={Boolean(place?.room)}
+            step={walk.step}
+            go={walk.go}
+            forecast={forecast}
+            canHold={Boolean(onHold) && holdsLeft > 0 && !forecast.some((f) => f.held)}
+            onHold={onHold}
+            onHeadOut={onClose}
+            onCards={() => open({ to: "cards" })}
+            onForecast={() => setSheet("forecast")}
+            onGift={onGift ?? (async () => false)}
+          />
+    ) : null;
+
   return (
     <div
       role="dialog"
@@ -129,10 +157,11 @@ export function HollowCreek({
         {place?.id === "station" ? (
           <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} onGame={(g) => open({ to: "game", game: g })} />
         ) : place?.room ? (
-          <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} />
+          <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} panel={walk.step !== "out" ? walkCard : null} />
         ) : (
           <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
+        {!place ? walkCard : null}
       </div>
 
       <nav className="flex shrink-0 items-center justify-between gap-3 bg-[#1c1f18] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">
@@ -366,7 +395,22 @@ function RoomHeader({ name, sub, onBack }: { name: string; sub: string; onBack: 
 /** The room's frame: 340px on a 390px phone, the same shape on narrower ones, so the drawing trims the same everywhere. */
 const FRAME_H = "min(340px, 87.2vw)";
 
-function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace; room: HollowRoom; counts: HollowCounts; onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void; onBack: () => void }) {
+function RoomScreen({
+  place,
+  room,
+  counts,
+  onGo,
+  onBack,
+  panel,
+}: {
+  place: HollowPlace;
+  room: HollowRoom;
+  counts: HollowCounts;
+  onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void;
+  onBack: () => void;
+  /** Something in place of the speaker (the walkthrough at Luann's counter). */
+  panel?: React.ReactNode;
+}) {
   const [at, setAt] = useState(room.spots[0]!.id);
   const [reveal, setReveal] = useState<string | null>(null);
   const spot: HollowSpot = room.spots.find((s) => s.id === at) ?? room.spots[0]!;
@@ -409,6 +453,8 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
       </div>
 
       <div className="flex flex-1 flex-col gap-3 border-t px-3.5 pt-3.5 pb-5" style={{ background: "#fbf7ee", borderColor: LINE }}>
+        {panel ?? (
+        <>
         <Talk
           key={spot.id + (reveal ?? "")}
           who={spot.who}
@@ -435,6 +481,8 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
             </button>
           ))}
         </div>
+        </>
+        )}
       </div>
     </div>
   );
