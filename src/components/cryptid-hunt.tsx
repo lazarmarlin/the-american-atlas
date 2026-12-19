@@ -78,6 +78,7 @@ import { RoadStrip } from "@/components/road-strip";
 import { TipCard } from "@/components/tip-card";
 import { tip } from "@/lib/tips";
 import { isFullMoon } from "@/lib/hunt-sky";
+import { spotMemory, visitSpot } from "@/lib/spot-memory";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { noteLiveFix } from "@/lib/live-dot";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
@@ -881,6 +882,25 @@ export function CryptidHunt({
     const got = (mine ?? []).find((m) => m.spotId === stop.spot && m.caughtAt >= stop.here! - 60_000);
     if (got) saveLeg(finishStop(leg, stop.id, `Got it at ${stop.name}.`, Date.now()));
   }, [mine, leg]);
+  // The spot you're standing at (within 150 feet), and what it remembers about you.
+  const atSpot = useMemo(() => {
+    if (!fix) return null;
+    let best: HuntSpot | null = null;
+    let bestFeet = 150;
+    for (const data of Object.values(tiles))
+      for (const spot of data?.spots ?? []) {
+        const f = feetBetween(fix.lat, fix.lon, spot[3], spot[4]);
+        if (f < bestFeet) [best, bestFeet] = [spot, f];
+      }
+    return best;
+  }, [fix, tiles]);
+  const [prevVisit, setPrevVisit] = useState<{ id: string; at: number | null } | null>(null);
+  useEffect(() => {
+    if (!atSpot || prevVisit?.id === atSpot[0]) return;
+    setPrevVisit({ id: atSpot[0], at: visitSpot(atSpot[0]) });
+  }, [atSpot, prevVisit]);
+  const memory = atSpot ? spotMemory(atSpot, mine, cams?.cams, prevVisit?.id === atSpot[0] ? prevVisit.at : null) : null;
+
   // Townsfolk tips (lib/tips.ts), set off by what's going on.
   useEffect(() => {
     if (skyHere && (skyHere.kind === "rain" || skyHere.kind === "storm")) tip("rain");
@@ -1312,6 +1332,11 @@ export function CryptidHunt({
               {status}
             </p>
           )}
+          {atSpot && memory && atSpot[0] !== here?.spot[0] ? (
+            <p aria-label="This spot remembers you" className="mt-2 rounded-lg bg-elevated px-3 py-2 text-[13px]">
+              <b>{atSpot[2] || HUNT_KIND_NAMES[atSpot[1]]}.</b> {memory}
+            </p>
+          ) : null}
           <TipCard className="mt-2" />
           {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
@@ -1339,6 +1364,7 @@ export function CryptidHunt({
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-medium">Something {sizeWord(here.creature)} near the {(HUNT_KIND_NAMES[here.spot[1]] ?? "spot").toLowerCase()}</p>
                 <p className="text-xs text-muted">{here.spot[2] || "Right here"}</p>
+                {memory && atSpot?.[0] === here.spot[0] ? <p className="mt-0.5 text-xs text-muted">{memory}</p> : null}
               </div>
               <CatchButton busy={busy} need={needGear} missing={missingGear} onCatch={() => startCatch({ spawn: here }, here.creature)} />
             </div>

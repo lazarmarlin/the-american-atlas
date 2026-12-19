@@ -10,7 +10,7 @@ await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout
 await page.evaluate(() => localStorage.setItem("hunt-walkthrough", "done"));
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "rd" }) }), `rd-${Date.now()}@test.dev`);
 const H = { lat: 45.6366, lon: -89.4121 };
-const spotsAt = (base) => { const ft = (f, lat = true) => (lat ? f / 364000 : f / (364000 * Math.cos((H.lat * Math.PI) / 180))); const out = []; for (let i = 0; i < 40; i++) out.push([`osm:n${base + i}`, ["woods", "park", "graves", "high", "library"][i % 5], `Spot ${i}`, +(H.lat + ft(400 + (i % 5) * 300)).toFixed(5), +(H.lon + ft((i % 7) * 200, false)).toFixed(5)]); return out; };
+const spotsAt = (base) => { const ft = (f, lat = true) => (lat ? f / 364000 : f / (364000 * Math.cos((H.lat * Math.PI) / 180))); const out = []; for (let i = 0; i < 35; i++) out.push([`osm:n${base + i}`, ["woods", "park", "graves", "high", "library"][i % 5], `Spot ${i}`, +(H.lat + ft(400 + (i % 5) * 300)).toFixed(5), +(H.lon + ft((i % 7) * 200, false)).toFixed(5)]); return out; };
 const spots = spotsAt(330000);
 await page.evaluate(async (spots) => { const H = { lat: 45.6366, lon: -89.4121 }; const tile = (await import("/src/lib/cryptids.ts")).huntTile(H.lat, H.lon); await (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots } }); }, spots);
 const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
@@ -55,6 +55,9 @@ if (first.kind === "stakeout") {
   await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(3000);
   const done = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
   check("the catch finishes the stakeout", !!done.stops[0].done, done.stops[0]);
+  await page.screenshot({ path: "tests/browser/.run/sc/spot-memory.png" });
+  const mem = await page.getByLabel("This spot remembers you").innerText().catch(() => "");
+  check("the spot remembers the catch", /You caught a here: .+/.test(mem), mem);
 }
 // Home: the darkroom develops the photo from the outing.
 const sp = await page.evaluate(async () => {
