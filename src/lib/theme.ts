@@ -8,11 +8,12 @@
 import { create } from "zustand";
 
 export type Theme = "light" | "dark";
-export type Palette = "lake" | "pine" | "dusk" | "desert" | "highway" | "redwood" | "aurora" | "neon" | "ocean" | "glacier" | "prairie" | "coral";
+export type Palette = "hollow" | "lake" | "pine" | "dusk" | "desert" | "highway" | "redwood" | "aurora" | "neon" | "ocean" | "glacier" | "prairie" | "coral";
 export type ThemePref = "system" | Theme | Palette;
 
 /** The colored themes: what they're called, light or dark underneath, and their colors for the picker and the bars. */
 export const PALETTES: { id: Palette; name: string; base: Theme; bg: string; accent: string }[] = [
+  { id: "hollow", name: "Hollow Creek", base: "light", bg: "#f3ecdb", accent: "#8a3b2e" },
   { id: "lake", name: "Lake", base: "dark", bg: "#0e1620", accent: "#3b9cf0" },
   { id: "pine", name: "Pine", base: "dark", bg: "#0f1812", accent: "#4fbf74" },
   { id: "dusk", name: "Dusk", base: "dark", bg: "#15121c", accent: "#b07cf0" },

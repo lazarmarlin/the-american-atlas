@@ -40,6 +40,47 @@
   --color-ghost: #3f6b8a;
 }
 
+/* Hollow Creek: the Hunt's town, drawn in ink on cream paper. A theme for the whole app (theme.ts
+   PALETTES, light underneath), and the look of everything you open from the town (.hollow-paper on any
+   element: Basecamp's screens behind the doors, the card table at Luann's). */
+:root[data-palette="hollow"],
+.hollow-paper {
+  --color-bg: #f3ecdb;
+  --color-surface: #fbf7ee;
+  --color-elevated: #ece3cf;
+  --color-ink: #2a2620;
+  --color-muted: #625b4d;
+  --color-faint: #8a7f68;
+  --color-line: #d6ccb6;
+  --color-accent: #8a3b2e;
+  --color-accent-ink: #fff8f2;
+  --color-interstate: #2f5f8f;
+  --color-usroute: #2a2620;
+  --color-state: #55703c;
+  --color-place: #9a6a16;
+  --color-ghost: #3f6b8a;
+  color-scheme: light;
+}
+/* The paper itself: the grain of the town's drawings. */
+:root[data-palette="hollow"] body,
+.hollow-paper.bg-bg,
+.hollow-paper .bg-bg,
+:root[data-palette="hollow"] .bg-bg {
+  background-image: url("/hollow-creek/paper.webp");
+  background-size: 256px 256px;
+}
+/* Headings set like the town's signs and the field journal. */
+:root[data-palette="hollow"] :is(h1, h2, h3),
+.hollow-paper :is(h1, h2, h3) {
+  font-family: var(--font-serif);
+  letter-spacing: 0;
+}
+/* Cards and panels: paper on paper, with a faint ink edge. */
+:root[data-palette="hollow"] .bg-surface,
+.hollow-paper .bg-surface {
+  box-shadow: 0 1px 0 rgb(42 38 32 / 0.06), 0 0 0 1px rgb(42 38 32 / 0.05);
+}
+
 /* The colored themes (theme.ts PALETTES): light or dark underneath as listed there. */
 :root[data-palette="lake"] {
   --color-bg: #0e1620;
