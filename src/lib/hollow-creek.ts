@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers";
 
 /** Where an action goes. */
 export type HollowGo =
@@ -221,7 +221,10 @@ export const PLACES: HollowPlace[] = [
           actions: [{ label: "Squatchslist", note: "Leads, trades and photos for sale", go: game("corkboard") }] },
         { id: "cards", name: "Card table", x: 51.4, y: 70.6, who: "Nancy, between shifts", mark: "N", tint: "#6a4528", badge: "cards",
           says: "Deal me in. Loser buys the pie. And no Retraction on my Mothman this time.",
-          actions: [{ label: "Play Sightings", note: "Decks, packs and a game", go: { to: "cards" } }] },
+          actions: [
+            { label: "Play Sightings", note: "Decks, packs and a game", go: { to: "cards" } },
+            { label: "Play for stakes", note: "Against the regulars, up to three games a day", go: game("wagers") },
+          ] },
         { id: "booths", name: "The booths", x: 76.1, y: 45.3, ...BEV,
           says: "You look like a person who needs a dog. Come by the rescue when you get a minute.",
           actions: [{ label: "Talk to the townsfolk", note: "Who’s in today", go: town("people") }] },
