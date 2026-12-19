@@ -39,7 +39,7 @@ const playOut = (open, forge = false) => page.evaluate(async ([open, forge]) => 
   while (g.phase !== "over" && n++ < 900) {
     const side = g.phase === "opening" ? (g.players[0].ready ? 1 : 0) : g.active;
     let m = side === 1 ? aiMove(g, 1, open.level, wagerRand(open.seed, g.tape?.moves.length ?? 0)) : aiMove(g, 0, "hermit");
-    if (forge && side === 1 && g.phase === "play") { m = { t: "end" }; forge = false; }
+    if (forge && side === 1 && g.phase === "play" && m.t !== "end") { m = { t: "end" }; forge = false; }
     g = taped(g, side, m, applySightings(g, side, m));
   }
   return { winner: g.winner, moves: g.tape.moves };

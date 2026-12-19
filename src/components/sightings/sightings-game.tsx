@@ -213,6 +213,7 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
           ) : null}
         </div>
 
+        <StakePanel game={game} me={me} busy={busy} name={n} send={send} />
         <TradePanel game={game} me={me} busy={busy} name={n} send={send} />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs" style={{ color: SG.mist }}>
@@ -306,6 +307,67 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
         </Suspense>
       ) : null}
       {table && view ? <SightingsTable view={view} send={(m) => send({ t: "sg", m })} busy={busy} name={(id) => n(id)} note={note} onClose={() => setTable(false)} onHelp={() => setGuide(true)} /> : null}
+    </div>
+  );
+}
+
+/** Bounty Bucks on the next game, against a friend (lib/sightings/wagers.ts holds the money). */
+function StakePanel({ game, me, busy, name, send }: { game: SightingsBoard; me: string; busy: boolean; name: (id: string) => string; send: (m: SightingsMove) => void }) {
+  if (game.open || !game.seats.includes(me) || game.seats.length < 2) return null;
+  const other = game.seats.find((s) => s !== me)!;
+  const on = game.game && game.game.phase !== "over";
+  const started = on && (game.game!.tape?.moves.length ?? 0) > 0;
+  const s = game.stake;
+  const box = "mt-3 rounded-xl px-3 py-2.5 text-[13px]";
+  const style = { background: "rgba(216,184,106,0.12)", color: SG.bone };
+  const pill = "h-9 rounded-full px-3.5 text-[13px] font-semibold disabled:opacity-50";
+  const wins = (a: number) => a + Math.round(a * 0.9);
+  if (s?.live)
+    return (
+      <div className={box} style={style} data-testid="sg-stake">
+        <p>
+          Playing for <b>${s.amount}</b> each. The winner gets ${wins(s.amount)} back (the house keeps a tenth); a draw gives both back.
+        </p>
+        {!started ? (
+          <button type="button" disabled={busy} onClick={() => send({ t: "sg-stake-off" })} className={pill + " mt-2"} style={{ border: "1px solid rgba(239,228,200,0.35)" }}>
+            Call it off
+          </button>
+        ) : null}
+      </div>
+    );
+  if (s)
+    return (
+      <div className={box} style={style} data-testid="sg-stake">
+        <p>{s.from === me ? `You offered $${s.amount} on the next game. Waiting for ${name(other)}.` : `${name(s.from)} wants to play the next game for $${s.amount} each.`}</p>
+        <div className="mt-2 flex gap-2">
+          {s.from === me ? (
+            <button type="button" disabled={busy} onClick={() => send({ t: "sg-stake-no" })} className={pill} style={{ border: "1px solid rgba(239,228,200,0.35)" }}>
+              Take it back
+            </button>
+          ) : (
+            <>
+              <button type="button" disabled={busy} onClick={() => send({ t: "sg-stake-ok" })} className={pill} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-stake-ok">
+                You’re on: ${s.amount}
+              </button>
+              <button type="button" disabled={busy} onClick={() => send({ t: "sg-stake-no" })} className={pill} style={{ border: "1px solid rgba(239,228,200,0.35)" }}>
+                No thanks
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  if (on) return null;
+  return (
+    <div className={box} style={style} data-testid="sg-stake">
+      <p>Play the next game for Bounty Bucks? Up to three games a day, one per Hunt catch.</p>
+      <div className="mt-2 flex gap-2">
+        {[5, 20, 50].map((a) => (
+          <button key={a} type="button" disabled={busy} onClick={() => send({ t: "sg-stake", amount: a })} className={pill} style={{ border: "1px solid rgba(216,184,106,0.6)", color: SG.brass }} data-testid={`sg-stake-${a}`}>
+            ${a}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

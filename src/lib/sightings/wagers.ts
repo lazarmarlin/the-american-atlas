@@ -67,15 +67,24 @@ export type WagerResult = { result: "won" | "lost" | "draw"; payout: number; day
 
 type Sql = Awaited<ReturnType<typeof import("@/lib/db").getSql>>;
 
+async function credit(sql: Sql, userId: string, amount: number, ref: string) {
+  if (amount <= 0) return;
+  await sql`with paid as (update hunt_wallet set cash = cash + ${amount} where user_id = ${userId} returning cash)
+    insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${userId}, ${amount}, 'wager', ${ref} from paid`;
+}
+
 async function dayOf(sql: Sql, userId: string): Promise<WagerDay> {
-  // Unfinished for a day: lost.
+  // A regular's game unfinished for a day: lost. A friend's game left for a day: both stakes back.
   await sql`update sightings_wagers set settled_at = now(), result = 'abandoned', payout = 0
-    where user_id = ${userId} and settled_at is null and created_at < now() - interval '24 hours'`;
+    where user_id = ${userId} and kind = 'regular' and settled_at is null and created_at < now() - interval '24 hours'`;
+  const stale = await sql<{ board_id: string }>`select distinct board_id from sightings_wagers
+    where user_id = ${userId} and kind = 'friend' and settled_at is null and created_at < now() - interval '24 hours'`;
+  for (const s of stale) await refundFriend(sql, s.board_id, "abandoned");
   const rows = await sql<{ games: number; lost: number; won: number }>`
     select count(*)::int as games,
-      coalesce(sum(case when result in ('lost', 'abandoned') or settled_at is null then stake else 0 end), 0)::int as lost,
+      coalesce(sum(case when result = 'lost' or (result = 'abandoned' and kind = 'regular') or settled_at is null then stake else 0 end), 0)::int as lost,
       coalesce(sum(case when result = 'won' then payout - stake else 0 end), 0)::int as won
-    from sightings_wagers where user_id = ${userId} and created_at > now() - interval '24 hours'`;
+    from sightings_wagers where user_id = ${userId} and created_at > now() - interval '24 hours' and not (kind = 'friend' and result in ('draw', 'abandoned', 'off'))`;
   const caught = await sql<{ n: number }>`select count(*)::int as n from cryptid_specimens where user_id = ${userId} and not test and caught_at > now() - interval '24 hours'`;
   const cash = await sql<{ cash: number }>`select cash from hunt_wallet where user_id = ${userId}`;
   const games = rows[0]?.games ?? 0;
@@ -97,7 +106,7 @@ export const wagerDay = createServerFn({ method: "POST" })
 
 async function openOf(sql: Sql, userId: string): Promise<OpenWager | null> {
   const rows = await sql<{ id: string; regular: string; stake: number; payout: number; level: AiLevel; seed: number; start: Sightings; my_deck: string; ai_deck: string }>`
-    select id, regular, stake, payout, level, seed, start, my_deck, ai_deck from sightings_wagers where user_id = ${userId} and settled_at is null order by created_at desc limit 1`;
+    select id, regular, stake, payout, level, seed, start, my_deck, ai_deck from sightings_wagers where user_id = ${userId} and kind = 'regular' and settled_at is null order by created_at desc limit 1`;
   const r = rows[0];
   if (!r) return null;
   const start = typeof r.start === "string" ? (JSON.parse(r.start) as Sightings) : r.start;
@@ -202,3 +211,64 @@ export const foldWager = createServerFn({ method: "POST" })
     await sql`update sightings_wagers set settled_at = now(), result = 'lost', payout = 0 where user_id = ${context.userId} and settled_at is null`;
     return dayOf(sql, context.userId);
   });
+
+// --- Against a friend, in a chat game (game.ts stake moves; board-play.ts calls these).
+
+/** Why this player can't put this much on a game today, or null. */
+async function friendWhy(sql: Sql, userId: string, amount: number, name: string): Promise<string | null> {
+  const day = await dayOf(sql, userId);
+  const who = name ? `${name} can’t` : "You can’t";
+  if (day.catches === 0) return `${who} play for stakes without a catch today.`;
+  if (day.games >= WAGERS_A_DAY || day.left <= 0) return `${who} play another game for stakes today (one per catch, ${WAGERS_A_DAY} at most).`;
+  if (amount > day.lossRoom) return `${who} lose $${amount} more today.`;
+  if (day.cash - amount < CASH_FLOOR) return `${who} go under $${CASH_FLOOR} cash.`;
+  return null;
+}
+
+/** Takes both players' stakes for a chat game (all or nothing): null, or why not. */
+export async function escrowFriend(sql: Sql, boardId: string, offeredBy: string, takenBy: string, amount: number): Promise<string | null> {
+  const open = await sql<{ id: string }>`select id from sightings_wagers where board_id = ${boardId} and settled_at is null limit 1`;
+  if (open[0]) return null; // already held (a retried save)
+  const mine = await friendWhy(sql, takenBy, amount, "");
+  if (mine) return mine;
+  const theirs = await friendWhy(sql, offeredBy, amount, "They");
+  if (theirs) return theirs.replace("They can’t", "Your rival can’t");
+  const taken: string[] = [];
+  for (const [me, them] of [[offeredBy, takenBy], [takenBy, offeredBy]] as const) {
+    const id = `wg-${crypto.randomUUID()}`;
+    const paid = await sql<{ cash: number }>`
+      with paid as (update hunt_wallet set cash = cash - ${amount} where user_id = ${me} and cash - ${amount} >= ${CASH_FLOOR} returning cash),
+      led as (insert into hunt_ledger (id, user_id, amount, reason, ref) select ${`hl-${crypto.randomUUID()}`}, ${me}, ${-amount}, 'wager', ${id} from paid)
+      select cash from paid`;
+    if (!paid[0]) {
+      for (const t of taken) {
+        await sql`update sightings_wagers set settled_at = now(), result = 'off', payout = ${amount} where id = ${t}`;
+        const who = await sql<{ user_id: string }>`select user_id from sightings_wagers where id = ${t}`;
+        await credit(sql, who[0]!.user_id, amount, t);
+      }
+      return "Not enough Bounty Bucks on one side.";
+    }
+    await sql`insert into sightings_wagers (id, user_id, regular, stake, payout, level, seed, start, kind, board_id, opponent)
+      values (${id}, ${me}, 'friend', ${amount}, ${amount + Math.round(amount * (1 - HOUSE_CUT))}, 'friend', 0, '{}'::jsonb, 'friend', ${boardId}, ${them})`;
+    taken.push(id);
+  }
+  return null;
+}
+
+/** A chat game for stakes ended: the winner gets theirs back and the other's, less the house's tenth; a draw gives both back. */
+export async function settleFriend(sql: Sql, boardId: string, winner: string | null) {
+  const rows = await sql<{ id: string; user_id: string; stake: number; payout: number }>`
+    update sightings_wagers set settled_at = now(),
+      result = case when ${winner}::text is null then 'draw' when user_id = ${winner} then 'won' else 'lost' end,
+      payout = case when ${winner}::text is null then stake when user_id = ${winner} then payout else 0 end
+    where board_id = ${boardId} and settled_at is null returning id, user_id, stake, payout`;
+  for (const r of rows) await credit(sql, r.user_id, Number(r.payout), r.id);
+}
+
+/** Called off before it started, or left for a day: both stakes back. */
+export async function refundFriend(sql: Sql, boardId: string, why: "off" | "abandoned" = "off") {
+  const rows = await sql<{ id: string; user_id: string; stake: number }>`
+    update sightings_wagers set settled_at = now(), result = ${why}, payout = stake
+    where board_id = ${boardId} and settled_at is null returning id, user_id, stake`;
+  for (const r of rows) await credit(sql, r.user_id, Number(r.stake), r.id);
+}
