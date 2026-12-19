@@ -79,7 +79,7 @@ import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type
 import type { Arrival } from "@/lib/pets";
 import { money, slabStyle } from "@/lib/photo-market";
 import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
-import type { HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
+import type { Hold, HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
 import {
   BAIT_ARRIVES_MS,
   BAIT_STAYS_MS,
@@ -145,6 +145,31 @@ export function CryptidHunt({
   const [caught, setCaught] = useState<Specimen | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Cryptids held at their spots for you (holdCryptid), and how many holds are left today.
+  const [holds, setHolds] = useState<Hold[]>([]);
+  const [holdsLeft, setHoldsLeft] = useState(3); // HOLDS_A_DAY in lib/hunt.ts, until the server says
+
+  useEffect(() => {
+    let dead = false;
+    import("@/lib/hunt")
+      .then(({ myHolds }) => myHolds())
+      .then((r) => !dead && (setHolds(r.holds), setHoldsLeft(r.left)))
+      .catch(() => {});
+    return () => {
+      dead = true;
+    };
+  }, []);
+  const holdHere = async (f: Forecast): Promise<string | null> => {
+    try {
+      const { holdCryptid } = await import("@/lib/hunt");
+      const r = await holdCryptid({ data: { tile: f.tile, spot: f.spot, preview: TEST_APP } });
+      setHolds(r.holds);
+      setHoldsLeft(r.left);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "Couldn't hold it.";
+    }
+  };
   /** Strange Days: today's oddity (if any), and the clippings you've kept. */
   const [strange, setStrange] = useState<StrangeToday | null>(null);
   const [clipping, setClipping] = useState<StrangeDay | null>(null);
@@ -651,9 +676,16 @@ export function CryptidHunt({
         for (const s of spawnsFor(data.spots, win - 1, huntStateOf, undefined, TEST_APP, level.level, (spot) => tileWeatherFor(huntTile(spot[3], spot[4]), win - 1) ?? tileWeatherFor(huntTile(spot[3], spot[4]), win), corridors)) out.push({ ...s, tile });
       }
     }
+    // Held for you: it stays at its spot past its window.
+    for (const h of holds) {
+      if (h.until <= Date.now() || out.some((s) => s.spot[0] === h.spot)) continue;
+      const spot = tiles[h.tile]?.spots.find((p) => p[0] === h.spot);
+      const creature = creatureById.get(h.creature);
+      if (spot && creature) out.push({ creature, spot, window: h.win, tile: h.tile });
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles, win, tick, huntStateOf, level.level, skyTick, skyHere, corridors]);
+  }, [tiles, win, tick, huntStateOf, level.level, skyTick, skyHere, corridors, holds]);
 
   const caughtHere = useMemo(() => new Set((mine ?? []).map((s) => `${s.spotId}|${s.win}`)), [mine]);
   const near = useMemo(() => {
@@ -672,20 +704,32 @@ export function CryptidHunt({
   const forecast = useMemo((): Forecast[] => {
     if (!fix || !huntStateOf) return [];
     const out: Forecast[] = [];
+    const miles = (spot: HuntSpot) => feetBetween(fix.lat, fix.lon, spot[3], spot[4]) / 5280;
+    const row = (w: number, k: number, tile: string, spot: HuntSpot, creature: Creature, held: boolean): Forecast => ({
+      window: w, from: w * WINDOW_MS, until: (w + 1) * WINDOW_MS, spot: spot[0], tile,
+      name: spot[2] || HUNT_KIND_NAMES[spot[1]], kind: HUNT_KIND_NAMES[spot[1]], miles: miles(spot),
+      creature: creature.name, tier: creature.tier, gear: gearFor(creature).map((g) => GEAR_NAMES[g]), sure: k === 0 || held, held,
+    });
     for (let k = 0; k < 4; k++) {
       const w = win + k;
-      for (const data of Object.values(tiles)) {
+      for (const [tile, data] of Object.entries(tiles)) {
         if (!data) continue;
-        const near = data.spots.filter((spot) => feetBetween(fix.lat, fix.lon, spot[3], spot[4]) <= CLUE_MILES * 5280);
+        const near = data.spots.filter((spot) => miles(spot) <= CLUE_MILES);
         if (!near.length) continue;
+        const heldHere = holds.filter((h) => h.tile === tile && h.until > w * WINDOW_MS);
+        for (const h of heldHere) {
+          const spot = near.find((p) => p[0] === h.spot);
+          const creature = creatureById.get(h.creature);
+          if (spot && creature && !caughtHere.has(`${h.spot}|${h.win}`)) out.push(row(w, k, tile, spot, creature, true));
+        }
         for (const s of spawnsFor(near, w, huntStateOf, undefined, TEST_APP, level.level, (spot) => tileWeatherFor(huntTile(spot[3], spot[4]), w) ?? tileWeatherFor(huntTile(spot[3], spot[4]), win), corridors)) {
-          if (s.creature.sacred || (k === 0 && caughtHere.has(`${s.spot[0]}|${w}`))) continue;
-          out.push({ window: w, from: w * WINDOW_MS, until: (w + 1) * WINDOW_MS, name: s.spot[2] || HUNT_KIND_NAMES[s.spot[1]], kind: HUNT_KIND_NAMES[s.spot[1]], miles: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) / 5280, creature: s.creature.name, tier: s.creature.tier, gear: gearFor(s.creature).map((g) => GEAR_NAMES[g]), sure: k === 0 });
+          if (s.creature.sacred || heldHere.some((h) => h.spot === s.spot[0]) || (k === 0 && caughtHere.has(`${s.spot[0]}|${w}`))) continue;
+          out.push(row(w, k, tile, s.spot, s.creature, false));
         }
       }
     }
-    return out.sort((a, b) => a.window - b.window || a.miles - b.miles);
-  }, [fix, tiles, win, level.level, corridors, caughtHere]);
+    return out.sort((a, b) => a.window - b.window || Number(b.held) - Number(a.held) || a.miles - b.miles);
+  }, [fix, tiles, win, level.level, corridors, caughtHere, holds]);
 
   // Critter's "near you" clues: the spots around you and what's at them (hunt-local.ts).
   useEffect(() => {
@@ -1475,6 +1519,8 @@ export function CryptidHunt({
           onClose={() => setTownOpen(false)}
           outThere={outThere}
           forecast={forecast}
+          holdsLeft={holdsLeft}
+          onHold={holdHere}
         />
       ) : null}
       {bagOpen ? (

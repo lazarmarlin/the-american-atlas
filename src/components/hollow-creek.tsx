@@ -12,6 +12,7 @@ import { goToScreen } from "@/components/screen-tabs";
 import { Talk } from "@/components/talk";
 import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
+import { WINDOW_MS } from "@/lib/cryptids";
 import { useBackClose } from "@/lib/sheet-back";
 import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
@@ -29,7 +30,7 @@ const GOLD = "#e2b15a";
 /** A spot near you with something out this window. */
 export type OutThere = { name: string; kind: string; miles: number; until: number };
 /** The forecast: what's at a spot near you in a window, now or up to 8 hours on. */
-export type Forecast = { window: number; from: number; until: number; name: string; kind: string; miles: number; creature: string; tier: string; gear: string[]; sure: boolean };
+export type Forecast = { window: number; from: number; until: number; spot: string; tile: string; held: boolean; name: string; kind: string; miles: number; creature: string; tier: string; gear: string[]; sure: boolean };
 
 function whenNow(d = new Date()) {
   const h = d.getHours();
@@ -56,7 +57,12 @@ export function HollowCreek({
   onClose,
   outThere = [],
   forecast = [],
+  holdsLeft = 0,
+  onHold,
 }: {
+  /** Holds left today, and holding what's at a spot now (an error message, or null when it worked). */
+  holdsLeft?: number;
+  onHold?: (f: Forecast) => Promise<string | null>;
   /** What's out near you over the next 8 hours (the forecast). */
   forecast?: Forecast[];
   /** Spots near you with something out right now (nearest first): the strip that sends you out. */
@@ -166,7 +172,7 @@ export function HollowCreek({
       {sheet ? (
         <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : "Your backpack"} onClose={() => setSheet(null)}>
           {sheet === "forecast" ? (
-            <ForecastList forecast={forecast} onGo={() => (setSheet(null), onClose())} />
+            <ForecastList forecast={forecast} holdsLeft={holdsLeft} onHold={onHold} onGo={() => (setSheet(null), onClose())} />
           ) : sheet === "phone" ? (
             <PhoneApps cash={cash} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
           ) : (
@@ -508,15 +514,37 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 /** The next 8 hours near you, window by window: where, what, the gear it takes. Later windows can change with the weather. */
-function ForecastList({ forecast, onGo }: { forecast: Forecast[]; onGo: () => void }) {
+function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecast[]; holdsLeft: number; onHold?: (f: Forecast) => Promise<string | null>; onGo: () => void }) {
   const t = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const holding = forecast.some((f) => f.held);
+  const hold = async (f: Forecast) => {
+    if (!onHold) return;
+    setBusy(f.spot);
+    const err = await onHold(f);
+    setBusy(null);
+    if (err) setSaid(err);
+    else {
+      sfx.cash();
+      setSaid(`Held. The ${f.creature} waits at ${f.name} until ${t(f.until + WINDOW_MS)}.`);
+    }
+  };
   const windows = [...new Set(forecast.map((f) => f.window))];
   return (
     <div className="grid gap-4" aria-label="The forecast near you">
-      <p className="text-[13px] text-[#cfc6b2]">Within 2 miles of you. Later hours can change with the weather.</p>
-      {windows.map((w) => {
+      <p className="text-[13px] text-[#cfc6b2]">
+        Within 2 miles of you. Later hours can change with the weather.
+        {onHold ? ` Hold one that's out now and it waits for you through the next window (${holdsLeft} ${holdsLeft === 1 ? "hold" : "holds"} left today, one at a time).` : ""}
+      </p>
+      {said ? (
+        <p role="status" className="rounded-xl bg-[#2f3a2a] px-3 py-2 text-[13.5px] text-[#e7f2dc]">
+          {said}
+        </p>
+      ) : null}
+      {windows.map((w, i) => {
         const rows = forecast.filter((f) => f.window === w).slice(0, 6);
-        const now = rows[0]!.sure;
+        const now = i === 0 && w * WINDOW_MS <= Date.now();
         return (
           <section key={w}>
             <h3 className="mb-1.5 text-[12px] font-semibold tracking-wide text-[#c9e6c0] uppercase">
@@ -535,6 +563,13 @@ function ForecastList({ forecast, onGo }: { forecast: Forecast[]; onGo: () => vo
                       {f.gear.length ? ` · needs ${f.gear.join(", ").toLowerCase()}` : ""}
                     </span>
                   </span>
+                  {f.held ? (
+                    <span className="shrink-0 rounded-full bg-[#2f3a2a] px-2.5 py-1 text-[12px] font-semibold text-[#c9e6c0]">Held for you</span>
+                  ) : now && onHold && !holding && holdsLeft > 0 ? (
+                    <button type="button" disabled={busy !== null} onClick={() => void hold(f)} aria-label={`Hold the ${f.creature} at ${f.name}`} className="h-11 shrink-0 rounded-full border border-[#c9e6c0] px-3.5 text-[13px] font-semibold text-[#c9e6c0] disabled:opacity-50">
+                      {busy === f.spot ? "Holding…" : "Hold"}
+                    </button>
+                  ) : null}
                 </li>
               ))}
             </ul>
