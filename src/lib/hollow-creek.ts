@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers" | "darkroom";
 
 /** Where an action goes. */
 export type HollowGo =

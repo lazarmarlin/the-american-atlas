@@ -545,6 +545,10 @@ function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => vo
               The catalog on the coffee table
             </span>
           </button>
+          <button type="button" onClick={() => onGame("darkroom")} className="col-span-2 rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: "#4a1f1a", background: "#2a1412", color: "#f1d9c9" }}>
+            <span className="block font-serif text-[17px] font-semibold">The darkroom</span>
+            <span className="block text-[12px] opacity-80">Develop the photos from your outings, and sell them</span>
+          </button>
         </div>
       </div>
       <div className="px-4 pb-6">

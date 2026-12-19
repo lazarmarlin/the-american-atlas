@@ -1079,6 +1079,11 @@ html.real-ar body > *:not(.real-ar-layer) {
     transform: translateX(-100%);
   }
 }
+@keyframes develop {
+  0% { filter: brightness(2.6) contrast(0.2) sepia(0.4); opacity: 0.08; }
+  60% { opacity: 0.85; }
+  100% { filter: none; opacity: 1; }
+}
 @keyframes dig {
   0%,
   100% {

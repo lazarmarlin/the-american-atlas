@@ -56,6 +56,28 @@ if (first.kind === "stakeout") {
   const done = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
   check("the catch finishes the stakeout", !!done.stops[0].done, done.stops[0]);
 }
+// Home: the darkroom develops the photo from the outing.
+const sp = await page.evaluate(async () => {
+  const { mySpecimens } = await import("/src/lib/hunt.ts"); const mine = await mySpecimens({ data: {} });
+  const c = document.createElement("canvas"); c.width = 320; c.height = 240; const g = c.getContext("2d"); g.fillStyle = "#3a5a3a"; g.fillRect(0, 0, 320, 240); g.fillStyle = "#222"; g.fillRect(140, 80, 40, 100);
+  await (await import("/src/lib/hunt-photos.ts")).saveHuntPhoto(mine[0].id, { url: c.toDataURL("image/jpeg"), clear: false, odds: 10, at: Date.now() });
+  return mine[0]?.id;
+});
+await openHunt();
+const st = town.getByRole("button", { name: /^Your station\./ }).first();
+if ((await st.getAttribute("aria-pressed")) !== "true") await st.click();
+await page.waitForTimeout(300);
+await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await page.waitForTimeout(2500);
+await town.getByRole("button", { name: /^The darkroom/ }).click(); await page.waitForTimeout(3000);
+const rolls = page.getByRole("list", { name: "Your rolls" });
+check("the darkroom has the outing's roll", (await rolls.locator("li").count()) >= 1, sp);
+await rolls.locator("button").first().click(); await page.waitForTimeout(600);
+check("it develops in the tray", /Developing/.test(await page.getByRole("region", { name: "In the tray" }).innerText()));
+await page.screenshot({ path: "tests/browser/.run/sc/darkroom-developing.png" });
+await page.waitForTimeout(3600);
+const tray = await page.getByRole("region", { name: "In the tray" }).innerText();
+check("then it's up, with buyers to sell to", !/Developing…/.test(tray) && /Bureau|Courier|Sell|sell/i.test(tray), tray.slice(0, 200));
+await page.screenshot({ path: "tests/browser/.run/sc/darkroom.png" });
 check("no page errors", !errs.length, errs);
 await browser.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS");

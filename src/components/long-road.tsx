@@ -31,6 +31,8 @@ import {
   settle,
   stopOf,
   STOP_INFO,
+  legendOutside,
+  homeWait,
   STRANGE,
   visible,
   withLead,
@@ -226,6 +228,17 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
   const needsChoice = here && !run.pending && !told && (here.kind === "strange" || here.kind === "shop" || here.kind === "trailhead") && run.visited[run.visited.length - 1] === here.id && !settledHere.current.has(here.id);
 
   const go = (s: RoadStop) => {
+    if (legendOutside(s)) {
+      setTold("The legend only shows itself to someone who’s really out there. Plan a leg at the truck stop: the chapter waits for you.");
+      return;
+    }
+    // From home: one stop every 8 hours. Pick the next one now and it's queued.
+    const wait = homeWait(run);
+    if (wait) {
+      setRun({ ...run, queued: s.id });
+      setTold(`Queued: ${s.place ?? STOP_INFO[s.kind].name}. From home, the next stop opens at ${new Date(wait).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}. Outside, it's as fast as you go.`);
+      return;
+    }
     sfx.drive();
     // What you hear as you pull in.
     const arrive: Partial<Record<StopKind, () => void>> = { diner: sfx.doorBell, motel: sfx.doorBell, shop: sfx.doorBell, strange: sfx.eerie, trailhead: sfx.bigfoot, lookout: sfx.swoosh, darkroom: sfx.shutter, legend: sfx.legend };
@@ -241,6 +254,13 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
     }
     setRun(next);
   };
+  // A queued stop, once its 8 hours are up.
+  useEffect(() => {
+    if (!run.queued || homeWait(run) || run.pending) return;
+    const s = stopOf(run, run.queued);
+    if (s && choices(run).some((c) => c.id === s.id)) go(s);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.queued, run.nextAt]);
   const choose = (i?: number, buy?: "film" | "gas") => {
     const r = settle(run, i, buy);
     if (buy && r.run.cash < run.cash) sfx.cash();
@@ -499,7 +519,13 @@ function StopCard({ run, s, onGo }: { run: RoadRun; s: RoadStop; onGo: () => voi
       )}
       {can ? (
         <button type="button" onClick={onGo} className="mt-3 h-12 w-full rounded-full text-[15px] font-semibold" style={{ background: INK, color: PAPER }}>
-          Drive there {run.gas > 0 ? "(1 gas)" : "(out of gas: walk, Fear −2)"}
+          {legendOutside(s)
+            ? "Only outside: plan a leg"
+            : run.queued === s.id
+              ? "Queued"
+              : homeWait(run)
+                ? `Queue it (opens ${new Date(homeWait(run)!).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })})`
+                : `Drive there ${run.gas > 0 ? "(1 gas)" : "(out of gas: walk, Fear −2)"}`}
         </button>
       ) : null}
     </>

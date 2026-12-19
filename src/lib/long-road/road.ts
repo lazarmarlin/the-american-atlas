@@ -108,7 +108,26 @@ export type RoadRun = {
   pending: string | null;
   over: null | "home" | "won";
   started: number;
+  /** From home, the next stop opens then (HOME_STOP_MS after the last), and the one you've picked meanwhile. */
+  nextAt?: number;
+  queued?: string | null;
 };
+
+/** Played from home, the road is slow on purpose: one stop every 8 hours (outside, it's as fast as you go). */
+export const HOME_STOP_MS = 8 * 3600_000;
+/** From home, the Bureau pays half. */
+export const HOME_PAY = 0.5;
+/** Waiting for the next stop from home (tests in dev can skip the wait). */
+export const homeWait = (run: RoadRun): number | null => {
+  try {
+    if (import.meta.env.DEV && localStorage.getItem("road-no-wait") === "1") return null;
+  } catch {
+    // Fine.
+  }
+  return run.nextAt && Date.now() < run.nextAt ? run.nextAt : null;
+};
+/** The chapter's legend is only ever met outside. */
+export const legendOutside = (s: RoadStop) => s.kind === "legend";
 
 export const MAX = { gas: 9, film: 12, fear: 10 };
 export const FILM_PER_SHOT = 3;
@@ -340,6 +359,8 @@ export function driveTo(prev: RoadRun, id: string): RoadRun {
   if (!s || !choices(prev).some((c) => c.id === id)) return prev;
   run.at = id;
   run.visited = [...run.visited, id];
+  run.nextAt = Date.now() + HOME_STOP_MS;
+  run.queued = null;
   if (run.gas > 0) run.gas -= 1;
   else {
     run.fear = Math.max(0, run.fear - 2);
@@ -534,8 +555,9 @@ export function finishEncounter(prev: RoadRun, won: boolean, g: Sightings): { ru
     if (bomb && (grade === "Blurry" || grade === "Partial")) grade = GRADES[GRADES.indexOf(grade) + 1]!;
     run.photos = [...run.photos, { cryptid: s.cryptid ?? "", grade, where: s.place ?? legOf(run).title, leg: run.leg, at: Date.now(), bomb }];
     const pay = PAY[grade] * (s.kind === "legend" ? 3 : s.kind === "landmark" || s.kind === "haunt" ? 2 : 1);
-    run.cash += pay;
-    line = `You got it: ${nameOf(s.cryptid ?? "")}, ${grade.toLowerCase()}.${bomb ? " And in the back, blurry, waving: Bigfoot." : ""} The Bureau wires you $${pay}.`;
+    const paid = Math.round(pay * HOME_PAY);
+    run.cash += paid;
+    line = `You got it: ${nameOf(s.cryptid ?? "")}, ${grade.toLowerCase()}.${bomb ? " And in the back, blurry, waving: Bigfoot." : ""} The Bureau wires you $${paid} (half rate, from home).`;
   } else if (won) {
     line = `You win the standoff, but you’re out of film. ${nameOf(s.cryptid ?? "")} walks off into the trees, unphotographed.`;
   } else {
