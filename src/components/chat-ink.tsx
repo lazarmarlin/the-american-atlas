@@ -29,7 +29,9 @@ import type { Thread } from "@/lib/messages";
  */
 export type StrokeKind = "p" | "e" | "c" | "b";
 export type Stroke = [string, string, string] | [string, string, string, StrokeKind];
-export type InkTag = { m: "c" | "b"; s: Stroke[]; w?: number };
+/** `z`: the size of each bubble the strokes were pinned to, on the artist's screen, so the drawing can be
+ *  rebuilt at its own size on a phone where that bubble wraps differently. */
+export type InkTag = { m: "c" | "b"; s: Stroke[]; w?: number; z?: Record<string, [number, number]> };
 /** The width older open drawings are read at. */
 const PHONE_W = 400;
 
@@ -47,7 +49,11 @@ function parseInk(value: string): InkTag | null {
     if ((t.m !== "c" && t.m !== "b") || !Array.isArray(t.s)) return null;
     const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])) && (k[3] === undefined || k[3] === "p" || k[3] === "e" || k[3] === "c" || k[3] === "b"));
     const w = typeof t.w === "number" && t.w >= 200 && t.w <= 4000 ? Math.round(t.w) : undefined;
-    return s.length ? { m: t.m, s, ...(w ? { w } : {}) } : null;
+    const z: Record<string, [number, number]> = {};
+    if (t.z && typeof t.z === "object") {
+      for (const [id, v] of Object.entries(t.z).slice(0, 60)) if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && n > 0 && n < 5000)) z[id] = [v[0], v[1]];
+    }
+    return s.length ? { m: t.m, s, ...(w ? { w } : {}), ...(Object.keys(z).length ? { z } : {}) } : null;
   } catch {
     return null;
   }
@@ -134,19 +140,25 @@ function frameOf(box: HTMLElement, tag: Pick<InkTag, "w">): Frame {
   return { drawn, shift: (w - drawn) / 2 };
 }
 
-function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke, frame: Frame): [number, number][] | null {
+/** A bubble where it is on this screen, or (asDrawn) where it was on the artist's screen: in a chat the
+ *  two sides swap for the other person (my messages are on my right and their left), so a bubble the
+ *  artist saw on the left is on the right here, mirrored. */
+type Look = (id: string, el: HTMLElement) => Box;
+
+function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke, frame: Frame, look?: Look): [number, number][] | null {
+  const boxOf = (id: string, el: HTMLElement) => (look ? look(id, el) : within(box, el));
   const nums = stroke[2].trim().split(/\s+/).map(Number);
   const pts: [number, number][] = [];
   const kind = stroke[3] ?? mode;
   if (kind === "p") {
     const bubble = bubbleEl(box, stroke[0]);
     if (!bubble) return null;
-    const b = within(box, bubble);
+    const b = boxOf(stroke[0], bubble);
     for (let i = 0; i + 1 < nums.length; i += 2) pts.push([b.x + nums[i]!, b.y + nums[i + 1]!]);
   } else if (kind === "e") {
     const bubble = bubbleEl(box, stroke[0]);
     if (!bubble) return null;
-    const b = within(box, bubble);
+    const b = boxOf(stroke[0], bubble);
     for (let i = 0; i + 1 < nums.length; i += 2) pts.push([fromEdges(nums[i]!, b.x, b.w), fromEdges(nums[i + 1]!, b.y, b.h)]);
   } else if (kind === "c") {
     const row = rowEl(box, stroke[0]);
@@ -233,12 +245,106 @@ function badgeSpot(pts: [number, number][], w: number): [number, number] {
   return [x, Math.max(8, y0 - gap)];
 }
 
+/** Whether a message sits on the other side for this viewer than it did for the artist: in a chat your
+ *  own messages are on your right, so the artist's and yours swap; anyone else's stay put. */
+function swaps(box: HTMLElement, msgId: string, artist: string, me: string): boolean {
+  if (artist === me) return false;
+  const from = rowEl(box, msgId)?.dataset.from;
+  return from === artist || from === me;
+}
+
+/** The size of each bubble these strokes are pinned to, as it is on this (the artist's) screen. */
+function sizesOf(box: HTMLElement, strokes: Stroke[]): Record<string, [number, number]> {
+  const z: Record<string, [number, number]> = {};
+  for (const k of strokes) {
+    const el = bubbleEl(box, k[0]);
+    if (!el || z[k[0]]) continue;
+    const b = within(box, el);
+    z[k[0]] = [Math.round(b.w), Math.round(b.h)];
+  }
+  return z;
+}
+
+type Laid = { pts: [number, number][][]; colors: string[]; anchors: string[]; markup: boolean };
+
+/**
+ * One drawing laid out as the artist saw it: every stroke placed against its bubble where it was on the
+ * artist's screen (the other side, when a message swaps sides; the size it was then, when we know it),
+ * so the drawing keeps its own shape and stays in one piece. Where it then goes is `judge`'s (and `place`'s, for a drawing sent in pieces).
+ */
+function layDrawing(box: HTMLElement, tag: InkTag, artist: string, me: string): Laid | null {
+  const W = box.clientWidth;
+  const frame = frameOf(box, tag);
+  const asDrawn: Look = (id, el) => asTheArtistSaw(box, id, el, tag, artist, me, W);
+  const pts: [number, number][][] = [];
+  const colors: string[] = [];
+  const anchors: string[] = [];
+  for (const stroke of tag.s) {
+    const p = placeStroke(box, tag.m, stroke, frame, asDrawn);
+    if (!p) continue;
+    pts.push(p);
+    colors.push(stroke[1]);
+    anchors.push(stroke[0]);
+  }
+  if (!pts.length) return null;
+  // Marking up one bubble is drawn on the bubble itself, in its proportions: already in place.
+  const markup = tag.m === "b" || tag.s.every((k) => (k[3] ?? tag.m) === "b");
+  return { pts, colors, anchors, markup };
+}
+
+/** A bubble where it was on the artist's screen: on the other side if it swaps, at the artist's size if known. */
+function asTheArtistSaw(box: HTMLElement, id: string, el: HTMLElement, tag: Pick<InkTag, "z">, artist: string, me: string, W: number): Box {
+  const b = within(box, el);
+  const [w, h] = tag.z?.[id] ?? [b.w, b.h];
+  const rightHere = b.x + b.w / 2 > W / 2;
+  const rightThen = swaps(box, id, artist, me) ? !rightHere : rightHere;
+  // Bubbles hug their side: a left one starts at the same margin, a right one ends at it.
+  const margin = rightHere ? W - (b.x + b.w) : b.x;
+  return { x: rightThen ? W - margin - w : margin, y: b.y, w, h };
+}
+
+/**
+ * Where one piece of a drawing goes on this screen:
+ *  - on or around a message (most of it over the bubble, or around most of the bubble): it goes with
+ *    that message, wherever and however wide it is here ({ dx });
+ *  - beside messages, in the open: it stays, unless the messages it's beside swapped sides for this
+ *    viewer ({ beside: true }): then it goes to the open space on this side, moved with the rest of
+ *    its drawing (see `place`), never mirrored, so words still read the right way.
+ */
+function judge(box: HTMLElement, laid: Laid, tag: InkTag, artist: string, me: string): { dx: number } | { beside: true } {
+  if (laid.markup) return { dx: 0 };
+  const W = box.clientWidth;
+  const all = laid.pts.flat();
+  const bb = { x0: Math.min(...all.map((p) => p[0])), x1: Math.max(...all.map((p) => p[0])), y0: Math.min(...all.map((p) => p[1])), y1: Math.max(...all.map((p) => p[1])) };
+  const area = Math.max(1, (bb.x1 - bb.x0) * (bb.y1 - bb.y0));
+  // The message it's about: of the bubbles it's pinned to, the one it covers most (as the artist saw them).
+  let main: { id: string; then: Box; now: Box; cover: number } | null = null;
+  for (const id of new Set(laid.anchors)) {
+    const el = bubbleEl(box, id);
+    if (!el) continue;
+    const then = asTheArtistSaw(box, id, el, tag, artist, me, W);
+    const cover = Math.max(0, Math.min(bb.x1, then.x + then.w) - Math.max(bb.x0, then.x)) * Math.max(0, Math.min(bb.y1, then.y + then.h) - Math.max(bb.y0, then.y));
+    if (!main || cover > main.cover) main = { id, then, now: within(box, el), cover };
+  }
+  if (!main) return { dx: 0 };
+  const onIt = main.cover / area >= 0.5 || main.cover / Math.max(1, main.then.w * main.then.h) >= 0.6;
+  if (onIt) return { dx: main.now.x + main.now.w / 2 - (main.then.x + main.then.w / 2) };
+  return swaps(box, main.id, artist, me) ? { beside: true } : { dx: 0 };
+}
+
+const shiftX = (all: [number, number][][], dx: number) => (dx ? all.map((p) => p.map(([x, y]) => [x + dx, y] as [number, number])) : all);
+
 /** A drawing that would run off the side (a phone narrower than the artist's, or ink pinned the old
  *  way to a right-side bubble) slides back on, whole, so nothing is cut off. */
 function onScreen(all: [number, number][][], w: number): [number, number][][] {
   let x0 = Infinity;
   let x1 = -Infinity;
-  for (const pts of all) for (const [x] of pts) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x));
+  for (const pts of all) {
+    for (const [x] of pts) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+    }
+  }
   const margin = 6;
   let dx = 0;
   if (x1 - x0 > w - margin * 2) dx = margin - x0; // wider than the screen: line up its left side
@@ -304,38 +410,69 @@ export function ChatInk({
     const box = scroller.current;
     if (!box) return;
     setSize({ w: box.clientWidth, h: Math.max(contentBottom(box) + BELOW, box.clientHeight) });
-    setPlaced(
-      inks.flatMap(({ row, tag }) => {
-        const paths: { d: string; color: string }[] = [];
-        const all: [number, number][][] = [];
-        const frame = frameOf(box, tag);
-        for (const stroke of tag.s) {
-          const pts = placeStroke(box, tag.m, stroke, frame);
-          if (!pts) continue;
-          all.push(pts);
-          paths.push({ d: pathOf(pts), color: stroke[1] });
-        }
-        if (!all.length) return [];
-        const fitted = onScreen(all, box.clientWidth);
-        return [{ row, paths: fitted.map((pts, i) => ({ d: pathOf(pts), color: paths[i]!.color })), pts: fitted, badge: badgeSpot(fitted.flat(), box.clientWidth) }];
-      }),
-    );
+    const W = box.clientWidth;
+    // Every drawing laid out as its artist saw it.
+    const laid = inks.flatMap(({ row, tag }) => {
+      const l = layDrawing(box, tag, row.fromId, meId);
+      return l ? [{ row, tag, laid: l }] : [];
+    });
+    // Each piece judged on its own: on a message, it goes with the message. Pieces in the open beside
+    // messages that swapped sides go to the open space on this side; one artist's such pieces sent
+    // seconds apart and near each other are one drawing (a pause sends what's drawn so far), so they
+    // move by the same amount and stay in one piece, words in order.
+    const judged = laid.map((d) => ({ ...d, j: judge(box, d.laid, d.tag, d.row.fromId, meId) }));
+    const yRange = (l: Laid) => {
+      const ys = l.pts.flat().map((p) => p[1]);
+      return [Math.min(...ys), Math.max(...ys)] as const;
+    };
+    const groups: (typeof judged)[] = [];
+    for (const d of [...judged].sort((a, b) => a.row.at - b.row.at)) {
+      if (!("beside" in d.j)) {
+        groups.push([d]);
+        continue;
+      }
+      const g = groups.find((x) => {
+        const last = x[x.length - 1]!;
+        if (!("beside" in last.j) || last.row.fromId !== d.row.fromId || d.row.at - last.row.at > 20_000) return false;
+        const [a0, a1] = yRange(last.laid);
+        const [b0, b1] = yRange(d.laid);
+        return Math.max(a0, b0) - Math.min(a1, b1) < 140;
+      });
+      if (g) g.push(d);
+      else groups.push([d]);
+    }
+    const out: Placed[] = [];
+    for (const g of groups) {
+      let shift = (d: (typeof g)[number]) => ("dx" in d.j ? d.j.dx : 0);
+      if (g.some((d) => "beside" in d.j)) {
+        const xs = g.flatMap((d) => d.laid.pts.flat().map((p) => p[0]));
+        const dx = W - (Math.min(...xs) + Math.max(...xs));
+        shift = () => dx;
+      }
+      const moved = g.map((d) => ({ d, pts: shiftX(d.laid.pts, shift(d)) }));
+      // Then the whole drawing onto the screen, if it hangs off a side.
+      const fit = onScreen(moved.flatMap((m) => m.pts), W);
+      let k = 0;
+      for (const m of moved) {
+        const pts = fit.slice(k, k + m.pts.length);
+        k += m.pts.length;
+        out.push({ row: m.d.row, paths: pts.map((p, i) => ({ d: pathOf(p), color: m.d.laid.colors[i]! })), pts, badge: badgeSpot(pts.flat(), W) });
+      }
+    }
+    setPlaced(out);
     setLivePlaced(
       live.map((l) => {
-        const paths: { d: string; color: string }[] = [];
-        let tip: [number, number] | null = null;
-        const frame = frameOf(box, l.tag);
-        for (const stroke of l.tag.s) {
-          const pts = placeStroke(box, l.tag.m, stroke, frame);
-          if (!pts) continue;
-          tip = pts.at(-1)!;
-          paths.push({ d: pathOf(pts), color: stroke[1] });
-        }
-        return { id: l.id, name: l.name, paths, tip };
+        const laid = layDrawing(box, l.tag, l.id, meId);
+        if (!laid) return { id: l.id, name: l.name, paths: [], tip: null };
+        const j = judge(box, laid, l.tag, l.id, meId);
+        const xs = laid.pts.flat().map((p) => p[0]);
+        let pts = shiftX(laid.pts, "dx" in j ? j.dx : W - (Math.min(...xs) + Math.max(...xs)));
+        pts = onScreen(pts, W);
+        return { id: l.id, name: l.name, paths: pts.map((p, i) => ({ d: pathOf(p), color: laid.colors[i]! })), tip: pts.at(-1)?.at(-1) ?? null };
       }),
     );
     setSpot(drawing && drawing.mode === "b" ? (bubbleEl(box, drawing.id) ? within(box, bubbleEl(box, drawing.id)!) : null) : null);
-  }, [inks, live, scroller, drawing]);
+  }, [inks, live, scroller, drawing, meId]);
   useLayoutEffect(() => {
     place();
     const box = scroller.current;
@@ -381,7 +518,7 @@ export function ChatInk({
     const now = current.current && box ? pinStroke(box, drawing, color, current.current) : null;
     const strokes = [...pending.current, ...(now ? [now] : [])];
     void import("@/lib/chat-pulse-live").then(({ setLivePointer }) =>
-      setLivePointer(strokes.length ? thread : null, meId, strokes.length ? JSON.stringify({ m: drawing.mode, s: strokes.slice(-6), w: box?.clientWidth }).slice(0, 8000) : null),
+      setLivePointer(strokes.length ? thread : null, meId, strokes.length ? JSON.stringify({ m: drawing.mode, s: strokes.slice(-6), w: box?.clientWidth, ...(box ? { z: sizesOf(box, strokes.slice(-6)) } : {}) }).slice(0, 8000) : null),
     );
   }, [drawing, color, scroller, thread, meId]);
 
@@ -394,8 +531,9 @@ export function ChatInk({
     pending.current = [];
     setInk({ strokes: [], now: null });
     void import("@/lib/chat-pulse-live").then(({ setLivePointer }) => setLivePointer(null));
-    const w = scroller.current?.clientWidth;
-    if (strokes.length) onSend({ m: mode.current, s: strokes, ...(w ? { w: Math.round(w) } : {}) });
+    const box = scroller.current;
+    const w = box?.clientWidth;
+    if (strokes.length) onSend({ m: mode.current, s: strokes, ...(w ? { w: Math.round(w) } : {}), ...(box ? { z: sizesOf(box, strokes) } : {}) });
   }, [onSend, scroller]);
 
   // Undo (the toolbar): the last stroke not yet sent.
