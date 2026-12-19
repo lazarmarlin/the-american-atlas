@@ -42,7 +42,20 @@ export type OutStop = {
   done?: number;
   line?: string;
 };
-export type OutLeg = { v: 1; id: string; mode: Mode; made: number; stops: OutStop[]; gas: number; miles: number; milesPaid: number; done?: number; log: string[] };
+export type OutLeg = {
+  v: 1;
+  id: string;
+  mode: Mode;
+  made: number;
+  stops: OutStop[];
+  gas: number;
+  miles: number;
+  milesPaid: number;
+  done?: number;
+  log: string[];
+  /** Walked with friends (long-road/shared.ts): one tank on the server, and who else is on it. */
+  shared?: { id: string; code: string; with: string[] };
+};
 
 export type NearSpot = { spot: HuntSpot; tile: string; miles: number; creature: { name: string; tier: string; gear: number } | null };
 export type NearSupply = { sup: Supply; tile: string; miles: number };

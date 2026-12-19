@@ -858,6 +858,7 @@ export function CryptidHunt({
   useEffect(() => onLeg(setLeg), []);
   const lastFix = useRef<Fix | null>(null);
   const legWarned = useRef("");
+  const legSpending = useRef("");
   useEffect(() => {
     const prev = lastFix.current;
     if (!fix || !leg || leg.done) {
@@ -869,19 +870,52 @@ export function CryptidHunt({
     const moved = prev ? feetBetween(prev.lat, prev.lon, fix.lat, fix.lon) : 0;
     if (!prev || moved >= 60 || (fix.accuracy ?? 0) > 40) lastFix.current = fix;
     if (prev && moved >= 60 && (fix.accuracy ?? 0) <= 40) next = addMiles(next, moved / 5280);
+    // A shared leg: what the miles earned goes in the shared tank.
+    const earned = next.gas - leg.gas;
+    if (leg.shared && earned > 0) {
+      const id = leg.shared.id;
+      void import("@/lib/long-road/shared")
+        .then((m) => m.legGas({ data: { id, add: earned } }))
+        .then((r) => {
+          const cur = loadLeg();
+          if (cur?.shared?.id === id) saveLeg({ ...cur, gas: r.gas });
+        })
+        .catch(() => {});
+    }
     const stop = nextStop(next);
     if (stop && !stop.here && feetBetween(fix.lat, fix.lon, stop.lat, stop.lon) <= ARRIVE_FEET && (fix.mph == null || fix.mph <= ARRIVE_MPH)) {
       const later = forecast.find((f) => f.from > Date.now());
-      const r = arrive(next, stop, Date.now(), later ? `a ${later.creature} is due at ${later.name} around ${new Date(later.from).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : null);
-      if ("why" in r) {
-        if (legWarned.current !== stop.id + r.why) {
-          legWarned.current = stop.id + r.why;
-          setNote(r.why);
+      const rumor = later ? `a ${later.creature} is due at ${later.name} around ${new Date(later.from).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : null;
+      const settle = (from: OutLeg) => {
+        const r = arrive(from, stop, Date.now(), rumor);
+        if ("why" in r) {
+          if (legWarned.current !== stop.id + r.why) {
+            legWarned.current = stop.id + r.why;
+            setNote(r.why);
+          }
+          return from;
         }
-      } else {
-        next = r.leg;
         setNote(`${stop.name}: ${r.line}`);
+        return r.leg;
+      };
+      if (leg.shared) {
+        // The shared tank pays for the stop (on the server, so two phones can't both spend the last gallon).
+        if (next !== leg) saveLeg(next);
+        if (legSpending.current === stop.id) return;
+        legSpending.current = stop.id;
+        const id = leg.shared.id;
+        void import("@/lib/long-road/shared")
+          .then((m) => m.legGas({ data: { id, spend: true } }))
+          .then((r) => {
+            const cur = loadLeg() ?? next;
+            saveLeg(r.spent ? { ...settle({ ...cur, gas: r.gas + 1 }) } : settle({ ...cur, gas: 0 }));
+          })
+          .catch(() => setNote("No signal for the shared tank. Try again in a minute."))
+          // Ask the tank again in a minute (miles may have filled it), not on every fix.
+          .finally(() => window.setTimeout(() => (legSpending.current = ""), 60_000));
+        return;
       }
+      next = settle(next);
     }
     if (next !== leg) saveLeg(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps

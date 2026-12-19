@@ -15,6 +15,23 @@ const ICON = { foot: Footprints, bike: Bike, car: Car } as const;
 export function RoadPlanner({ onStart, onHome, onClose }: { onStart: () => void; onHome: () => void; onClose: () => void }) {
   const [mode, setMode] = useState<Mode>("foot");
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+  const [joinErr, setJoinErr] = useState<string | null>(null);
+  const join = async () => {
+    setBusy(true);
+    setJoinErr(null);
+    try {
+      const { joinLeg } = await import("@/lib/long-road/shared");
+      const s = await joinLeg({ data: { code } });
+      saveLeg({ v: 1, id: `leg-${s.id}`, mode: s.mode, made: Date.now(), stops: s.stops.map((x) => ({ ...x, here: undefined, done: undefined, line: undefined })), gas: s.gas, miles: 0, milesPaid: 0, log: [], shared: { id: s.id, code: s.code, with: s.with } });
+      sfx.drive();
+      onStart();
+    } catch (e) {
+      setJoinErr(e instanceof Error ? e.message : "Couldn't join that leg.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const near = nearbyNow();
   const plan = useMemo(() => {
     if (!near) return { why: "Open the Hunt map for a minute first, so the road knows what’s around you." };
@@ -74,6 +91,19 @@ export function RoadPlanner({ onStart, onHome, onClose }: { onStart: () => void;
           <button type="button" disabled={busy || "why" in plan} onClick={() => void start()} className="h-[52px] rounded-full bg-[#e23d2b] text-[16px] font-semibold text-[#1a0d0a] disabled:opacity-45">
             {busy ? "Gassing up…" : `Start the leg, ${MODES[mode].free} ${MODES[mode].free === 1 ? "gallon" : "gallons"} in the tank`}
           </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void join();
+            }}
+            className="flex gap-2"
+          >
+            <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="A friend’s leg code" aria-label="A friend’s leg code" maxLength={8} className="h-11 min-w-0 flex-1 rounded-full border border-[#2a2620] bg-[#fbf7ee] px-4 font-mono text-[15px] tracking-wider uppercase" />
+            <button type="submit" disabled={busy || code.length < 6} className="h-11 shrink-0 rounded-full bg-[#2a2620] px-4 text-[14px] font-semibold text-[#f5eede] disabled:opacity-45">
+              Join their leg
+            </button>
+          </form>
+          {joinErr ? <p role="status" className="text-[13px] text-[#8a3b2e]">{joinErr}</p> : null}
           <button type="button" onClick={onHome} className="h-11 rounded-full border border-[#2a2620] text-[14px] font-semibold">
             Play from home instead (slow)
           </button>

@@ -1,0 +1,62 @@
+// Friends on the same leg: share a leg's code, a friend (only a friend) joins it, and the two share one
+// tank: anyone's miles fill it, any stop takes from it, and the last gallon can't be spent twice.
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "")); };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome" });
+const stamp = Date.now().toString(36);
+async function person(tag) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
+  const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE + "/"); await page.waitForTimeout(2500);
+  await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: email.split("-")[0] }) }), `${tag}-${stamp}@test.dev`);
+  await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+  const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
+  return { page, call, errs };
+}
+const A = await person("ana"), B = await person("ben"), C = await person("cal");
+const S = "/src/lib/long-road/shared.ts";
+const stops = [{ id: "stakeout-x", kind: "stakeout", name: "Mill Creek", lat: 45.64, lon: -89.41, sub: false }, { id: "landmark-y", kind: "landmark", name: "Old Stone Cemetery", lat: 45.645, lon: -89.405, sub: false }];
+const shared = (await A.call(S, "shareLeg", { stops, mode: "foot", gas: 2 })).ok;
+check("Ana shares her leg: a code", /^[A-Z0-9]{6}$/.test(shared?.code ?? ""), shared);
+const stranger = await C.call(S, "joinLeg", { code: shared.code });
+check("not a friend: can't join", /not a friend/.test(stranger.err ?? ""), stranger);
+const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const joined = (await B.call(S, "joinLeg", { code: shared.code })).ok;
+check("Ben joins: the same stops, the same tank", joined?.stops.length === 2 && joined.gas === 2 && /ana/.test(joined.with.join()), joined);
+const added = (await B.call(S, "legGas", { id: shared.id, add: 1 })).ok;
+check("Ben's miles fill the shared tank", added.gas === 3, added);
+const s1 = (await A.call(S, "legGas", { id: shared.id, spend: true })).ok;
+const s2 = (await B.call(S, "legGas", { id: shared.id, spend: true })).ok;
+const s3 = (await A.call(S, "legGas", { id: shared.id, spend: true })).ok;
+const s4 = (await B.call(S, "legGas", { id: shared.id, spend: true })).ok;
+check("stops take from it till it's empty", s1.spent && s2.spent && s3.spent && !s4.spent && s4.gas === 0, [s1, s2, s3, s4]);
+const nosy = await C.call(S, "legGas", { id: shared.id, add: 3 });
+check("someone not on the leg can't touch the tank", /gone/.test(nosy.err ?? ""), nosy);
+// Ben joins in the planner at the truck stop.
+const p = B.page;
+await p.goto("http://127.0.0.1:8080/?townfirst=1"); await p.waitForTimeout(2500);
+await p.evaluate(() => localStorage.setItem("hunt-walkthrough", "done"));
+await B.call(S, "legGas", { id: shared.id, add: 2 });
+await p.goto("http://127.0.0.1:8080/?townfirst=1"); await p.waitForTimeout(3000);
+await p.getByRole("button", { name: "Skip" }).click({ timeout: 4000 }).catch(() => {});
+const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
+await p.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
+await p.evaluate(`(${hunt})()?.click()`); await p.waitForTimeout(5000);
+const town = p.getByRole("dialog", { name: "Hollow Creek" });
+await town.getByRole("button", { name: /^Truck stop\./ }).click(); await p.waitForTimeout(300);
+await town.getByRole("button", { name: "Go inside" }).click(); await p.waitForTimeout(900);
+await town.getByRole("button", { name: /^The Long Road/ }).click(); await p.waitForTimeout(800);
+await p.getByLabel("A friend’s leg code").fill(shared.code);
+await p.getByRole("button", { name: "Join their leg" }).click(); await p.waitForTimeout(3000);
+const strip = p.getByRole("region", { name: "Your Long Road leg" });
+await strip.getByRole("button").first().click(); await p.waitForTimeout(500);
+const withText = await p.getByLabel("Walking it with friends").innerText().catch(() => "");
+check("on the map: walking it with Ana, the code shown", /With ana/.test(withText) && withText.includes(shared.code), withText);
+check("the shared tank's gas", /2 gallons/.test((await strip.getByLabel(/gallons of gas/).getAttribute("aria-label")) ?? ""));
+await p.screenshot({ path: "tests/browser/.run/sc/friend-leg.png" });
+check("no page errors", !A.errs.length && !B.errs.length && !C.errs.length, [...A.errs, ...B.errs]);
+await browser.close();
+console.log(fails ? `${fails} FAILED` : "ALL PASS");

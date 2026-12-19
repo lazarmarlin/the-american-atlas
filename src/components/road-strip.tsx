@@ -3,6 +3,7 @@
  * in the tank; tap for every stop. At a stakeout you're at, "Move on" if you'd rather not wait.
  */
 import { useState } from "react";
+import { saveLeg } from "@/lib/long-road/outdoor";
 import { Fuel, Route } from "lucide-react";
 import { feetBetween } from "@/lib/cryptids";
 import { STOP_INFO } from "@/lib/long-road/road";
@@ -16,6 +17,21 @@ const compass = (a: { lat: number; lon: number }, b: { lat: number; lon: number 
 
 export function RoadStrip({ leg, at, onMoveOn, onEnd }: { leg: OutLeg; at: { lat: number; lon: number } | null; onMoveOn: () => void; onEnd: () => void }) {
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const share = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const { shareLeg } = await import("@/lib/long-road/shared");
+      const s = await shareLeg({ data: { stops: leg.stops, mode: leg.mode, gas: leg.gas } });
+      saveLeg({ ...leg, gas: s.gas, shared: { id: s.id, code: s.code, with: s.with } });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't share it.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const stop = nextStop(leg);
   const n = leg.stops.findIndex((s) => s === stop) + 1;
   const feet = stop && at ? feetBetween(at.lat, at.lon, stop.lat, stop.lon) : null;
@@ -60,6 +76,17 @@ export function RoadStrip({ leg, at, onMoveOn, onEnd }: { leg: OutLeg; at: { lat
           <p className="text-[12px] text-muted">
             {MODES[leg.mode].name} · {leg.miles.toFixed(1)} mi so far. Every stop takes a gallon; {MODES[leg.mode].note.split(":")[0].toLowerCase().includes("drive") ? "miles driven" : "miles covered"} fill the tank. Nothing works above 15 mph.
           </p>
+          {leg.shared ? (
+            <p className="rounded-lg bg-surface px-2.5 py-2 text-[13px]" aria-label="Walking it with friends">
+              {leg.shared.with.length ? <>With {leg.shared.with.join(" and ")}, one tank between you. </> : "No one’s joined yet. "}
+              Leg code <b className="font-mono tracking-wider">{leg.shared.code}</b>: a friend enters it at the truck stop. At the landmark, gather for a team shot.
+            </p>
+          ) : !leg.done ? (
+            <button type="button" disabled={busy} onClick={() => void share()} className="h-9 justify-self-start rounded-full border border-accent px-3 text-[13px] font-semibold text-accent disabled:opacity-50">
+              {busy ? "Sharing…" : "Bring a friend"}
+            </button>
+          ) : null}
+          {err ? <p className="text-[12px] text-accent">{err}</p> : null}
           <button type="button" onClick={onEnd} className="h-9 justify-self-start rounded-full border border-line px-3 text-[13px]">
             {leg.done ? "Clear the leg" : "End this leg"}
           </button>
