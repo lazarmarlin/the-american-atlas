@@ -3,6 +3,7 @@
  * names or where they live) and without any of the chances behind it.
  */
 import { restartWalkthrough } from "@/components/hollow-walkthrough";
+import { setTipsOff, TIPS, tipsOff, tipsSeen } from "@/lib/tips";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, Search } from "lucide-react";
@@ -813,6 +814,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
             <button type="button" onClick={() => (restartWalkthrough(), setAgain(true))} className="mx-auto mt-2 block text-sm underline underline-offset-2 opacity-80">
               {again ? "Luann will walk you through it next time you’re in town." : "Walk me through it again, Luann"}
             </button>
+            <TipsFromTown />
             <label className="mt-4 flex h-11 items-center gap-2 rounded-full border px-4" style={{ borderColor: `${INK}33`, background: "#fffaf0" }}>
               <Search aria-hidden className="size-4 opacity-50" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the manual" aria-label="Search the manual" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:opacity-50" />
@@ -870,5 +872,31 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
       <style>{`.manual-body ul { list-style: disc; padding-left: 1.2rem; display: grid; gap: .35rem } .manual-body ol { list-style: decimal; padding-left: 1.2rem; display: grid; gap: .45rem } .manual-body img { margin-right: 2px }`}</style>
     </div>,
     document.body,
+  );
+}
+
+/** The townsfolk's tips you've had (lib/tips.ts), and the switch for them. */
+function TipsFromTown() {
+  const [off, setOff] = useState(tipsOff);
+  const seen = tipsSeen();
+  return (
+    <details className="mt-3 rounded-xl border px-3 py-2" style={{ borderColor: `${INK}26` }}>
+      <summary className="cursor-pointer font-serif text-[16px] font-semibold">Tips from town ({seen.length})</summary>
+      <ul className="mt-2 grid gap-1.5">
+        {seen.length ? (
+          seen.map((id) => (
+            <li key={id} className="font-serif text-[15px] leading-snug">
+              <b>{TIPS[id].who.split(" ")[0]}:</b> {TIPS[id].text}
+            </li>
+          ))
+        ) : (
+          <li className="text-sm italic opacity-70">None yet. The townsfolk speak up when something comes up.</li>
+        )}
+      </ul>
+      <label className="mt-2 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={!off} onChange={(e) => (setTipsOff(!e.target.checked), setOff(!e.target.checked))} className="size-4" />
+        Show tips
+      </label>
+    </details>
   );
 }

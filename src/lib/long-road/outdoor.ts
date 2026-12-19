@@ -176,6 +176,7 @@ export function loadLeg(): OutLeg | null {
 }
 export function saveLeg(leg: OutLeg | null) {
   try {
+    localStorage.setItem("road-ever", "1");
     if (leg) localStorage.setItem(KEY, JSON.stringify(leg));
     else localStorage.removeItem(KEY);
   } catch {

@@ -105,7 +105,11 @@ export function Wagers({ onBack }: { onBack: () => void }) {
         sfx.cash();
         setSaid(`You beat ${name}. $${r.payout} back to you.`);
       } else if (r.result === "draw") setSaid(`A draw with ${name}. Your $${r.payout} back.`);
-      else setSaid(`${name} takes your $${open.stake}.`);
+      else {
+        setSaid(`${name} takes your $${open.stake}.`);
+        const { tip } = await import("@/lib/tips");
+        tip("wager-loss");
+      }
     } catch (e) {
       flash(e instanceof Error ? e.message : "Couldn't settle up.");
     }

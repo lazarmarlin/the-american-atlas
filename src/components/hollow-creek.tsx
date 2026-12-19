@@ -15,6 +15,7 @@ import * as sfx from "@/lib/sfx";
 import { WINDOW_MS } from "@/lib/cryptids";
 import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
 import { RoadPlanner } from "@/components/road-planner";
+import { TipCard } from "@/components/tip-card";
 import { useBackClose } from "@/lib/sheet-back";
 import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
@@ -164,6 +165,7 @@ export function HollowCreek({
           <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
         {!place ? walkCard : null}
+        {walk.step === "done" && !sheet ? <TipCard className="absolute inset-x-3 top-28 z-20" /> : null}
       </div>
 
       <nav className="flex shrink-0 items-center justify-between gap-3 bg-[#1c1f18] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">

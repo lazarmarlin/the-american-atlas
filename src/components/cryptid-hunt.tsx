@@ -55,7 +55,7 @@ import { onHuntOpen, setCritterOpen, takeHuntOpen, type HuntOpen } from "@/lib/h
 import { EverythingOwned } from "@/components/hunt-owned";
 import { pushBack } from "@/lib/sheet-back";
 import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssues } from "@/lib/newspapers";
-import { buildTime, FIRST_KIND_XP, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
+import { buildTime, FIRST_KIND_XP, gearCap, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, camRoomLeft, isHardware, placeCam, returnReadyCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
@@ -75,6 +75,9 @@ import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
 import { CLUE_MILES, setLocal, setNearby, type LocalSpot } from "@/lib/hunt-local";
 import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, finishStop, loadLeg, nextStop, onLeg, saveLeg, type NearSpot, type OutLeg } from "@/lib/long-road/outdoor";
 import { RoadStrip } from "@/components/road-strip";
+import { TipCard } from "@/components/tip-card";
+import { tip } from "@/lib/tips";
+import { isFullMoon } from "@/lib/hunt-sky";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { noteLiveFix } from "@/lib/live-dot";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
@@ -878,6 +881,25 @@ export function CryptidHunt({
     const got = (mine ?? []).find((m) => m.spotId === stop.spot && m.caughtAt >= stop.here! - 60_000);
     if (got) saveLeg(finishStop(leg, stop.id, `Got it at ${stop.name}.`, Date.now()));
   }, [mine, leg]);
+  // Townsfolk tips (lib/tips.ts), set off by what's going on.
+  useEffect(() => {
+    if (skyHere && (skyHere.kind === "rain" || skyHere.kind === "storm")) tip("rain");
+    else if (isFullMoon(Date.now()) && new Date().getHours() >= 16) tip("full-moon");
+  }, [skyHere]);
+  useEffect(() => {
+    const n = mine?.length ?? 0;
+    if (n >= 5 && !bag?.out && !Object.keys(bag?.bait ?? {}).length && mine!.every((s) => s.form !== "bait")) tip("no-bait");
+    else if (n >= 3) {
+      let roaded = false;
+      try {
+        roaded = Boolean(localStorage.getItem("long-road-run") || localStorage.getItem("road-outdoor-leg") || localStorage.getItem("road-ever"));
+      } catch {
+        roaded = true;
+      }
+      if (!roaded) tip("no-road");
+    }
+    if (bag && Object.values(bag.gear).some((n) => (n ?? 0) >= gearCap(level.level))) tip("bag-full");
+  }, [mine, bag, level.level]);
   const moveOn = () => {
     const stop = leg && nextStop(leg);
     if (leg && stop) saveLeg(finishStop(leg, stop.id, `Moved on from ${stop.name}.`, Date.now()));
@@ -1290,6 +1312,7 @@ export function CryptidHunt({
               {status}
             </p>
           )}
+          <TipCard className="mt-2" />
           {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -1514,6 +1537,7 @@ export function CryptidHunt({
           gearClear={gearClearFor(bag, [...gearFor(camera.creature), ...("spawn" in camera.target && camera.target.far ? (["binoculars"] as GearKind[]) : [])])}
           onClose={() => setCamera(null)}
           onFled={() => {
+            tip("bolted");
             const target = camera.target;
             setFled((cur) => new Set(cur).add(fledKey(target)));
             setCamera(null);
