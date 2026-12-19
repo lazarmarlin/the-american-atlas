@@ -13,3 +13,12 @@ export const setLocal = (local: Local) => {
 };
 /** This window's local picture, if the hunt has worked one out recently. */
 export const localNow = (window: number) => (latest && latest.window === window ? latest : null);
+
+/** The places around you for planning a Long Road leg outside (long-road/outdoor.ts): spots and pickup places, with their areas. */
+export type Nearby = { at: { lat: number; lon: number }; spots: import("@/lib/long-road/outdoor").NearSpot[]; supplies: import("@/lib/long-road/outdoor").NearSupply[]; when: number };
+let nearby: Nearby | null = null;
+export const setNearby = (n: Nearby) => {
+  nearby = n;
+};
+/** What the hunt last saw around you (in the last ten minutes). */
+export const nearbyNow = () => (nearby && Date.now() - nearby.when < 10 * 60_000 ? nearby : null);

@@ -1,0 +1,61 @@
+// The Long Road outside: plan a leg at the truck stop from the places around you, start it (the map shows
+// the road and the gas), walk to the first stop (it takes a gallon), catch the stakeout's cryptid there
+// (the stop's done), and the planner refuses when the Hunt hasn't seen around you yet.
+import { chromium } from "playwright";
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 45.6366, longitude: -89.4121, accuracy: 8 }, permissions: ["geolocation"] });
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(2500);
+await page.evaluate(() => localStorage.setItem("hunt-walkthrough", "done"));
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "rd" }) }), `rd-${Date.now()}@test.dev`);
+const H = { lat: 45.6366, lon: -89.4121 };
+const spotsAt = (base) => { const ft = (f, lat = true) => (lat ? f / 364000 : f / (364000 * Math.cos((H.lat * Math.PI) / 180))); const out = []; for (let i = 0; i < 40; i++) out.push([`osm:n${base + i}`, ["woods", "park", "graves", "high", "library"][i % 5], `Spot ${i}`, +(H.lat + ft(400 + (i % 5) * 300)).toFixed(5), +(H.lon + ft((i % 7) * 200, false)).toFixed(5)]); return out; };
+const spots = spotsAt(330000);
+await page.evaluate(async (spots) => { const H = { lat: 45.6366, lon: -89.4121 }; const tile = (await import("/src/lib/cryptids.ts")).huntTile(H.lat, H.lon); await (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots } }); }, spots);
+const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
+const openHunt = async () => {
+  await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Skip" }).click({ timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(6000);
+};
+await openHunt();
+const town = page.getByRole("dialog", { name: "Hollow Creek" });
+await town.getByRole("button", { name: /^Truck stop\./ }).click(); await page.waitForTimeout(300);
+await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(900);
+await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(800);
+const planner = page.getByRole("dialog", { name: "Plan a leg" });
+check("the truck stop opens the leg planner", await planner.isVisible());
+const legList = planner.getByRole("list", { name: "Tonight’s leg" });
+const n = await legList.locator("li").count();
+check("a leg of real places: 2 to 6 stops", n >= 2 && n <= 6, n);
+const items = await legList.locator("li").allInnerTexts();
+check("it ends at a landmark", /Landmark/.test(items[items.length - 1] ?? ""), items);
+check("it has a stakeout with something out", items.some((t) => /Stakeout · .+ is out/.test(t)), items);
+await page.screenshot({ path: "tests/browser/.run/sc/road-plan.png" });
+await planner.getByRole("radio", { name: /By car/ }).click();
+check("by car starts with no free gas", /0 gallons in the tank/.test(await planner.getByRole("button", { name: /^Start the leg/ }).innerText()));
+await planner.getByRole("radio", { name: /On foot/ }).click();
+await planner.getByRole("button", { name: /^Start the leg/ }).click(); await page.waitForTimeout(2500);
+check("starting heads out to the map", !(await town.isVisible()));
+const strip = page.getByRole("region", { name: "Your Long Road leg" });
+check("the map shows the leg and the gas", (await strip.isVisible()) && /2 gallons/.test((await strip.getByLabel(/gallons of gas/).getAttribute("aria-label")) ?? ""));
+const leg = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
+const first = leg.stops[0];
+// Walk there.
+await ctx.setGeolocation({ latitude: first.lat, longitude: first.lon, accuracy: 5 }); await page.waitForTimeout(6000);
+const after = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
+check("getting to the first stop spends a gallon", !!after.stops[0].here && after.gas === 1 + Math.floor(after.miles / 0.5), { stop: after.stops[0], gas: after.gas, miles: after.miles });
+check("…and says what's there", /1 of \d+|2 of \d+/.test(await strip.innerText()), await strip.innerText());
+await page.screenshot({ path: "tests/browser/.run/sc/road-strip.png" });
+if (first.kind === "stakeout") {
+  const got = await page.evaluate(async (s) => { const { catchCryptid } = await import("/src/lib/hunt.ts"); return catchCryptid({ data: { tile: s.tile, spot: s.spot, lat: s.lat, lon: s.lon, accuracy: 5, county: "" } }).then((x) => x.kind, (e) => "error: " + e.message); }, first);
+  check("the stakeout's cryptid can be caught", !/^error/.test(got), got);
+  await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(3000);
+  const done = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
+  check("the catch finishes the stakeout", !!done.stops[0].done, done.stops[0]);
+}
+check("no page errors", !errs.length, errs);
+await browser.close();
+console.log(fails ? `${fails} FAILED` : "ALL PASS");

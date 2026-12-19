@@ -14,6 +14,7 @@ import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
 import { WINDOW_MS } from "@/lib/cryptids";
 import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
+import { RoadPlanner } from "@/components/road-planner";
 import { useBackClose } from "@/lib/sheet-back";
 import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
@@ -93,13 +94,14 @@ export function HollowCreek({
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | null>(null);
   const [road, setRoad] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
   const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "road") {
-      sfx.drive();
-      return setRoad(true);
+      sfx.swoosh();
+      return setPlanning(true);
     }
     if (go.to === "game") {
       sfx.doorBell();
@@ -192,6 +194,13 @@ export function HollowCreek({
         <Suspense fallback={null}>
           <HollowGame id={game} onClose={() => setGame(null)} onGo={open} />
         </Suspense>
+      ) : null}
+      {planning ? (
+        <RoadPlanner
+          onClose={() => setPlanning(false)}
+          onStart={() => (setPlanning(false), onClose())}
+          onHome={() => (setPlanning(false), sfx.drive(), setRoad(true))}
+        />
       ) : null}
       {road ? (
         <Suspense fallback={null}>

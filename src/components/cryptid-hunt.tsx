@@ -72,7 +72,9 @@ import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
 import { MASTERY_TRACKS_X } from "@/lib/research";
 import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
-import { CLUE_MILES, setLocal, type LocalSpot } from "@/lib/hunt-local";
+import { CLUE_MILES, setLocal, setNearby, type LocalSpot } from "@/lib/hunt-local";
+import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, finishStop, loadLeg, nextStop, onLeg, saveLeg, type NearSpot, type OutLeg } from "@/lib/long-road/outdoor";
+import { RoadStrip } from "@/components/road-strip";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { noteLiveFix } from "@/lib/live-dot";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
@@ -820,6 +822,67 @@ export function CryptidHunt({
     }
     return list.sort((a, b) => a.feet - b.feet);
   }, [tiles, fix, picked]);
+  // The places around you, for planning a Long Road leg outside (long-road/outdoor.ts).
+  useEffect(() => {
+    if (!fix) return;
+    const at = new Map(spawns.map((s) => [s.spot[0], s]));
+    const near: NearSpot[] = [];
+    for (const [tile, data] of Object.entries(tiles)) {
+      for (const spot of data?.spots ?? []) {
+        const miles = feetBetween(fix.lat, fix.lon, spot[3], spot[4]) / 5280;
+        if (miles > 2) continue;
+        const s = at.get(spot[0]);
+        const live = s && !caughtHere.has(`${spot[0]}|${s.window}`) && !s.creature.sacred;
+        near.push({ spot, tile, miles, creature: live ? { name: s.creature.name, tier: s.creature.tier, gear: gearFor(s.creature).length } : null });
+      }
+    }
+    setNearby({ at: { lat: fix.lat, lon: fix.lon }, spots: near, supplies: supplies.map((s) => ({ sup: s.sup, tile: s.tile, miles: s.feet / 5280 })), when: Date.now() });
+  }, [fix, tiles, spawns, caughtHere, supplies]);
+  // A Long Road leg outside (long-road/outdoor.ts): real miles fill the tank, getting to the next stop
+  // spends a gallon, and a stakeout's done when you catch something there.
+  const [leg, setLeg] = useState<OutLeg | null>(() => loadLeg());
+  useEffect(() => onLeg(setLeg), []);
+  const lastFix = useRef<Fix | null>(null);
+  const legWarned = useRef("");
+  useEffect(() => {
+    const prev = lastFix.current;
+    if (!fix || !leg || leg.done) {
+      lastFix.current = fix;
+      return;
+    }
+    let next = leg;
+    // Only steady fixes count as miles (a jittery one standing still isn't walking).
+    const moved = prev ? feetBetween(prev.lat, prev.lon, fix.lat, fix.lon) : 0;
+    if (!prev || moved >= 60 || (fix.accuracy ?? 0) > 40) lastFix.current = fix;
+    if (prev && moved >= 60 && (fix.accuracy ?? 0) <= 40) next = addMiles(next, moved / 5280);
+    const stop = nextStop(next);
+    if (stop && !stop.here && feetBetween(fix.lat, fix.lon, stop.lat, stop.lon) <= ARRIVE_FEET && (fix.mph == null || fix.mph <= ARRIVE_MPH)) {
+      const later = forecast.find((f) => f.from > Date.now());
+      const r = arrive(next, stop, Date.now(), later ? `a ${later.creature} is due at ${later.name} around ${new Date(later.from).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : null);
+      if ("why" in r) {
+        if (legWarned.current !== stop.id + r.why) {
+          legWarned.current = stop.id + r.why;
+          setNote(r.why);
+        }
+      } else {
+        next = r.leg;
+        setNote(`${stop.name}: ${r.line}`);
+      }
+    }
+    if (next !== leg) saveLeg(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fix]);
+  useEffect(() => {
+    const stop = leg && nextStop(leg);
+    if (!leg || !stop?.here || stop.done || !stop.spot) return;
+    const got = (mine ?? []).find((m) => m.spotId === stop.spot && m.caughtAt >= stop.here! - 60_000);
+    if (got) saveLeg(finishStop(leg, stop.id, `Got it at ${stop.name}.`, Date.now()));
+  }, [mine, leg]);
+  const moveOn = () => {
+    const stop = leg && nextStop(leg);
+    if (leg && stop) saveLeg(finishStop(leg, stop.id, `Moved on from ${stop.name}.`, Date.now()));
+  };
+
   // How far each place's pickup reaches (hunt-reach.ts): a big store's whole building. Kept on the phone.
   const [reach, setReach] = useState<Record<string, number>>(() => {
     try {
@@ -1227,6 +1290,7 @@ export function CryptidHunt({
               {status}
             </p>
           )}
+          {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="flex h-9 items-center rounded-full border border-accent px-3 text-sm font-bold whitespace-nowrap text-accent">

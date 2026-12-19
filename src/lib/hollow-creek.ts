@@ -365,7 +365,7 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "counter", name: "Nancy", x: 32, y: 56, who: "Nancy Greer", mark: "N", tint: "#6a4528",
           says: "Everybody who leaves Hollow Creek stops here first. Fill the tank, take a coffee for the road, and mind the Silver Bridge.",
-          actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
+          actions: [{ label: "The Long Road", note: "Plan a leg: real places near you, on foot, by bike or by car", go: { to: "road" } }] },
         { id: "rack", name: "Cheapskate Outdoors", x: 45, y: 36, who: "Rhonda, register", mark: "R", tint: "#c41e3a",
           says: "Cheapskate's in the back of the truck stop now. Pegboard, bargain bin, and a few things behind the register.",
           actions: [
