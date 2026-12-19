@@ -675,7 +675,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       {binoculars ? <BinocularMask /> : <TrailCamHousing />}
       {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
 
-      <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between px-6 pt-6 pb-4 font-mono text-[13px]">
+      <div className="safe-top absolute inset-x-0 top-[38px] flex items-start justify-between px-[52px] pt-3 pb-4 font-mono text-[13px]">
         <div>
           {binoculars ? (
             <p className="font-bold text-white/90">🔭 Binoculars · {BINO_ZOOM}×</p>
@@ -727,7 +727,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       ) : null}
       {hint === "steady" && !developing ? <p className="pointer-events-none absolute inset-x-0 top-[38%] text-center font-mono text-sm text-white/85">Hold steady…</p> : null}
 
-      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 pb-[calc(env(safe-area-inset-bottom)+28px)]">
+      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 pb-[calc(env(safe-area-inset-bottom)+54px)]">
         {note ? <p className="rounded-full bg-black/55 px-3 py-1 font-mono text-sm">{note}</p> : null}
         {developing ? <p className="rounded-full bg-black/55 px-3 py-1 font-mono text-sm">Developing…</p> : null}
         <div className="flex gap-2 font-mono text-xs">
@@ -855,18 +855,24 @@ function TrackTrail({ plan, side }: { plan: Trail; side: number }) {
   );
 }
 
-/** The trail cam you're looking through: a worn olive housing round the picture, with its screws. */
+/** The trail cam you're looking through: the painted olive housing (public/hunt-ui/viewfinder-frame) stretched
+ * round the picture, its screws in the corners. */
 function TrailCamHousing() {
-  const screw = "absolute size-2.5 rounded-full bg-[#2c2b1d] shadow-[inset_0_1px_0_rgba(255,255,255,.25)]";
   return (
     <div className="pointer-events-none absolute inset-0" aria-hidden>
-      <div className="absolute inset-0 rounded-[30px]" style={{ boxShadow: "inset 0 0 0 10px #4a4933, inset 0 0 0 12px #2c2b1d, inset 0 0 0 13px rgba(233,226,200,.25), inset 0 0 60px rgba(0,0,0,.45)" }} />
-      <span className={screw + " top-[3px] left-[3px]"} />
-      <span className={screw + " top-[3px] right-[3px]"} />
-      <span className={screw + " bottom-[3px] left-[3px]"} />
-      <span className={screw + " right-[3px] bottom-[3px]"} />
+      <div className="absolute inset-0" style={{ boxShadow: "inset 0 0 70px rgba(0,0,0,.5)" }} />
+      <div
+        className="absolute inset-0"
+        style={{
+          borderStyle: "solid",
+          borderWidth: "40px 42px 42px",
+          borderImageSource: "url(/hunt-ui/viewfinder-frame.webp)",
+          borderImageSlice: "130 140 130 140",
+          borderImageRepeat: "stretch",
+        }}
+      />
       {/* Corner marks of the viewfinder. */}
-      {(["top-[22%] left-[9%] border-t-2 border-l-2", "top-[22%] right-[9%] border-t-2 border-r-2", "bottom-[34%] left-[9%] border-b-2 border-l-2", "right-[9%] bottom-[34%] border-b-2 border-r-2"] as const).map((c) => (
+      {(["top-[22%] left-[14%] border-t-2 border-l-2", "top-[22%] right-[14%] border-t-2 border-r-2", "bottom-[34%] left-[14%] border-b-2 border-l-2", "right-[14%] bottom-[34%] border-b-2 border-r-2"] as const).map((c) => (
         <span key={c} className={"absolute size-6 border-[#e9e2c8]/70 " + c} />
       ))}
     </div>

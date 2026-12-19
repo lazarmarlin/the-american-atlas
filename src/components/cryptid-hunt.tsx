@@ -85,7 +85,7 @@ import type { SoloSave } from "@/lib/sightings/solo";
 import { RoadStrip, StrangeCard } from "@/components/road-strip";
 import { markStrange, strangeFor, type RealStrange } from "@/lib/long-road/strange-real";
 import { TipCard } from "@/components/tip-card";
-import { CompassRose, InkIcon, WarmthBadge } from "@/components/hunt-journal";
+import { CompassRose, GearPlate, InkIcon, WarmthBadge } from "@/components/hunt-journal";
 import { tip } from "@/lib/tips";
 import { walkStep } from "@/components/hollow-walkthrough";
 import { isFullMoon, skyEvents as skyEventsAt } from "@/lib/hunt-sky";
@@ -1460,7 +1460,7 @@ export function CryptidHunt({
       ) : null}
       <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
         {/* The hunt card: a page of the field journal, leather-bound, laid on the map. */}
-        <div ref={cardRef} role="status" className="journal hollow-paper journal-page pointer-events-auto w-full max-w-md">
+        <div ref={cardRef} role="status" className="journal hollow-paper journal-page journal-card pointer-events-auto w-full max-w-md">
           <div className="max-h-[52dvh] overflow-y-auto overscroll-contain p-3.5 [scrollbar-width:none]">
           <div className="flex items-center gap-2.5">
             <CompassRose size={40} />
@@ -2043,9 +2043,13 @@ function SupplyRow({ target, special, left, busy, onPick }: { target: { sup: Sup
   const where = sup[5] ? `${sup[2] ? `${sup[2]} · ` : ""}from ${sup[5]}` : sup[2] || (isFood ? "A place to eat" : "Right here");
   return (
     <div className="journal-note tilt mt-3 flex items-center gap-3 p-2.5" aria-label={`Here: ${title}`}>
-      <span className="journal-slot grid size-14 shrink-0 place-items-center" style={{ background: isFood ? "#c08a2c1f" : "#7d8f7a26" }} aria-hidden>
-        <Glyph name={kind} emoji={isIngredient(kind) ? INGREDIENT_GLYPHS[kind] : GEAR_GLYPHS[kind]} size={42} />
-      </span>
+      {isFood ? (
+        <span className="journal-slot grid size-14 shrink-0 place-items-center" style={{ background: "#c08a2c1f" }} aria-hidden>
+          <Glyph name={kind} emoji={INGREDIENT_GLYPHS[kind]} size={42} />
+        </span>
+      ) : (
+        <GearPlate kind={kind} size={56} />
+      )}
       <div className="min-w-0 flex-1">
         <p className="font-hand text-[14px] leading-none text-muted">Found here</p>
         <p className="truncate font-serif text-[17px] leading-tight font-semibold">{title}</p>
@@ -2258,9 +2262,7 @@ function BagSheet({
               const n = bag?.gear[k] ?? 0;
               return (
                 <li key={k} data-empty={!n} className="journal-slot relative flex flex-col items-center px-1.5 pt-2.5 pb-2 text-center" title={GEAR_WHERE[k]}>
-                  <span className={n ? "" : "opacity-45 grayscale"}>
-                    <Glyph name={k} emoji={GEAR_GLYPHS[k]} size={46} />
-                  </span>
+                  <GearPlate kind={k} size={58} dim={!n} />
                   <span className="mt-1 line-clamp-1 font-serif text-[13px] leading-tight font-semibold">{GEAR_NAMES[k]}</span>
                   <span className="line-clamp-2 min-h-[26px] text-[10.5px] leading-[13px] text-muted">{GEAR_WHERE[k]}</span>
                   <span aria-label={`${n} in your bag`} className={"absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full border text-[13px] font-semibold tabular-nums " + (n ? "border-[#5f271e] bg-accent text-accent-ink" : "border-line bg-bg text-faint")}>

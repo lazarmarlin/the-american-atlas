@@ -96,8 +96,8 @@
 .journal-page {
   position: relative;
   background-color: #f8f2e3;
-  background-image: url("/hollow-creek/paper.webp");
-  background-size: 256px 256px;
+  background-image: url("/hunt-ui/paper-texture.webp");
+  background-size: 320px 320px;
   border: 1.5px solid #cdbf9f;
   border-radius: 18px;
   box-shadow:
@@ -179,8 +179,28 @@
 /* Whole screens in the journal: the paper under everything, serif headings. */
 .journal.journal-screen {
   background-color: #f3ecdb;
-  background-image: url("/hollow-creek/paper.webp");
-  background-size: 256px 256px;
+  background-image: url("/hunt-ui/paper-texture.webp");
+  background-size: 320px 320px;
+}
+/* The hunt card: the painted journal page (aged edges) under the card. */
+.journal-page.journal-card {
+  background-image: url("/hunt-ui/hunt-card-page.webp");
+  background-size: cover;
+  background-position: center;
+}
+/* A framed panel: the painted border (wood rails, leather corners, a vine) round any size of box. */
+.journal-framed {
+  border-style: solid;
+  border-width: 22px;
+  border-image: url("/hunt-ui/menu-border.webp") 84 fill / 22px / 0 stretch;
+  border-radius: 0;
+  background-clip: padding-box;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 8px rgb(74 48 24 / 0.25));
+}
+.journal-framed.journal-page::before,
+.journal-framed.journal-page::after {
+  display: none;
 }
 .journal :is(h1, h2, h3) {
   font-family: var(--font-serif);

@@ -9,7 +9,7 @@ export function TipCard({ className = "" }: { className?: string }) {
   const t = TIPS[id];
   const close = () => useTip.setState({ tip: null });
   return (
-    <section aria-label="A tip" className={"hollow-paper grid gap-2 rounded-xl border border-line bg-surface p-2.5 text-ink shadow-md " + className}>
+    <section aria-label="A tip" className={"journal hollow-paper journal-page journal-framed grid gap-2 px-1.5 py-1 text-ink " + className}>
       <Talk who={t.who} text={t.text} face={portraitOf(t.who) ? { src: portraitOf(t.who)!, zoom: true } : null} mark={t.who[0]} tint="#5d646b" pitch={voiceOf(t.who).pitch} voiceId={voiceOf(t.who).id} quiet onDismiss={close} />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => setTipsOff(true)} className="h-9 rounded-full px-3 text-[13px] text-muted underline underline-offset-2">
