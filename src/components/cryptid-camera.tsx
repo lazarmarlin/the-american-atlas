@@ -116,6 +116,8 @@ export type CameraProps = {
   onSnap: (photo: HuntPhoto) => Promise<boolean>;
   /** Out of shots. */
   onFled: () => void;
+  /** Your very first catch: it doesn't bolt (out of shots, you get another). */
+  forgiving?: boolean;
   onClose: () => void;
   /** Its catch seed (catchSeed): sets the size it shows at (its size trait). */
   seed?: string;
@@ -171,7 +173,7 @@ export function CryptidCamera(props: CameraProps) {
   );
 }
 
-function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false, gearClear = 1 }: CameraProps & { onRealAr?: () => void }) {
+function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false, gearClear = 1, forgiving = false }: CameraProps & { onRealAr?: () => void }) {
   useBackClose(onClose);
   const zoom = binoculars ? BINO_ZOOM : 1;
   // Binoculars are held sideways: the phone turned, the view waits until it is.
@@ -588,7 +590,11 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
     if (!inFrame()) {
       const left = shots - 1;
       setShots(left);
-      if (left <= 0) {
+      if (left <= 0 && forgiving) {
+        // A first catch: it stays put for one more try.
+        setShots(1);
+        setNote("Missed, but it’s still there. Line it up in the frame and try again.");
+      } else if (left <= 0) {
         setNote("It bolted. Gone for now.");
         window.setTimeout(onFled, 1400);
       } else {

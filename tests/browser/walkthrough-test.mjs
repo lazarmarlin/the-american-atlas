@@ -53,6 +53,16 @@ const caught = await page.evaluate(async (h) => {
   return catchCryptid({ data: { tile: h.tile, spot: h.spot, lat, lon, accuracy: 5, county: "", saw: h.creature } }).then((s) => s.kind, (e) => "error: " + e.message);
 }, holds.holds[0]);
 check("the held one can be caught", caught === holds.holds[0].creature, caught);
+// The first photo ever sold: the town pays a welcome (double, up to $50 more).
+const sale = await page.evaluate(async () => {
+  const { mySpecimens } = await import("/src/lib/hunt.ts"); const b = await import("/src/lib/bounty.ts");
+  const sp = (await mySpecimens({ data: {} }))[0];
+  await b.filePhoto({ data: { id: sp.id, clear: false } });
+  const offers = await b.photoOffers({ data: { id: sp.id, clear: false, state: "WI" } });
+  const r = await b.sellPhoto({ data: { id: sp.id, clear: false, state: "WI", to: "bureau" } });
+  return { offer: offers.bureau?.amount, got: r.amount };
+});
+check("the first photo sold pays a welcome", sale.got === sale.offer + Math.min(50, sale.offer), sale);
 await openHunt();
 await page.waitForTimeout(1500);
 const lines = [];

@@ -890,31 +890,34 @@ export const sellPhoto = createServerFn({ method: "POST" })
     const price = data.to === "paper" ? offers.paper : offers.bureau;
     if (!price) throw new Error(offers.paperNote ?? "Nobody's buying that.");
     const to = data.to === "paper" ? data.paper || "The local paper" : "The Bureau";
+    // Your first photo ever sold: the town pays a welcome (up to $50 more).
+    const soldBefore = await sql<{ n: number }>`select 1 as n from cryptid_photos where user_id = ${context.userId} and sold_at is not null limit 1`;
+    const amount = soldBefore[0] ? price.amount : price.amount + Math.min(50, price.amount);
     const busted = await caughtBy(to, data.to === "paper" ? HOAX_CATCH.paper : HOAX_CATCH.bureau);
     if (busted) return busted;
     const paperSince = new Date(Date.now() - PAPER_EVERY_MS);
     const paperGuard = data.to === "paper";
     const rows = await sql<{ cash: number }>`
       with sold as (
-        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${price.amount}, shown = false
+        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${amount}, shown = false
         where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed
           and (${!paperGuard} or not exists (
             select 1 from hunt_ledger where user_id = ${context.userId} and reason = 'paper' and at > ${paperSince}
           ))
         returning specimen_id
       ), paid as (
-        update hunt_wallet set cash = cash + ${price.amount}
+        update hunt_wallet set cash = cash + ${amount}
         where user_id = ${context.userId} and exists (select 1 from sold)
         returning cash
       ), led as (
         insert into hunt_ledger (id, user_id, amount, reason, ref)
-        select ${ledgerId()}, ${context.userId}, ${price.amount}, ${data.to}, ${data.id} from sold
+        select ${ledgerId()}, ${context.userId}, ${amount}, ${data.to}, ${data.id} from sold
       )
       select cash from paid
     `;
     if (!rows[0]) throw new Error("That sale didn't go through. Try again.");
     await honest();
-    return { amount: price.amount, to, cash: Number(rows[0].cash) };
+    return { amount, to, cash: Number(rows[0].cash) };
   });
 
 // --- The outfitters, and things breaking

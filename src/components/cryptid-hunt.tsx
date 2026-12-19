@@ -77,6 +77,7 @@ import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, finishStop, loadLeg, nextSto
 import { RoadStrip } from "@/components/road-strip";
 import { TipCard } from "@/components/tip-card";
 import { tip } from "@/lib/tips";
+import { walkStep } from "@/components/hollow-walkthrough";
 import { isFullMoon } from "@/lib/hunt-sky";
 import { spotMemory, visitSpot } from "@/lib/spot-memory";
 import { setHuntFix } from "@/lib/hunt-fix";
@@ -1186,10 +1187,12 @@ export function CryptidHunt({
   // Tracks on the map: a wide area a little off the spot, and a tighter one once you're close.
   // Gear and bait places nearby, and your bait out, as dots.
   useEffect(() => {
+    // The first-day walkthrough's trip out: only Luann's spot (held for you), and one pickup on the way.
+    const firstTrip = walkStep() === "out" && holds.length > 0 ? holds[0]!.spot : null;
     // The nearest eight (a city park cluster could otherwise cover the map in circles).
-    const tracks: HuntMark[] = near.slice(0, 8).map(trackMark);
+    const tracks: HuntMark[] = (firstTrip ? near.filter((n) => n.spot[0] === firstTrip) : near.slice(0, 8)).map(trackMark);
     // Each place with an icon for what it hands out (a hardware store's a hammer: trail cams and lenses are built there).
-    const dots: HuntMark[] = supplies.slice(0, 30).map((s) => ({
+    const dots: HuntMark[] = (firstTrip ? supplies.filter((s) => !isIngredient(s.sup[1])).slice(0, 1) : supplies.slice(0, 30)).map((s) => ({
       id: `sup:${s.sup[0]}`,
       kind: isIngredient(s.sup[1]) ? ("food" as const) : ("gear" as const),
       lat: s.sup[3],
@@ -1209,7 +1212,7 @@ export function CryptidHunt({
     // The Long Road leg outside: its stops, numbered, still to go (the map draws the road between them).
     const road: HuntMark[] = (leg && !leg.done ? leg.stops : []).flatMap((s, i) => (s.done ? [] : [{ id: `road:${s.id}`, kind: "road" as const, lat: s.lat, lon: s.lon, feet: 0, name: String(i + 1) }]));
     onMarks([...tracks, ...dots, ...road]);
-  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin, reachOf, leg]);
+  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin, reachOf, leg, holds]);
   useEffect(() => () => onMarks([]), [onMarks]);
 
   const here = near.find((s) => s.feet <= SIGHT_FEET + slack);
@@ -1627,6 +1630,7 @@ export function CryptidHunt({
           creature={camera.creature}
           seed={"spawn" in camera.target ? catchSeed(camera.target.spawn.spot[0], windowOf(Date.now()), camera.creature.id) : `bait:${camera.target.bait}`}
           binoculars={"spawn" in camera.target && camera.target.far === true}
+          forgiving={(mine?.length ?? 0) === 0}
           gearClear={gearClearFor(bag, [...gearFor(camera.creature), ...("spawn" in camera.target && camera.target.far ? (["binoculars"] as GearKind[]) : [])])}
           onClose={() => setCamera(null)}
           onFled={() => {
