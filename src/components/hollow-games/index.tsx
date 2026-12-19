@@ -8,6 +8,10 @@ import { TickerBoard } from "@/components/hollow-games/ticker-board";
 import { Hardware } from "@/components/hollow-games/hardware";
 import { Cheapskate } from "@/components/hollow-games/cheapskate";
 import { ProShop } from "@/components/hollow-games/pro-shop";
+import { JobBoard } from "@/components/hollow-games/job-board";
+import { Corkboard } from "@/components/hollow-games/corkboard";
+import { Kennels } from "@/components/hollow-games/kennels";
+import { Notebook } from "@/components/hollow-games/notebook";
 
 export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose: () => void; onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   switch (id) {
@@ -19,5 +23,13 @@ export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose:
       return <Cheapskate onBack={onClose} />;
     case "proshop":
       return <ProShop onBack={onClose} />;
+    case "jobs":
+      return <JobBoard onBack={onClose} onWanted={() => (onClose(), onGo({ to: "basecamp", tab: "money", key: "money", view: "jobs", sub: "wanted" }))} />;
+    case "corkboard":
+      return <Corkboard onBack={onClose} />;
+    case "kennels":
+      return <Kennels onBack={onClose} />;
+    case "notebook":
+      return <Notebook onBack={onClose} />;
   }
 }

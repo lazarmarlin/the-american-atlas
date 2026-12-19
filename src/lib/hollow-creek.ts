@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook";
 
 /** Where an action goes. */
 export type HollowGo =
@@ -157,13 +157,13 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "board", name: "Job board", x: 23.9, y: 23.8, ...HALVORSEN,
           says: "Contracts come in overnight. The ones that pay well usually mean somebody up the chain is nervous.",
-          actions: [{ label: "Contracts", note: "Take a job, or turn one in", go: money("jobs", "contracts") }] },
+          actions: [{ label: "Contracts", note: "Take a job, or turn one in", go: game("jobs") }] },
         { id: "wanted", name: "Wanted posters", x: 73.7, y: 15.3, who: "Wanted posters", mark: "W", tint: "#8a3b2e",
           says: "Faded posters, new ones tacked over the old. One bounty has been up since 1987.",
           actions: [{ label: "Wanted", note: "Bounties on the ones nobody’s caught on film", go: money("jobs", "wanted") }] },
         { id: "lab", name: "The lab", x: 76.1, y: 40, ...HALVORSEN,
           says: "Every sample you bring back teaches us something. Pick what to study next, and I’ll have notes by morning.",
-          actions: [{ label: "Research", note: "The Bureau’s research tree", go: station("research") }] },
+          actions: [{ label: "Research", note: "Dr. Halvorsen’s field notebook", go: game("notebook") }] },
         { id: "hoax", name: "Hoax files", x: 33.3, y: 51.8, who: "Sue Marsh, consulting skeptic", mark: "S", tint: "#5d646b",
           says: "They pay me to say “that’s a dog.” It’s the best job I’ve ever had.",
           actions: [{ label: "Hoaxes", note: "Known fakes, and who made them", go: money("jobs", "hoaxes") }] },
@@ -217,7 +217,7 @@ export const PLACES: HollowPlace[] = [
           ] },
         { id: "board", name: "Corkboard", x: 50.2, y: 17.6, who: "The corkboard", mark: "S", tint: "#77705f",
           says: "Squatchslist, pinned up by hand. Half the cards are in Plaster Pete’s handwriting.",
-          actions: [{ label: "Squatchslist", note: "Leads, trades and photos for sale", go: town("list") }] },
+          actions: [{ label: "Squatchslist", note: "Leads, trades and photos for sale", go: game("corkboard") }] },
         { id: "cards", name: "Card table", x: 51.4, y: 70.6, who: "Nancy, between shifts", mark: "N", tint: "#6a4528", badge: "cards",
           says: "Deal me in. Loser buys the pie. And no Retraction on my Mothman this time.",
           actions: [{ label: "Play Sightings", note: "Decks, packs and a game", go: { to: "cards" } }] },
@@ -322,7 +322,7 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "kennels", name: "Kennels", x: 25.6, y: 47.4, ...BEV,
           says: "That one came in Tuesday. Nose like a bloodhound, brain like a lemon. You two would get along.",
-          actions: [{ label: "Adopt a pet", note: "Who’s looking for a home", go: money("shops", "pets") }] },
+          actions: [{ label: "Adopt a pet", note: "Who’s looking for a home", go: game("kennels") }] },
         { id: "shelf", name: "Supplies", x: 80, y: 23.3, ...BEV,
           says: "Food, leashes, a sweater for the cat if you’re that kind of person. No judgment. Some judgment.",
           actions: [{ label: "Pet shop", note: "Food, toys and gear", go: money("shops", "pets") }] },
