@@ -73,8 +73,9 @@ import { EMF_X } from "@/lib/photo-market";
 import { MASTERY_TRACKS_X } from "@/lib/research";
 import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
 import { CLUE_MILES, setLocal, setNearby, type LocalSpot } from "@/lib/hunt-local";
-import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, finishStop, loadLeg, nextStop, onLeg, saveLeg, type NearSpot, type OutLeg } from "@/lib/long-road/outdoor";
-import { RoadStrip } from "@/components/road-strip";
+import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, finishStop, loadLeg, nextStop, onLeg, saveLeg, type NearSpot, type OutLeg, type OutStop } from "@/lib/long-road/outdoor";
+import { RoadStrip, StrangeCard } from "@/components/road-strip";
+import { markStrange, strangeFor, type RealStrange } from "@/lib/long-road/strange-real";
 import { TipCard } from "@/components/tip-card";
 import { tip } from "@/lib/tips";
 import { walkStep } from "@/components/hollow-walkthrough";
@@ -860,6 +861,16 @@ export function CryptidHunt({
   const lastFix = useRef<Fix | null>(null);
   const legWarned = useRef("");
   const legSpending = useRef("");
+  // A strange event on the road (long-road/strange-real.ts), set off where you've just arrived.
+  const [roadStrange, setRoadStrange] = useState<RealStrange | null>(null);
+  const strangeAt = (stop: OutStop, from: OutLeg) => {
+    const spot = stop.spot ? Object.values(tiles).flatMap((t) => t?.spots ?? []).find((p) => p[0] === stop.spot) : null;
+    const e = strangeFor({ hour: new Date().getHours(), kind: spot?.[1] ?? null, fog: skyHere?.kind === "fog", storm: skyHere?.kind === "storm", snow: Boolean(skyHere?.snowCover), windy: Boolean(skyHere?.windy), fullMoon: isFullMoon(Date.now()), mode: from.mode, miles: from.miles });
+    if (e) {
+      markStrange(e.id);
+      setRoadStrange(e);
+    }
+  };
   useEffect(() => {
     const prev = lastFix.current;
     if (!fix || !leg || leg.done) {
@@ -897,6 +908,7 @@ export function CryptidHunt({
           return from;
         }
         setNote(`${stop.name}: ${r.line}`);
+        strangeAt(stop, r.leg);
         return r.leg;
       };
       if (leg.shared) {
@@ -1409,6 +1421,7 @@ export function CryptidHunt({
           ) : null}
           <TipCard className="mt-2" />
           {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} /> : null}
+          {roadStrange && leg ? <StrangeCard event={roadStrange} leg={leg} onDone={() => setRoadStrange(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="flex h-9 items-center rounded-full border border-accent px-3 text-sm font-bold whitespace-nowrap text-accent">

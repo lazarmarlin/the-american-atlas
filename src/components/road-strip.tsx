@@ -8,6 +8,8 @@ import { Fuel, Route } from "lucide-react";
 import { feetBetween } from "@/lib/cryptids";
 import { STOP_INFO } from "@/lib/long-road/road";
 import { MODES, nextStop, type OutLeg } from "@/lib/long-road/outdoor";
+import { keepStrange, REAL_STRANGE, strangeJournal, type RealStrange } from "@/lib/long-road/strange-real";
+import * as sfx from "@/lib/sfx";
 
 const away = (feet: number) => (feet < 500 ? `${Math.round(feet / 10) * 10} ft` : `${(feet / 5280).toFixed(1)} mi`);
 const compass = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => {
@@ -87,11 +89,76 @@ export function RoadStrip({ leg, at, onMoveOn, onEnd }: { leg: OutLeg; at: { lat
             </button>
           ) : null}
           {err ? <p className="text-[12px] text-accent">{err}</p> : null}
+          {strangeJournal().length ? (
+            <details className="text-[12.5px]">
+              <summary className="cursor-pointer">Strange things you’ve seen ({strangeJournal().length})</summary>
+              <ul className="mt-1 grid gap-0.5 text-muted">
+                {strangeJournal().slice(0, 10).map((j) => (
+                  <li key={j.at}>
+                    {REAL_STRANGE.find((e) => e.id === j.id)?.title ?? j.id} · {j.how === "looked" ? "looked into it" : "photographed"}, {new Date(j.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           <button type="button" onClick={onEnd} className="h-9 justify-self-start rounded-full border border-line px-3 text-[13px]">
             {leg.done ? "Clear the leg" : "End this leg"}
           </button>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+/** A strange event on the road: what you see, what really happened, and what you do about it. */
+export function StrangeCard({ event, leg, onDone }: { event: RealStrange; leg: OutLeg; onDone: () => void }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const look = async () => {
+    if (leg.shared) {
+      const { legGas } = await import("@/lib/long-road/shared");
+      const r = await legGas({ data: { id: leg.shared.id, spend: true } }).catch(() => ({ gas: leg.gas, spent: false }));
+      if (!r.spent) return setSaid("Not enough gas to go look. Maybe on the way back.");
+      saveLeg({ ...leg, gas: r.gas });
+    } else {
+      if (leg.gas < 1) return setSaid("Not enough gas to go look. Maybe on the way back.");
+      saveLeg({ ...leg, gas: leg.gas - 1 });
+    }
+    keepStrange(event.id, "looked");
+    sfx.eerie();
+    setSaid("You go and look. It’s in your field journal now, every detail.");
+  };
+  const photo = async () => {
+    const { takeShot } = await import("@/lib/hunt-wallet");
+    if (!(await takeShot())) return setSaid("Out of film.");
+    keepStrange(event.id, "photo");
+    sfx.shutter();
+    setSaid("Click. A strange one for the field journal.");
+  };
+  return (
+    <section aria-label="Something strange" className="mt-2 grid gap-2 rounded-xl border-2 border-ink bg-elevated p-3 text-[13.5px]">
+      <p className="font-serif text-[17px] font-semibold">{event.title}</p>
+      <p>{event.scene}</p>
+      <p className="rounded-lg bg-surface px-2.5 py-2 text-[12.5px] text-muted">{event.card}</p>
+      {said ? (
+        <>
+          <p role="status">{said}</p>
+          <button type="button" onClick={onDone} className="h-9 justify-self-start rounded-full border border-line px-3 text-[13px]">
+            Carry on
+          </button>
+        </>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void look()} className="h-9 rounded-full bg-ink px-3 text-[13px] font-semibold text-bg">
+            Look into it (1 gallon)
+          </button>
+          <button type="button" onClick={() => void photo()} className="h-9 rounded-full border border-ink px-3 text-[13px] font-semibold">
+            Photograph it
+          </button>
+          <button type="button" onClick={onDone} className="h-9 rounded-full px-3 text-[13px] text-muted underline underline-offset-2">
+            Keep going
+          </button>
+        </div>
+      )}
     </section>
   );
 }

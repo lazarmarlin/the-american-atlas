@@ -50,6 +50,14 @@ const after = await page.evaluate(() => JSON.parse(localStorage.getItem("road-ou
 check("getting to the first stop spends a gallon", !!after.stops[0].here && after.gas === 1 + Math.floor(after.miles / 0.5), { stop: after.stops[0], gas: after.gas, miles: after.miles });
 check("…and says what's there", /1 of \d+|2 of \d+/.test(await strip.innerText()), await strip.innerText());
 await page.screenshot({ path: "tests/browser/.run/sc/road-strip.png" });
+const odd = page.getByRole("region", { name: "Something strange" });
+if (await odd.count()) {
+  const t = await odd.innerText();
+  check("a strange event comes with what really happened", t.length > 80, t);
+  await page.screenshot({ path: "tests/browser/.run/sc/road-strange.png" });
+  await odd.getByRole("button", { name: "Keep going" }).click(); await page.waitForTimeout(300);
+  check("…and keep going puts it away", !(await odd.count()));
+} else console.log("(no strange event fit this stop and hour)");
 if (first.kind === "stakeout") {
   const got = await page.evaluate(async (s) => { const { catchCryptid } = await import("/src/lib/hunt.ts"); return catchCryptid({ data: { tile: s.tile, spot: s.spot, lat: s.lat, lon: s.lon, accuracy: 5, county: "" } }).then((x) => x.kind, (e) => "error: " + e.message); }, first);
   check("the stakeout's cryptid can be caught", !/^error/.test(got), got);
