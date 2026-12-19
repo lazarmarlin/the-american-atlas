@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { GameFrame } from "@/components/hollow-games/frame";
 import { SellPhoto } from "@/components/hunt-money";
 import { creatureById, type Specimen } from "@/lib/cryptids";
-import { getHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
+import { getHuntPhoto, saveHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
+import { DevelopBench, type DevelopMode } from "@/components/hollow-games/develop-bench";
 import { useWallet } from "@/lib/hunt-wallet";
 import * as sfx from "@/lib/sfx";
 
@@ -41,7 +42,6 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
     void (async () => {
       const { mySpecimens } = await import("@/lib/hunt");
       const mine = await mySpecimens({ data: {} }).catch(() => [] as Specimen[]);
-      const done = developed();
       const out: Roll[] = [];
       for (const sp of mine.slice(0, 60)) {
         const photo = await getHuntPhoto(sp.id);
@@ -54,17 +54,36 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
     };
   }, []);
   const done = developed();
+  const [result, setResult] = useState<string | null>(null);
   const develop = (r: Roll) => {
     setOpen(r);
+    setResult(null);
     setUp(done.has(r.sp.id));
-    setFresh(!done.has(r.sp.id));
-    if (!done.has(r.sp.id)) {
-      sfx.shutter();
-      window.setTimeout(() => {
-        setUp(true);
-        markDeveloped(r.sp.id);
-      }, 3200);
+    setFresh(false);
+  };
+  const developed_ = async (mode: DevelopMode, score: number) => {
+    if (!open) return;
+    setFresh(true);
+    sfx.shutter();
+    let line = "";
+    try {
+      const { developPhoto } = await import("@/lib/bounty");
+      const r = await developPhoto({ data: { id: open.sp.id, mode, score } });
+      if (r.saved) {
+        const photo = { ...open.photo, clear: true };
+        await saveHuntPhoto(open.sp.id, photo);
+        setOpen({ ...open, photo });
+        line = "Saved, just: it came out clear. Not pretty, but clear.";
+      } else line = mode === "quick" ? "Developed." : r.added ? `A good develop: a little better than it was shot.` : "It came out as it was shot.";
+    } catch (e) {
+      line = e instanceof Error && /Already developed/.test(e.message) ? "Already developed." : "The darkroom’s light came on: no connection. Try again.";
+      if (!/Already/.test(line)) return setResult(line);
     }
+    window.setTimeout(() => {
+      markDeveloped(open.sp.id);
+      setUp(true);
+      setResult(line);
+    }, 3200);
   };
   const name = (sp: Specimen) => creatureById.get(sp.kind)?.name ?? "Something";
   return (
@@ -72,12 +91,21 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
       <main className="mx-2.5 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto rounded-lg p-3 pb-6 [scrollbar-width:none]" style={{ background: "#2a1412", boxShadow: "inset 0 0 0 3px #4a1f1a" }}>
         {open ? (
           <section aria-label="In the tray" className="grid gap-3">
+            {!up && !fresh ? (
+              <DevelopBench url={open.photo.url} blurry={!open.photo.clear} onDeveloped={(m, s) => void developed_(m, s)} />
+            ) : (
             <div className="relative overflow-hidden rounded-md p-3" style={{ background: "#5a5040", boxShadow: "inset 0 0 0 4px #3a3328" }}>
               <div className="relative overflow-hidden" style={{ background: "#f4efe4", padding: 10 }}>
                 <img src={open.photo.url} alt={`${name(open.sp)} at ${open.sp.spotName}`} className="block w-full" style={fresh ? { animation: "develop 3.2s ease-in forwards" } : undefined} />
               </div>
             </div>
-            <p className="text-center font-serif text-[18px] text-[#f1d9c9]">{up ? `${name(open.sp)}, ${open.sp.spotName}` : "Developing…"}</p>
+            )}
+            {result ? (
+              <p role="status" className="text-center text-[14px] text-[#f1d9c9]">
+                {result}
+              </p>
+            ) : null}
+            {up || fresh ? <p className="text-center font-serif text-[18px] text-[#f1d9c9]">{up ? `${name(open.sp)}, ${open.sp.spotName}` : "Developing…"}</p> : null}
             {up ? (
               <div className="text-white">
                 <SellPhoto specimenId={open.sp.id} clear={open.photo.clear} state={where.state || open.sp.state} paper={where.paper} />

@@ -753,6 +753,45 @@ export const filePhoto = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * The darkroom (components/hollow-games/darkroom.tsx): develop a photo once, before it's sold,
+ * graded or listed. Quick changes nothing; developing by eye can add a little to its hidden quality;
+ * the full process a little more, and a near-perfect full process saves a blurry photo, only just
+ * (it comes out clear, at the bottom of clear). Small on purpose: the shot outside matters most.
+ * The phone reports how well it went (0 to 1); the server keeps the effect small and once only.
+ */
+export const DEVELOP = { quick: 0, timing: 3, full: 6 } as const;
+export const RESCUE_SCORE = 0.8;
+export const developPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
+    const mode = String(row.mode) as keyof typeof DEVELOP;
+    if (!(mode in DEVELOP)) throw new Error("Develop how?");
+    const score = Math.max(0, Math.min(1, Number(row.score) || 0));
+    return { id, mode, score: mode === "quick" ? 0 : score };
+  })
+  .handler(async ({ context, data }): Promise<{ clear: boolean; added: number; saved: boolean }> => {
+    const sql = await openSql();
+    await file(sql, context.userId, data.id, { clear: false, clarity: null, framing: null, lens: false });
+    const rows = await sql<{ quality: number; clear: boolean; developed: string | null; sold_at: unknown; grade: number | null; grading_until: unknown; listed: boolean }>`
+      select quality, clear, developed, sold_at, grade, grading_until, listed from cryptid_photos where specimen_id = ${data.id} and user_id = ${context.userId}`;
+    const p = rows[0];
+    if (!p) throw new Error("That photo isn't yours.");
+    if (p.developed) throw new Error("Already developed.");
+    if (p.sold_at || p.grade != null || p.grading_until || p.listed) throw new Error("Too late to develop that one.");
+    const saved = data.mode === "full" && !p.clear && data.score >= RESCUE_SCORE;
+    const before = Number(p.quality);
+    const after = saved ? 55 : Math.min(p.clear ? 100 : 58, before + Math.round(DEVELOP[data.mode] * data.score));
+    const done = await sql<{ clear: boolean }>`
+      update cryptid_photos set developed = ${data.mode}, quality = ${after}, clear = ${saved || p.clear}
+      where specimen_id = ${data.id} and developed is null returning clear`;
+    if (!done[0]) throw new Error("Already developed.");
+    return { clear: Boolean(done[0].clear), added: Math.max(0, after - before), saved };
+  });
+
 export type PhotoOffers = {
   /** Already sold: to whom and for how much. */
   sold: { to: string; amount: number; at: number } | null;

@@ -84,10 +84,26 @@ await town.getByRole("button", { name: /^The darkroom/ }).click(); await page.wa
 const rolls = page.getByRole("list", { name: "Your rolls" });
 check("the darkroom has the outing's roll", (await rolls.locator("li").count()) >= 1, sp);
 await rolls.locator("button").first().click(); await page.waitForTimeout(600);
+const how = page.getByRole("group", { name: "How to develop it" });
+check("three ways to develop it", (await how.getByRole("button").count()) === 3);
+// The full process: focus, expose, develop, fix, wash.
+await how.getByRole("button", { name: /The full process/ }).click(); await page.waitForTimeout(300);
+await page.getByRole("button", { name: "That’s sharp" }).click(); await page.waitForTimeout(200);
+const hold = page.getByRole("button", { name: "Hold to expose" });
+const box = await hold.boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.waitForTimeout(3000); await page.mouse.up(); await page.waitForTimeout(200);
+await page.waitForTimeout(3700); await page.getByRole("button", { name: "Into the stop bath" }).click(); await page.waitForTimeout(200);
+await page.waitForTimeout(1300); await page.getByRole("button", { name: "Out of the fixer" }).click(); await page.waitForTimeout(200);
+await page.screenshot({ path: "tests/browser/.run/sc/darkroom-wash.png" });
+for (let i = 0; i < 3; i++) { await page.getByRole("button", { name: "Rinse" }).click(); await page.waitForTimeout(150); }
+await page.waitForTimeout(400);
 check("it develops in the tray", /Developing/.test(await page.getByRole("region", { name: "In the tray" }).innerText()));
 await page.screenshot({ path: "tests/browser/.run/sc/darkroom-developing.png" });
 await page.waitForTimeout(3600);
 const tray = await page.getByRole("region", { name: "In the tray" }).innerText();
+const said = await page.getByRole("region", { name: "In the tray" }).getByRole("status").innerText().catch(() => "");
+check("it says how the develop went", /Saved, just|a little better|as it was shot/.test(said), said);
+const twice = await page.evaluate(async (id) => (await import("/src/lib/bounty.ts")).developPhoto({ data: { id, mode: "full", score: 1 } }).then(() => "ok", (e) => e.message), sp);
+check("only once per photo", /Already developed/.test(twice), twice);
 check("then it's up, with buyers to sell to", !/Developing…/.test(tray) && /Bureau|Courier|Sell|sell/i.test(tray), tray.slice(0, 200));
 await page.screenshot({ path: "tests/browser/.run/sc/darkroom.png" });
 check("no page errors", !errs.length, errs);
