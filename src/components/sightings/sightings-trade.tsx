@@ -7,49 +7,117 @@ import { CARDS, nameWithVariant } from "@/lib/sightings/cards";
 import type { SightingsBoard, SightingsMove } from "@/lib/sightings/game";
 import { TRADE_MAX } from "@/lib/sightings/game";
 import { useBackClose } from "@/lib/sheet-back";
-import { CardPic } from "@/components/sightings/sightings-card";
+import { CardPic, CardZoom } from "@/components/sightings/sightings-card";
 import { SG } from "@/components/sightings/sightings-theme";
 
 const pill = "h-10 rounded-full px-4 text-sm font-semibold disabled:opacity-40";
 
+/** Cards in an offer: tap one to see it big. */
+function OfferCards({ ids, width }: { ids: string[]; width: number }) {
+  const [zoom, setZoom] = useState<string | null>(null);
+  return (
+    <>
+      <div className="flex flex-wrap gap-1.5">
+        {ids.map((id, i) => (
+          <button key={`${id}-${i}`} type="button" onClick={() => setZoom(id)} aria-label={`${nameWithVariant(id)}: see the card`} className="rounded-[6%/4.3%] transition-transform active:scale-95" data-testid="sg-offer-card">
+            <CardPic id={id} width={width} label={nameWithVariant(id)} />
+          </button>
+        ))}
+      </div>
+      {zoom ? (
+        <CardZoom id={zoom} onClose={() => setZoom(null)}>
+          <p className="font-serif text-lg">{nameWithVariant(zoom)}</p>
+        </CardZoom>
+      ) : null}
+    </>
+  );
+}
+
+/** The offer itself: who gives what, and the buttons. */
+function Offer({ t, me, busy, name, send, big = false }: { t: NonNullable<SightingsBoard["trade"]>; me: string; busy: boolean; name: (id: string | undefined) => string; send: (m: SightingsMove) => void; big?: boolean }) {
+  const mine = t.from === me;
+  const width = big ? 92 : 56;
+  return (
+    <>
+      <div className={big ? "flex items-start justify-center gap-3" : ""}>
+        <div className={big ? "min-w-0 flex-1" : ""}>
+          <p className="mb-1 text-xs" style={{ color: SG.mist }}>
+            {mine ? "You give" : `${name(t.from ?? undefined)} gives`}
+          </p>
+          <OfferCards ids={t.give} width={width} />
+        </div>
+        {big ? <ArrowLeftRight aria-hidden className="mt-[4.2rem] size-5 shrink-0" style={{ color: SG.brass }} /> : null}
+        <div className={big ? "min-w-0 flex-1" : "mt-2"}>
+          <p className="mb-1 text-xs" style={{ color: SG.mist }}>
+            {mine ? "You get" : "For your"}
+          </p>
+          <OfferCards ids={t.get} width={width} />
+        </div>
+      </div>
+      <div className="mt-3 flex gap-2">
+        {mine ? (
+          <button type="button" disabled={busy} onClick={() => send({ t: "sg-trade-no" })} className={pill} style={{ border: "1px solid rgba(239,228,200,0.35)" }} data-testid="sg-trade-back">
+            Take it back
+          </button>
+        ) : (
+          <>
+            <button type="button" disabled={busy} onClick={() => send({ t: "sg-trade-ok" })} className={pill + (big ? " flex-1" : "")} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-trade-ok">
+              Trade
+            </button>
+            <button type="button" disabled={busy} onClick={() => send({ t: "sg-trade-no" })} className={pill} style={{ border: "1px solid rgba(239,228,200,0.35)" }} data-testid="sg-trade-no">
+              No thanks
+            </button>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+const lastTrade = (traded: string) => (traded === "done" ? "Traded. The cards are in your collections." : `Last offer: ${traded}.`);
+
+/**
+ * A game card that's only a trade so far (sent from your collection, no decks picked): just the trade,
+ * with the cards big. "Play a game" opens the rest of the table.
+ */
+export function TradeCard({ game, me, busy, name, send, onPlay }: { game: SightingsBoard; me: string; busy: boolean; name: (id: string | undefined) => string; send: (m: SightingsMove) => void; onPlay: () => void }) {
+  const t = game.trade;
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-2xl p-4 shadow-[0_10px_30px_rgba(0,0,0,0.35)]" style={{ background: "linear-gradient(#26301f, #1a2016)", color: SG.bone }} data-testid="sg-trade-card-only">
+      <div data-testid="sg-trade">
+      <p className="text-[11px] font-semibold tracking-[.14em] uppercase" style={{ color: SG.mist }}>
+        Sightings · card trade
+      </p>
+      <p className="mt-1 font-serif text-xl leading-tight">{t ? (t.from === me ? "Your offer" : `${name(t.from ?? undefined)} offers a trade`) : "A card trade"}</p>
+      <div className="mt-3">
+        {t ? <Offer t={t} me={me} busy={busy} name={name} send={send} big /> : null}
+        {!t && game.traded ? <p className="text-sm" style={{ color: SG.mist }}>{lastTrade(game.traded)}</p> : null}
+        {!t ? (
+          <button type="button" onClick={() => setOpen(true)} className="mt-3 flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold" style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-trade-start">
+            <ArrowLeftRight className="size-4" /> Offer another trade
+          </button>
+        ) : null}
+      </div>
+      {open ? <TradeSheet onClose={() => setOpen(false)} onSend={(give, get) => (send({ t: "sg-trade", give, get }), setOpen(false))} /> : null}
+      </div>
+      <button type="button" onClick={onPlay} className="mt-3 text-xs underline underline-offset-2" style={{ color: SG.mist }} data-testid="sg-trade-play">
+        Play a game of Sightings instead
+      </button>
+    </div>
+  );
+}
+
 export function TradePanel({ game, me, busy, name, send }: { game: SightingsBoard; me: string; busy: boolean; name: (id: string | undefined) => string; send: (m: SightingsMove) => void }) {
   const [open, setOpen] = useState(false);
   const t = game.trade;
-  const row = (ids: string[]) => (
-    <div className="flex flex-wrap gap-1.5">
-      {ids.map((id, i) => (
-        <CardPic key={`${id}-${i}`} id={id} width={44} label={nameWithVariant(id)} />
-      ))}
-    </div>
-  );
   return (
     <div className="mt-3" data-testid="sg-trade">
       {t ? (
         <div className="rounded-xl p-3" style={{ background: "rgba(239,228,200,0.08)", color: SG.bone }}>
           <p className="text-sm font-semibold">{t.from === me ? "Your offer" : `${name(t.from ?? undefined)} offers a trade`}</p>
-          <p className="mt-2 text-xs" style={{ color: SG.mist }}>
-            {t.from === me ? "You give" : "They give"}
-          </p>
-          {row(t.give)}
-          <p className="mt-2 text-xs" style={{ color: SG.mist }}>
-            {t.from === me ? "You get" : "For your"}
-          </p>
-          {row(t.get)}
-          <div className="mt-3 flex gap-2">
-            {t.from === me ? (
-              <button type="button" disabled={busy} onClick={() => send({ t: "sg-trade-no" })} className={pill} style={{ border: "1px solid rgba(239,228,200,0.35)" }} data-testid="sg-trade-back">
-                Take it back
-              </button>
-            ) : (
-              <>
-                <button type="button" disabled={busy} onClick={() => send({ t: "sg-trade-ok" })} className={pill} style={{ background: SG.brass, color: "#1d2a1f" }} data-testid="sg-trade-ok">
-                  Trade
-                </button>
-                <button type="button" disabled={busy} onClick={() => send({ t: "sg-trade-no" })} className={pill} style={{ border: "1px solid rgba(239,228,200,0.35)" }} data-testid="sg-trade-no">
-                  No thanks
-                </button>
-              </>
-            )}
+          <div className="mt-2">
+            <Offer t={t} me={me} busy={busy} name={name} send={send} />
           </div>
         </div>
       ) : (
@@ -59,7 +127,7 @@ export function TradePanel({ game, me, busy, name, send }: { game: SightingsBoar
       )}
       {!t && game.traded ? (
         <p className="mt-1 text-xs" style={{ color: SG.mist }}>
-          {game.traded === "done" ? "Last trade: done. The cards are in your collections." : `Last offer: ${game.traded}.`}
+          {lastTrade(game.traded)}
         </p>
       ) : null}
       {open ? <TradeSheet onClose={() => setOpen(false)} onSend={(give, get) => (send({ t: "sg-trade", give, get }), setOpen(false))} /> : null}
