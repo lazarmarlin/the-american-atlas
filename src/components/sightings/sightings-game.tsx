@@ -6,7 +6,7 @@ import type { SightingsBoard, SightingsMove } from "@/lib/sightings/game";
 import type { Collection } from "@/lib/sightings/collection";
 import { SightingsTable } from "@/components/sightings/sightings-table";
 import { ReplaySheet } from "@/components/sightings/sightings-replay";
-import { TradePanel } from "@/components/sightings/sightings-trade";
+import { TradeCard, TradePanel } from "@/components/sightings/sightings-trade";
 import { GuideSheet } from "@/components/sightings/sightings-guide";
 import { TutorialMatch } from "@/components/sightings/sightings-solo";
 import { tutorialDone } from "@/lib/sightings/solo";
@@ -44,6 +44,7 @@ function useDecks() {
 
 export default function SightingsGame({ game, me, busy, name, send, note }: Props) {
   const [table, setTable] = useState(false);
+  const [lobby, setLobby] = useState(false);
   const [picking, setPicking] = useState(false);
   const [replay, setReplay] = useState(false);
   const col = useDecks();
@@ -118,6 +119,9 @@ export default function SightingsGame({ game, me, busy, name, send, note }: Prop
       </div>
     );
   };
+
+  // Sent as a trade from a collection, and nobody's picked a deck: just the trade.
+  if ((game.trade || game.traded) && !view && game.decks.every((d) => !d) && !lobby) return <TradeCard game={game} me={me} busy={busy} name={n} send={send} onPlay={() => setLobby(true)} />;
 
   return (
     <div className="relative overflow-hidden rounded-2xl text-white shadow-[0_10px_30px_rgba(0,0,0,0.35)]" data-testid="sightings-game">

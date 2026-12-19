@@ -34,10 +34,17 @@ const p = B.page;
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Chats/ }).click(); await p.waitForTimeout(1500);
 await p.getByText("ana", { exact: true }).first().click(); await p.waitForTimeout(4000);
 check("Ben sees the offer on the game card", /ana offers a trade/.test((await p.getByTestId("sg-trade").last().textContent()) ?? ""));
+check("…on a card that's only the trade (no deck picking)", (await p.getByTestId("sg-trade-card-only").count()) >= 1 && (await p.getByTestId("sg-pick-deck").count()) === 0);
+await p.screenshot({ path: "tests/browser/.run/sc/trade-card.png" });
+await p.getByTestId("sg-offer-card").first().click(); await p.waitForTimeout(800);
+check("tapping a card in the offer shows it big", (await p.getByRole("dialog", { name: "Card" }).count()) === 1 && /Mothman/.test(await p.getByRole("dialog", { name: "Card" }).textContent()));
+await p.screenshot({ path: "tests/browser/.run/sc/trade-card-zoom.png" });
+await p.getByRole("dialog", { name: "Card" }).click({ position: { x: 10, y: 400 } }); await p.waitForTimeout(400);
+check("…and a tap closes it", (await p.getByRole("dialog", { name: "Card" }).count()) === 0);
 await p.getByTestId("sg-trade-ok").last().click(); await p.waitForTimeout(3000);
 const [a1, b1] = [await owned(A), await owned(B)];
 check("the cards moved both ways", (a1["jersey-devil"] ?? 0) === 1 && (a1["mothman"] ?? 0) === 0 && (b1["mothman"] ?? 0) === 1 && (b1["jersey-devil"] ?? 0) === 1, { a1, b1 });
-check("…and the card says so", /Last trade: done/.test((await p.getByTestId("sg-trade").last().textContent()) ?? ""));
+check("…and the card says so", /Traded\. The cards are in your collections/.test((await p.getByTestId("sg-trade").last().textContent()) ?? ""));
 
 // An offer Ana can't cover: nothing moves.
 await play(A, { t: "sg-trade", give: ["mothman"], get: ["jersey-devil"] });
