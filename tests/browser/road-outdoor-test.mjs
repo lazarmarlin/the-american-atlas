@@ -41,6 +41,7 @@ await planner.getByRole("button", { name: /^Start the leg/ }).click(); await pag
 check("starting heads out to the map", !(await town.isVisible()));
 const strip = page.getByRole("region", { name: "Your Long Road leg" });
 check("the map shows the leg and the gas", (await strip.isVisible()) && /2 gallons/.test((await strip.getByLabel(/gallons of gas/).getAttribute("aria-label")) ?? ""));
+await page.screenshot({ path: "tests/browser/.run/sc/road-map.png" });
 const leg = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
 const first = leg.stops[0];
 // Walk there.

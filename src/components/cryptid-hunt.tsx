@@ -115,7 +115,7 @@ import { STATE_NAMES } from "@/lib/state-names";
 import { isHaunt, hauntedHour, withHaunts } from "@/lib/haunted";
 import { HAUNT_RANGE_FEET, HauntedMeter } from "@/components/haunted-meter";
 
-export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string };
+export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string };
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
@@ -901,6 +901,27 @@ export function CryptidHunt({
   }, [atSpot, prevVisit]);
   const memory = atSpot ? spotMemory(atSpot, mine, cams?.cams, prevVisit?.id === atSpot[0] ? prevVisit.at : null) : null;
 
+  // Out without a leg running, the road still notices: "You're passing Old Stone Cemetery. It's a Haunt tonight."
+  useEffect(() => {
+    if (!fix || leg) return;
+    const h = new Date().getHours();
+    if (h >= 6 && h < 18) return;
+    for (const data of Object.values(tiles))
+      for (const spot of data?.spots ?? []) {
+        if (spot[1] !== "graves" && spot[1] !== "ruins" && spot[1] !== "bridge") continue;
+        if (feetBetween(fix.lat, fix.lon, spot[3], spot[4]) > 400) continue;
+        const key = `road-passed-${spot[0]}-${new Date().toDateString()}`;
+        try {
+          if (localStorage.getItem(key)) continue;
+          localStorage.setItem(key, "1");
+        } catch {
+          continue;
+        }
+        setNote(`You’re passing ${spot[2] || HUNT_KIND_NAMES[spot[1]]}. It’s a Haunt tonight: plan a Long Road leg at the truck stop and it can be a stop.`);
+        return;
+      }
+  }, [fix, tiles, leg]);
+
   // Townsfolk tips (lib/tips.ts), set off by what's going on.
   useEffect(() => {
     if (skyHere && (skyHere.kind === "rain" || skyHere.kind === "storm")) tip("rain");
@@ -1141,8 +1162,10 @@ export function CryptidHunt({
     }
     if (out) dots.push({ id: `bait:${out.id}`, kind: "bait", lat: out.lat, lon: out.lon, feet: 0, glyph: "bait", emoji: "🍽️" });
     if (paperPin) dots.push({ id: "paper-pin", kind: "paper", lat: paperPin.lat, lon: paperPin.lon, feet: 0, glyph: "newspaper", emoji: "📰" });
-    onMarks([...tracks, ...dots]);
-  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin, reachOf]);
+    // The Long Road leg outside: its stops, numbered, still to go (the map draws the road between them).
+    const road: HuntMark[] = (leg && !leg.done ? leg.stops : []).flatMap((s, i) => (s.done ? [] : [{ id: `road:${s.id}`, kind: "road" as const, lat: s.lat, lon: s.lon, feet: 0, name: String(i + 1) }]));
+    onMarks([...tracks, ...dots, ...road]);
+  }, [near, supplies, out, onMarks, paperPin, strays, strayGone, strayWin, reachOf, leg]);
   useEffect(() => () => onMarks([]), [onMarks]);
 
   const here = near.find((s) => s.feet <= SIGHT_FEET + slack);
