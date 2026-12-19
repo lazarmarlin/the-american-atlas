@@ -2,6 +2,7 @@
 // use the same table as games in a chat; the rules run here instead of on the server.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { aiMove } from "@/lib/sightings/ai";
+import { wagerRand } from "@/lib/sightings/wagers";
 import { applySightings, RuleError, taped, viewSightings, type Move, type Sightings } from "@/lib/sightings/rules";
 import { aiName, markTutorialDone, newSolo, recordResult, saveSolo, SOLO_YOU, type SoloSave } from "@/lib/sightings/solo";
 import { STEPS, TUTORIAL_DONE_TEXT, TUTORIAL_RIVAL_NAME, TUTORIAL_YOU, matches, moveOf, rivalKeeps, tutorialGame } from "@/lib/sightings/tutorial";
@@ -28,8 +29,15 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
   const update = useCallback((game: Sightings) => {
     setSave((s) => {
       const next = { ...s, game };
-      // A road encounter isn't the saved solo game: it mustn't replace one you have going.
-      if (!s.road) saveSolo(next);
+      // A road encounter isn't the saved solo game: it mustn't replace one you have going. A game
+      // for stakes is kept on its own.
+      if (s.wager) {
+        try {
+          localStorage.setItem(`sightings-wager-${s.wager.id}`, JSON.stringify(game));
+        } catch {
+          // Storage off: it starts over if you leave.
+        }
+      } else if (!s.road) saveSolo(next);
       return next;
     });
   }, []);
@@ -41,7 +49,7 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
     if (!theirs) return;
     const t = window.setTimeout(() => {
       try {
-        const m = aiMove(g, 1, save.level);
+        const m = save.wager ? aiMove(g, 1, save.level, wagerRand(save.wager.seed, g.tape?.moves.length ?? 0)) : aiMove(g, 1, save.level);
         update(taped(g, 1, m, applySightings(g, 1, m)));
       } catch (err) {
         // Shouldn't happen (it only picks legal moves); end its turn rather than stall.
@@ -57,8 +65,8 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
   useEffect(() => {
     if (g.phase !== "over" || recorded.current) return;
     recorded.current = true;
-    if (save.road) {
-      // A Long Road encounter: the road settles it (photos, Fear); no packs, no win record.
+    if (save.road || save.wager) {
+      // A Long Road encounter or a game for stakes: the road settles it (photos, Fear); no packs, no win record.
       onResult?.(g.winner === 0, g);
       return;
     }
@@ -97,7 +105,7 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
     }
   };
   const view = useMemo(() => viewSightings(g, SOLO_YOU), [g]);
-  const rival = aiName(save.level);
+  const rival = save.wager?.rival ?? (save.road && save.aiDeckName ? save.aiDeckName : aiName(save.level));
   const again = () => {
     recorded.current = false;
     setReward(null);
@@ -116,7 +124,7 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
         note={note}
         onClose={onClose}
         onHelp={() => setGuide(true)}
-        exitLabel={save.road ? "Back to the road" : "Done"}
+        exitLabel={save.road ? "Back to the road" : save.wager ? "Settle up" : "Done"}
         overActions={
           <>
             {reward ? (
@@ -124,7 +132,7 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
                 {reward}
               </p>
             ) : null}
-            {save.road ? null : (
+            {save.road || save.wager ? null : (
               <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
                 Play again
               </button>

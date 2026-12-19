@@ -35,7 +35,7 @@ const evening = posts.filter((p) => p.id.includes("-evening-"));
 check("evening fund posts kept (they show once their time comes)", evening.length === 0 || evening.every((p) => /AI fund post \(close\)/.test(p.text)), evening);
 const gen = JSON.parse(fs.readFileSync("tests/browser/.run/claude-last.json", "utf8"));
 // UI: they show in the Critter feed, and stand in for the canned morning posts.
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.getByRole("tab", { name: /Critter/ }).click(); await page.waitForTimeout(3500);

@@ -55,7 +55,7 @@ check("a place stocks the same brand every time", u.place[0] === u.place[1]);
 check("stat words", /works better/.test(u.words) && /tough/.test(u.words) && /pricey/.test(u.words), u.words);
 check("ads in a day of Critter, all real ad lines with the ticker", u.ads >= 8 && u.adOk, u);
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["shops", "gear"]); await page.waitForTimeout(1500);

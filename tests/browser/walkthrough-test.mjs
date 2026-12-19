@@ -6,7 +6,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 45.6366, longitude: -89.4121, accuracy: 8 }, permissions: ["geolocation"] });
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(3000);
+await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(3000);
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "tf" }) }), `tf-${Date.now()}@test.dev`);
 // Forty spots right around you (as the hunt test seeds them), so something's out this window.
 await page.evaluate(async () => {
@@ -17,7 +17,7 @@ await page.evaluate(async () => {
 });
 const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
 const openHunt = async () => {
-  await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(3000);
+  await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(3000);
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 4000 }).catch(() => {});
   await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
   await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(6000);
@@ -53,6 +53,16 @@ const caught = await page.evaluate(async (h) => {
   return catchCryptid({ data: { tile: h.tile, spot: h.spot, lat, lon, accuracy: 5, county: "", saw: h.creature } }).then((s) => s.kind, (e) => "error: " + e.message);
 }, holds.holds[0]);
 check("the held one can be caught", caught === holds.holds[0].creature, caught);
+// The first photo ever sold: the town pays a welcome (double, up to $50 more).
+const sale = await page.evaluate(async () => {
+  const { mySpecimens } = await import("/src/lib/hunt.ts"); const b = await import("/src/lib/bounty.ts");
+  const sp = (await mySpecimens({ data: {} }))[0];
+  await b.filePhoto({ data: { id: sp.id, clear: false } });
+  const offers = await b.photoOffers({ data: { id: sp.id, clear: false, state: "WI" } });
+  const r = await b.sellPhoto({ data: { id: sp.id, clear: false, state: "WI", to: "bureau" } });
+  return { offer: offers.bureau?.amount, got: r.amount };
+});
+check("the first photo sold pays a welcome", sale.got === sale.offer + Math.min(50, sale.offer), sale);
 await openHunt();
 await page.waitForTimeout(1500);
 const lines = [];

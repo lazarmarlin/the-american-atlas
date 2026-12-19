@@ -22,7 +22,7 @@ const spots = []; for (let i = 0; i < 60; i++) spots.push([`osm:n${100000 + i}`,
 const supplies = [["osm:n300004", "plaster-kit", "Ace Hardware", +(HOME.lat + ft(20)).toFixed(5), HOME.lon]];
 const seed = await page.evaluate(async ([tile, spots, supplies]) => { try { await (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots, supplies } }); return "ok"; } catch (e) { return String(e); } }, [tile, spots, supplies]);
 check("seed", seed === "ok", seed);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click();
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click();
 await page.waitForTimeout(6000);
 const card = await page.evaluate(() => document.querySelector('[role="status"]')?.innerText ?? "");
 check("hunt card shows Build a trail cam at the hardware store", /Build a trail cam here/.test(card), card);
@@ -45,7 +45,7 @@ check("placed: 'Trail cam 1 is out by Spot …'", /Trail cam 1 is out by Spot/.t
 const bought = await page.evaluate(async () => { try { await (await import("/src/lib/bounty.ts")).devCash({ data: { cash: 500 } }); return await (await import("/src/lib/bounty.ts")).buyItem({ data: { item: "gear:trail-cam" } }); } catch (e) { return String(e); } });
 check("bought a trail camera", typeof bought === "object", bought);
 await page.reload(); await page.waitForTimeout(3500);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
 check("Place a trail cam here (1 in your bag)", (await page.getByRole("button", { name: /Place a trail cam here \(1 in your bag\)/ }).count()) === 1, await page.evaluate(() => document.querySelector('[role="status"]')?.innerText ?? ""));
 await page.getByRole("button", { name: /Place a trail cam here/ }).click(); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Take the photo" }).click(); await page.waitForTimeout(400);

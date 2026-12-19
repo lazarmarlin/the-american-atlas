@@ -51,7 +51,7 @@ check("Ann sees it in her posts", r.ok.mine.some((p) => p.id === photoId && p.mi
 const open = async (P) => {
   await P.goto(BASE + "/"); await P.waitForTimeout(3000);
   await P.getByRole("button", { name: "Skip" }).click().catch(() => {});
-  await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
+  await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
   // A pet that turned up (the Delivery System): say thanks.
   const gift = P.getByRole("dialog", { name: /Delivery System/ });
   if (await gift.count()) await gift.getByRole("button").last().click();

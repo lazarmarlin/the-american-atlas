@@ -35,7 +35,7 @@ if (open) {
   check("closed market: no trading", /closed/.test(r.err ?? ""), r);
 }
 // UI: the ticker page's trade panel
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("markets", "stocks"));

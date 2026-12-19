@@ -7,10 +7,10 @@ const SHOTS = "tests/browser/.run/sc";
 for (const width of [390, 320]) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 } });
   const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-  await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
+  await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3000);
   await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "lr" }) }), `lr${width}-${Date.now()}@test.dev`);
-  await page.evaluate(() => (localStorage.setItem("hunt-delivery-day", new Date().toDateString()), localStorage.setItem("hunt-hollow-creek", "1"), localStorage.removeItem("long-road-run")));
-  await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
+  await page.evaluate(() => (localStorage.setItem("hunt-delivery-day", new Date().toDateString()), localStorage.setItem("hunt-hollow-creek", "1"), localStorage.removeItem("long-road-run"), localStorage.removeItem("road-no-wait")));
+  await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3500);
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
   const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
   await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
@@ -19,7 +19,8 @@ for (const width of [390, 320]) {
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1200);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
   await town.getByRole("button", { name: /^Truck stop\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(600);
-  await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(1500);
+  await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(900);
+  await page.getByRole("button", { name: /Play from home instead/ }).click(); await page.waitForTimeout(1200);
   const road = page.getByRole("dialog", { name: "The Long Road" });
   check(`${width}px the road opens from the truck stop`, await road.isVisible());
   await page.screenshot({ path: `${SHOTS}/lr-${width}-start.png` });
@@ -43,6 +44,7 @@ for (const width of [390, 320]) {
   check(`${width}px a snack earns Bigfoot's trust, kept between trips`, trust[0] === 1 && trust[1] >= 1, trust);
   await road.getByRole("button", { name: "Back to Hollow Creek" }).click(); await page.waitForTimeout(300);
   await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(900);
+  await page.getByRole("button", { name: /Play from home instead/ }).click(); await page.waitForTimeout(900);
   await page.screenshot({ path: `${SHOTS}/lr-${width}-map.png` });
   const wide = await page.evaluate((w) => [...document.querySelectorAll('[role="dialog"][aria-label="The Long Road"] button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.right > w + 1 || r.left < -1); }).map((b) => b.getAttribute("aria-label") || b.textContent).slice(0, 5), width);
   check(`${width}px map: nothing off the side`, !wide.length, wide);
@@ -57,6 +59,9 @@ for (const width of [390, 320]) {
     await road.getByRole("button", { name: /^Drive there/ }).click(); await page.waitForTimeout(500);
     const run1 = await page.evaluate(() => JSON.parse(localStorage.getItem("long-road-run")));
     if (step === 0) check(`${width}px driving uses gas and moves the clock`, run1.gas === run0.gas - 1 && run1.clock === run0.clock + 1 && run1.visited.length === 1, { g0: run0.gas, g1: run1.gas, c0: run0.clock, c1: run1.clock });
+    if (step === 0) check(`${width}px from home, the next stop is 8 hours off`, run1.nextAt - Date.now() > 7.9 * 3600_000, run1.nextAt);
+    // The rest of this test drives on without waiting.
+    if (step === 0) await page.evaluate(() => localStorage.setItem("road-no-wait", "1"));
     if (run1.pending) {
       met = true;
       await page.screenshot({ path: `${SHOTS}/lr-${width}-encounter.png` });
@@ -85,7 +90,8 @@ for (const width of [390, 320]) {
     localStorage.setItem("long-road-run", JSON.stringify(r.run));
   });
   await road.getByRole("button", { name: "Back to Hollow Creek" }).click(); await page.waitForTimeout(400);
-  await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(1200);
+  await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(900);
+  await page.getByRole("button", { name: /Play from home instead/ }).click(); await page.waitForTimeout(1200);
   await road.getByRole("button", { name: /^Album 1/ }).click(); await page.waitForTimeout(1200);
   check(`${width}px the album has the photo`, await page.getByRole("dialog", { name: "Your album" }).getByRole("figure").count() === 1);
   await page.screenshot({ path: `${SHOTS}/lr-${width}-album.png` });

@@ -753,6 +753,45 @@ export const filePhoto = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * The darkroom (components/hollow-games/darkroom.tsx): develop a photo once, before it's sold,
+ * graded or listed. Quick changes nothing; developing by eye can add a little to its hidden quality;
+ * the full process a little more, and a near-perfect full process saves a blurry photo, only just
+ * (it comes out clear, at the bottom of clear). Small on purpose: the shot outside matters most.
+ * The phone reports how well it went (0 to 1); the server keeps the effect small and once only.
+ */
+export const DEVELOP = { quick: 0, timing: 3, full: 6 } as const;
+export const RESCUE_SCORE = 0.8;
+export const developPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!SPEC_RE.test(id)) throw new Error("Unknown catch");
+    const mode = String(row.mode) as keyof typeof DEVELOP;
+    if (!(mode in DEVELOP)) throw new Error("Develop how?");
+    const score = Math.max(0, Math.min(1, Number(row.score) || 0));
+    return { id, mode, score: mode === "quick" ? 0 : score };
+  })
+  .handler(async ({ context, data }): Promise<{ clear: boolean; added: number; saved: boolean }> => {
+    const sql = await openSql();
+    await file(sql, context.userId, data.id, { clear: false, clarity: null, framing: null, lens: false });
+    const rows = await sql<{ quality: number; clear: boolean; developed: string | null; sold_at: unknown; grade: number | null; grading_until: unknown; listed: boolean }>`
+      select quality, clear, developed, sold_at, grade, grading_until, listed from cryptid_photos where specimen_id = ${data.id} and user_id = ${context.userId}`;
+    const p = rows[0];
+    if (!p) throw new Error("That photo isn't yours.");
+    if (p.developed) throw new Error("Already developed.");
+    if (p.sold_at || p.grade != null || p.grading_until || p.listed) throw new Error("Too late to develop that one.");
+    const saved = data.mode === "full" && !p.clear && data.score >= RESCUE_SCORE;
+    const before = Number(p.quality);
+    const after = saved ? 55 : Math.min(p.clear ? 100 : 58, before + Math.round(DEVELOP[data.mode] * data.score));
+    const done = await sql<{ clear: boolean }>`
+      update cryptid_photos set developed = ${data.mode}, quality = ${after}, clear = ${saved || p.clear}
+      where specimen_id = ${data.id} and developed is null returning clear`;
+    if (!done[0]) throw new Error("Already developed.");
+    return { clear: Boolean(done[0].clear), added: Math.max(0, after - before), saved };
+  });
+
 export type PhotoOffers = {
   /** Already sold: to whom and for how much. */
   sold: { to: string; amount: number; at: number } | null;
@@ -890,31 +929,34 @@ export const sellPhoto = createServerFn({ method: "POST" })
     const price = data.to === "paper" ? offers.paper : offers.bureau;
     if (!price) throw new Error(offers.paperNote ?? "Nobody's buying that.");
     const to = data.to === "paper" ? data.paper || "The local paper" : "The Bureau";
+    // Your first photo ever sold: the town pays a welcome (up to $50 more).
+    const soldBefore = await sql<{ n: number }>`select 1 as n from cryptid_photos where user_id = ${context.userId} and sold_at is not null limit 1`;
+    const amount = soldBefore[0] ? price.amount : price.amount + Math.min(50, price.amount);
     const busted = await caughtBy(to, data.to === "paper" ? HOAX_CATCH.paper : HOAX_CATCH.bureau);
     if (busted) return busted;
     const paperSince = new Date(Date.now() - PAPER_EVERY_MS);
     const paperGuard = data.to === "paper";
     const rows = await sql<{ cash: number }>`
       with sold as (
-        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${price.amount}, shown = false
+        update cryptid_photos set sold_at = now(), sold_to = ${to}, sold_for = ${amount}, shown = false
         where specimen_id = ${data.id} and user_id = ${context.userId} and sold_at is null and not listed
           and (${!paperGuard} or not exists (
             select 1 from hunt_ledger where user_id = ${context.userId} and reason = 'paper' and at > ${paperSince}
           ))
         returning specimen_id
       ), paid as (
-        update hunt_wallet set cash = cash + ${price.amount}
+        update hunt_wallet set cash = cash + ${amount}
         where user_id = ${context.userId} and exists (select 1 from sold)
         returning cash
       ), led as (
         insert into hunt_ledger (id, user_id, amount, reason, ref)
-        select ${ledgerId()}, ${context.userId}, ${price.amount}, ${data.to}, ${data.id} from sold
+        select ${ledgerId()}, ${context.userId}, ${amount}, ${data.to}, ${data.id} from sold
       )
       select cash from paid
     `;
     if (!rows[0]) throw new Error("That sale didn't go through. Try again.");
     await honest();
-    return { amount: price.amount, to, cash: Number(rows[0].cash) };
+    return { amount, to, cash: Number(rows[0].cash) };
   });
 
 // --- The outfitters, and things breaking

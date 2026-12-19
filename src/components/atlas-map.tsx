@@ -185,7 +185,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string }[];
   /** Your home (only you see it): a house pin, with its range (feet) drawn faintly when `range` is set. */
   home?: { lat: number; lon: number; range?: number } | null;
   /** The cryptid bestiary: each state's share of its own creatures caught (0–1), or null to hide it. */
@@ -1995,6 +1995,29 @@ export function AtlasMap({
         },
         filter: ["all", ["match", ["get", "kind"], ["gear", "food"], true, false], [">", ["get", "r10"], 0]],
       });
+      // A Long Road leg (long-road/outdoor.ts): the road between its stops, then each stop, numbered.
+      map.addLayer({
+        id: "hunt-road-line",
+        type: "line",
+        source: "hunt-marks",
+        paint: { "line-color": "#2a2620", "line-width": 3, "line-dasharray": [2, 1.5], "line-opacity": 0.75 },
+        filter: ["==", ["get", "kind"], "road-line"],
+      });
+      map.addLayer({
+        id: "hunt-road-stops",
+        type: "circle",
+        source: "hunt-marks",
+        paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 11, 19, 14], "circle-color": "#2a2620", "circle-stroke-width": 3, "circle-stroke-color": "#e2b15a" },
+        filter: ["==", ["get", "kind"], "road"],
+      });
+      map.addLayer({
+        id: "hunt-road-nums",
+        type: "symbol",
+        source: "hunt-marks",
+        layout: { "text-field": ["get", "num"], "text-size": 13, "text-allow-overlap": true, "text-ignore-placement": true, "text-font": ["Noto Sans Regular"] },
+        paint: { "text-color": "#f5eede" },
+        filter: ["==", ["get", "kind"], "road"],
+      });
       // Gear (teal) and bait (amber) to pick up, and your bait out (red): dots that keep a size you can see.
       map.addLayer({
         id: "hunt-supplies",
@@ -2042,7 +2065,7 @@ export function AtlasMap({
     for (const m of huntMarks) {
       features.push({
         type: "Feature" as const,
-        properties: { id: m.id, kind: m.kind, picked: m.id === navPick.current, ...(m.name ? { name: m.name } : {}), r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
+        properties: { id: m.id, kind: m.kind, picked: m.id === navPick.current, ...(m.kind === "road" ? { num: m.name } : m.name ? { name: m.name } : {}), r10: (m.feet * 0.3048 * 1024) / (78271.5 * Math.cos((m.lat * Math.PI) / 180)), ...(m.glyph ? { icon: `hunt-sup-${m.kind}-${m.glyph}` } : {}) },
         geometry: { type: "Point" as const, coordinates: [m.lon, m.lat] },
       });
       if (m.kind !== "tracks" && m.kind !== "fresh") continue;
@@ -2069,6 +2092,8 @@ export function AtlasMap({
         });
       }
     }
+    const road = huntMarks.filter((m) => m.kind === "road");
+    if (road.length > 1) features.push({ type: "Feature", properties: { kind: "road-line" }, geometry: { type: "LineString", coordinates: road.map((m) => [m.lon, m.lat]) } });
     lastHuntData.current = { type: "FeatureCollection", features };
     (map.getSource("hunt-marks") as GeoJSONSource).setData(lastHuntData.current);
   }, [huntMarks, ready]);

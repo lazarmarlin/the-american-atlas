@@ -17,7 +17,7 @@ const kinds = await page.evaluate(async () => { const a = await import("/src/lib
 check("hunt notes sort under their switch", JSON.stringify(kinds) === JSON.stringify(["trailcam", "paper", "radar", "critter", null, null, null]), kinds);
 
 // 1. In the hunt: Money › Wallet has one Alerts row, which opens all of them.
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 check("the old switches are gone from Wallet", (await page.getByRole("checkbox", { name: "Share alerts" }).count()) === 0 && (await page.getByRole("checkbox", { name: "Daily heads-up" }).count()) === 0);

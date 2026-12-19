@@ -25,7 +25,7 @@ await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 const mapW = () => page.evaluate(() => Math.round(document.querySelector(".app-map").getBoundingClientRect().width));
 const before = await mapW();
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 const during = await mapW();
 check("hunting: the map takes the whole width", during >= 1390 && during > before, { before, during });
 const text = await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText();

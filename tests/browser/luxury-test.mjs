@@ -23,7 +23,7 @@ console.log("   cash", w0.cash, "monocle", price);
 const got = await call(B, "buyItem", { item: "petacc:monocle" });
 check(`level ${lv.level}: past the gate (only the price stops it now)`, lv.level >= 10 && (!got.err || /Bounty Bucks/.test(got.err)), got.err ?? got.ok?.styles);
 // UI: shop shows the Luxury group
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(2500);
 await page.getByText("Luxury", { exact: true }).first().scrollIntoViewIfNeeded().catch(() => {}); await page.waitForTimeout(500);

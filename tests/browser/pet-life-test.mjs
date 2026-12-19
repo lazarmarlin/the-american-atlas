@@ -38,7 +38,7 @@ den = (await call("devPetState", { id: cat.id, variant: "moonlit" })).ok;
 const s2 = await page.evaluate(async () => { const s = await import("/src/lib/station.ts"); const d = await (await import("/src/lib/pets.ts")).myDen(); return s.petStrength(d.pets.find((p) => p.species === "cat"), d.comfort); });
 check("devoted and moonlit: x1.15 x1.1", Math.abs(s2 / s0 - 1.15 * 1.1) < 1e-6, s2 / s0);
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(2500);
 await page.evaluate(async ([v, s]) => (await import("/src/components/screen-tabs.tsx")).goToScreen("station", v, s ?? undefined), ["pets", null]); await page.waitForTimeout(1500);

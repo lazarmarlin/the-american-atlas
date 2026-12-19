@@ -42,7 +42,7 @@ await page.evaluate(async () => {
   await kvStore("trail-cams").put("state", { builds: [], ready: 0, storeDays: {}, nextN: 2, cams: [{ id: "c1", n: 1, lat: 0, lon: 0, at: at - 1000, photo: "", near: "", sightings: [{ at, kind: "bigfoot", spot: "" }] }] });
 });
 // UI: guide page shows 5 of 5 and closes
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
 await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="Bigfoot"]`).first().click(); await page.waitForTimeout(2500);
 let t = await page.evaluate(() => document.body.innerText);

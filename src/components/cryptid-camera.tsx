@@ -116,6 +116,10 @@ export type CameraProps = {
   onSnap: (photo: HuntPhoto) => Promise<boolean>;
   /** Out of shots. */
   onFled: () => void;
+  /** Your very first catch: it doesn't bolt (out of shots, you get another). */
+  forgiving?: boolean;
+  /** A Long Road stakeout played first: won (steadier, a clearer chance), the legend version won (more so), or lost (skittish: a shot short). */
+  stakeout?: "won" | "lost" | "legend";
   onClose: () => void;
   /** Its catch seed (catchSeed): sets the size it shows at (its size trait). */
   seed?: string;
@@ -171,7 +175,8 @@ export function CryptidCamera(props: CameraProps) {
   );
 }
 
-function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false, gearClear = 1 }: CameraProps & { onRealAr?: () => void }) {
+function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binoculars = false, gearClear: gearBase = 1, forgiving = false, stakeout }: CameraProps & { onRealAr?: () => void }) {
+  const gearClear = gearBase * (stakeout === "legend" ? 1.35 : stakeout === "won" ? 1.2 : 1);
   useBackClose(onClose);
   const zoom = binoculars ? BINO_ZOOM : 1;
   // Binoculars are held sideways: the phone turned, the view waits until it is.
@@ -200,7 +205,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   // A ghillie suit (kit) buys a shot or two more.
   const [allShots] = useState(() => SHOTS + wornEffects().shots + possumShots(petAlong("possum")) + (kitQ("ghillie-suit") ? GHILLIE_SHOTS(kitQ("ghillie-suit")) : 0));
   const film = useWallet((st) => st.wallet?.film ?? null);
-  const [shots, setShots] = useState(allShots);
+  const [shots, setShots] = useState(() => (stakeout === "lost" ? Math.max(1, allShots - 1) : allShots));
   const [note, setNote] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const [developing, setDeveloping] = useState(false);
@@ -255,7 +260,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   const viewDeg = useRef(VIEW_DEG);
   const moves = useRef(movesFor(creature));
   /** Steady (a charm): it dashes off less. */
-  const steadyRef = useRef(wornEffects().steady);
+  const steadyRef = useRef(Math.min(1, wornEffects().steady + (stakeout === "won" || stakeout === "legend" ? 0.25 : 0)));
   /** How good a moment it is for a clear shot (shifts each time it moves). */
   const clarity = useRef(0.7 + Math.random() * 0.6);
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -588,7 +593,11 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
     if (!inFrame()) {
       const left = shots - 1;
       setShots(left);
-      if (left <= 0) {
+      if (left <= 0 && forgiving) {
+        // A first catch: it stays put for one more try.
+        setShots(1);
+        setNote("Missed, but it’s still there. Line it up in the frame and try again.");
+      } else if (left <= 0) {
         setNote("It bolted. Gone for now.");
         window.setTimeout(onFled, 1400);
       } else {

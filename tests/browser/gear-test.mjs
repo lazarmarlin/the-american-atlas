@@ -148,7 +148,7 @@ if (plan2) {
   const arrived = (await call(H, "huntBag")).ok;
   check("15 minutes later it's arrived (and named)", Boolean(arrived?.out?.kind), arrived?.out);
   await page.goto(BASE + "/"); await page.waitForTimeout(3000);
-  await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
   const panel = await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText();
   check("the hunt shows something came for the bait", new RegExp(`Something came for the ${plan2.food.toLowerCase()}`).test(panel), panel);
   await page.screenshot({ path: "tests/browser/.run/gear-bait.png" });
@@ -185,7 +185,7 @@ check("the Route 66 coyote moves along the road month by month", mig.coyote[0].j
 
 // 6. The UI: pick up and the bag.
 await page.goto(BASE + "/"); await page.waitForTimeout(3000);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 const pickBtn = page.getByRole("button", { name: "Pick up" });
 check("standing at a supply: a Pick up button", (await pickBtn.count()) >= 1, await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText());
 const dots = await page.evaluate(() => { const m = window.__atlasMap; return m?.getLayer("hunt-supplies") ? m.getSource("hunt-marks").serialize().data.features.filter((f) => ["gear", "food", "bait"].includes(f.properties.kind)).length : -1; });

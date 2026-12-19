@@ -241,6 +241,12 @@ export const playGame = createServerFn({ method: "POST" })
         if (err instanceof GameError) return { ...out(data.id, context.userId, game), error: err.message };
         throw err;
       }
+      // Sightings for stakes: taking the offer takes both stakes (all or nothing) once the move's known to be good, before it's saved.
+      if (game.state.k === "sightings" && move.t === "sg-stake-ok" && game.state.stake && next.k === "sightings" && next.stake?.live) {
+        const { escrowFriend } = await import("@/lib/sightings/wagers");
+        const why = await escrowFriend(sql, data.id, game.state.stake.from, context.userId, game.state.stake.amount);
+        if (why) return { ...out(data.id, context.userId, game), error: why };
+      }
       const body = JSON.stringify(next);
       const saved =
         game.version < 0
@@ -255,6 +261,17 @@ export const playGame = createServerFn({ method: "POST" })
       if (!saved.length) continue;
       await sql`update boards set updated_at = now() where id = ${data.id}`;
       await nudge(sql, data.id, game, next, context.userId).catch(() => undefined);
+      // Sightings for stakes: the game that just ended pays out; called off, both stakes go back.
+      if (next.k === "sightings" && game.state.k === "sightings" && game.state.stake?.live) {
+        const ended = game.state.game?.phase !== "over" && next.game?.phase === "over";
+        if (ended) {
+          const { settleFriend } = await import("@/lib/sightings/wagers");
+          await settleFriend(sql, data.id, next.game!.winner === null ? null : next.game!.players[next.game!.winner].id);
+        } else if (!next.stake) {
+          const { refundFriend } = await import("@/lib/sightings/wagers");
+          await refundFriend(sql, data.id);
+        }
+      }
       // Sightings: a win against a friend counts toward a pack (not in open play, where any cards go).
       if (next.k === "sightings" && game.state.k === "sightings" && !next.open && game.state.game?.phase !== "over" && next.game?.phase === "over" && next.game.winner !== null) {
         const winner = next.game.players[next.game.winner].id;

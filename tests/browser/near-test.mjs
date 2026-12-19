@@ -18,7 +18,7 @@ const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/c
 const spots = [];
 for (let i = 0; i < 60; i++) spots.push([`osm:n${700000 + i}`, ["woods", "park", "water", "high"][i % 4], `Clue Spot ${i}`, +(HOME.lat + ft(300 + (i % 6) * 900)).toFixed(5), +(HOME.lon + ft((i % 10) * 700, false)).toFixed(5)]);
 check("seed (dev)", !(await call("/src/lib/hunt.ts", "devHuntSpots", { tile, spots, supplies: [] })).err);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(7000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(7000);
 const minute = await page.evaluate(() => Math.floor((Date.now() % 7200000) / 60000));
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);

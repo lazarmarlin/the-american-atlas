@@ -51,7 +51,7 @@ const board = await call("huntBoard");
 check("leaderboard: you, with level, rank and catches", board.ok?.length === 1 && board.ok[0].me && board.ok[0].catches === 1 && board.ok[0].rank === "Greenhorn", board);
 // 3. UI: badge with rank, level sheet, leaderboard.
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 const badge = page.getByRole("button", { name: /^Level \d+, Greenhorn$/ });
 check("hunt card badge: level and rank", (await badge.count()) === 1);
 await badge.click(); await page.waitForTimeout(600);

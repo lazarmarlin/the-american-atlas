@@ -20,7 +20,7 @@ const supplies = [["osm:n300004", "plaster-kit", "Ace Hardware", +(HOME.lat + ft
 await page.evaluate(async ([tile, spots, supplies]) => (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots, supplies } }), [tile, spots, supplies]);
 // 1. The hunt's own map.
 const before = await page.evaluate(() => ({ tabs: !!document.querySelector('nav[aria-label], [role="tablist"]'), counter: /on the map/.test(document.body.innerText) }));
-await page.getByRole("button", { name: "Cryptid Hunt" }).click();
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click();
 await page.waitForTimeout(6000);
 const during = await page.evaluate(() => {
   const card = document.querySelector('[role="status"]').getBoundingClientRect();

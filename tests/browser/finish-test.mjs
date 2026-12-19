@@ -43,7 +43,7 @@ den = (await call("myDen")).ok;
 const w1 = await page.evaluate(async () => (await (await import("/src/lib/bounty.ts")).myWallet()).cash);
 check(`the two-week bill: $${den.bill.per} for 1 piece, charged`, w0 - w1 === den.bill.per && !den.bill.overdue && den.bill.next > Date.now() + 13 * 864e5, { w0, w1, bill: den.bill });
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(3000);
 const t = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]').innerText);

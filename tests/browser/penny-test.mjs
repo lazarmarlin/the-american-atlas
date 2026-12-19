@@ -32,7 +32,7 @@ check("prices aren't whole dollars", r.ask % 100 !== 0 || r.bid % 100 !== 0, r);
 // Many prices: the ask is never below the bid
 const ok = await page.evaluate(async () => { const s = await import("/src/lib/stocks.ts"); for (let p = 0.5; p < 200; p += 0.037) if (s.askCents(p) <= s.bidCents(p)) return p; return null; });
 check("ask > bid at every price", ok === null, ok);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: /Money & markets/ }).click().catch(() => {}); await page.waitForTimeout(2000);

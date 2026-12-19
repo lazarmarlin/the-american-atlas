@@ -15,6 +15,8 @@ import { Notebook } from "@/components/hollow-games/notebook";
 import { Computer } from "@/components/hollow-games/computer";
 import { Catalog } from "@/components/hollow-games/catalog";
 import { Reports } from "@/components/hollow-games/reports";
+import { Wagers } from "@/components/hollow-games/wagers";
+import { Darkroom } from "@/components/hollow-games/darkroom";
 
 export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose: () => void; onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   switch (id) {
@@ -40,5 +42,9 @@ export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose:
       return <Catalog onBack={onClose} />;
     case "reports":
       return <Reports onBack={onClose} />;
+    case "wagers":
+      return <Wagers onBack={onClose} />;
+    case "darkroom":
+      return <Darkroom onBack={onClose} />;
   }
 }

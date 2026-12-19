@@ -63,7 +63,7 @@ check("touched-up photos never get a 10", dist.enh <= 9.5, dist);
 // UI
 await call("sendForGrading", { id: ids[1], clear: true, express: true });
 await call("devFinishGrading", { id: ids[1] });
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
 await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="Bigfoot"]`).first().click(); await page.waitForTimeout(1000);
 for (let k = 0; k < 2; k++) {

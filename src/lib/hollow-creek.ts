@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers" | "darkroom";
 
 /** Where an action goes. */
 export type HollowGo =
@@ -221,7 +221,10 @@ export const PLACES: HollowPlace[] = [
           actions: [{ label: "Squatchslist", note: "Leads, trades and photos for sale", go: game("corkboard") }] },
         { id: "cards", name: "Card table", x: 51.4, y: 70.6, who: "Nancy, between shifts", mark: "N", tint: "#6a4528", badge: "cards",
           says: "Deal me in. Loser buys the pie. And no Retraction on my Mothman this time.",
-          actions: [{ label: "Play Sightings", note: "Decks, packs and a game", go: { to: "cards" } }] },
+          actions: [
+            { label: "Play Sightings", note: "Decks, packs and a game", go: { to: "cards" } },
+            { label: "Play for stakes", note: "Against the regulars, up to three games a day", go: game("wagers") },
+          ] },
         { id: "booths", name: "The booths", x: 76.1, y: 45.3, ...BEV,
           says: "You look like a person who needs a dog. Come by the rescue when you get a minute.",
           actions: [{ label: "Talk to the townsfolk", note: "Who’s in today", go: town("people") }] },
@@ -362,7 +365,7 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "counter", name: "Nancy", x: 32, y: 56, who: "Nancy Greer", mark: "N", tint: "#6a4528",
           says: "Everybody who leaves Hollow Creek stops here first. Fill the tank, take a coffee for the road, and mind the Silver Bridge.",
-          actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
+          actions: [{ label: "The Long Road", note: "Plan a leg: real places near you, on foot, by bike or by car", go: { to: "road" } }] },
         { id: "rack", name: "Cheapskate Outdoors", x: 45, y: 36, who: "Rhonda, register", mark: "R", tint: "#c41e3a",
           says: "Cheapskate's in the back of the truck stop now. Pegboard, bargain bin, and a few things behind the register.",
           actions: [
@@ -411,5 +414,6 @@ export function hollowCreekOn(_testApp: boolean): boolean {
   } catch {
     /* private mode: fall through */
   }
-  return true;
+  // The browser tests' server starts with it off (most of them drive the classic Basecamp); ?hollowcreek=1 turns it on.
+  return import.meta.env.VITE_HUNT_HOLLOW_CREEK !== "0";
 }

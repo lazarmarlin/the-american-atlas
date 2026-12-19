@@ -105,12 +105,12 @@ check("take down film: back in the bag", after === before + 12, [before, after])
   check("…and a price change too", /already sold/.test((await A.call(B, "repriceListing", { id: again.id, price: 5 })).err ?? ""));
 }
 // UI: Ann's sold photo marked; Bob's collection
-await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
+await A.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
 await A.page.getByRole("button", { name: "Basecamp" }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("tab", { name: "Money" }).click(); await A.page.waitForTimeout(2500);
 const soldMark = await A.page.evaluate(async (id) => (await (await import("/src/lib/hunt-photos.ts")).getHuntPhoto(id))?.sold?.to, ids[1].id);
 check("Ann's phone: photo marked sold to Bob", /bob/i.test(soldMark ?? ""), soldMark);
-await Bo.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await Bo.page.waitForTimeout(4000);
+await Bo.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await Bo.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await Bo.page.waitForTimeout(4000);
 await Bo.page.getByRole("button", { name: "Basecamp" }).click(); await Bo.page.waitForTimeout(800);
 await Bo.page.getByRole("tab", { name: "Money" }).click(); await Bo.page.waitForTimeout(2500);
 await Bo.page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["friends", null]); await Bo.page.waitForTimeout(1500);

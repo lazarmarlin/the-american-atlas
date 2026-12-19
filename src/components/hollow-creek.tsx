@@ -14,6 +14,8 @@ import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
 import { WINDOW_MS } from "@/lib/cryptids";
 import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
+import { RoadPlanner } from "@/components/road-planner";
+import { TipCard } from "@/components/tip-card";
 import { useBackClose } from "@/lib/sheet-back";
 import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
@@ -93,13 +95,14 @@ export function HollowCreek({
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | null>(null);
   const [road, setRoad] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
   const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "road") {
-      sfx.drive();
-      return setRoad(true);
+      sfx.swoosh();
+      return setPlanning(true);
     }
     if (go.to === "game") {
       sfx.doorBell();
@@ -162,6 +165,7 @@ export function HollowCreek({
           <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
         {!place ? walkCard : null}
+        {walk.step === "done" && !sheet ? <TipCard className="absolute inset-x-3 top-28 z-20" /> : null}
       </div>
 
       <nav className="flex shrink-0 items-center justify-between gap-3 bg-[#1c1f18] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">
@@ -192,6 +196,13 @@ export function HollowCreek({
         <Suspense fallback={null}>
           <HollowGame id={game} onClose={() => setGame(null)} onGo={open} />
         </Suspense>
+      ) : null}
+      {planning ? (
+        <RoadPlanner
+          onClose={() => setPlanning(false)}
+          onStart={() => (setPlanning(false), onClose())}
+          onHome={() => (setPlanning(false), sfx.drive(), setRoad(true))}
+        />
       ) : null}
       {road ? (
         <Suspense fallback={null}>
@@ -535,6 +546,10 @@ function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => vo
             <span className="block text-[12px]" style={{ color: MUTED }}>
               The catalog on the coffee table
             </span>
+          </button>
+          <button type="button" onClick={() => onGame("darkroom")} className="col-span-2 rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: "#4a1f1a", background: "#2a1412", color: "#f1d9c9" }}>
+            <span className="block font-serif text-[17px] font-semibold">The darkroom</span>
+            <span className="block text-[12px] opacity-80">Develop the photos from your outings, and sell them</span>
           </button>
         </div>
       </div>

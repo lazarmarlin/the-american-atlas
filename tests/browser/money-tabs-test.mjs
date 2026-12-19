@@ -9,7 +9,7 @@ await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: 
 await page.evaluate(() => { localStorage.setItem("hunt-delivery-day", new Date().toDateString()); localStorage.setItem("hunt-money-view", "money"); });
 await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(2000);
 const bar = page.getByRole("tablist", { name: "Money screens" });
@@ -52,7 +52,7 @@ await page.reload(); await page.waitForTimeout(3500);
 const saved = await page.evaluate(() => [localStorage.getItem("hunt-money-view"), localStorage.getItem("hunt-money-sub-shops")]);
 check("saved across visits", saved.join() === "shops,insurance", saved);
 // From elsewhere: openMoney
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("markets", "funds"));

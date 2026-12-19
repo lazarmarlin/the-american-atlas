@@ -77,7 +77,7 @@ const ghost = await call("/src/lib/hunt.ts", "catchCryptid", { spot: "osm:n99999
 check("a made-up spot: refused", Boolean(ghost.err), ghost);
 
 // The hunt in the app.
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 const status = await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText();
 check("the hunt opens and finds something here", /Something's here/.test(status), status);
 const marks = await page.evaluate(() => { const m = window.__atlasMap; return m?.getLayer("hunt-areas") ? m.getSource("hunt-marks").serialize().data.features?.length ?? 0 : -1; });
@@ -184,7 +184,7 @@ check("once it's done, the spots are on R2", later.spots?.length === 2, later);
 const fresh = { latitude: 41.2 + Math.random() * 0.3, longitude: -96.1 - Math.random() * 0.3 };
 await ctx.setGeolocation({ ...fresh, accuracy: 8 });
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click();
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click();
 await page.waitForTimeout(9000);
 const freshTile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [fresh.latitude, fresh.longitude]);
 const r2c = await (await fetch("http://127.0.0.1:8098/__ctl")).json();

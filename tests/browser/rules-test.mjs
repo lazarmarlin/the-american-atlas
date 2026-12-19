@@ -41,7 +41,7 @@ check("a $400 day brings on the wealth tax (half your cash)", t.ok?.state === "d
 r = await call(S, "buyShares", { sym: "PLST", n: 1 });
 check("no trading until you decide", /wants a word/.test(r.err ?? ""), r);
 // UI: the pop-up
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(2500);
 const pop = page.getByRole("dialog", { name: "Wealth tax" });
@@ -54,7 +54,7 @@ check("waiting it out: trading frozen", /in office until/.test(r.err ?? ""), r);
 // The Bureau's notice in the UI
 await page.evaluate(async () => { const { kvStore } = await import("/src/lib/idb-kv.ts"); await kvStore("hunt-gadgets").put("state", { lens: { builds: [], ready: 0, storeDays: {} }, radar: { builds: [], ready: 2, onUntil: 0, lastAlert: 0, lastKey: "" } }); });
 await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(2000);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["markets", "stocks"]); await page.waitForTimeout(1500);

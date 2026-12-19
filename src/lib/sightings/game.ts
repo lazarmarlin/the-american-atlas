@@ -24,6 +24,11 @@ export type SightingsBoard = {
   view?: SightingsView | null;
   wins: Record<string, number>;
   rounds: number;
+  /**
+   * Bounty Bucks on the next game (wagers.ts): offered by one seat; live once the other accepts and
+   * the server holds both stakes; paid out when that game ends.
+   */
+  stake?: { amount: number; from: string; live: boolean } | null;
   /** A card-for-card trade on offer (one at a time), and how the last one went. */
   trade?: Trade | null;
   traded?: string | null;
@@ -40,6 +45,10 @@ export type SightingsMove =
   | { t: "sg-trade"; give: string[]; get: string[] }
   | { t: "sg-trade-ok" }
   | { t: "sg-trade-no" }
+  | { t: "sg-stake"; amount: number }
+  | { t: "sg-stake-ok" }
+  | { t: "sg-stake-no" }
+  | { t: "sg-stake-off" }
   | { t: "sg-open"; open: boolean } | { t: "sg-fast"; on: boolean } | { t: "sg-deck"; cards: string[]; name: string; caught?: string[] } | { t: "sg"; m: Move } | { t: "sg-again" } | { t: "sg-leave" };
 
 export function newSightingsBoard(owner: string): SightingsBoard {
@@ -72,6 +81,33 @@ export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: st
     case "sg-trade-no": {
       if (!state.trade) throw new GameError("There's no offer.");
       return { ...state, trade: null, traded: state.trade.from === me ? "taken back" : "declined" };
+    }
+    case "sg-stake": {
+      if (!state.seats.includes(me)) throw new GameError("You're watching this one.");
+      if (state.open) throw new GameError("No stakes in open play: decks have to be your own cards.");
+      if (state.game && state.game.phase !== "over") throw new GameError("Between games: finish this one first.");
+      if (state.stake?.live) throw new GameError("There's already money on the next game.");
+      if (![5, 20, 50].includes(move.amount)) throw new GameError("Stakes are $5, $20 or $50.");
+      return { ...state, stake: { amount: move.amount, from: me, live: false } };
+    }
+    case "sg-stake-ok": {
+      // Both stakes are taken on the server (board-play.ts) before this is saved.
+      if (!state.stake || state.stake.live) throw new GameError("There's no offer.");
+      if (state.stake.from === me) throw new GameError("It's your own offer: wait for an answer.");
+      if (!state.seats.includes(me) || state.seats.length < 2) throw new GameError("Only the two players can take it.");
+      if (state.game && state.game.phase !== "over" && (state.game.tape?.moves.length ?? 0) > 0) throw new GameError("Too late: this game's already going.");
+      return { ...state, stake: { ...state.stake, live: true } };
+    }
+    case "sg-stake-no": {
+      if (!state.stake || state.stake.live) throw new GameError("There's no offer.");
+      return { ...state, stake: null };
+    }
+    case "sg-stake-off": {
+      // Called off before the game starts: both stakes go back (board-play.ts).
+      if (!state.stake?.live) throw new GameError("There's nothing on the table.");
+      if (!state.seats.includes(me)) throw new GameError("You're watching this one.");
+      if (state.game && state.game.phase !== "over" && (state.game.tape?.moves.length ?? 0) > 0) throw new GameError("The game's on: the money stays till it ends.");
+      return { ...state, stake: null };
     }
     case "sg-open": {
       if (state.seats[0] !== me) throw new GameError("Whoever started the game picks that.");
@@ -120,7 +156,8 @@ export function sightingsMove(state: SightingsBoard, move: SightingsMove, me: st
         const who = next.players[next.winner].id;
         wins[who] = (wins[who] ?? 0) + 1;
       }
-      return { ...state, game: next, wins, rounds: state.rounds + (ended ? 1 : 0) };
+      // The money on this game is settled (board-play.ts) and gone from the table.
+      return { ...state, game: next, wins, rounds: state.rounds + (ended ? 1 : 0), ...(ended && state.stake?.live ? { stake: null } : {}) };
     }
     case "sg-again": {
       if (!state.seats.includes(me)) throw new GameError("You're watching this one.");

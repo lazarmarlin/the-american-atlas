@@ -14,7 +14,7 @@ start xai-mock
 start r2-mock-run
 start nps-mock
 start gphotos-mock
-VITE_HUNT_TOWN_FIRST=0 XAI_API_KEY=test-xai XAI_URL=http://127.0.0.1:8095/v1 \
+VITE_HUNT_TOWN_FIRST=0 VITE_HUNT_HOLLOW_CREEK=0 XAI_API_KEY=test-xai XAI_URL=http://127.0.0.1:8095/v1 \
 ADMIN_EMAILS=econ-boss@test.dev LINK_PREVIEW_LOCAL=1 \
 NPS_API_KEY=test-nps NPS_API_URL=http://127.0.0.1:8094/api/v1 \
 GOOGLE_PHOTOS_CLIENT_ID=test-gp GOOGLE_PHOTOS_CLIENT_SECRET=test-gp-secret GOOGLE_PHOTOS_AUTH_URL=http://127.0.0.1:8093/o/oauth2/auth \

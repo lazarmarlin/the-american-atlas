@@ -32,7 +32,7 @@ const name = await page.evaluate(async ([lat, lon]) => {
   }
   return creatureById.get("bigfoot").name;
 }, [HOME.lat, HOME.lon]);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
 console.log(await page.evaluate(() => [...document.querySelectorAll(`[role="dialog"][aria-label="Field guide"] li button[aria-label]`)].map((b) => b.getAttribute("aria-label")).filter((l) => !/^Unknown/.test(l)).slice(0, 10)));
 await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="${name}"]`).first().click(); await page.waitForTimeout(1000);

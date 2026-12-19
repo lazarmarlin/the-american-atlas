@@ -51,7 +51,7 @@ const spare = JSON.stringify(spares.ok ?? spares).match(/spare:tripod:wobbleton/
 check("the old one went in your spares", Boolean(spare), JSON.stringify(spares).slice(0, 300));
 // The shop shows it.
 await P.goto(BASE + "/"); await P.waitForTimeout(3000);
-await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
+await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
 const g = P.getByRole("dialog", { name: /Delivery System/ }); if (await g.count()) await g.getByRole("button").last().click();
 await P.getByRole("button", { name: "Basecamp" }).click(); await P.waitForTimeout(600);
 await P.getByRole("tab", { name: "Money" }).click(); await P.waitForTimeout(600);

@@ -123,7 +123,7 @@ check("close the fund: sold out, paid out", r.ok && !r.ok.myFund && r.ok.cash > 
 // 5. UI and Critter
 const P = A.page;
 await P.goto(BASE + "/"); await P.waitForTimeout(3500);
-await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(3000);
+await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(3000);
 await P.getByRole("button", { name: "Basecamp" }).click(); await P.waitForTimeout(800);
 await P.getByRole("tab", { name: "Money" }).click(); await P.waitForTimeout(2500);
 await P.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("markets", "funds")); await P.waitForTimeout(2000);

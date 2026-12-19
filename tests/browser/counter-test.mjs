@@ -57,7 +57,7 @@ await call("devFinishGrading", { id: ids[1] });
 const o = (await call("photoOffers", { id: ids[1], clear: true, state: "WI" })).ok;
 check("graded + enhanced: buyers knock some off", o.bureau.parts.some((p) => /Enhanced/.test(p)), o.bureau);
 // UI: the counter button in the grade panel (ids[2])
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
 await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="Bigfoot"]`).first().click(); await page.waitForTimeout(1000);
 let found = false;

@@ -50,7 +50,7 @@ await p2.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "P
 const o = await p2.evaluate(async ([lat, lon]) => { try { return await (await import("/src/lib/chest.ts")).openChest({ data: { lat, lon, accuracy: 6 } }); } catch (e) { return String(e.message); } }, [HOME.lat, HOME.lon]);
 check("someone else at your house: not your chest", typeof o === "string" ? /Mark your home/.test(o) : Object.keys(o.items).length === 0, o);
 // UI: tap the chest in the room
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(3000);
 const room = page.getByLabel(/^Your room:/);

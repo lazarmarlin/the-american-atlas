@@ -82,7 +82,7 @@ check("stayed inside 20 seconds, walking: picked up", (got.ok?.items ?? []).incl
 // the ring is on the map and there's a Pick up button.
 await page.evaluate(() => localStorage.removeItem("hunt-reach"));
 await page.goto(BASE + "/"); await page.waitForTimeout(3000);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(9000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(9000);
 const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("hunt-reach") ?? "{}"));
 check("the phone asks for and keeps the reach", Math.abs((kept[BIG2] ?? 0) - 250) <= 3, kept);
 const ring = await page.evaluate((id) => { const m = window.__atlasMap; if (!m?.getLayer("hunt-reach")) return null; const f = m.getSource("hunt-marks").serialize().data.features.find((x) => x.properties.id === `sup:${id}`); return f ? f.properties.r10 : null; }, BIG2);

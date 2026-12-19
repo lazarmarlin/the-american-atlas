@@ -66,7 +66,7 @@ check("friend page: display case", /display case/i.test(ft), ft.slice(0, 300));
 await Bo.page.getByText(/display case/i).first().scrollIntoViewIfNeeded().catch(() => {});
 await Bo.page.screenshot({ path: "tests/browser/.run/sc/case.png" });
 // Ann's money tab index
-await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
+await A.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
 await A.page.getByRole("button", { name: "Basecamp" }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("tab", { name: "Money" }).click(); await A.page.waitForTimeout(2000);
 await A.page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["markets", "index"]); await A.page.waitForTimeout(1500);

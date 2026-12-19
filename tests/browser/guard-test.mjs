@@ -36,7 +36,7 @@ const email = await P.page.evaluate(async () => (await (await fetch("/api/auth/g
 const look = (await A.call("adminLedger", { email })).ok;
 check("admin: a player's history", look && typeof look.cash === "number" && Array.isArray(look.lines), look);
 // UI
-await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
+await A.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
 await A.page.getByRole("button", { name: "Basecamp" }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("tab", { name: "Money" }).click(); await A.page.waitForTimeout(2500);
 await A.page.getByRole("button", { name: /Money history/ }).click(); await A.page.waitForTimeout(1200);

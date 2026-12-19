@@ -33,7 +33,7 @@ check("a chair on the rug is fine; antlers on the left wall", r.ok && r.ok.layou
 const old = await call("placeDecor", { slot: "floor", index: 1, id: "woodstove" });
 check("older app versions can still put a thing out", old.ok?.layout.floor.some((f) => f.id === "woodstove"), old);
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(3000);
 const room = page.getByLabel(/^Your room:/);

@@ -74,7 +74,7 @@ check("sell a roll back", w.film === b2.film - 12 && w.cash === b2.cash + b2.fil
 e = await call("sellFilm", { rolls: 20 });
 check("can't sell film you don't have", /whole rolls/.test(e.err), e);
 // UI: viewer of the clear unsold photo (ids[1])
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
 await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="Bigfoot"]`).first().click(); await page.waitForTimeout(1000);
 // Sold on the server (not through the phone's viewer): opening Sell keeps the receipt.
@@ -97,7 +97,7 @@ await page.getByRole("button", { name: "Close" }).last().click(); await page.wai
 await page.keyboard.press("Escape").catch(() => {});
 // Bag money tab
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);
 await page.screenshot({ path: "tests/browser/.run/sc/money-tab.png" });

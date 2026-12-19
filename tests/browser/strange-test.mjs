@@ -59,7 +59,7 @@ check("a far-off date is refused", Boolean(badDay.err), badDay);
 // 3. On the hunt card.
 await p.page.goto(BASE + "/"); await p.page.waitForTimeout(3500);
 await p.page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await p.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.page.waitForTimeout(2500);
+await p.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.page.waitForTimeout(2500);
 const event = await p.page.evaluate(async (id) => (await import("/src/lib/strange-days.ts")).STRANGE_DAYS.find((e) => e.id === id), id);
 check("hunt card says something strange, with what you see", (await p.page.getByText("Something strange…").count()) === 1 && (await p.page.getByText(event.see).count()) === 1);
 const drifting = await p.page.evaluate((g) => [...document.querySelectorAll("span")].filter((s) => s.style.animation?.includes("strange-fall") && s.textContent === g).length, event.glyph);

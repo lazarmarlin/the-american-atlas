@@ -101,7 +101,7 @@ check("three reports: down for everyone", !(await E.call(S, "sqBoard", { section
 const P = A.page;
 await P.goto(BASE + "/"); await P.waitForTimeout(3000);
 await P.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
+await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
 await P.getByRole("button", { name: "Basecamp" }).click(); await P.waitForTimeout(600);
 await P.getByRole("tab", { name: "Town" }).click(); await P.waitForTimeout(400);
 await P.getByRole("tab", { name: /Squatchslist/ }).click(); await P.waitForTimeout(1500);

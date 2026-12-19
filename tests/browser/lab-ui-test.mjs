@@ -11,7 +11,7 @@ await page.goto(BASE + "/"); await page.waitForTimeout(3000);
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Lab UI" }) }), `labui-${Date.now()}@test.dev`);
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 const opts = await page.locator('select[aria-label="Lab store"] option').count();
 check("lab: every store to visit (38)", opts === 39, opts);
 await page.selectOption('select[aria-label="Lab store"]', "donut"); await page.waitForTimeout(1500);

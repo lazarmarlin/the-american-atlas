@@ -18,7 +18,7 @@ const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/c
 const spots = [];
 for (let i = 0; i < 60; i++) spots.push([`osm:n${300000 + i}`, i % 2 ? "woods" : "park", `Spot ${i}`, +(HOME.lat + 0.004 + (i % 6) * 0.0004).toFixed(5), +(HOME.lon + (Math.floor(i / 6) - 5) * 0.0005).toFixed(5)]);
 console.log("seed", JSON.stringify(await call("/src/lib/hunt.ts", "devHuntSpots", { tile, spots })).slice(0, 100));
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 const dot = () => page.evaluate(() => { const m = window.__atlasMap; const s = m?.getSource("you"); const d = s?.serialize?.().data ?? s?._data; const f = d?.features?.[0]; return f ? { at: f.geometry.coordinates, h: f.properties.h ?? null } : null; });
 const nav = () => page.evaluate(() => { const s = window.__atlasMap.getSource("hunt-nav"); const d = s?.serialize?.().data ?? s?._data; return d ? d.features.map((f) => ({ t: f.geometry.type, c: f.geometry.coordinates, p: f.properties })) : null; });
 const marks = await page.evaluate(() => { const s = window.__atlasMap.getSource("hunt-marks"); const d = s?.serialize?.().data ?? s?._data; return (d?.features ?? []).filter((f) => f.properties.r10 && (f.properties.kind === "tracks" || f.properties.kind === "fresh")).length; });

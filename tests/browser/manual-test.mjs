@@ -11,7 +11,7 @@ await page.goto(BASE + "/"); await page.waitForTimeout(3000);
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Manual" }) }), `man-${Date.now()}@test.dev`);
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 check("first time: the manual nudge", /New to the hunt\?/.test(await page.evaluate(() => document.querySelector('[role="status"]').innerText)));
 await page.getByRole("button", { name: "Read" }).click(); await page.waitForTimeout(800);
 const man = page.getByRole("dialog", { name: "Field manual" });

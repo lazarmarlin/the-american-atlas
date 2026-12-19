@@ -106,7 +106,7 @@ check("caught: the argument stops and it's 'called it'", talk.caughtLast.some((t
 
 // ---- On screen: Stage it opens the camera (it used to vanish with the costume, taking the camera with it)
 w = (await call("buyItem", { item: "kit:costume" })).ok ?? w;
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.evaluate(async () => (await import("/src/lib/hunt-wallet.ts")).loadWallet()); await page.waitForTimeout(300);

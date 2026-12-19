@@ -57,7 +57,7 @@ check("…and if Ana turns them off, the table says so", /sacred figures/i.test(
 // The switch on the Play tab.
 const p = A.page;
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
-await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
+await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
 await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-play").waitFor({ timeout: 15000 }); await p.waitForTimeout(1500);
 check("the Play tab shows the switch, off for Ana", (await p.getByTestId("sg-sacred-toggle").isChecked()) === false);
 await p.getByTestId("sg-sacred-setting").scrollIntoViewIfNeeded();

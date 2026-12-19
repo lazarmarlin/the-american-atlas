@@ -9,7 +9,7 @@ await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: 
 await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString()));
 await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station", exact: true }).click(); await page.waitForTimeout(2500);
 const bar = page.getByRole("tablist", { name: "Station screens" });

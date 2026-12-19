@@ -80,7 +80,7 @@ if (!pz.ponzi.shut) {
 } else console.log("SKIP Ponzi Pines already shut on this server");
 
 // 4. Money › Shops screens, and the close-fund confirmation
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("shops", "gear")); await page.waitForTimeout(1000);

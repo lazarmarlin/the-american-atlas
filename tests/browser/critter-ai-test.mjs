@@ -37,7 +37,7 @@ const lastReply = t3.comments.at(-1);
 check("reply to a comment: that account answers", lastReply.who === c.who, [lastReply.who, c.who]);
 check("replies left goes down", t3.left === 47, t3.left);
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: /Critter/ }).click(); await page.waitForTimeout(2500);

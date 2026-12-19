@@ -127,7 +127,7 @@ check("each brand reports once a quarter (12 of 13 weeks)", new Set(u.earn.filte
 check("beat when sales are up, miss when down, beat when flat and nonzero", u.fromSales.join() === "1,-1,1", u.fromSales);
 check("names", u.name === "Spooky Signals Ltd. EMF meter" && u.spare.kind === "tripod", u);
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(2500);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["shops", "brands"]); await page.waitForTimeout(1500);

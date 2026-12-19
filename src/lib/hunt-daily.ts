@@ -90,10 +90,12 @@ function lover(kind: WeatherKind, state: string, at: number): Creature | null {
 }
 
 /** What to say for an evening (null: nothing worth a notification). */
-export function dailyLine(at: number, weather: WeatherKind | undefined, state: string): string | null {
+export function dailyLine(at: number, weather: WeatherKind | undefined, state: string, haunt?: string | null): string | null {
   const parts: string[] = [];
   const sky = skyEvents(at + 4 * 3_600_000);
   if (sky.length) parts.push(sky[0]!.line);
+  // Tonight's road: a night worth going out for, and a haunt near you to build a Long Road leg around.
+  if (haunt && (sky.length || weather === "fog")) parts.push(`${haunt} would make a good Haunt on a Long Road leg tonight.`);
   if (weather && WORDS[weather]) {
     const c = lover(weather, state, at);
     parts.push(c ? `${WORDS[weather]} tonight near you: the ${c.name} likes it.` : `${WORDS[weather]} tonight near you: the ones that like it will be out.`);
@@ -105,13 +107,13 @@ export function dailyLine(at: number, weather: WeatherKind | undefined, state: s
 }
 
 /** Schedule the next evenings' heads-ups (replacing any already scheduled). */
-export async function scheduleDaily(fix: { lat: number; lon: number }, state: string) {
+export async function scheduleDaily(fix: { lat: number; lon: number }, state: string, haunt?: string | null) {
   if (!dailyOn()) return;
   const times = evenings();
   const weather = await eveningWeather(fix.lat, fix.lon);
   await cancelHuntNotes(times.map(keyFor));
   const notes = times
-    .map((at) => ({ at, line: dailyLine(at, weather.get(new Date(at).toDateString()), state) }))
+    .map((at) => ({ at, line: dailyLine(at, weather.get(new Date(at).toDateString()), state, haunt) }))
     .filter((n): n is { at: number; line: string } => Boolean(n.line))
     .map((n) => ({ key: keyFor(n.at), at: n.at, title: "Tonight's hunt", body: n.line, open: { open: "hunt" as const } }));
   if (notes.length) await scheduleHuntNotes(notes);

@@ -116,7 +116,7 @@ const st2 = await Cy.page.evaluate(async ([taken]) => { const s = await import("
 await Cy.call("/src/lib/hunt.ts", "devHuntSpots", { tile: st.tile, spots: [], supplies: [[st2, "meat", "Joe's Diner", HOME.lat, HOME.lon]] });
 await Cy.page.context().grantPermissions(["geolocation"]); await Cy.page.context().setGeolocation({ latitude: HOME.lat, longitude: HOME.lon, accuracy: 5 });
 await Cy.page.goto("http://127.0.0.1:8080/"); await Cy.page.waitForTimeout(4000);
-await Cy.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await Cy.page.waitForTimeout(6000);
+await Cy.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await Cy.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await Cy.page.waitForTimeout(6000);
 await Cy.page.screenshot({ path: "tests/browser/.run/sc/stray-card.png" });
 const strayTxt = await Cy.page.evaluate(() => document.body.innerText);
 check("stray card shows by the diner", /A stray/.test(strayTxt) && /Joe's Diner/.test(strayTxt) && /Treat \$2/.test(strayTxt), strayTxt.slice(-600));
@@ -126,7 +126,7 @@ const annId = (await Bo.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const fd = (await Bo.call(P, "friendDen", { friendId: annId })).ok;
 check("Bob sees Ann's room and pet", fd.pet?.name === "Sir Biscuit" && fd.comfort >= 1, fd);
 // UI: Station tab
-await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
+await A.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
 await A.page.getByRole("button", { name: "Basecamp" }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("tab", { name: "Money" }).click(); await A.page.waitForTimeout(1200);
 check("money tab opens (no crash)", !A.errs.length, A.errs);
