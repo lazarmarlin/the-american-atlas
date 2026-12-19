@@ -2076,7 +2076,7 @@ export function ChatThread({
             ? " rounded-br-md" + (joinedAbove ? " rounded-tr-md" : "")
             : " rounded-bl-md" + (joinedAbove ? " rounded-tl-md" : "");
           return (
-            <div key={row.id} id={`chat-${row.id}`} className={"relative flex flex-col rounded-2xl transition-colors duration-700 " + (flash === row.id ? "bg-accent/20 " : "") + (mine ? "items-end" : "items-start") + (!index ? "" : joinedAbove ? " mt-0.5" : " mt-3")} data-joined={joinedAbove ? (joinedBelow ? "both" : "above") : joinedBelow ? "below" : undefined}>
+            <div key={row.id} id={`chat-${row.id}`} data-from={row.fromId} className={"relative flex flex-col rounded-2xl transition-colors duration-700 " + (flash === row.id ? "bg-accent/20 " : "") + (mine ? "items-end" : "items-start") + (!index ? "" : joinedAbove ? " mt-0.5" : " mt-3")} data-joined={joinedAbove ? (joinedBelow ? "both" : "above") : joinedBelow ? "below" : undefined}>
               {stamp ? <p className="my-1 w-full text-center text-[11px] text-faint">{stampText(row.at)}</p> : null}
               {group && !mine && !joinedAbove ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
               {swipe?.id === row.id ? (
