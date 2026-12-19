@@ -46,7 +46,7 @@ export function GameFrame({
     <div
       role="dialog"
       aria-label={title}
-      className="hollow-paper fixed inset-0 z-[66] flex flex-col"
+      className="journal hollow-paper fixed inset-0 z-[66] flex flex-col"
       style={{ background: PAPER, color: INK }}
     >
       <header className="safe-top flex shrink-0 items-center gap-2.5 px-3.5 pt-3.5 pb-2">

@@ -14,6 +14,7 @@ import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
 import { WINDOW_MS } from "@/lib/cryptids";
 import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
+import { InkIcon } from "@/components/hunt-journal";
 import { RoadPlanner } from "@/components/road-planner";
 import { TipCard } from "@/components/tip-card";
 import { useBackClose } from "@/lib/sheet-back";
@@ -168,7 +169,7 @@ export function HollowCreek({
     <div
       role="dialog"
       aria-label="Hollow Creek"
-      className="fixed inset-0 z-[64] flex flex-col"
+      className="journal hollow-paper fixed inset-0 z-[64] flex flex-col"
       style={{ background: PAPER, color: INK }}
       // Every tap in town clicks; going in a door, the sheets and the road have their own sounds.
       onClickCapture={(e) => ((e.target as Element).closest?.("button") ? sfx.tap() : undefined)}
@@ -185,21 +186,21 @@ export function HollowCreek({
         {walk.step === "done" && !sheet ? <TipCard className="absolute inset-x-3 top-28 z-20" /> : null}
       </div>
 
-      <nav className="flex shrink-0 items-center justify-between gap-3 bg-[#1c1f18] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">
+      <nav className="flex shrink-0 items-center justify-between gap-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f5eede]" style={{ background: "linear-gradient(#6b4a2a, #543820)", boxShadow: "inset 0 2px 0 #8a6a44, inset 0 4px 0 rgba(0,0,0,.18), 0 -3px 10px rgba(74,48,24,.25)" }}>
         <button type="button" onClick={() => (sfx.swoosh(), setSheet("pack"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
-          <span className="relative grid size-12 place-items-center rounded-full bg-[#262a22]">
-            <Backpack className="size-6" aria-hidden />
+          <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
+            <InkIcon name="bag" size={28} />
             <span className="absolute -top-1 -right-1">
               <Badge n={counts.dish ?? 0} small />
             </span>
           </span>
           Backpack
         </button>
-        <button type="button" onClick={onClose} className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-[#e23d2b] text-base font-semibold text-[#1a0d0a]">
+        <button type="button" onClick={onClose} className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-[#8a3b2e] text-base font-semibold text-[#fff8f2]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 3px 0 #3a2616" }}>
           <MapIcon className="size-5" aria-hidden /> Head out hunting
         </button>
         <button type="button" onClick={() => (sfx.swoosh(), setSheet("phone"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
-          <span className="relative grid size-12 place-items-center rounded-full bg-[#262a22]">
+          <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
             <Smartphone className="size-6" aria-hidden />
             <span className="absolute -top-1 -right-1">
               <Badge n={(counts.cams ?? 0) + (counts.papers ?? 0)} small />
@@ -365,23 +366,21 @@ function TownScreen({
           onClick={onHeadOut}
           aria-label={`Out there now: something at ${outThere[0]!.name}, ${outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} miles`}, until ${new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Head out.`}
           className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 text-left shadow-[0_6px_18px_rgba(42,38,32,.25)]"
-          style={{ background: "#2f4a3a", color: PAPER }}
+          style={{ background: "#fffaf0", color: INK, border: "1.5px solid #6b4a2a", boxShadow: "0 3px 0 #4a3018, 0 6px 14px rgba(74,48,24,.25)" }}
         >
           <span className="relative grid size-3 shrink-0 place-items-center" aria-hidden>
-            <span className="absolute inline-flex size-3 rounded-full bg-[#9be08f] opacity-60 motion-safe:animate-ping" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-[#9be08f]" />
+            <span className="absolute inline-flex size-3 rounded-full bg-[#8a3b2e] opacity-50 motion-safe:animate-ping" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-[#8a3b2e]" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[11px] font-semibold tracking-wide text-[#c9e6c0] uppercase">Out there now</span>
+            <span className="font-hand block text-[15px] leading-none text-[#8a3b2e]">Out there now</span>
             <span className="block truncate font-serif text-[17px] leading-tight font-semibold">Something at {outThere[0]!.name}</span>
-            <span className="block text-[12.5px] text-[#cfc6b2]">
+            <span className="block text-[12.5px] text-muted">
               {outThere[0]!.kind} · {outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} mi`} · until {new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
               {outThere.length > 1 ? ` · ${outThere.length - 1} more nearby` : ""}
             </span>
           </span>
-          <span className="shrink-0 rounded-full px-3 py-2 text-[13px] font-semibold" style={{ background: GOLD, color: INK }}>
-            Go
-          </span>
+          <span className="journal-button shrink-0 px-3.5 py-2 text-[13px] font-semibold">Go</span>
         </button>
       ) : null}
       {!sel && onForecast ? (
@@ -390,12 +389,12 @@ function TownScreen({
         </button>
       ) : null}
       {sel ? (
-        <div className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 shadow-[0_6px_18px_rgba(42,38,32,.25)]" style={{ background: INK, color: PAPER }}>
+        <div className="journal-page !absolute inset-x-3 bottom-3 flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
             <p className="font-serif text-[19px] leading-tight font-semibold">{sel.name}</p>
-            <p className="text-[13px] text-[#cfc6b2]">{sel.who}</p>
+            <p className="text-[13px] text-muted">{sel.who}</p>
           </div>
-          <button type="button" onClick={() => onEnter(sel)} className="h-11 shrink-0 rounded-full px-4 text-sm font-semibold" style={{ background: GOLD, color: INK }}>
+          <button type="button" onClick={() => onEnter(sel)} className="journal-button h-11 shrink-0 px-4 text-sm font-semibold">
             {sel.room || sel.id === "station" ? "Go inside" : "Open"}
           </button>
         </div>
@@ -552,8 +551,12 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
           </p>
         ) : null}
       </div>
+      {/* Your room, drawn as it is: your furniture, your pets, and how comfortable it is. */}
+      <div className="px-4 pb-1">
+        <StationTab onBag={onBag} tall only="home" />
+      </div>
       {/* What's in it: each one its own screen, back to here. */}
-      <div className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3" role="group" aria-label="In your station">
+      <div className="grid grid-cols-2 gap-2 px-4 pt-3 pb-8" role="group" aria-label="In your station">
         {(
           [
             ["Your pets", "How they’re doing, and who comes along", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "pets" })],
@@ -578,21 +581,17 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
           <span className="block text-[12px] opacity-80">Develop the photos from your outings, and sell them</span>
         </button>
       </div>
-      {/* Your room, drawn as it is: your furniture, your pets, and how comfortable it is. */}
-      <div className="px-4 pb-6">
-        <StationTab onBag={onBag} tall only="home" />
-      </div>
     </div>
   );
 }
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="absolute inset-0 z-10 flex flex-col justify-end bg-black/45" onClick={onClose}>
-      <section role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} className="max-h-[85%] overflow-y-auto rounded-t-[26px] bg-[#1c1f18] px-[18px] pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">
-        <div aria-hidden className="mx-auto h-[5px] w-10 rounded-full bg-[#4a4e43]" />
+      <section role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} className="journal hollow-paper journal-screen max-h-[85%] overflow-y-auto rounded-t-[26px] px-[18px] pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }}>
+        <div aria-hidden className="mx-auto h-[5px] w-10 rounded-full bg-[#cdbf9f]" />
         <div className="mt-3 flex items-center justify-between">
           <h2 className="font-serif text-[26px] font-semibold">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-11 place-items-center rounded-full bg-[#262a22]">
+          <button type="button" aria-label="Close" onClick={onClose} className="journal-tab grid size-11 place-items-center">
             <X className="size-5" aria-hidden />
           </button>
         </div>
@@ -622,12 +621,12 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
   const windows = [...new Set(forecast.map((f) => f.window))];
   return (
     <div className="grid gap-4" aria-label="The forecast near you">
-      <p className="text-[13px] text-[#cfc6b2]">
+      <p className="text-[13px] text-muted">
         Within 2 miles of you. Later hours can change with the weather.
         {onHold ? ` Hold one that's out now and it waits for you through the next window (${holdsLeft} ${holdsLeft === 1 ? "hold" : "holds"} left today, one at a time).` : ""}
       </p>
       {said ? (
-        <p role="status" className="rounded-xl bg-[#2f3a2a] px-3 py-2 text-[13.5px] text-[#e7f2dc]">
+        <p role="status" className="journal-note px-3 py-2 text-[13.5px]">
           {said}
         </p>
       ) : null}
@@ -636,26 +635,26 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
         const now = i === 0 && w * WINDOW_MS <= Date.now();
         return (
           <section key={w}>
-            <h3 className="mb-1.5 text-[12px] font-semibold tracking-wide text-[#c9e6c0] uppercase">
+            <h3 className="mb-1.5 font-serif text-[16px] font-semibold">
               {now ? `Now, until ${t(rows[0]!.until)}` : `${t(rows[0]!.from)} to ${t(rows[0]!.until)}`}
             </h3>
             <ul className="grid gap-1.5">
               {rows.map((f, i) => (
-                <li key={i} className="flex items-center gap-3 rounded-xl bg-[#262a22] px-3 py-2">
+                <li key={i} className="journal-note flex items-center gap-3 px-3 py-2">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold">
                       {f.creature}
-                      {f.tier !== "common" ? <span className="ml-1.5 text-[11px] font-semibold text-[#e2b15a] uppercase">{f.tier}</span> : null}
+                      {f.tier !== "common" ? <span className="ml-1.5 text-[11px] font-semibold text-[#8f6414] uppercase">{f.tier}</span> : null}
                     </span>
-                    <span className="block truncate text-[12.5px] text-[#cfc6b2]">
+                    <span className="block truncate text-[12.5px] text-muted">
                       {f.name} · {f.miles < 0.1 ? "right here" : `${f.miles.toFixed(1)} mi`}
                       {f.gear.length ? ` · needs ${f.gear.join(", ").toLowerCase()}` : ""}
                     </span>
                   </span>
                   {f.held ? (
-                    <span className="shrink-0 rounded-full bg-[#2f3a2a] px-2.5 py-1 text-[12px] font-semibold text-[#c9e6c0]">Held for you</span>
+                    <span className="font-hand shrink-0 -rotate-6 rounded-sm border border-[#8a3b2e] px-1.5 text-[14px] text-[#8a3b2e]">Held for you</span>
                   ) : now && onHold && !holding && holdsLeft > 0 ? (
-                    <button type="button" disabled={busy !== null} onClick={() => void hold(f)} aria-label={`Hold the ${f.creature} at ${f.name}`} className="h-11 shrink-0 rounded-full border border-[#c9e6c0] px-3.5 text-[13px] font-semibold text-[#c9e6c0] disabled:opacity-50">
+                    <button type="button" disabled={busy !== null} onClick={() => void hold(f)} aria-label={`Hold the ${f.creature} at ${f.name}`} className="journal-tab h-11 shrink-0 px-3.5 text-[13px] font-semibold disabled:opacity-50">
                       {busy === f.spot ? "Holding…" : "Hold"}
                     </button>
                   ) : null}
@@ -665,7 +664,7 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
           </section>
         );
       })}
-      <button type="button" onClick={onGo} className="h-12 rounded-full bg-[#e23d2b] font-semibold text-[#1a0d0a]">
+      <button type="button" onClick={onGo} className="journal-button h-12 font-semibold">
         Head out hunting
       </button>
     </div>
@@ -678,12 +677,12 @@ function Tiles({ tiles, onGo }: { tiles: Tile[]; onGo: (g: Exclude<HollowGo, { t
   return (
     <div className="grid grid-cols-3 gap-2.5">
       {tiles.map((t) => (
-        <button key={t.label} type="button" onClick={() => onGo(t.go)} className="relative flex flex-col items-center gap-1.5 rounded-[18px] border border-[#34382f] bg-[#262a22] px-1 pt-3 pb-2.5">
-          <span className="grid size-11 place-items-center rounded-[13px] text-[#121410]" style={{ background: t.tint }}>
+        <button key={t.label} type="button" onClick={() => onGo(t.go)} className="journal-slot relative flex flex-col items-center gap-1.5 px-1 pt-3 pb-2.5">
+          <span className="grid size-11 place-items-center rounded-[13px] text-[#2a2620]" style={{ background: t.tint + "55", boxShadow: "inset 0 0 0 1.5px rgba(42,38,32,.55)" }}>
             {t.icon}
           </span>
-          <span className="text-[13px] font-semibold">{t.label}</span>
-          <span className="text-[11px] text-[#a39e90]">{t.note}</span>
+          <span className="font-serif text-[14px] font-semibold">{t.label}</span>
+          <span className="text-[11px] text-muted">{t.note}</span>
           {t.badge ? (
             <span className="absolute top-1.5 right-2">
               <Badge n={t.badge} small />

@@ -173,7 +173,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
   const tag = (kind: "coat" | "acc", id: string, price: number) => (price === 0 ? "Free" : free(kind, id, price) ? "Yours" : owned(kind, id) ? "On another pet" : "On the market");
   const ok = free("coat", coat, COATS.find((c) => c.id === coat)!.price) && free("acc", acc, ACCESSORIES.find((a) => a.id === acc)!.price);
   return createPortal(
-    <div role="dialog" aria-label={`Customize ${pet.name}`} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-bg">
+    <div role="dialog" aria-label={`Customize ${pet.name}`} className="journal hollow-paper fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl">Customize</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
@@ -384,7 +384,7 @@ export function StationTab({ onBag, tall = false, only, onlySub }: { onBag?: (ba
       subs?.length ? (
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Which kind">
           {subs.map((x) => (
-            <button key={x.id} type="button" role="tab" aria-selected={sub === x.id} onClick={() => setOnlyPick(x.id)} className={"h-9 rounded-full px-3 text-[13px] font-semibold " + (sub === x.id ? "bg-ink text-bg" : "border border-line")}>
+            <button key={x.id} type="button" role="tab" aria-selected={sub === x.id} onClick={() => setOnlyPick(x.id)} className="journal-tab h-10 px-3 text-[13px] font-semibold">
               {x.label}
             </button>
           ))}
@@ -654,7 +654,7 @@ function TrophyCase({ owned, feathers = 0, peeked = 0 }: { owned: string[]; feat
 function PetSheet({ note, onClose, children }: { note: string | null; onClose: () => void; children: React.ReactNode }) {
   useBackClose(onClose);
   return createPortal(
-    <div role="dialog" aria-label="Your pet" className="fixed inset-0 z-[79] flex items-end bg-black/50" onClick={onClose}>
+    <div role="dialog" aria-label="Your pet" className="journal hollow-paper fixed inset-0 z-[79] flex items-end bg-black/50" onClick={onClose}>
       <div className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)]" onClick={(e) => e.stopPropagation()}>
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" aria-hidden />
         {children}

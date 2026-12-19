@@ -26,6 +26,7 @@ import { useBackClose } from "@/lib/sheet-back";
 import { fitLens, useGadgets } from "@/lib/hunt-gadgets";
 import { wornEffects } from "@/lib/hunt-charms";
 import { FILTERS, FRAMES, savedLevel, type FilterId, type FrameId } from "@/lib/hunt-level";
+import { ShotLamps } from "@/components/hunt-journal";
 import { movesFor, sizeOf, CLARITY_MAX, CLARITY_MIN, framed, LO_W, LOOK_FILTER, lookPass, pickSaved, rollOdds, shiftClarity, SHOTS } from "@/lib/cryptid-photo";
 import { prefersRealAr, realArAvailable, setPrefersRealAr } from "@/lib/real-ar";
 import { RealArCamera } from "@/components/real-ar-camera";
@@ -263,6 +264,12 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   const steadyRef = useRef(Math.min(1, wornEffects().steady + (stakeout === "won" || stakeout === "legend" ? 0.25 : 0)));
   /** How good a moment it is for a clear shot (shifts each time it moves). */
   const clarity = useRef(0.7 + Math.random() * 0.6);
+  // The gauge on the housing: how sharp the picture is right now (soft, fair, sharp), read twice a second.
+  const [focus, setFocus] = useState(1);
+  useEffect(() => {
+    const t = window.setInterval(() => setFocus(Math.max(0, Math.min(2, Math.floor(((clarity.current - CLARITY_MIN) / (CLARITY_MAX - CLARITY_MIN)) * 3)))), 500);
+    return () => window.clearInterval(t);
+  }, []);
   const drag = useRef<{ x: number; y: number } | null>(null);
 
   // The camera.
@@ -665,10 +672,10 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
       />
-      {binoculars ? <BinocularMask /> : null}
+      {binoculars ? <BinocularMask /> : <TrailCamHousing />}
       {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
 
-      <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between p-4 font-mono text-[13px]">
+      <div className="safe-top absolute inset-x-0 top-0 flex items-start justify-between px-6 pt-6 pb-4 font-mono text-[13px]">
         <div>
           {binoculars ? (
             <p className="font-bold text-white/90">🔭 Binoculars · {BINO_ZOOM}×</p>
@@ -677,7 +684,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
               <span className="size-2.5 animate-pulse rounded-full bg-[#ff4b3a]" /> REC
             </p>
           )}
-          <p className="mt-0.5 text-[#ffb43a]">{stamp}</p>
+          <p className="mt-0.5 inline-block rounded-sm bg-black/35 px-1.5 py-0.5 tracking-wider text-[#ffb43a]" aria-label="Date stamp">{stamp}</p>
           {camera === "blind" ? <p className="mt-1 text-white/70">No camera: shooting blind</p> : null}
           {(gadgets?.lens.ready ?? 0) > 0 ? <p className="mt-1 text-[#9fe3ff]">Clear lens fitted ({gadgets?.lens.ready})</p> : null}
           {sensors === false ? <p className="mt-1 text-white/70">Drag to look around</p> : null}
@@ -733,22 +740,23 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
             {FRAMES.some((f) => f.level <= myLevel && f.id !== frameId) ? " ›" : ""}
           </button>
         </div>
-        <div className="flex items-center gap-6">
-          <p className="w-16 text-right font-mono text-xs text-white/80" aria-label={`${shots} shots left`}>
-            {"●".repeat(shots)}
-            <span className="text-white/25">{"●".repeat(Math.max(0, allShots - shots))}</span>
-            {film != null ? <span className="mt-1 block text-[10px] text-white/60">{film} film</span> : null}
+        <div className="flex items-center gap-5 rounded-[26px] px-5 py-2.5" style={{ background: "linear-gradient(#5b5a45, #45442f)", boxShadow: "0 0 0 2px #2c2b1d, inset 0 1px 0 rgba(255,255,255,.12), 0 6px 14px rgba(0,0,0,.4)" }}>
+          <p className="flex w-20 flex-col items-end gap-1 font-mono text-[10px] text-[#e9e2c8]" aria-label={`${shots} shots left`}>
+            <ShotLamps left={shots} of={Math.max(allShots, shots)} />
+            <span className="tracking-wide uppercase opacity-75">shots</span>
+            {film != null ? <span className="opacity-75">{film} film</span> : null}
           </p>
           <button
             type="button"
             aria-label="Take the shot"
             disabled={developing || shots <= 0 || camera === "starting" || !lookingThrough}
             onClick={() => void shoot()}
-            className="grid size-[76px] place-items-center rounded-full border-4 border-white/90 disabled:opacity-50"
+            className="grid size-[76px] place-items-center rounded-full border-4 border-[#e9e2c8] disabled:opacity-50"
+            style={{ boxShadow: "0 0 0 2px #2c2b1d" }}
           >
-            <span className="size-[58px] rounded-full bg-white/90" />
+            <span className="size-[58px] rounded-full bg-[#8a3b2e]" style={{ boxShadow: "inset 0 -3px 0 rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.2)" }} />
           </button>
-          <span className="w-16" />
+          <ClarityGauge value={focus} />
         </div>
       </div>
       {!lookingThrough ? (
@@ -844,5 +852,38 @@ function TrackTrail({ plan, side }: { plan: Trail; side: number }) {
         );
       })}
     </div>
+  );
+}
+
+/** The trail cam you're looking through: a worn olive housing round the picture, with its screws. */
+function TrailCamHousing() {
+  const screw = "absolute size-2.5 rounded-full bg-[#2c2b1d] shadow-[inset_0_1px_0_rgba(255,255,255,.25)]";
+  return (
+    <div className="pointer-events-none absolute inset-0" aria-hidden>
+      <div className="absolute inset-0 rounded-[30px]" style={{ boxShadow: "inset 0 0 0 10px #4a4933, inset 0 0 0 12px #2c2b1d, inset 0 0 0 13px rgba(233,226,200,.25), inset 0 0 60px rgba(0,0,0,.45)" }} />
+      <span className={screw + " top-[3px] left-[3px]"} />
+      <span className={screw + " top-[3px] right-[3px]"} />
+      <span className={screw + " bottom-[3px] left-[3px]"} />
+      <span className={screw + " right-[3px] bottom-[3px]"} />
+      {/* Corner marks of the viewfinder. */}
+      {(["top-[22%] left-[9%] border-t-2 border-l-2", "top-[22%] right-[9%] border-t-2 border-r-2", "bottom-[34%] left-[9%] border-b-2 border-l-2", "right-[9%] bottom-[34%] border-b-2 border-r-2"] as const).map((c) => (
+        <span key={c} className={"absolute size-6 border-[#e9e2c8]/70 " + c} />
+      ))}
+    </div>
+  );
+}
+
+/** How sharp the picture is right now: three bars on the housing (soft, fair, sharp). */
+function ClarityGauge({ value }: { value: number }) {
+  const word = ["soft", "fair", "sharp"][value]!;
+  return (
+    <p className="flex w-20 flex-col items-start gap-1 font-mono text-[10px] text-[#e9e2c8]" role="meter" aria-label={`Picture: ${word}`} aria-valuemin={0} aria-valuemax={2} aria-valuenow={value}>
+      <span className="flex items-end gap-1" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="block w-2.5 rounded-sm" style={{ height: 6 + i * 4, background: i <= value ? (value === 2 ? "#9fd08a" : value === 1 ? "#ffb43a" : "#d9765f") : "#2c2b1d" }} />
+        ))}
+      </span>
+      <span className="tracking-wide uppercase opacity-75">{word}</span>
+    </p>
   );
 }

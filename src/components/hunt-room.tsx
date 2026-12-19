@@ -11,7 +11,7 @@ import { Glyph } from "@/components/glyph";
 import { RoomWindow, type Quad } from "@/components/hunt-window";
 import { PetPortrait } from "@/components/hunt-station";
 import { glyphSrc } from "@/lib/live-glyphs";
-import { moodOf, isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { PETS, moodOf, isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -33,6 +33,10 @@ const texture = (kind: "floor" | "wall", station: string) => glyphUrl(`${kind}-$
 /** A thing's picture: its slanted room art when there is some (iso-rocker), else its icon. */
 /** Small things (a lamp, a radio) draw smaller than furniture. */
 const scaleOf = (id: string) => (decorById.get(id)?.slot === "desk" ? 0.6 : id === "jackalope-mount" ? 0.8 : 1);
+/** How much of its tiles' width a piece of furniture is drawn across: inside its footprint, with floor showing around it. */
+const FURNITURE_FILL = 0.74;
+/** Pets, against a floor tile's width: a cat is a good deal smaller than a stove. */
+const petFill = (species: string) => Math.max(0.34, Math.min(0.62, 0.3 + (PETS[species as keyof typeof PETS]?.tall ?? 0.3) * 0.45));
 const artOf = (id: string) => (onWall(id) ? glyphUrl(`wall-${id}`) : glyphUrl(`iso-${id}`)) ?? glyphUrl(`decor-${id}`);
 
 type Sel = { id: string } | null;
@@ -332,6 +336,14 @@ export function IsoRoom({
   const floorLook = LOOKS[shownFinish.floor] ?? look;
   const wallLook = LOOKS[shownFinish.wall] ?? look;
   const tiles: React.ReactElement[] = [];
+  // While arranging: which tiles have furniture on them (so you can see what's free).
+  const taken = new Set<string>();
+  if (editing)
+    for (const f of shown.floor) {
+      const fp = footOf(f.id, f.rot);
+      if (fp.flat || f.id === ghost?.id || f.id === sel?.id || surfaceUnder(shown, f)) continue;
+      for (let dx = 0; dx < fp.w; dx++) for (let dy = 0; dy < fp.d; dy++) taken.add(`${f.x + dx},${f.y + dy}`);
+    }
   for (let x = 0; x < size.w; x++)
     for (let y = 0; y < size.d; y++) {
       const ghostOn = ghost && x >= ghost.x && y >= ghost.y && x < ghost.x + footOf(ghost.id, ghost.rot).w && y < ghost.y + footOf(ghost.id, ghost.rot).d;
@@ -340,10 +352,11 @@ export function IsoRoom({
         <polygon
           key={`${x},${y}`}
           points={[iso(x, y), iso(x + 1, y), iso(x + 1, y + 1), iso(x, y + 1)].map(pt).join(" ")}
-          fill={ghostOn ? (ghost && fitsFloor(draft, ghost, size) ? "#4caf6e88" : "#e2553f88") : selOn ? "#e2b15a66" : floorTex ? "transparent" : floorLook.floor[(x + y) % 2]}
-          stroke={look.line}
+          fill={ghostOn ? (ghost && fitsFloor(draft, ghost, size) ? "#7fb26a99" : "#c2553f99") : selOn ? "#e2b15a77" : editing && taken.has(`${x},${y}`) ? "rgba(42,30,18,.28)" : editing && floorTex ? "rgba(248,242,227,.10)" : floorTex ? "transparent" : floorLook.floor[(x + y) % 2]}
+          stroke={editing ? "#f8f2e3" : look.line}
           strokeWidth={editing ? 1 : 0.5}
-          strokeOpacity={editing ? 0.7 : 0.35}
+          strokeDasharray={editing ? "3 3" : undefined}
+          strokeOpacity={editing ? 0.55 : 0.35}
           onClick={() => tapTile(x, y)}
           style={editing && sel && !selIsWall ? { cursor: "pointer" } : undefined}
         />,
@@ -403,7 +416,9 @@ export function IsoRoom({
     const lift = table ? SURFACE[table.id]! * tw : 0;
     const [cx, cy0] = iso(at.x + fp.w / 2, at.y + fp.d / 2);
     const cy = cy0 - lift;
-    const w = ((fp.w + fp.d) / 2) * tw * 0.95 * scaleOf(f.id);
+    const w = ((fp.w + fp.d) / 2) * tw * FURNITURE_FILL * scaleOf(f.id);
+    // Its feet sit a little inside the front of its tiles (on a table, at the table's middle).
+    const feetY = cy + ((th * (fp.w + fp.d)) / 4) * (table ? 0.2 : 0.62);
     const art = artOf(f.id);
     const d = decorById.get(f.id)!;
     const chosen = sel?.id === f.id;
@@ -421,9 +436,11 @@ export function IsoRoom({
           onPointerUp={onItemUp}
           onPointerCancel={onItemUp}
           className={"absolute touch-none select-none " + (editing ? "cursor-grab" : onChest && isChest(f.id) ? "cursor-pointer" : "pointer-events-none")}
-          style={{ left: cx - w / 2, top: cy + (th * (fp.w + fp.d)) / 4 - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.75 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 4px #e2b15a) drop-shadow(0 0 2px #e2b15a)" : "drop-shadow(0 3px 2px rgba(0,0,0,0.45))" }}
+          style={{ left: cx - w / 2, top: feetY - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.8 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 3px #e2b15a) drop-shadow(0 0 1px #e2b15a)" : "drop-shadow(0 2px 1px rgba(42,30,18,0.35))" }}
         >
-          {art ? <img src={art} alt="" draggable={false} className="h-full w-full object-contain object-bottom" style={{ filter: "brightness(1.4) contrast(1.05)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}
+          {/* Where it stands: a soft shadow on the floor under it. */}
+          {table ? null : <span aria-hidden className="absolute bottom-[1%] left-[12%] h-[16%] w-[76%] rounded-[50%]" style={{ background: "radial-gradient(closest-side, rgba(30,20,10,.38), rgba(30,20,10,0))" }} />}
+          {art ? <img src={art} alt="" draggable={false} className="relative h-full w-full object-contain object-bottom" style={{ filter: "brightness(1.22) contrast(1.04)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}
         </button>
       ),
     });
@@ -435,7 +452,7 @@ export function IsoRoom({
     const [cx, cy0] = iso(s.x + 0.5, s.y + 0.5);
     // Up in the air, above whatever's below.
     const cy = flier ? cy0 - tw * 0.7 : cy0;
-    const w = tw * (flier ? 0.6 : 0.82);
+    const w = tw * (flier ? 0.42 : petFill(p.species));
     const resting = !flier && cozy.has(`${s.x},${s.y}`);
     sprites.push({
       key: `pet-${p.id}`,
@@ -446,9 +463,10 @@ export function IsoRoom({
           aria-label={`${p.name}, level ${petLevel(p.xp)}`}
           onClick={() => (onPet ? onPet(p) : setPetTap(petTap === p.id ? null : p.id))}
           className={"absolute select-none " + (editing ? "pointer-events-none opacity-60" : "")}
-          style={{ left: cx - w / 2, top: cy + th * 0.4 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
+          style={{ left: cx - w / 2, top: cy + th * 0.22 - w, width: w, height: w, transition: "left 1.6s ease-in-out, top 1.6s ease-in-out" }}
         >
-          <span className="block" style={{ transform: s.flip ? "scaleX(-1)" : undefined, filter: flier ? "drop-shadow(0 14px 4px rgba(0,0,0,0.35))" : "drop-shadow(0 3px 2px rgba(0,0,0,0.5))", animation: flier ? "parrot-bob 1.4s ease-in-out infinite" : undefined }}>
+          {flier ? null : <span aria-hidden className="absolute bottom-[-2%] left-[10%] h-[20%] w-[80%] rounded-[50%]" style={{ background: "radial-gradient(closest-side, rgba(30,20,10,.4), rgba(30,20,10,0))" }} />}
+          <span className="relative block" style={{ transform: s.flip ? "scaleX(-1)" : undefined, filter: flier ? "drop-shadow(0 14px 4px rgba(0,0,0,0.3))" : "drop-shadow(0 1px 1px rgba(42,30,18,0.4))", animation: flier ? "parrot-bob 1.4s ease-in-out infinite" : undefined }}>
             {/* The parrot: wings out in flight, its trench coat on while it tells your story. */}
             {flier ? <Glyph name={squawkOn ? "pet-parrot-hoax" : "pet-parrot-fly"} emoji="🦜" size={w} /> : <PetPortrait pet={p} size={w} />}
           </span>
@@ -592,31 +610,36 @@ export function IsoRoom({
           onClick={() => {
             setDraft(layout);
             setEditing(true);
-          }} className="mt-2 h-10 w-full rounded-lg border border-line text-sm font-medium">
+          }} className="journal-tab mt-2.5 h-11 w-full text-[15px] font-semibold">
           Arrange the room
         </button>
       ) : null}
       {editing ? (
         <div className="mt-2 grid min-w-0 grid-cols-1 gap-2">
-          <p className="text-xs text-muted">{sel ? (selIsWall ? "Tap a glowing spot on a wall to hang it." : "Drag it, or tap a tile to move it there.") : "Tap a piece to move it. Things in storage are below."}</p>
           {sel ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{decorById.get(sel.id)?.name}</span>
+            <div className="journal-note flex flex-wrap items-center gap-2 px-2.5 py-2">
+              <Glyph name={`decor-${sel.id}`} emoji={decorById.get(sel.id)?.emoji ?? ""} size={34} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-serif text-[16px] leading-tight font-semibold">{decorById.get(sel.id)?.name}</span>
+                <span className="block text-[12px] text-muted">{selIsWall ? "Tap a glowing spot on a wall to hang it." : "Drag it, or tap a free tile. Shaded tiles are taken."}</span>
+              </span>
               {selFloor && footOf(selFloor.id).w !== footOf(selFloor.id).d ? (
-                <button type="button" onClick={turn} className="flex h-9 items-center gap-1 rounded-full border border-line px-3 text-sm">
+                <button type="button" onClick={turn} className="journal-tab flex h-10 items-center gap-1 px-3 text-sm font-medium">
                   <RotateCw className="size-4" aria-hidden /> Turn
                 </button>
               ) : null}
               {selFloor || selWall ? (
-                <button type="button" onClick={() => putAway(sel.id)} className="h-9 rounded-full border border-line px-3 text-sm">
+                <button type="button" onClick={() => putAway(sel.id)} className="journal-tab h-10 px-3 text-sm font-medium">
                   Put away
                 </button>
               ) : null}
             </div>
-          ) : null}
+          ) : (
+            <p className="font-hand text-[17px] leading-tight text-muted">Tap a piece to pick it up, or bring something out of storage.</p>
+          )}
           <div className="flex gap-1.5">
             {(["floor", "wall"] as const).map((k) => (
-              <button key={k} type="button" aria-pressed={finishTab === k} onClick={() => setFinishTab(finishTab === k ? null : k)} className={"h-8 flex-1 rounded-full border text-[13px] " + (finishTab === k ? "border-ink bg-elevated font-medium" : "border-line text-muted")}>
+              <button key={k} type="button" aria-pressed={finishTab === k} onClick={() => setFinishTab(finishTab === k ? null : k)} className="journal-tab h-9 flex-1 text-[13px] font-medium">
                 {k === "floor" ? "Floor" : "Walls"}
               </button>
             ))}
@@ -670,8 +693,8 @@ export function IsoRoom({
           ) : null}
           {stored.length ? (
             <div>
-              <p className="text-[11px] text-faint">In storage</p>
-              <div className="-mx-1 mt-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+              <p className="font-serif text-[15px] font-semibold">In storage</p>
+              <div className="-mx-1 mt-1 flex gap-2 overflow-x-auto px-1 pt-0.5 pb-1.5">
                 {stored.map((d) => (
                   <button
                     key={d.id}
@@ -689,10 +712,11 @@ export function IsoRoom({
                         setNote(null);
                       } else setNote("No room on the floor. Put something away first.");
                     }}
-                    className={"flex h-14 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs " + (sel?.id === d.id ? "border-[#e2b15a]" : "border-line")}
+                    className="journal-slot flex w-[84px] shrink-0 flex-col items-center gap-0.5 px-1.5 py-1.5 text-[11px]"
+                    style={sel?.id === d.id ? { borderColor: "#8a3b2e", borderStyle: "solid" } : undefined}
                   >
-                    <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={30} />
-                    <span className="max-w-[6rem] text-left leading-tight">{d.name}</span>
+                    <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={38} />
+                    <span className="line-clamp-2 text-center leading-tight">{d.name}</span>
                   </button>
                 ))}
               </div>
@@ -708,10 +732,10 @@ export function IsoRoom({
                 setDraft(layout);
                 setDraftFinish(baseFinish);
                 setFinishTab(null);
-              }} className="flex h-10 items-center gap-1 rounded-lg border border-line px-3 text-sm">
+              }} className="journal-tab flex h-11 items-center gap-1 px-3.5 text-sm font-medium">
               <Undo2 className="size-4" aria-hidden /> Cancel
             </button>
-            <button type="button" disabled={saving} onClick={() => void save()} className="h-10 min-w-0 flex-1 rounded-lg bg-accent text-sm font-medium text-accent-ink disabled:opacity-50">
+            <button type="button" disabled={saving} onClick={() => void save()} className="journal-button h-11 min-w-0 flex-1 text-[15px] font-semibold disabled:opacity-50">
               {saving ? "Saving…" : "Done"}
             </button>
           </div>

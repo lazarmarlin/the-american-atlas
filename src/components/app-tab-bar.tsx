@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "react";
 import { Camera, ListTodo, Map as MapIcon, MessageCircle } from "lucide-react";
 import { YouMarkerFace } from "@/components/you-marker-face";
+import { InkIcon } from "@/components/hunt-journal";
 
 export type AppTab = "map" | "chats" | "boards" | "you";
 
@@ -57,7 +58,10 @@ export function AppTabBar({
   color,
   onTab,
   onCamera,
+  journal = false,
 }: {
+  /** While the Hunt's on: the bar is the field journal's (paper, leather, ink icons). */
+  journal?: boolean;
   active: AppTab;
   unread: number;
   /** Something on a board needs a look (car care due). */
@@ -103,7 +107,7 @@ export function AppTabBar({
       aria-label={id === "chats" && unread ? `Chats, ${unread} new` : label}
       className={"relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] " + (active === id ? "text-ink" : "text-muted")}
     >
-      <span className={"relative grid h-7 w-12 place-items-center rounded-full transition-colors " + (active === id ? "bg-elevated" : "")}>
+      <span className={"relative grid h-7 w-12 place-items-center transition-colors " + (journal ? "journal-tab " : "rounded-full ") + (active === id ? (journal ? "!border-[#6b4a2a] !bg-[#fffaf0]" : "bg-elevated") : "")}>
         {glyph}
         {extra}
       </span>
@@ -112,12 +116,16 @@ export function AppTabBar({
   );
 
   return (
-    <nav ref={bar} aria-label="Main" className="app-tabs relative z-20 flex items-end border-t border-line bg-surface px-1">
-      {tab("map", "Map", <MapIcon className="size-5" strokeWidth={active === "map" ? 2.2 : 1.8} />)}
+    <nav
+      ref={bar}
+      aria-label="Main"
+      className={"app-tabs relative z-20 flex items-end border-t px-1 " + (journal ? "journal hollow-paper journal-screen border-[#4a3018] text-ink shadow-[inset_0_3px_0_#6b4a2a]" : "border-line bg-surface")}
+    >
+      {tab("map", "Map", journal ? <InkIcon name="map" size={22} on={active === "map"} /> : <MapIcon className="size-5" strokeWidth={active === "map" ? 2.2 : 1.8} />)}
       {tab(
         "chats",
         "Chats",
-        <MessageCircle className="size-5" strokeWidth={active === "chats" ? 2.2 : 1.8} />,
+        journal ? <InkIcon name="letters" size={22} on={active === "chats"} /> : <MessageCircle className="size-5" strokeWidth={active === "chats" ? 2.2 : 1.8} />,
         unread ? (
           <span className="absolute -top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-ink">{unread > 99 ? "99+" : unread}</span>
         ) : null,
@@ -127,7 +135,7 @@ export function AppTabBar({
       {tab(
         "boards",
         "Boards",
-        <ListTodo className="size-5" strokeWidth={active === "boards" ? 2.2 : 1.8} />,
+        journal ? <InkIcon name="boards" size={22} on={active === "boards"} /> : <ListTodo className="size-5" strokeWidth={active === "boards" ? 2.2 : 1.8} />,
         boardsDot ? <span className="absolute top-0 right-2.5 size-2.5 rounded-full border-2 border-surface bg-accent" aria-label="Car care due" /> : null,
       )}
       {tab(
