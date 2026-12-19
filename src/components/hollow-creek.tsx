@@ -13,10 +13,11 @@ import { Talk } from "@/components/talk";
 import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
 import { useBackClose } from "@/lib/sheet-back";
-import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, voiceOf, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
+const HollowGame = lazy(() => import("@/components/hollow-games"));
 
 const PAPER = "#f5eede";
 const INK = "#2a2620";
@@ -53,7 +54,7 @@ export function HollowCreek({
   cash: number | null;
   level: { level: number; rank: string };
   /** Open a Hunt screen (everything but a reveal, which shows in the room). */
-  onGo: (go: Exclude<HollowGo, { to: "reveal" } | { to: "road" }>) => void;
+  onGo: (go: Exclude<HollowGo, { to: "reveal" } | { to: "road" } | { to: "game" }>) => void;
   onBag?: (bag: HuntBag) => void;
   /** The old Basecamp sheet, for anything the town doesn't reach yet. */
   onClassic: () => void;
@@ -63,12 +64,17 @@ export function HollowCreek({
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"phone" | "pack" | null>(null);
   const [road, setRoad] = useState(false);
+  const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
   const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "road") {
       sfx.drive();
       return setRoad(true);
+    }
+    if (go.to === "game") {
+      sfx.doorBell();
+      return setGame(go.game);
     }
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
     onGo(go);
@@ -136,6 +142,11 @@ export function HollowCreek({
         </button>
       </nav>
 
+      {game ? (
+        <Suspense fallback={null}>
+          <HollowGame id={game} onClose={() => setGame(null)} onGo={open} />
+        </Suspense>
+      ) : null}
       {road ? (
         <Suspense fallback={null}>
           <LongRoad onClose={() => setRoad(false)} />

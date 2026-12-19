@@ -24,7 +24,7 @@ for (const width of [390, 320]) {
   await page.screenshot({ path: `${SHOTS}/hc-${width}-town.png` });
   check(`${width}px town: nothing off the side`, !(await offSide(page, width)).length, await offSide(page, width));
 
-  const rooms = [["Creek Courier", "Today’s papers", "Newspapers"], ["The Bureau", "Contracts", "Basecamp"], ["Terry’s shack", "Your trail cams", "Trail cams"], ["Luann’s Diner", "What’s going on in town", "Basecamp"], ["Brandt Hardware", "Buy gear", "Basecamp"], ["Sasquatch Mutual", "Insurance", "Basecamp"], ["First Bank", "The Exchange", "Basecamp"], ["Animal rescue", "Adopt a pet", "Basecamp"], ["Truck stop", null, null]];
+  const rooms = [["Creek Courier", "Today’s papers", "Newspapers"], ["The Bureau", "Contracts", "Basecamp"], ["Terry’s shack", "Your trail cams", "Trail cams"], ["Luann’s Diner", "What’s going on in town", "Basecamp"], ["Brandt Hardware", "Browse the aisles", "Brandt Hardware"], ["Sasquatch Mutual", "Insurance", "Basecamp"], ["First Bank", "The Exchange", "The Exchange"], ["Animal rescue", "Adopt a pet", "Basecamp"], ["Truck stop", null, null]];
   for (const [name, action, opens] of rooms) {
     await town.getByRole("button", { name: new RegExp(`^${name}\\.`) }).click(); await page.waitForTimeout(300);
     await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(900);

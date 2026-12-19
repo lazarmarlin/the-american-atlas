@@ -10,8 +10,13 @@
 /** Basecamp's tabs, and the keyed screens inside them (see goToScreen). */
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
+/** Hollow Creek's own game screens (components/hollow-games). */
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop";
+
 /** Where an action goes. */
 export type HollowGo =
+  /** One of the town's game screens, drawn as the place. */
+  | { to: "game"; game: GameId }
   | { to: "basecamp"; tab: BasecampTab; key?: "money" | "town" | "station"; view?: string; sub?: string }
   | { to: "cards" | "papers" | "cams" | "level" | "shelf" | "guide" }
   /** The Long Road (the RPG), from the truck stop. */
@@ -94,6 +99,7 @@ export const voiceOf = (who: string): { id: string | null; pitch: number } => {
   return hit ? { id: hit[1], pitch: PITCH[hit[1]] ?? 1 } : { id: null, pitch: 1 };
 };
 
+const game = (id: GameId): HollowGo => ({ to: "game", game: id });
 const money = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "money", key: "money", view, sub });
 const town = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "town", key: "town", view, sub });
 const station = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "station", key: "station", view, sub });
@@ -235,7 +241,7 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "shelves", name: "Gear shelves", x: 25.1, y: 27.6, ...HAL,
           says: "Trail cams on the left, lanterns on the right. The night-vision stuff is behind the counter, because people kept testing it in the bathroom.",
-          actions: [{ label: "Buy gear", note: "Cameras, lights, traps and the rest", go: money("shops", "gear") }] },
+          actions: [{ label: "Browse the aisles", note: "Plain gear and the names Hal trusts", go: game("hardware") }] },
         { id: "bench", name: "Repair bench", x: 72.9, y: 35.9, ...HAL, badge: "repairs",
           says: "Bring me what you broke. Whatever you dropped it on, don’t drop it on that again.",
           actions: [{ label: "Repairs", note: "Fix broken gear", go: money("shops", "bench") }] },
@@ -287,7 +293,7 @@ export const PLACES: HollowPlace[] = [
         { id: "ticker", name: "Ticker board", x: 44.9, y: 18.7, who: "The ticker board", mark: "T", tint: "#5d646b",
           says: "Brass letters click over all day. The Cryptid Index jumps on every rumor in town.",
           actions: [
-            { label: "The Exchange", note: "Buy and sell shares", go: money("markets", "stocks") },
+            { label: "The Exchange", note: "Every stock on the board", go: game("exchange") },
             { label: "Cryptid Index", note: "How the whole market is doing", go: money("markets", "index") },
           ] },
         { id: "kettle", name: "Kettle’s desk", x: 23.6, y: 63.8, who: "Vance Kettle, broker", mark: "V", tint: "#2b3946",
@@ -327,6 +333,13 @@ export const PLACES: HollowPlace[] = [
     },
   },
   {
+    id: "proshop",
+    name: "Squatchmaster Pro Shop",
+    who: "Brock: the serious gear",
+    x: 27, y: 87.5, w: 0, h: 0,
+    go: game("proshop"),
+  },
+  {
     id: "station",
     name: "Your station",
     who: "Your room, kitchen and pets",
@@ -348,6 +361,9 @@ export const PLACES: HollowPlace[] = [
         { id: "counter", name: "Nancy", x: 32, y: 56, who: "Nancy Greer", mark: "N", tint: "#6a4528",
           says: "Everybody who leaves Hollow Creek stops here first. Fill the tank, take a coffee for the road, and mind the Silver Bridge.",
           actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
+        { id: "rack", name: "Cheapskate Outdoors", x: 45, y: 36, who: "Rhonda, register", mark: "R", tint: "#c41e3a",
+          says: "Cheapskate's in the back of the truck stop now. Pegboard, bargain bin, and a few things behind the register.",
+          actions: [{ label: "Shop Cheapskate", note: "Cheap gear, a bargain bin, and whatever's behind the glass", go: game("cheapskate") }] },
         { id: "map", name: "Highway map", x: 26, y: 20, who: "The highway map", mark: "M", tint: "#45301c",
           says: "Pins all the way to the coast. Somebody drew a little coyote at Route 66, with sunglasses.",
           actions: [{ label: "Look closer", note: "At the coyote", go: { to: "reveal", text: "Under the coyote, in ballpoint: “He’ll want a ride. Let him drive.”" } }] },

@@ -614,7 +614,7 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
 }
 
 /** Buy and sell shares, right on the ticker's page. */
-function TradePanel({ sym, price, open }: { sym: string; price: number; open: boolean }) {
+export function TradePanel({ sym, price, open }: { sym: string; price: number; open: boolean }) {
   const portfolio = useExchange((s) => s.portfolio);
   const tax = useExchange((s) => s.tax);
   // To the cent: whole dollars plus pennies from trading.

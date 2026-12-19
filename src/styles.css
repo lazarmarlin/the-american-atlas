@@ -41,6 +41,23 @@
 }
 
 /* The colored themes (theme.ts PALETTES): light or dark underneath as listed there. */
+/* Hollow Creek's game screens: anything the app already has, drawn inside one, takes the town's paper and ink. */
+.hollow-paper {
+  --color-bg: #f3ecdb;
+  --color-surface: #fbf7ee;
+  --color-elevated: #ece3cf;
+  --color-ink: #2a2620;
+  --color-muted: #625b4d;
+  --color-faint: #8a7f68;
+  --color-line: #d6ccb6;
+  --color-accent: #8a3b2e;
+  --color-accent-ink: #fff8f2;
+  color-scheme: light;
+}
+.font-hand {
+  font-family: "Caveat", "Comic Sans MS", cursive;
+}
+
 :root[data-palette="lake"] {
   --color-bg: #0e1620;
   --color-surface: #15202c;
@@ -1055,3 +1072,22 @@ html.real-ar body > *:not(.real-ar-layer) {
 }
 .cam-count { animation: cam-count 300ms ease-out; display: inline-block; }
 @media (prefers-reduced-motion: reduce) { .cam-focus-ring, .cam-count { animation: none; } }
+
+/* Hollow Creek's game screens */
+@keyframes tape {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes dig {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-3deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}

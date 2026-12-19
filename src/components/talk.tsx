@@ -18,6 +18,7 @@ export function Talk({
   voiceId,
   quiet = false,
   onDone,
+  onDismiss,
 }: {
   who: string;
   text: string;
@@ -32,6 +33,8 @@ export function Talk({
   /** No voice (a sign, the narrator). */
   quiet?: boolean;
   onDone?: () => void;
+  /** Tapping the finished line puts them away (a game screen grows into the room they took). */
+  onDismiss?: () => void;
 }) {
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const [shown, setShown] = useState(reduced ? text.length : 0);
@@ -71,8 +74,8 @@ export function Talk({
       )}
       <button
         type="button"
-        onClick={() => setShown(text.length)}
-        aria-label={done ? `${who}: ${text}` : `${who} is talking. Tap to show the whole line.`}
+        onClick={() => (done && onDismiss ? onDismiss() : setShown(text.length))}
+        aria-label={done ? (onDismiss ? `${who}: ${text} Tap to send ${who.split(",")[0]} away.` : `${who}: ${text}`) : `${who} is talking. Tap to show the whole line.`}
         className="relative min-w-0 flex-1 rounded-[4px_16px_16px_16px] bg-[#efe7d4] px-3 py-2.5 text-left"
       >
         <span className="block text-[12px] font-semibold text-[#6b6455]">{who}</span>
