@@ -28,6 +28,8 @@ const GOLD = "#e2b15a";
 /** "Thursday evening": the town's clock is your clock. */
 /** A spot near you with something out this window. */
 export type OutThere = { name: string; kind: string; miles: number; until: number };
+/** The forecast: what's at a spot near you in a window, now or up to 8 hours on. */
+export type Forecast = { window: number; from: number; until: number; name: string; kind: string; miles: number; creature: string; tier: string; gear: string[]; sure: boolean };
 
 function whenNow(d = new Date()) {
   const h = d.getHours();
@@ -53,7 +55,10 @@ export function HollowCreek({
   onClassic,
   onClose,
   outThere = [],
+  forecast = [],
 }: {
+  /** What's out near you over the next 8 hours (the forecast). */
+  forecast?: Forecast[];
   /** Spots near you with something out right now (nearest first): the strip that sends you out. */
   outThere?: OutThere[];
   counts: HollowCounts;
@@ -68,7 +73,7 @@ export function HollowCreek({
 }) {
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"phone" | "pack" | null>(null);
+  const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | null>(null);
   const [road, setRoad] = useState(false);
   const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
@@ -120,7 +125,7 @@ export function HollowCreek({
         ) : place?.room ? (
           <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} />
         ) : (
-          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} />
+          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
       </div>
 
@@ -159,8 +164,10 @@ export function HollowCreek({
         </Suspense>
       ) : null}
       {sheet ? (
-        <Sheet title={sheet === "phone" ? "Your phone" : "Your backpack"} onClose={() => setSheet(null)}>
-          {sheet === "phone" ? (
+        <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : "Your backpack"} onClose={() => setSheet(null)}>
+          {sheet === "forecast" ? (
+            <ForecastList forecast={forecast} onGo={() => (setSheet(null), onClose())} />
+          ) : sheet === "phone" ? (
             <PhoneApps cash={cash} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
           ) : (
             <PackItems level={level} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
@@ -182,9 +189,11 @@ function TownScreen({
   onLevel,
   outThere,
   onHeadOut,
+  onForecast,
 }: {
   outThere: OutThere[];
   onHeadOut: () => void;
+  onForecast?: () => void;
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
@@ -310,6 +319,11 @@ function TownScreen({
           <span className="shrink-0 rounded-full px-3 py-2 text-[13px] font-semibold" style={{ background: GOLD, color: INK }}>
             Go
           </span>
+        </button>
+      ) : null}
+      {!sel && onForecast ? (
+        <button type="button" onClick={onForecast} className={"absolute right-3 rounded-full px-3 py-1.5 text-[12.5px] font-semibold shadow-[0_2px_6px_rgba(42,38,32,.3)] " + (outThere.length ? "bottom-[92px]" : "bottom-3")} style={{ background: PAPER, color: INK, border: `1.5px solid ${INK}` }}>
+          Tonight's forecast
         </button>
       ) : null}
       {sel ? (
@@ -489,6 +503,47 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
         </div>
         <div className="mt-4">{children}</div>
       </section>
+    </div>
+  );
+}
+
+/** The next 8 hours near you, window by window: where, what, the gear it takes. Later windows can change with the weather. */
+function ForecastList({ forecast, onGo }: { forecast: Forecast[]; onGo: () => void }) {
+  const t = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const windows = [...new Set(forecast.map((f) => f.window))];
+  return (
+    <div className="grid gap-4" aria-label="The forecast near you">
+      <p className="text-[13px] text-[#cfc6b2]">Within 2 miles of you. Later hours can change with the weather.</p>
+      {windows.map((w) => {
+        const rows = forecast.filter((f) => f.window === w).slice(0, 6);
+        const now = rows[0]!.sure;
+        return (
+          <section key={w}>
+            <h3 className="mb-1.5 text-[12px] font-semibold tracking-wide text-[#c9e6c0] uppercase">
+              {now ? `Now, until ${t(rows[0]!.until)}` : `${t(rows[0]!.from)} to ${t(rows[0]!.until)}`}
+            </h3>
+            <ul className="grid gap-1.5">
+              {rows.map((f, i) => (
+                <li key={i} className="flex items-center gap-3 rounded-xl bg-[#262a22] px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">
+                      {f.creature}
+                      {f.tier !== "common" ? <span className="ml-1.5 text-[11px] font-semibold text-[#e2b15a] uppercase">{f.tier}</span> : null}
+                    </span>
+                    <span className="block truncate text-[12.5px] text-[#cfc6b2]">
+                      {f.name} · {f.miles < 0.1 ? "right here" : `${f.miles.toFixed(1)} mi`}
+                      {f.gear.length ? ` · needs ${f.gear.join(", ").toLowerCase()}` : ""}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      <button type="button" onClick={onGo} className="h-12 rounded-full bg-[#e23d2b] font-semibold text-[#1a0d0a]">
+        Head out hunting
+      </button>
     </div>
   );
 }

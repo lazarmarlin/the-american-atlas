@@ -65,7 +65,7 @@ import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/compon
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
-import { HollowCreek, type OutThere } from "@/components/hollow-creek";
+import { HollowCreek, type Forecast, type OutThere } from "@/components/hollow-creek";
 import { hollowCreekOn, townFirst, type HollowGo } from "@/lib/hollow-creek";
 import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
@@ -666,6 +666,26 @@ export function CryptidHunt({
       .filter((s) => s.feet <= TRACKS_MILES * 5280 * (petAlong("bat") ? batX(petAlong("bat")) : 1) * (snowOnGround(skyHere) ? SNOW_TRACKS_X : 1) * (onTurf ? TURF_TRACKS_X : 1) * (knows("mastery") ? MASTERY_TRACKS_X : 1) * (kitQ("emf-meter") ? EMF_X(kitQ("emf-meter")) : 1))
       .sort((a, b) => a.feet - b.feet);
   }, [spawns, fix, caughtHere, skyHere, onTurf]);
+
+  // The forecast: what the same formula puts at the spots near you this window and the next three
+  // (8 hours). Later windows use this window's weather, so they're a forecast, not a promise.
+  const forecast = useMemo((): Forecast[] => {
+    if (!fix || !huntStateOf) return [];
+    const out: Forecast[] = [];
+    for (let k = 0; k < 4; k++) {
+      const w = win + k;
+      for (const data of Object.values(tiles)) {
+        if (!data) continue;
+        const near = data.spots.filter((spot) => feetBetween(fix.lat, fix.lon, spot[3], spot[4]) <= CLUE_MILES * 5280);
+        if (!near.length) continue;
+        for (const s of spawnsFor(near, w, huntStateOf, undefined, TEST_APP, level.level, (spot) => tileWeatherFor(huntTile(spot[3], spot[4]), w) ?? tileWeatherFor(huntTile(spot[3], spot[4]), win), corridors)) {
+          if (s.creature.sacred || (k === 0 && caughtHere.has(`${s.spot[0]}|${w}`))) continue;
+          out.push({ window: w, from: w * WINDOW_MS, until: (w + 1) * WINDOW_MS, name: s.spot[2] || HUNT_KIND_NAMES[s.spot[1]], kind: HUNT_KIND_NAMES[s.spot[1]], miles: feetBetween(fix.lat, fix.lon, s.spot[3], s.spot[4]) / 5280, creature: s.creature.name, tier: s.creature.tier, gear: gearFor(s.creature).map((g) => GEAR_NAMES[g]), sure: k === 0 });
+        }
+      }
+    }
+    return out.sort((a, b) => a.window - b.window || a.miles - b.miles);
+  }, [fix, tiles, win, level.level, corridors, caughtHere]);
 
   // Critter's "near you" clues: the spots around you and what's at them (hunt-local.ts).
   useEffect(() => {
@@ -1454,6 +1474,7 @@ export function CryptidHunt({
           }}
           onClose={() => setTownOpen(false)}
           outThere={outThere}
+          forecast={forecast}
         />
       ) : null}
       {bagOpen ? (

@@ -30,6 +30,21 @@ check("the map's Basecamp button comes back to town", await town.isVisible());
 // Something out nearby: the strip shows it, and Go heads out.
 await page.waitForTimeout(4000);
 
+// The forecast: the next 8 hours at spots near you, window by window.
+const fc = town.getByRole("button", { name: "Tonight's forecast" });
+check("town shows a forecast button", await fc.isVisible().catch(() => false));
+if (await fc.isVisible().catch(() => false)) {
+  await fc.click(); await page.waitForTimeout(600);
+  const sheet = page.getByRole("dialog", { name: "The forecast" });
+  check("the forecast opens", await sheet.isVisible());
+  const heads = await sheet.locator("h3").allTextContents();
+  check("it covers more than one window", heads.length >= 2, heads);
+  check("the first window is now", /^Now, until/.test(heads[0] ?? ""), heads);
+  check("rows name a spot and distance", /(right here| mi)/.test(await sheet.locator("li").first().innerText()));
+  await page.screenshot({ path: "tests/browser/.run/sc/forecast.png" });
+  await sheet.getByRole("button", { name: "Close" }).click(); await page.waitForTimeout(400);
+}
+
 const strip = town.getByRole("button", { name: /^Out there now/ });
 if (await strip.count()) {
   check("Out there now names a spot near you", /Out there now: something at .+, (right here|[\d.]+ miles), until/.test(await strip.getAttribute("aria-label")));
