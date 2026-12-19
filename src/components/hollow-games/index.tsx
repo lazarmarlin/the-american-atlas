@@ -12,6 +12,9 @@ import { JobBoard } from "@/components/hollow-games/job-board";
 import { Corkboard } from "@/components/hollow-games/corkboard";
 import { Kennels } from "@/components/hollow-games/kennels";
 import { Notebook } from "@/components/hollow-games/notebook";
+import { Computer } from "@/components/hollow-games/computer";
+import { Catalog } from "@/components/hollow-games/catalog";
+import { Reports } from "@/components/hollow-games/reports";
 
 export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose: () => void; onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   switch (id) {
@@ -31,5 +34,11 @@ export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose:
       return <Kennels onBack={onClose} />;
     case "notebook":
       return <Notebook onBack={onClose} />;
+    case "computer":
+      return <Computer onBack={onClose} />;
+    case "catalog":
+      return <Catalog onBack={onClose} />;
+    case "reports":
+      return <Reports onBack={onClose} />;
   }
 }

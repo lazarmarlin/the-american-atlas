@@ -110,7 +110,7 @@ export function HollowCreek({
     >
       <div className="relative min-h-0 flex-1">
         {place?.id === "station" ? (
-          <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} />
+          <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} onGame={(g) => open({ to: "game", game: g })} />
         ) : place?.room ? (
           <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} />
         ) : (
@@ -386,11 +386,54 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
 }
 
 /** Your station: the Hunt's own room and screens, drawn portrait with tall walls. */
-function StationScreen({ onBag, onBack }: { onBag?: (bag: HuntBag) => void; onBack: () => void }) {
+function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => void; onBack: () => void; onGame: (g: GameId) => void }) {
+  // The mail: anything that's come is on the porch, and goes in when you're home.
+  const [porch, setPorch] = useState<string | null>(null);
+  const [onWay, setOnWay] = useState(0);
+  useEffect(() => {
+    let unsub = () => {};
+    let dead = false;
+    void import("@/components/hollow-games/mail").then(({ collectMail, useMail }) => {
+      if (dead) return;
+      const show = (s: ReturnType<typeof useMail.getState>) => {
+        setOnWay(s.mail?.length ?? 0);
+        if (!s.porch) return;
+        const { came, waiting } = s.porch;
+        setPorch([came.length ? `The mail came: ${came.join(", ")}. It's in your bag and your kit.` : "", waiting.length ? `No room in your bag for ${waiting.join(", ")}: it's waiting on the porch.` : ""].filter(Boolean).join(" "));
+        s.clearPorch();
+      };
+      unsub = useMail.subscribe(show);
+      show(useMail.getState());
+      void collectMail();
+    });
+    return () => {
+      dead = true;
+      unsub();
+    };
+  }, []);
   return (
     <div className="absolute inset-0 overflow-y-auto overscroll-contain bg-bg text-ink">
       <div style={{ background: PAPER, color: INK }}>
         <RoomHeader name="Your station" sub="Your room, your pets, your things" onBack={onBack} />
+        {porch ? (
+          <p role="status" className="mx-4 mb-2 rounded-xl px-3 py-2 text-[13px]" style={{ background: "#fff8c4", border: "1px solid #e3d48a" }}>
+            📦 {porch}
+          </p>
+        ) : null}
+        <div className="grid grid-cols-2 gap-2 px-4 pb-3">
+          <button type="button" onClick={() => onGame("computer")} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
+            <span className="block font-serif text-[17px] font-semibold">The computer</span>
+            <span className="block text-[12px]" style={{ color: MUTED }}>
+              Squatchslist and the shops{onWay ? ` · ${onWay} in the mail` : ""}
+            </span>
+          </button>
+          <button type="button" onClick={() => onGame("catalog")} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
+            <span className="block font-serif text-[17px] font-semibold">The Big Book</span>
+            <span className="block text-[12px]" style={{ color: MUTED }}>
+              The catalog on the coffee table
+            </span>
+          </button>
+        </div>
       </div>
       <div className="px-4 pb-6">
         <StationTab onBag={onBag} tall />
@@ -398,7 +441,6 @@ function StationScreen({ onBag, onBack }: { onBag?: (bag: HuntBag) => void; onBa
     </div>
   );
 }
-
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="absolute inset-0 z-10 flex flex-col justify-end bg-black/45" onClick={onClose}>

@@ -12,10 +12,10 @@ import * as sfx from "@/lib/sfx";
 
 /** Where the circles sit on the page (% across, % down). */
 const POS = [
-  [22, 12],
-  [76, 34],
-  [24, 58],
-  [76, 80],
+  [24, 12],
+  [74, 34],
+  [26, 58],
+  [74, 80],
 ] as const;
 const INKBLUE = "#1f4a8a";
 
@@ -61,7 +61,7 @@ export function Notebook({ onBack }: { onBack: () => void }) {
     <GameFrame
       title="Research"
       sub="Dr. Halvorsen's field notebook"
-      keeper={{ who: "Dr. Halvorsen", says: "Every page you fill in here, you'll stop forgetting out there. Pick where to start.", mark: "H", tint: "#3a4a5a" }}
+      keeper={{ who: "Dr. Eleanor Halvorsen", says: "Every page you fill in here, you'll stop forgetting out there. Pick where to start.", mark: "H", tint: "#3a4a5a" }}
       onBack={onBack}
       right={<span className="flex h-8 shrink-0 items-center rounded-full border px-3 text-[13px] font-semibold tabular-nums" style={{ borderColor: INK }}>{v ? `${v.points} pts` : "…"}</span>}
     >
@@ -76,7 +76,7 @@ export function Notebook({ onBack }: { onBack: () => void }) {
         <span aria-hidden className="absolute top-2.5 bottom-2.5 left-[5px] w-3" style={{ backgroundImage: `radial-gradient(circle, ${INK} 3px, transparent 3.5px)`, backgroundSize: "12px 26px" }} />
         <div className="relative ml-[26px] min-h-[260px] flex-1">
           <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden className="absolute inset-0">
-            <path d="M22 12 C 50 12, 50 34, 76 34 C 50 34, 50 58, 24 58 C 50 58, 50 80, 76 80" fill="none" stroke="#7a7266" strokeWidth="1.6" strokeDasharray="5 4" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <path d="M24 12 C 50 12, 50 34, 74 34 C 50 34, 50 58, 26 58 C 50 58, 50 80, 74 80" fill="none" stroke="#7a7266" strokeWidth="1.6" strokeDasharray="5 4" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           </svg>
           {nodes.map((n, i) => {
             const got = have(n.id);
@@ -90,13 +90,13 @@ export function Notebook({ onBack }: { onBack: () => void }) {
                 onClick={() => setAt(n.id)}
                 aria-pressed={on}
                 aria-label={`${n.name}, ${got ? "learned" : `${n.cost} points${n.level ? `, level ${n.level}` : ""}`}`}
-                className="absolute -translate-x-1/2 text-center"
+                className="absolute w-[116px] text-center"
                 style={{ left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -23px)" }}
               >
                 <span aria-hidden className="font-hand mx-auto grid size-[46px] place-items-center text-[30px]" style={{ borderRadius: "50% 46% 52% 48%", color: INKBLUE, border: got ? `2.5px solid ${INKBLUE}` : open ? `2.5px solid ${INK}` : "2px dashed #9a9080", background: on ? "#fff3a8" : "#fbf8ef", boxShadow: on ? "0 0 0 4px rgba(226,177,90,.5)" : undefined }}>
                   {got ? "✓" : ""}
                 </span>
-                <span className="font-hand mt-1 block text-[19px] leading-none whitespace-nowrap" style={{ color: "#1f2a44" }}>
+                <span className="font-hand mt-1 block text-[19px] leading-[.95]" style={{ color: "#1f2a44" }}>
                   {n.name}
                 </span>
                 <span className="block text-[10.5px]" style={{ color: "#6b6455" }}>

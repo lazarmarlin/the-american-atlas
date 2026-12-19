@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports";
 
 /** Where an action goes. */
 export type HollowGo =
@@ -138,6 +138,7 @@ export const PLACES: HollowPlace[] = [
           says: "Every edition since 1911. The 1967 drawer is locked. Don’t ask about the 1967 drawer.",
           actions: [
             { label: "Past stories", note: "Chapters you’ve finished", go: town("story") },
+            { label: "The Big Book", note: "Abominable’s mail-order catalog: here by morning", go: game("catalog") },
             { label: "The 1967 drawer", note: "It’s locked", go: { to: "reveal", text: "Padlocked. Someone has scratched “ASK BEV” into the brass." } },
           ] },
       ],
@@ -248,6 +249,7 @@ export const PLACES: HollowPlace[] = [
         { id: "counter", name: "The counter", x: 49, y: 68.2, ...HAL,
           says: "Ask around before you buy. Folks in this town have opinions about lanterns.",
           actions: [
+            { label: "Consumer Squatch Reports", note: "Every brand rated, on the magazine rack", go: game("reports") },
             { label: "Reviews", note: "What folks think of the gear", go: money("shops", "reviews") },
             { label: "Brand deals", note: "Sponsors who want your photos", go: money("shops", "brands") },
           ] },
@@ -363,7 +365,10 @@ export const PLACES: HollowPlace[] = [
           actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
         { id: "rack", name: "Cheapskate Outdoors", x: 45, y: 36, who: "Rhonda, register", mark: "R", tint: "#c41e3a",
           says: "Cheapskate's in the back of the truck stop now. Pegboard, bargain bin, and a few things behind the register.",
-          actions: [{ label: "Shop Cheapskate", note: "Cheap gear, a bargain bin, and whatever's behind the glass", go: game("cheapskate") }] },
+          actions: [
+            { label: "Shop Cheapskate", note: "Cheap gear, a bargain bin, and whatever's behind the glass", go: game("cheapskate") },
+            { label: "Consumer Squatch Reports", note: "Every brand rated, on the magazine rack", go: game("reports") },
+          ] },
         { id: "map", name: "Highway map", x: 26, y: 20, who: "The highway map", mark: "M", tint: "#45301c",
           says: "Pins all the way to the coast. Somebody drew a little coyote at Route 66, with sunglasses.",
           actions: [{ label: "Look closer", note: "At the coyote", go: { to: "reveal", text: "Under the coyote, in ballpoint: “He’ll want a ride. Let him drive.”" } }] },

@@ -112,6 +112,129 @@ for (const width of [390, 320]) {
   await back();
   await page.screenshot({ path: `${SHOTS}/hg-${width}-proshop.png` });
   check(`${width}px Pro Shop: nothing off the side`, !(await offSide(page, width, "The Pro Shop")).length, await offSide(page, width, "The Pro Shop"));
+  await back(); await page.waitForTimeout(300);
+
+  // --- The Bureau's job board
+  await enter("The Bureau");
+  await town.getByRole("button", { name: /^Contracts/ }).first().click(); await page.waitForTimeout(2000);
+  const jb = page.getByRole("dialog", { name: "Job board" });
+  check(`${width}px the job board opens`, await jb.isVisible());
+  const notes = jb.locator("main button");
+  await page.waitForTimeout(1000);
+  check(`${width}px contracts are pinned up`, (await notes.count()) >= 1, await notes.count());
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-jobs.png` });
+  await notes.first().click(); await page.waitForTimeout(400);
+  check(`${width}px pulling one down shows the contract`, (await page.getByText("BUREAU OF CRYPTOZOOLOGY · CONTRACT").count()) === 1);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-contract.png` });
+  await back(); await back();
+  await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+
+  // --- Bev's kennels: adopt a dog
+  await enter("Animal rescue");
+  await town.getByRole("button", { name: /^Adopt a pet/ }).first().click(); await page.waitForTimeout(1500);
+  const kn = page.getByRole("dialog", { name: "The kennels" });
+  check(`${width}px the kennels open`, await kn.isVisible());
+  check(`${width}px a kennel for every kind of pet`, (await kn.locator("main button").count()) === 14, await kn.locator("main button").count());
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-kennels.png` });
+  await kn.getByRole("textbox", { name: "Their name" }).fill("Biscuit");
+  await kn.getByRole("button", { name: /^Adopt ·/ }).click();
+  await page.getByRole("status").filter({ hasText: /^Welcome home|full/ }).waitFor({ timeout: 15000 }).catch(() => {});
+  check(`${width}px adopting brings them home`, (await page.getByRole("status").filter({ hasText: /^Welcome home, Biscuit/ }).count()) === 1);
+  check(`${width}px kennels: nothing off the side`, !(await offSide(page, width, "The kennels")).length, await offSide(page, width, "The kennels"));
+  await back(); await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+
+  // --- Dr. Halvorsen's notebook
+  await enter("The Bureau");
+  await town.getByRole("button", { name: /^The lab/ }).first().click(); await page.waitForTimeout(300);
+  await town.getByRole("button", { name: /^Research/ }).first().click(); await page.waitForTimeout(2000);
+  const nb = page.getByRole("dialog", { name: "Research" });
+  check(`${width}px the notebook opens`, await nb.isVisible());
+  check(`${width}px a chapter per branch, four on each page`, (await nb.getByRole("tab").count()) === 3 && (await nb.locator("main button").count()) === 5, [await nb.getByRole("tab").count(), await nb.locator("main button").count()]);
+  await nb.getByRole("tab", { name: "Photography" }).click(); await page.waitForTimeout(200);
+  check(`${width}px turning to Photography`, (await nb.getByRole("button", { name: /^Steady hands/ }).count()) === 1);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-notebook.png` });
+  check(`${width}px notebook: nothing off the side`, !(await offSide(page, width, "Research")).length, await offSide(page, width, "Research"));
+  await back(); await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+
+  // --- Squatchslist on Luann's corkboard
+  await enter("Luann’s Diner");
+  await town.getByRole("button", { name: /^Corkboard/ }).first().click(); await page.waitForTimeout(300);
+  await town.getByRole("button", { name: /^Squatchslist/ }).first().click(); await page.waitForTimeout(2500);
+  const cb = page.getByRole("dialog", { name: "Squatchslist" });
+  check(`${width}px the corkboard opens`, await cb.isVisible());
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"][aria-label="Squatchslist"] main .grid > button').length > 0, null, { timeout: 15000 }).catch(() => {});
+  const cards = cb.locator("main .grid > button");
+  check(`${width}px cards are pinned up`, (await cards.count()) >= 1, await cards.count());
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-corkboard.png` });
+  if (await cards.count()) {
+    await cards.first().click(); await page.waitForTimeout(400);
+    check(`${width}px a card comes off the board`, (await page.getByRole("button", { name: "Leave it up" }).count()) === 1);
+    await page.screenshot({ path: `${SHOTS}/hg-${width}-sq-card.png` });
+    await back();
+  }
+  await cb.getByRole("button", { name: /Pin a card/ }).click(); await page.waitForTimeout(1500);
+  check(`${width}px the whole of Squatchslist is a tap away`, await page.getByRole("dialog", { name: "All of Squatchslist" }).isVisible());
+  await back();
+  check(`${width}px corkboard: nothing off the side`, !(await offSide(page, width, "Squatchslist")).length, await offSide(page, width, "Squatchslist"));
+  await back(); await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+
+  // --- Consumer Squatch Reports, at Hal's counter
+  await enter("Brandt Hardware");
+  await town.getByRole("button", { name: /^The counter/ }).first().click(); await page.waitForTimeout(300);
+  await town.getByRole("button", { name: /^Consumer Squatch Reports/ }).click(); await page.waitForTimeout(1500);
+  const mag = page.getByRole("dialog", { name: "On the magazine rack" });
+  check(`${width}px the magazine opens`, await mag.isVisible());
+  check(`${width}px binoculars: every brand rated, the knockoff to avoid`, (await mag.getByText("Avoid").count()) === 1 && (await mag.getByText("Best buy").count()) === 1);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-reports.png` });
+  check(`${width}px magazine: nothing off the side`, !(await offSide(page, width, "On the magazine rack")).length, await offSide(page, width, "On the magazine rack"));
+  await back(); await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+
+  // --- The computer at your station: order by mail
+  const home = async () => {
+    const st = town.getByRole("button", { name: /^Your station\./ }).first();
+    if ((await st.getAttribute("aria-pressed")) !== "true") await st.click();
+    await page.waitForTimeout(300);
+    await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await page.waitForTimeout(2500);
+  };
+  await home();
+  await town.getByRole("button", { name: /^The computer/ }).click(); await page.waitForTimeout(2000);
+  const pc = page.getByRole("dialog", { name: "Your computer" });
+  check(`${width}px the computer opens on Squatchslist`, await pc.isVisible() && (await pc.getByText("squatchslist").count()) >= 1);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-computer.png` });
+  await pc.getByRole("tab", { name: "Ridgeway" }).click(); await page.waitForTimeout(500);
+  await pc.getByRole("button", { name: "Add to cart" }).first().click();
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-computer-shop.png` });
+  await pc.getByRole("button", { name: "Order by mail" }).click();
+  await page.getByRole("status").filter({ hasText: /^Ordered/ }).waitFor({ timeout: 15000 }).catch(() => {});
+  check(`${width}px ordering by mail`, (await page.getByRole("status").filter({ hasText: /^Ordered\. It'll be on your porch/ }).count()) === 1, await page.getByRole("status").allTextContents());
+  await pc.getByRole("tab", { name: /^Mail/ }).click(); await page.waitForTimeout(300);
+  check(`${width}px it's in the mail`, (await pc.locator("li").filter({ hasText: /on your porch (today|tomorrow)/ }).count()) === 1);
+  check(`${width}px computer: nothing off the side`, !(await offSide(page, width, "Your computer")).length, await offSide(page, width, "Your computer"));
+  await back(); await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+  await page.evaluate(() => import("/src/lib/bounty.ts").then((m) => m.devMailNow()));
+  await home();
+  await town.getByRole("status").filter({ hasText: /The mail came/ }).waitFor({ timeout: 15000 }).catch(() => {});
+  check(`${width}px the mail comes to your station`, (await town.getByRole("status").filter({ hasText: /The mail came/ }).count()) === 1, await town.getByRole("status").allTextContents());
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-porch.png` });
+  await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
+
+  // --- The Big Book, at the Courier
+  await enter("Creek Courier");
+  await town.getByRole("button", { name: /^Back issues/ }).first().click(); await page.waitForTimeout(300);
+  await town.getByRole("button", { name: /^The Big Book/ }).click(); await page.waitForTimeout(1500);
+  const bk = page.getByRole("dialog", { name: "The Big Book" });
+  check(`${width}px the catalog opens`, await bk.isVisible());
+  await bk.getByRole("tab", { name: "Hard to find" }).click(); await page.waitForTimeout(200);
+  check(`${width}px something only sold by mail`, (await bk.getByText("ONLY BY MAIL").count()) >= 1);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-catalog-rare.png` });
+  await bk.getByRole("tab", { name: "Weather" }).click(); await page.waitForTimeout(200);
+  await bk.getByRole("button", { name: /^Tick / }).first().click();
+  await bk.getByRole("button", { name: /^Fill out the order card · 1/ }).click(); await page.waitForTimeout(300);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-order-card.png` });
+  await page.getByRole("dialog", { name: "Order card" }).getByRole("button", { name: "Drop it in the mailbox" }).click();
+  await page.getByRole("status").filter({ hasText: /^Mailed/ }).waitFor({ timeout: 15000 }).catch(() => {});
+  check(`${width}px mailing the order card`, (await page.getByRole("status").filter({ hasText: /^Mailed\. On your porch/ }).count()) === 1, await page.getByRole("status").allTextContents());
+  check(`${width}px catalog: nothing off the side`, !(await offSide(page, width, "The Big Book")).length, await offSide(page, width, "The Big Book"));
   check(`${width}px no page errors`, !errs.length, errs);
   await ctx.close();
 }
