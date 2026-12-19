@@ -543,7 +543,17 @@ export function CryptidHunt({
     } catch {
       /* no storage: schedule anyway */
     }
-    void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "")).catch(() => {});
+    // The nearest cemetery, ruins or old bridge already mapped: tonight's road, in the heads-up.
+    let haunt: string | null = null;
+    let best = 3 * 5280;
+    for (const t of huntTilesNear(fix.lat, fix.lon))
+      for (const spot of spotCache.get(t)?.spots ?? []) {
+        if ((spot[1] === "graves" || spot[1] === "ruins" || spot[1] === "bridge") && spot[2]) {
+          const f = feetBetween(fix.lat, fix.lon, spot[3], spot[4]);
+          if (f < best) [best, haunt] = [f, spot[2]];
+        }
+      }
+    void import("@/lib/hunt-daily").then(({ scheduleDaily }) => scheduleDaily(fix, huntStateOf(fix.lat, fix.lon) ?? "", haunt)).catch(() => {});
     // Today's share alerts, with your holdings as they are now.
     void import("@/lib/exchange-store").then(({ loadPortfolio }) => loadPortfolio()).catch(() => {});
     // Fund alerts (opt-in): today's, for the funds you're in.

@@ -69,6 +69,7 @@ export function RoadPlanner({ onStart, onHome, onClose }: { onStart: () => void;
             ))}
           </ol>
         )}
+        {"why" in plan ? null : <p className="mt-2 text-[12.5px] text-[#6b6455]">The leg is saved on your phone, so the road keeps working without a signal (catches send once you have one).</p>}
         <div className="mt-4 grid gap-2">
           <button type="button" disabled={busy || "why" in plan} onClick={() => void start()} className="h-[52px] rounded-full bg-[#e23d2b] text-[16px] font-semibold text-[#1a0d0a] disabled:opacity-45">
             {busy ? "Gassing up…" : `Start the leg, ${MODES[mode].free} ${MODES[mode].free === 1 ? "gallon" : "gallons"} in the tank`}
