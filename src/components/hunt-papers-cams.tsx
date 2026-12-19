@@ -367,7 +367,7 @@ function SellShot({ cam, sighting, shot }: { cam: TrailCam; sighting: Sighting; 
           </button>
         ))}
       </div>
-      <p className="mt-2 text-xs text-white/55">Trail cam footage sells for less than a camera photo. Kept photos are in Money › Your collection too.</p>
+      <p className="mt-2 text-xs text-white/55">Trail cam footage sells for less than a camera photo. Kept photos are at the photo desk in the Bureau too.</p>
       {note ? <p className="mt-2 text-xs text-white/80">{note}</p> : null}
       {id && panel === "sell" ? <SellPhoto specimenId={id} clear={false} state={where.state} paper={where.paper} /> : null}
       {id && panel === "list" ? <ListPhoto specimenId={id} clear={false} /> : null}

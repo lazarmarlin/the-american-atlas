@@ -141,8 +141,10 @@ function AskCard({ story, clue, now, s, onPerson, tight = false }: { story: Stor
   );
 }
 
-export function TownTab({ bag = null, nearest = null, onBag }: Partial<TownCtx>) {
-  const { view, pick } = useScreens<TownView>("town", TOWN_VIEWS, {});
+export function TownTab({ bag = null, nearest = null, onBag, only }: Partial<TownCtx> & { /** Hollow Creek: just this screen, no tabs. */ only?: TownView }) {
+  const screens = useScreens<TownView>("town", TOWN_VIEWS, {});
+  const pick = screens.pick;
+  const view = only ?? screens.view;
   // A live story (content.ts) can arrive while this is open.
   useLiveContent((s) => s.v);
   const realNow = useNow(30_000);
@@ -152,8 +154,8 @@ export function TownTab({ bag = null, nearest = null, onBag }: Partial<TownCtx>)
   const [person, setPerson] = useState<CastId | null>(null);
   return (
     <Town.Provider value={{ bag, nearest, onBag }}>
-      <ScreenTabs label="Town" screens={TOWN_VIEWS} view={view} onPick={pick} onSub={() => {}} />
-      <section className="mt-3 grid gap-3">
+      {only ? null : <ScreenTabs label="Town" screens={TOWN_VIEWS} view={view} onPick={pick} onSub={() => {}} />}
+      <section className={(only ? "" : "mt-3 ") + "grid gap-3"}>
         {view === "story" ? <StoryView story={story} now={now} s={s} onPerson={setPerson} /> : view === "places" ? <PlacesView story={story} now={now} onPerson={setPerson} /> : view === "list" ? <Squatchslist /> : <PeopleView onPerson={setPerson} />}
       </section>
       {person ? <PersonSheet id={person} story={story} now={now} s={s} onPerson={setPerson} onClose={() => setPerson(null)} /> : null}
