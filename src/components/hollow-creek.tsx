@@ -116,6 +116,23 @@ export function HollowCreek({
   useBackClose(() => setPlaceId(null), Boolean(place));
   useBackClose(() => setSheet(null), Boolean(sheet));
 
+  // While you're in town, everything you open from it is drawn on the town's paper (the Hollow Creek
+  // theme for the whole page, whatever yours is), and your own theme comes back when you head out.
+  useEffect(() => {
+    const el = document.documentElement;
+    const was = { theme: el.dataset.theme, palette: el.dataset.palette, scheme: el.style.colorScheme };
+    el.dataset.theme = "light";
+    el.dataset.palette = "hollow";
+    el.style.colorScheme = "light";
+    return () => {
+      if (was.theme) el.dataset.theme = was.theme;
+      else delete el.dataset.theme;
+      if (was.palette) el.dataset.palette = was.palette;
+      else delete el.dataset.palette;
+      el.style.colorScheme = was.scheme;
+    };
+  }, []);
+
   // The town's sounds: birds by day, crickets at night, while it's open.
   useEffect(() => {
     sfx.preloadSounds();
@@ -158,7 +175,7 @@ export function HollowCreek({
     >
       <div className="relative min-h-0 flex-1">
         {place?.id === "station" ? (
-          <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} onGame={(g) => open({ to: "game", game: g })} />
+          <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} onGame={(g) => open({ to: "game", game: g })} onGo={open} />
         ) : place?.room ? (
           <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} panel={walk.step !== "out" ? walkCard : null} />
         ) : (
@@ -500,7 +517,7 @@ function RoomScreen({
 }
 
 /** Your station: the Hunt's own room and screens, drawn portrait with tall walls. */
-function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => void; onBack: () => void; onGame: (g: GameId) => void }) {
+function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag) => void; onBack: () => void; onGame: (g: GameId) => void; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   // The mail: anything that's come is on the porch, and goes in when you're home.
   const [porch, setPorch] = useState<string | null>(null);
   const [onWay, setOnWay] = useState(0);
@@ -526,7 +543,7 @@ function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => vo
     };
   }, []);
   return (
-    <div className="absolute inset-0 overflow-y-auto overscroll-contain bg-bg text-ink">
+    <div className="hollow-paper absolute inset-0 overflow-y-auto overscroll-contain bg-bg text-ink">
       <div style={{ background: PAPER, color: INK }}>
         <RoomHeader name="Your station" sub="Your room, your pets, your things" onBack={onBack} />
         {porch ? (
@@ -534,27 +551,36 @@ function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => vo
             📦 {porch}
           </p>
         ) : null}
-        <div className="grid grid-cols-2 gap-2 px-4 pb-3">
-          <button type="button" onClick={() => onGame("computer")} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
-            <span className="block font-serif text-[17px] font-semibold">The computer</span>
-            <span className="block text-[12px]" style={{ color: MUTED }}>
-              Squatchslist and the shops{onWay ? ` · ${onWay} in the mail` : ""}
-            </span>
-          </button>
-          <button type="button" onClick={() => onGame("catalog")} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
-            <span className="block font-serif text-[17px] font-semibold">The Big Book</span>
-            <span className="block text-[12px]" style={{ color: MUTED }}>
-              The catalog on the coffee table
-            </span>
-          </button>
-          <button type="button" onClick={() => onGame("darkroom")} className="col-span-2 rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: "#4a1f1a", background: "#2a1412", color: "#f1d9c9" }}>
-            <span className="block font-serif text-[17px] font-semibold">The darkroom</span>
-            <span className="block text-[12px] opacity-80">Develop the photos from your outings, and sell them</span>
-          </button>
-        </div>
       </div>
+      {/* What's in it: each one its own screen, back to here. */}
+      <div className="grid grid-cols-2 gap-2 px-4 pt-1 pb-3" role="group" aria-label="In your station">
+        {(
+          [
+            ["Your pets", "How they’re doing, and who comes along", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "pets" })],
+            ["Furniture", "For your room and your pets’ comfort", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "shop" })],
+            ["Your research", "What the Bureau’s taught you", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "research" })],
+            ["Trophies", "What you’ve earned", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "trophies" })],
+            ["The computer", `Squatchslist and the shops${onWay ? ` · ${onWay} in the mail` : ""}`, () => onGame("computer")],
+            ["The Big Book", "The catalog on the coffee table", () => onGame("catalog")],
+            ["Camp stove", "Cook bait, build trail cams and lenses", () => onGo({ to: "basecamp", tab: "craft" })],
+            ["Your bag", "What you’re carrying", () => onGo({ to: "basecamp", tab: "bag" })],
+          ] as const
+        ).map(([name, note, go]) => (
+          <button key={name} type="button" onClick={go} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
+            <span className="block font-serif text-[17px] font-semibold">{name}</span>
+            <span className="block text-[12px]" style={{ color: MUTED }}>
+              {note}
+            </span>
+          </button>
+        ))}
+        <button type="button" onClick={() => onGame("darkroom")} className="col-span-2 rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: "#4a1f1a", background: "#2a1412", color: "#f1d9c9" }}>
+          <span className="block font-serif text-[17px] font-semibold">The darkroom</span>
+          <span className="block text-[12px] opacity-80">Develop the photos from your outings, and sell them</span>
+        </button>
+      </div>
+      {/* Your room, drawn as it is: your furniture, your pets, and how comfortable it is. */}
       <div className="px-4 pb-6">
-        <StationTab onBag={onBag} tall />
+        <StationTab onBag={onBag} tall only="home" />
       </div>
     </div>
   );

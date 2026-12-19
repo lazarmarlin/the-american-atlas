@@ -204,7 +204,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
             </button>
           ))}
         </div>
-        <p className="mt-3 text-xs text-muted">Coats and accessories are bought, sold and traded on the market (Money › Shops › Pets).</p>
+        <p className="mt-3 text-xs text-muted">Coats and accessories are bought, sold and traded on the market (Bev’s animal rescue).</p>
         <div className="mt-4 mb-[calc(env(safe-area-inset-bottom)+20px)] grid gap-2">
           <button
             type="button"
@@ -349,7 +349,7 @@ const stationSubs = (): Partial<Record<StationView_, { id: string; label: string
 /** Open Station on a screen from elsewhere in the app. */
 export const openStation = (view: StationView_, sub?: string) => goToScreen("station", view, sub);
 
-export function StationTab({ onBag, tall = false }: { onBag?: (bag: HuntBag) => void; /** Hollow Creek: the room drawn portrait, with tall walls. */ tall?: boolean } = {}) {
+export function StationTab({ onBag, tall = false, only, onlySub }: { onBag?: (bag: HuntBag) => void; /** Hollow Creek: the room drawn portrait, with tall walls. */ tall?: boolean; /** Hollow Creek: just this screen, no tabs. */ only?: StationView_; onlySub?: string } = {}) {
   const den = useDen((s) => s.den);
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
@@ -357,7 +357,11 @@ export function StationTab({ onBag, tall = false }: { onBag?: (bag: HuntBag) => 
   const [ar, setAr] = useState<Pet | null>(null);
   const [petOpen, setPetOpen] = useState<string | null>(null);
   const [chestOpen, setChestOpen] = useState<string | null>(null);
-  const { view, sub, pick, pickSub, subs } = useScreens<StationView_>("station", STATION_VIEWS, stationSubs());
+  const screens = useScreens<StationView_>("station", STATION_VIEWS, stationSubs());
+  const { pick, pickSub, subs } = screens;
+  const view = only ?? screens.view;
+  const [onlyPick, setOnlyPick] = useState<string | undefined>(onlySub);
+  const sub = only ? (onlyPick ?? subs?.[0]?.id ?? screens.sub) : screens.sub;
 
   useEffect(() => {
     void loadDen();
@@ -376,7 +380,19 @@ export function StationTab({ onBag, tall = false }: { onBag?: (bag: HuntBag) => 
   }, [parrot]);
   return (
     <>
-    <ScreenTabs label="Station" screens={STATION_VIEWS} view={view} onPick={pick} subs={subs} sub={sub} onSub={pickSub} />
+    {only ? (
+      subs?.length ? (
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Which kind">
+          {subs.map((x) => (
+            <button key={x.id} type="button" role="tab" aria-selected={sub === x.id} onClick={() => setOnlyPick(x.id)} className={"h-9 rounded-full px-3 text-[13px] font-semibold " + (sub === x.id ? "bg-ink text-bg" : "border border-line")}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+      ) : null
+    ) : (
+      <ScreenTabs label="Station" screens={STATION_VIEWS} view={view} onPick={pick} subs={subs} sub={sub} onSub={pickSub} />
+    )}
     <section className="mt-3 grid gap-3">
       {note ? <p className="rounded-xl bg-elevated px-3 py-2 text-sm">{note}</p> : null}
       {/* Hollow Creek (tall): the room comes first, the station's stats after it. */}
@@ -396,7 +412,7 @@ export function StationTab({ onBag, tall = false }: { onBag?: (bag: HuntBag) => 
       </div>
       <PairsCard pets={pets} />
       <p className="rounded-card border border-dashed border-line p-3 text-sm text-muted">
-        New pets are at the <b>Pet shop</b> (Money › Shops › Pets). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
+        New pets are at the <b>Pet shop</b> (Bev’s animal rescue). Now and then one turns up on its own: strays hang around places to eat in town, and every so often a Delivery System drops one off.
       </p>
       </>
       ) : null}

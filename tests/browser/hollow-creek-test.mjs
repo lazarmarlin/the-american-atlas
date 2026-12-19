@@ -24,7 +24,7 @@ for (const width of [390, 320]) {
   await page.screenshot({ path: `${SHOTS}/hc-${width}-town.png` });
   check(`${width}px town: nothing off the side`, !(await offSide(page, width)).length, await offSide(page, width));
 
-  const rooms = [["Creek Courier", "Today’s papers", "Newspapers"], ["The Bureau", "Contracts", "Job board"], ["Terry’s shack", "Your trail cams", "Trail cams"], ["Luann’s Diner", "What’s going on in town", "Basecamp"], ["Brandt Hardware", "Browse the aisles", "Brandt Hardware"], ["Sasquatch Mutual", "Insurance", "Basecamp"], ["First Bank", "The Exchange", "The Exchange"], ["Animal rescue", "Adopt a pet", "The kennels"], ["Truck stop", null, null]];
+  const rooms = [["Creek Courier", "Today’s papers", "Newspapers"], ["The Bureau", "Contracts", "Job board"], ["Terry’s shack", "Your trail cams", "Trail cams"], ["Luann’s Diner", "What’s going on in town", "The story so far"], ["Brandt Hardware", "Browse the aisles", "Brandt Hardware"], ["Sasquatch Mutual", "Insurance", "Sasquatch Mutual"], ["First Bank", "The Exchange", "The Exchange"], ["Animal rescue", "Adopt a pet", "The kennels"], ["Truck stop", null, null]];
   for (const [name, action, opens] of rooms) {
     await town.getByRole("button", { name: new RegExp(`^${name}\\.`) }).click(); await page.waitForTimeout(300);
     await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(900);
@@ -82,7 +82,7 @@ for (const width of [390, 320]) {
   await page.screenshot({ path: `${SHOTS}/hc-${width}-station.png` });
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
-  for (const [btn, sheet, tile, opens] of [["Phone", "Your phone", "Wallet", "Basecamp"], ["Backpack", "Your backpack", "Field journal", "Field guide"]]) {
+  for (const [btn, sheet, tile, opens] of [["Phone", "Your phone", "Wallet", "Your wallet"], ["Backpack", "Your backpack", "Field journal", "Field guide"]]) {
     await town.locator("nav").getByRole("button", { name: new RegExp(btn) }).click(); await page.waitForTimeout(500);
     check(`${width}px ${sheet} opens`, await page.getByRole("dialog", { name: sheet }).isVisible());
     await page.screenshot({ path: `${SHOTS}/hc-${width}-${btn}.png` });

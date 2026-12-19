@@ -585,7 +585,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   async function shoot() {
     if (developing || shots <= 0 || !lookingThrough) return;
     if (!(await takeShot())) {
-      setNote("Out of film. Buy a roll in Basecamp, Money.");
+      setNote("Out of film. Buy a roll in your phone’s Wallet.");
       return;
     }
     setFlash(true);

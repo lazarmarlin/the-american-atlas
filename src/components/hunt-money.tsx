@@ -102,8 +102,11 @@ export function openMoney(view: MoneyView, sub?: string) {
   goToScreen("money", view, sub);
 }
 
-export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?: (bag: HuntBag) => void } = {}) {
-  const { view, sub: at, pick, pickSub, subs } = useScreens<MoneyView>("money", MONEY_VIEWS, SUB);
+export function MoneyPanel({ bag = null, onBag, only, onlySub }: { bag?: HuntBag | null; onBag?: (bag: HuntBag) => void; /** Hollow Creek: just this screen, no tabs (it opens behind a door in town). */ only?: MoneyView; onlySub?: string } = {}) {
+  const screens = useScreens<MoneyView>("money", MONEY_VIEWS, SUB);
+  const { pick, pickSub, subs } = screens;
+  const view = only ?? screens.view;
+  const at = only ? onlySub : screens.sub;
   useEffect(() => {
     void loadWallet();
     void loadTax();
@@ -156,7 +159,7 @@ export function MoneyPanel({ bag = null, onBag }: { bag?: HuntBag | null; onBag?
       );
   return (
     <>
-      <ScreenTabs label="Money" screens={MONEY_VIEWS} view={view} onPick={pick} subs={subs} sub={at} onSub={pickSub} />
+      {only ? null : <ScreenTabs label="Money" screens={MONEY_VIEWS} view={view} onPick={pick} subs={subs} sub={at} onSub={pickSub} />}
       {view === "critter" ? body : <section className="mt-3 grid min-w-0 max-w-full grid-cols-1 gap-3">{body}</section>}
       <WealthTax />
     </>
@@ -724,7 +727,7 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
     try {
       const { listPhoto } = await import("@/lib/bounty");
       await listPhoto({ data: { id: specimenId, clear, price: Number(price), image: photo.url, thumb: await thumbOf(photo.url) } });
-      setNote(`Listed for ${money(Number(price))}. It's up on Squatchslist (Basecamp › Town › photos). Townsfolk may make offers; Squatchslist keeps 5%.`);
+      setNote(`Listed for ${money(Number(price))}. It's up on Squatchslist (the corkboard at Luann’s, under photos). Townsfolk may make offers; Squatchslist keeps 5%.`);
       setCard((c) => (c ? { ...c, listed: true } : c));
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't list.");
@@ -826,7 +829,7 @@ function FriendsMarket() {
   return (
     <div className="rounded-card border border-line bg-surface">
       <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your collection · bought photos</p>
-      <p className="px-3 pt-1 text-xs text-muted">Photos, film, pet goods, used kit and pets are bought and sold on Squatchslist now (Basecamp › Town). Anyone can buy, and townsfolk make offers.</p>
+      <p className="px-3 pt-1 text-xs text-muted">Photos, film, pet goods, used kit and pets are bought and sold on Squatchslist now (the corkboard at Luann’s Diner). Anyone can buy, and townsfolk make offers.</p>
       {!owned ? (
         <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening your collection…"}</p>
       ) : owned.length ? (
@@ -1346,7 +1349,7 @@ function HoaxWorkshop() {
               await saveHuntPhoto(id, { ...photo, bought: { from: "you (staged)", price: 0, at: Date.now(), kind: staging.kind } });
               const { filePhoto } = await import("@/lib/bounty");
               await filePhoto({ data: { id, clear: photo.clear, ...(photo.shot ?? {}) } });
-              setNote("Staged. It's in your collection (Money › Collection), looking very convincing. Sell it like any photo.");
+              setNote("Staged. It's in your collection (the photo desk at the Bureau), looking very convincing. Sell it like any photo.");
               setPending((list) => list.filter((h) => h.id !== id));
               setStaging(null);
               return true;
@@ -1524,7 +1527,7 @@ export function StationView({ friendId }: { friendId: string }) {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (Money › Shops).</p>
+              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (at Brandt Hardware).</p>
             </div>
           ) : null}
         </>
@@ -1596,7 +1599,7 @@ function PetSupplies() {
                 <button
                   type="button"
                   disabled={busy || wallet.cash < price}
-                  onClick={() => void run(async () => (await import("@/lib/bounty")).buyItem({ data: { item: st.item } }), `Bought: ${st.name}. Dress your pet in Station › Pets.`)}
+                  onClick={() => void run(async () => (await import("@/lib/bounty")).buyItem({ data: { item: st.item } }), `Bought: ${st.name}. Dress your pet in Your pets, at your station.`)}
                   className="h-9 shrink-0 rounded-lg border border-ink px-2.5 text-sm font-semibold disabled:border-line disabled:text-faint"
                 >
                   {money(price)}
@@ -1656,7 +1659,7 @@ function PetShop() {
       const { useDen } = await import("@/lib/hunt-den");
       useDen.getState().set(den);
       void loadWallet();
-      setNote(`Welcome home, ${name || label}! Meet them in Station › Pets.`);
+      setNote(`Welcome home, ${name || label}! Meet them in Your pets, at your station.`);
       setName("");
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That didn't go through.");

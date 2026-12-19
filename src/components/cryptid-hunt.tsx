@@ -9,7 +9,7 @@ import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Backpack, BookOpen, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
+import { ArrowLeft, Backpack, BookOpen, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Footprints, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -66,6 +66,13 @@ import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
 import { HollowCreek, type Forecast, type OutThere } from "@/components/hollow-creek";
+import { townScreen } from "@/lib/hollow-creek";
+import type { MoneyView } from "@/components/hunt-money";
+import type { TownView } from "@/components/hunt-town";
+import type { StationView_ } from "@/components/hunt-station";
+
+/** A Hunt screen opened from town: which one (Basecamp's tab, view and sub-screen), and its name and line on the paper. */
+type TownScreen = { tab: "bag" | "craft" | "money" | "station" | "town"; view?: string; panelSub?: string; title: string; sub: string };
 import { hollowCreekOn, townFirst, type HollowGo } from "@/lib/hollow-creek";
 import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
@@ -794,7 +801,8 @@ export function CryptidHunt({
   const townRepairs = useWallet((st) => Object.values(st.wallet?.kitLife ?? {}).filter((l) => conditionOf(l) < 0.2).length);
   const townGo = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "basecamp") {
-      // Hollow Creek has already pointed Basecamp's screens (goToScreen) before calling this.
+      // From town: that one screen, on the town's paper, back to town (not Basecamp's tabs).
+      setBagTown({ tab: go.tab, view: go.view, panelSub: go.sub, ...townScreen(go) });
       setBagTab(go.tab);
       setBagOpen(true);
     } else if (go.to === "cards") setCardsOpen(true);
@@ -804,6 +812,8 @@ export function CryptidHunt({
     else if (go.to === "shelf") setShelfOpen(true);
     else if (go.to === "guide") setGuide(true);
   };
+  /** A Hunt screen opened from town: one screen, drawn as the town (BagSheet's town mode). */
+  const [bagTown, setBagTown] = useState<TownScreen | null>(null);
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
   const [bagTab, setBagTab] = useState<"bag" | "craft" | "money" | "station" | "town" | null>(null);
   const refreshBag = useCallback(() => {
@@ -1119,7 +1129,7 @@ export function CryptidHunt({
       const { befriendStray } = await import("@/lib/pets");
       const den = await befriendStray({ data: { place: stray.place, tile: stray.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
       setStrayGone((g) => new Set(g).add(`${stray.place}|${strayWin}`));
-      setNote(`${den.pet.name} followed you home. They're at your field station now: name them in Station › Pets.`);
+      setNote(`${den.pet.name} followed you home. They're at your field station now: name them in Your pets, at your station.`);
       void import("@/lib/hunt-den").then(({ loadDen }) => loadDen());
       void loadWallet();
     } catch (err) {
@@ -1347,7 +1357,7 @@ export function CryptidHunt({
     if (!creature) return void catchIt(target);
     if (fled.has(fledKey(target))) return setNote("It's spooked. Another may turn up later.");
     const w = useWallet.getState().wallet;
-    if (w && w.film <= 0) return setNote(w.coupon ? "Out of film. The drugstore has a free roll for you: open Basecamp, Money." : "Out of film. Buy a roll in Basecamp, Money.");
+    if (w && w.film <= 0) return setNote(w.coupon ? "Out of film. The drugstore has a free roll for you: open your phone’s Wallet." : "Out of film. Buy a roll in your phone’s Wallet.");
     // Bad luck, worse in bad weather: something breaks as you get the camera out.
     const [lat, lon] = "spawn" in target ? [target.spawn.spot[3], target.spawn.spot[4]] : [target.lat, target.lon];
     void import("@/lib/hunt-mishaps")
@@ -1691,7 +1701,7 @@ export function CryptidHunt({
                     {m}
                   </span>
                 ))}
-                <span className="block text-xs text-muted">Replace it at the outfitters: Basecamp, Money.</span>
+                <span className="block text-xs text-muted">Replace it at the outfitters: Brandt Hardware in town.</span>
               </span>
               <button type="button" aria-label="Dismiss" onClick={() => setMishaps([])} className="-mr-1 grid size-8 place-items-center rounded-full text-muted">
                 <X className="size-4" />
@@ -1805,9 +1815,11 @@ export function CryptidHunt({
           onBuildCam={(sup) => void buildCam(sup)}
           onBag={setBag}
           startTab={bagTab ?? undefined}
+          town={bagTown}
           onClose={() => {
             setBagOpen(false);
             setBagTab(null);
+            setBagTown(null);
           }}
         />
       ) : null}
@@ -2063,6 +2075,7 @@ function BagSheet({
   onBag,
   onClose,
   startTab,
+  town = null,
 }: {
   bag: HuntBag | null;
   spotName: string | null;
@@ -2080,6 +2093,8 @@ function BagSheet({
   onClose: () => void;
   /** Open on this tab (a tapped notification: a new chapter opens Town). */
   startTab?: "bag" | "craft" | "money" | "station" | "town";
+  /** Opened from Hollow Creek: just this screen, on the town's paper, with a way back to town. */
+  town?: TownScreen | null;
 }) {
   useBackClose(onClose);
   const [tab, setTab] = useState<"bag" | "craft" | "money" | "station" | "town">(startTab ?? "bag");
@@ -2132,13 +2147,26 @@ function BagSheet({
     .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food))];
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
-    <div role="dialog" aria-label="Basecamp" className="fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg">
+    <div role="dialog" aria-label={town ? town.title : "Basecamp"} className={"fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg" + (town ? " hollow-paper text-ink" : "")}>
+      {town ? (
+        <div className="safe-top flex items-center gap-3 px-4 pt-3 pb-2">
+          <button type="button" aria-label="Back to town" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-bg">
+            <ArrowLeft className="size-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-serif text-[26px] leading-tight font-semibold">{town.title}</h2>
+            {town.sub ? <p className="truncate text-[13px] text-muted">{town.sub}</p> : null}
+          </div>
+        </div>
+      ) : (
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Basecamp</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
           <X className="size-5" />
         </button>
       </div>
+      )}
+      {town ? null : (
       <div className="flex gap-1 border-b border-line px-4 py-2" role="tablist">
         {(["bag", "craft", "money", "station", "town"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} aria-label={t === "craft" ? "Crafting" : undefined} onClick={() => setTab(t)} className={"flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-full text-sm font-semibold " + (tab === t ? "bg-accent text-accent-ink" : "text-muted")}>
@@ -2147,14 +2175,15 @@ function BagSheet({
           </button>
         ))}
       </div>
+      )}
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {!bag && tab !== "money" && tab !== "station" && tab !== "town" ? <p className="mt-6 text-center text-sm text-muted">Opening your bag…</p> : null}
         {tab === "town" ? (
-          <TownTab bag={bag} nearest={nearest} onBag={onBag} />
+          <TownTab bag={bag} nearest={nearest} onBag={onBag} only={town?.view as TownView | undefined} />
         ) : tab === "station" ? (
-          <StationTab onBag={onBag} />
+          <StationTab onBag={onBag} only={town?.view as StationView_ | undefined} onlySub={town?.panelSub} />
         ) : tab === "money" ? (
-          <MoneyPanel bag={bag} onBag={onBag} />
+          <MoneyPanel bag={bag} onBag={onBag} only={town?.view as MoneyView | undefined} onlySub={town?.panelSub} />
         ) : tab === "craft" ? (
           <section className="mt-4">
             <h3 className="text-sm font-semibold tracking-wide text-muted uppercase">Workshop</h3>
@@ -3088,7 +3117,7 @@ function BaitTip({ food }: { food: string }) {
       <p className="mt-1 flex items-center gap-1.5 text-[15px] font-medium">
         <Glyph name="bait" emoji="🍽️" size={28} /> {food}
       </p>
-      {parts.length ? <p className="mt-0.5 text-sm text-muted">Cook it from {parts.join(" + ")} ({Math.round(COOK_MS / 60_000)} min, in Basecamp under Crafting).</p> : null}
+      {parts.length ? <p className="mt-0.5 text-sm text-muted">Cook it from {parts.join(" + ")} ({Math.round(COOK_MS / 60_000)} min, on the camp stove at your station).</p> : null}
       {r?.special ? (
         <p className="mt-1 text-xs text-muted">
           {r.special} comes from places to eat in {states?.length ? states.map((st) => STATE_NAMES[st] ?? st).join(", ") : "its region"}.
@@ -3330,7 +3359,7 @@ function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; on
             </h2>
             {"how" in arrival ? <p className="mt-2 text-[14px] text-muted">{arrival.how}</p> : null}
             <p className="mt-3 text-[14px]">
-              The tag on its collar says <b>{got.name}</b>. It's at your field station now; rename it in Station › Pets.
+              The tag on its collar says <b>{got.name}</b>. It's at your field station now; rename it in Your pets, at your station.
             </p>
           </>
         ) : (

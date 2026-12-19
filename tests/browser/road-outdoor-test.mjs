@@ -71,6 +71,8 @@ if (first.kind === "stakeout") {
     await page.getByRole("button", { name: /^(Back|Close|Leave)/ }).first().click().catch(() => {});
     await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(800);
   }
+  // Whatever it needs (the creature out depends on the hour): one of each piece of gear.
+  await page.evaluate(async () => { const b = await import("/src/lib/bounty.ts"); await b.devCash({ data: { cash: 3000 } }); for (const g of ["binoculars", "night-vision", "thermal", "newspaper", "plaster-kit"]) await b.buyItem({ data: { item: `gear:${g}` } }).catch(() => {}); });
   const got = await page.evaluate(async (s) => { const { catchCryptid } = await import("/src/lib/hunt.ts"); return catchCryptid({ data: { tile: s.tile, spot: s.spot, lat: s.lat, lon: s.lon, accuracy: 5, county: "" } }).then((x) => x.kind, (e) => "error: " + e.message); }, first);
   check("the stakeout's cryptid can be caught", !/^error/.test(got), got);
   await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(3000);

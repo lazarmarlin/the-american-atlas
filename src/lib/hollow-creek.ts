@@ -100,6 +100,43 @@ export const voiceOf = (who: string): { id: string | null; pitch: number } => {
 };
 
 const game = (id: GameId): HollowGo => ({ to: "game", game: id });
+
+/** A Hunt screen opened from town: its name and a line under it, drawn on the town's paper (no Basecamp tabs). */
+const TOWN_SCREENS: Record<string, [string, string]> = {
+  "money:wallet": ["Your wallet", "Bounty Bucks, film, and what you owe"],
+  "money:critter": ["Critter", "What everyone’s posting"],
+  "money:friends": ["The photo desk", "Your photos and your friends’"],
+  "money:markets": ["The Exchange", "Shares in the cryptid trade"],
+  "money:markets:index": ["Cryptid Index", "How the whole market is doing"],
+  "money:markets:funds": ["Hedge funds", "Ponzi Pines and the others"],
+  "money:markets:brokers": ["Brokers", "Someone else trades for you"],
+  "money:shops": ["The outfitters", "Gear for the field"],
+  "money:shops:insurance": ["Sasquatch Mutual", "Policies and claims for your gear"],
+  "money:shops:reviews": ["Reviews", "What folks think of the gear"],
+  "money:shops:brands": ["Brand deals", "Sponsors who want your photos"],
+  "money:shops:bench": ["The repair bench", "Fix broken gear"],
+  "money:shops:pets": ["Pet shop", "Food, toys and gear"],
+  "money:jobs": ["Contracts", "Jobs from the Bureau"],
+  "money:jobs:wanted": ["Wanted", "Bounties on the ones nobody’s caught on film"],
+  "money:jobs:hoaxes": ["Hoax files", "Known fakes, and your name in them"],
+  "money:jobs:night": ["Recordings", "Night sounds to listen to and sell"],
+  "town:story": ["The story so far", "What’s happening in Hollow Creek"],
+  "town:places": ["Around town", "Where the story’s happening"],
+  "town:list": ["Squatchslist", "Leads, trades and photos for sale"],
+  "town:people": ["Who’s around", "The townsfolk"],
+  "station:home": ["Your station", "Your room and your things"],
+  "station:pets": ["Your pets", "How they’re doing, and who comes along"],
+  "station:shop": ["Furniture", "For your room (and your pets’ comfort)"],
+  "station:research": ["Your research", "What the Bureau’s taught you"],
+  "station:trophies": ["Trophies", "What you’ve earned"],
+  bag: ["Your bag", "What you’re carrying"],
+  craft: ["Workshop and stove", "Build trail cams and lenses, cook bait"],
+};
+export function townScreen(go: Extract<HollowGo, { to: "basecamp" }>): { title: string; sub: string } {
+  const k = go.key ?? go.tab;
+  const hit = TOWN_SCREENS[`${k}:${go.view ?? ""}:${go.sub ?? ""}`] ?? TOWN_SCREENS[`${k}:${go.view ?? ""}`] ?? TOWN_SCREENS[k] ?? ["Hollow Creek", ""];
+  return { title: hit[0], sub: hit[1] };
+}
 const money = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "money", key: "money", view, sub });
 const town = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "town", key: "town", view, sub });
 const station = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "station", key: "station", view, sub });
