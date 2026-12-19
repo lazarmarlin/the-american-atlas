@@ -1,9 +1,10 @@
 /**
  * The Hunt's field journal, drawn: small ink-and-wash pieces used across the Hunt's screens (styles.css
  * `.journal-*` is the paper and leather). These are drawn in code as stand-ins in the style of the
- * Hollow Creek art (ink line, a grey-green wash, a dusty red or amber accent); painted plates can
- * replace them one for one.
+ * Hollow Creek art (ink line, a grey-green wash, a dusty red or amber accent). The painted pieces
+ * (art/sightings/hunt-ui, shipped as public/hunt-ui by scripts/prep-hunt-ui.py) are used where there is one.
  */
+const ART = "/hunt-ui";
 const INK = "#2a2620";
 const WASH = "#7d8f7a";
 const RED = "#8a3b2e";
@@ -18,29 +19,29 @@ export function WarmthBadge({ word, size = 44 }: { word: "Hot" | "Warm" | "Cold"
   return (
     <span className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }} aria-hidden>
       {hot || warm ? <span className="journal-pulse absolute inset-1 rounded-full" style={{ background: tint, animation: `journal-pulse ${hot ? 1.4 : 2.4}s ease-out infinite` }} /> : null}
-      <svg viewBox="0 0 44 44" width={size} height={size} className="relative">
-        <circle cx="22" cy="22" r="19" fill="#fffaf0" stroke={INK} strokeWidth="1.6" />
-        <circle cx="22" cy="22" r="15.5" fill={tint} opacity="0.16" />
-        {hot ? (
-          <g fill="none" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
-            <path d="M22 9c1 5 7 7 7 14a7 7 0 0 1-14 0c0-3 2-5 3-7 1 2 2 3 3 3 0-4-1-6 1-10z" fill={RED} fillOpacity="0.85" />
-            <path d="M22 20c1 2 3 3 3 6a3 3 0 0 1-6 0c0-2 2-3 3-6z" fill={AMBER} />
-            <path d="M13 33h18" />
-          </g>
-        ) : warm ? (
-          <g fill="none" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
-            <path d="M22 13c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-4 2-5 1 1 1 2 2 2 0-3-1-4 1-7z" fill={AMBER} fillOpacity="0.8" />
-            <path d="M14 32c3-1 5-1 8 0s5 1 8 0" />
-          </g>
-        ) : (
-          <g fill="none" stroke={INK} strokeWidth="1.5" strokeLinecap="round">
-            <path d="M22 10v24M11.6 16l20.8 12M11.6 28l20.8-12" stroke={FROST} strokeWidth="3" opacity="0.5" />
-            <path d="M22 10v24M11.6 16l20.8 12M11.6 28l20.8-12" />
-            <path d="M19 13l3 3 3-3M19 31l3-3 3 3M13 20l4-1-1-4M31 24l-4 1 1 4M13 24l4 1-1 4M31 20l-4-1 1-4" />
-          </g>
-        )}
-      </svg>
+      <img src={`${ART}/badge-${hot ? "hot" : warm ? "warm" : "cold"}.webp`} alt="" width={size} height={size} draggable={false} className="relative rounded-full" style={{ boxShadow: `0 0 0 1.5px ${INK}33` }} />
     </span>
+  );
+}
+
+/** A painted plate for a piece of gear: binoculars, night vision, thermal, trail cam, plaster kit, newspaper. */
+const PLATE: Record<string, string> = { binoculars: "binoculars", "night-vision": "night-vision", thermal: "thermal", "trail-cam": "trail-cam", "plaster-kit": "plaster", newspaper: "newspaper" };
+export function hasGearPlate(kind: string): boolean {
+  return kind in PLATE;
+}
+export function GearPlate({ kind, size = 48, dim = false, className = "" }: { kind: string; size?: number; dim?: boolean; className?: string }) {
+  const name = PLATE[kind];
+  if (!name) return null;
+  return (
+    <img
+      src={`${ART}/gear-${name}.webp`}
+      alt=""
+      width={size}
+      height={size}
+      draggable={false}
+      className={"shrink-0 rounded-[10px] object-cover " + (dim ? "opacity-45 grayscale-[.6] " : "") + className}
+      style={{ boxShadow: "0 0 0 1px rgb(107 74 42 / .25), 0 1px 3px rgb(74 48 24 / .18)" }}
+    />
   );
 }
 
@@ -60,35 +61,27 @@ export function CompassRose({ size = 40, turn = 0 }: { size?: number; turn?: num
   );
 }
 
-/** The journal's tab icons: a folded map, a field journal, a camera, a gear bag, a speech scrap. */
+/** The journal's tab icons: a folded map, a field journal, a camera, a gear bag (painted), a speech scrap, a list, tracks. */
 export function InkIcon({ name, size = 24, on = false }: { name: "map" | "journal" | "camera" | "bag" | "letters" | "boards" | "hunt"; size?: number; on?: boolean }) {
+  if (name === "map" || name === "journal" || name === "camera" || name === "bag") {
+    return (
+      <img
+        src={`${ART}/tab-${name}.webp`}
+        alt=""
+        aria-hidden
+        width={size}
+        height={size}
+        draggable={false}
+        className="shrink-0 object-contain transition-transform"
+        style={{ transform: on ? "scale(1.12) rotate(-3deg)" : undefined, filter: on ? "sepia(.5) saturate(1.6) hue-rotate(-12deg)" : undefined }}
+      />
+    );
+  }
   const wash = on ? RED : WASH;
   const g = { fill: "none", stroke: INK, strokeWidth: 1.5, strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      {name === "map" ? (
-        <g {...g}>
-          <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill={wash} fillOpacity="0.22" />
-          <path d="M9 4v14M15 6v14" />
-          <path d="M11 11c1-1 2 1 3 0" strokeDasharray="1 2" />
-        </g>
-      ) : name === "journal" ? (
-        <g {...g}>
-          <path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z" fill={wash} fillOpacity="0.22" />
-          <path d="M6 3v18M4 7h3M4 12h3M4 17h3M10 8h6M10 12h4" />
-        </g>
-      ) : name === "camera" ? (
-        <g {...g}>
-          <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" fill={wash} fillOpacity="0.22" />
-          <circle cx="12" cy="13.5" r="3.6" />
-          <circle cx="12" cy="13.5" r="1.2" fill={INK} />
-        </g>
-      ) : name === "bag" ? (
-        <g {...g}>
-          <path d="M6 9h12l1 11H5z" fill={wash} fillOpacity="0.22" />
-          <path d="M9 9V7a3 3 0 0 1 6 0v2M5.6 14h12.8M10 14v2h4v-2" />
-        </g>
-      ) : name === "letters" ? (
+      {name === "letters" ? (
         <g {...g}>
           <path d="M4 6h16v11H10l-4 3v-3H4z" fill={wash} fillOpacity="0.22" />
           <path d="M8 10h8M8 13h5" />

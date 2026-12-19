@@ -389,7 +389,7 @@ function TownScreen({
         </button>
       ) : null}
       {sel ? (
-        <div className="journal-page !absolute inset-x-3 bottom-3 flex items-center gap-3 px-4 py-3">
+        <div className="journal-page journal-framed !absolute inset-x-2 bottom-2 flex items-center gap-3 px-1.5 py-0" style={{ borderWidth: 15, borderImageWidth: "15px" }}>
           <div className="min-w-0 flex-1">
             <p className="font-serif text-[19px] leading-tight font-semibold">{sel.name}</p>
             <p className="text-[13px] text-muted">{sel.who}</p>
