@@ -333,6 +333,12 @@ export const catchCryptid = createServerFn({ method: "POST" })
       }
       if (found) break;
     }
+    // Held for you (holdCryptid): it waits at its spot past its window.
+    if (!found) {
+      const held = await sql<{ creature: string; win: number }>`
+        select creature, win from hunt_holds where user_id = ${context.userId} and spot_id = ${spot[0]} and held_until > now() order by created_at desc limit 1`;
+      if (held[0] && creatureById.has(held[0].creature) && (!data.saw || data.saw === held[0].creature)) found = { kind: held[0].creature, win: held[0].win };
+    }
     if (!found) throw new Error("Nothing's here right now. It may have moved on.");
     const creature = creatureById.get(found.kind)!;
     // Already caught here this window?
@@ -368,6 +374,85 @@ export const catchCryptid = createServerFn({ method: "POST" })
 
 /** The daily cap per kind, and no catches faster than you could get there on foot. */
 /** Your Atlas's road-trip corridors and home-turf states, from your saved places. */
+/** A hold: a cryptid kept at its spot for you through the next window too. */
+export type Hold = { spot: string; tile: string; creature: string; win: number; until: number };
+/** How many holds a day (one at a time). */
+export const HOLDS_A_DAY = 3;
+
+/**
+ * Hold what's at a spot now for you, through the end of the next window (2 to 4 hours), so a
+ * trip there doesn't end at an empty spot. The server checks it's really there this window.
+ */
+export const holdCryptid = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const tile = String(row.tile ?? "").slice(0, 40);
+    const spot = String(row.spot ?? "").slice(0, 80);
+    if (!tile || !spot) throw new Error("Pick a spot to hold.");
+    return { tile, spot, preview: row.preview === true };
+  })
+  .handler(async ({ context, data }): Promise<{ holds: Hold[]; left: number }> => {
+    const sql = await openSql();
+    const spots = await serverSpots(sql, data.tile);
+    const spot = spots?.find((p) => p[0] === data.spot);
+    if (!spots || !spot) throw new Error("That spot isn't on the map anymore.");
+    const now = Date.now();
+    const win = windowOf(now);
+    const { huntStateOf } = await import("@/lib/hunt-states");
+    const { weatherOver } = await import("@/lib/hunt-weather");
+    const hunter = await userLevel(sql, context.userId);
+    const atlas = await atlasPerksFor(sql, context.userId).catch(() => ({ corridors: {}, turf: [] as string[] }));
+    const sky = await weatherOver(sql, data.tile, win).catch(() => null);
+    let creature: Creature | null = null;
+    for (const rule of [() => sky, () => null] as const) {
+      creature = spawnsFor(spots, win, huntStateOf, undefined, data.preview, hunter.level, rule, atlas.corridors).find((x) => x.spot[0] === spot[0])?.creature ?? null;
+      if (creature) break;
+    }
+    if (!creature) throw new Error("Nothing's there right now to hold.");
+    if (creature.sacred) throw new Error("That one can't be held.");
+    const caught = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and spot_id = ${spot[0]} and win = ${win}`;
+    if (caught[0]) throw new Error("You already caught the one there.");
+    const active = await sql<{ spot_id: string }>`select spot_id from hunt_holds where user_id = ${context.userId} and held_until > now()`;
+    if (active[0]) throw new Error(active[0].spot_id === spot[0] ? "It's already held for you." : "You're holding one already: one at a time.");
+    const today = await sql<{ n: number }>`select count(*)::int as n from hunt_holds where user_id = ${context.userId} and created_at > now() - interval '24 hours'`;
+    if ((today[0]?.n ?? 0) >= HOLDS_A_DAY) throw new Error(`That's ${HOLDS_A_DAY} holds today. More tomorrow.`);
+    const until = new Date((win + 2) * WINDOW_MS);
+    await sql`insert into hunt_holds (id, user_id, tile, spot_id, creature, win, held_until)
+      values (${`hold-${crypto.randomUUID()}`}, ${context.userId}, ${data.tile}, ${spot[0]}, ${creature.id}, ${win}, ${until})`;
+    return { holds: await holdsOf(sql, context.userId), left: HOLDS_A_DAY - (today[0]?.n ?? 0) - 1 };
+  });
+
+/** Your holds still running, and how many you have left today. */
+export const myHolds = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ holds: Hold[]; left: number }> => {
+    const sql = await openSql();
+    const today = await sql<{ n: number }>`select count(*)::int as n from hunt_holds where user_id = ${context.userId} and created_at > now() - interval '24 hours'`;
+    return { holds: await holdsOf(sql, context.userId), left: Math.max(0, HOLDS_A_DAY - (today[0]?.n ?? 0)) };
+  });
+
+/** The walkthrough's gift after your first catch: Hal's binoculars, once ever. */
+export const walkthroughGift = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ given: boolean }> => {
+    const sql = await openSql();
+    const caught = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and not test limit 1`;
+    if (!caught[0]) throw new Error("Catch your first one, then come see Hal.");
+    const first = await sql<{ user_id: string }>`insert into hunt_walkthrough (user_id) values (${context.userId}) on conflict (user_id) do nothing returning user_id`;
+    if (!first[0]) return { given: false };
+    await giveBackGear(sql, context.userId, ["binoculars"]);
+    return { given: true };
+  });
+
+async function holdsOf(sql: Sql, userId: string): Promise<Hold[]> {
+  const rows = await sql<{ spot_id: string; tile: string; creature: string; win: number; held_until: Date | string }>`
+    select h.spot_id, h.tile, h.creature, h.win, h.held_until from hunt_holds h
+    where h.user_id = ${userId} and h.held_until > now()
+      and not exists (select 1 from cryptid_specimens c where c.user_id = h.user_id and c.spot_id = h.spot_id and c.win = h.win)`;
+  return rows.map((r) => ({ spot: r.spot_id, tile: r.tile, creature: r.creature, win: Number(r.win), until: new Date(r.held_until).getTime() }));
+}
+
 async function atlasPerksFor(sql: Sql, userId: string) {
   const { corridorsFrom, turfFrom } = await import("@/lib/atlas-hunt");
   const rows = await sql<{ poi_id: string; category: string; state: string; sys: string }>`

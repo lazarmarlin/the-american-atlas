@@ -10,8 +10,13 @@
 /** Basecamp's tabs, and the keyed screens inside them (see goToScreen). */
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
+/** Hollow Creek's own game screens (components/hollow-games). */
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports";
+
 /** Where an action goes. */
 export type HollowGo =
+  /** One of the town's game screens, drawn as the place. */
+  | { to: "game"; game: GameId }
   | { to: "basecamp"; tab: BasecampTab; key?: "money" | "town" | "station"; view?: string; sub?: string }
   | { to: "cards" | "papers" | "cams" | "level" | "shelf" | "guide" }
   /** The Long Road (the RPG), from the truck stop. */
@@ -94,6 +99,7 @@ export const voiceOf = (who: string): { id: string | null; pitch: number } => {
   return hit ? { id: hit[1], pitch: PITCH[hit[1]] ?? 1 } : { id: null, pitch: 1 };
 };
 
+const game = (id: GameId): HollowGo => ({ to: "game", game: id });
 const money = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "money", key: "money", view, sub });
 const town = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "town", key: "town", view, sub });
 const station = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "station", key: "station", view, sub });
@@ -132,6 +138,7 @@ export const PLACES: HollowPlace[] = [
           says: "Every edition since 1911. The 1967 drawer is locked. Don’t ask about the 1967 drawer.",
           actions: [
             { label: "Past stories", note: "Chapters you’ve finished", go: town("story") },
+            { label: "The Big Book", note: "Abominable’s mail-order catalog: here by morning", go: game("catalog") },
             { label: "The 1967 drawer", note: "It’s locked", go: { to: "reveal", text: "Padlocked. Someone has scratched “ASK BEV” into the brass." } },
           ] },
       ],
@@ -151,13 +158,13 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "board", name: "Job board", x: 23.9, y: 23.8, ...HALVORSEN,
           says: "Contracts come in overnight. The ones that pay well usually mean somebody up the chain is nervous.",
-          actions: [{ label: "Contracts", note: "Take a job, or turn one in", go: money("jobs", "contracts") }] },
+          actions: [{ label: "Contracts", note: "Take a job, or turn one in", go: game("jobs") }] },
         { id: "wanted", name: "Wanted posters", x: 73.7, y: 15.3, who: "Wanted posters", mark: "W", tint: "#8a3b2e",
           says: "Faded posters, new ones tacked over the old. One bounty has been up since 1987.",
           actions: [{ label: "Wanted", note: "Bounties on the ones nobody’s caught on film", go: money("jobs", "wanted") }] },
         { id: "lab", name: "The lab", x: 76.1, y: 40, ...HALVORSEN,
           says: "Every sample you bring back teaches us something. Pick what to study next, and I’ll have notes by morning.",
-          actions: [{ label: "Research", note: "The Bureau’s research tree", go: station("research") }] },
+          actions: [{ label: "Research", note: "Dr. Halvorsen’s field notebook", go: game("notebook") }] },
         { id: "hoax", name: "Hoax files", x: 33.3, y: 51.8, who: "Sue Marsh, consulting skeptic", mark: "S", tint: "#5d646b",
           says: "They pay me to say “that’s a dog.” It’s the best job I’ve ever had.",
           actions: [{ label: "Hoaxes", note: "Known fakes, and who made them", go: money("jobs", "hoaxes") }] },
@@ -211,7 +218,7 @@ export const PLACES: HollowPlace[] = [
           ] },
         { id: "board", name: "Corkboard", x: 50.2, y: 17.6, who: "The corkboard", mark: "S", tint: "#77705f",
           says: "Squatchslist, pinned up by hand. Half the cards are in Plaster Pete’s handwriting.",
-          actions: [{ label: "Squatchslist", note: "Leads, trades and photos for sale", go: town("list") }] },
+          actions: [{ label: "Squatchslist", note: "Leads, trades and photos for sale", go: game("corkboard") }] },
         { id: "cards", name: "Card table", x: 51.4, y: 70.6, who: "Nancy, between shifts", mark: "N", tint: "#6a4528", badge: "cards",
           says: "Deal me in. Loser buys the pie. And no Retraction on my Mothman this time.",
           actions: [{ label: "Play Sightings", note: "Decks, packs and a game", go: { to: "cards" } }] },
@@ -235,13 +242,14 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "shelves", name: "Gear shelves", x: 25.1, y: 27.6, ...HAL,
           says: "Trail cams on the left, lanterns on the right. The night-vision stuff is behind the counter, because people kept testing it in the bathroom.",
-          actions: [{ label: "Buy gear", note: "Cameras, lights, traps and the rest", go: money("shops", "gear") }] },
+          actions: [{ label: "Browse the aisles", note: "Plain gear and the names Hal trusts", go: game("hardware") }] },
         { id: "bench", name: "Repair bench", x: 72.9, y: 35.9, ...HAL, badge: "repairs",
           says: "Bring me what you broke. Whatever you dropped it on, don’t drop it on that again.",
           actions: [{ label: "Repairs", note: "Fix broken gear", go: money("shops", "bench") }] },
         { id: "counter", name: "The counter", x: 49, y: 68.2, ...HAL,
           says: "Ask around before you buy. Folks in this town have opinions about lanterns.",
           actions: [
+            { label: "Consumer Squatch Reports", note: "Every brand rated, on the magazine rack", go: game("reports") },
             { label: "Reviews", note: "What folks think of the gear", go: money("shops", "reviews") },
             { label: "Brand deals", note: "Sponsors who want your photos", go: money("shops", "brands") },
           ] },
@@ -287,7 +295,7 @@ export const PLACES: HollowPlace[] = [
         { id: "ticker", name: "Ticker board", x: 44.9, y: 18.7, who: "The ticker board", mark: "T", tint: "#5d646b",
           says: "Brass letters click over all day. The Cryptid Index jumps on every rumor in town.",
           actions: [
-            { label: "The Exchange", note: "Buy and sell shares", go: money("markets", "stocks") },
+            { label: "The Exchange", note: "Every stock on the board", go: game("exchange") },
             { label: "Cryptid Index", note: "How the whole market is doing", go: money("markets", "index") },
           ] },
         { id: "kettle", name: "Kettle’s desk", x: 23.6, y: 63.8, who: "Vance Kettle, broker", mark: "V", tint: "#2b3946",
@@ -316,7 +324,7 @@ export const PLACES: HollowPlace[] = [
       spots: [
         { id: "kennels", name: "Kennels", x: 25.6, y: 47.4, ...BEV,
           says: "That one came in Tuesday. Nose like a bloodhound, brain like a lemon. You two would get along.",
-          actions: [{ label: "Adopt a pet", note: "Who’s looking for a home", go: money("shops", "pets") }] },
+          actions: [{ label: "Adopt a pet", note: "Who’s looking for a home", go: game("kennels") }] },
         { id: "shelf", name: "Supplies", x: 80, y: 23.3, ...BEV,
           says: "Food, leashes, a sweater for the cat if you’re that kind of person. No judgment. Some judgment.",
           actions: [{ label: "Pet shop", note: "Food, toys and gear", go: money("shops", "pets") }] },
@@ -325,6 +333,13 @@ export const PLACES: HollowPlace[] = [
           actions: [{ label: "Your pets", note: "How they’re doing", go: station("pets") }] },
       ],
     },
+  },
+  {
+    id: "proshop",
+    name: "Squatchmaster Pro Shop",
+    who: "Brock: the serious gear",
+    x: 27, y: 87.5, w: 0, h: 0,
+    go: game("proshop"),
   },
   {
     id: "station",
@@ -348,6 +363,12 @@ export const PLACES: HollowPlace[] = [
         { id: "counter", name: "Nancy", x: 32, y: 56, who: "Nancy Greer", mark: "N", tint: "#6a4528",
           says: "Everybody who leaves Hollow Creek stops here first. Fill the tank, take a coffee for the road, and mind the Silver Bridge.",
           actions: [{ label: "The Long Road", note: "Chapter 1: three legs through Appalachia", go: { to: "road" } }] },
+        { id: "rack", name: "Cheapskate Outdoors", x: 45, y: 36, who: "Rhonda, register", mark: "R", tint: "#c41e3a",
+          says: "Cheapskate's in the back of the truck stop now. Pegboard, bargain bin, and a few things behind the register.",
+          actions: [
+            { label: "Shop Cheapskate", note: "Cheap gear, a bargain bin, and whatever's behind the glass", go: game("cheapskate") },
+            { label: "Consumer Squatch Reports", note: "Every brand rated, on the magazine rack", go: game("reports") },
+          ] },
         { id: "map", name: "Highway map", x: 26, y: 20, who: "The highway map", mark: "M", tint: "#45301c",
           says: "Pins all the way to the coast. Somebody drew a little coyote at Route 66, with sunglasses.",
           actions: [{ label: "Look closer", note: "At the coyote", go: { to: "reveal", text: "Under the coyote, in ballpoint: “He’ll want a ride. Let him drive.”" } }] },
@@ -358,6 +379,25 @@ export const PLACES: HollowPlace[] = [
 
 export const placeBadge = (p: HollowPlace, counts: HollowCounts) =>
   p.id === "terry" ? (counts.cams ?? 0) : p.id === "station" ? (counts.dish ?? 0) : (p.room?.spots ?? []).reduce((n, s) => n + (s.badge ? (counts[s.badge] ?? 0) : 0), 0);
+
+/**
+ * The town is the Hunt's main screen: opening the Hunt lands in Hollow Creek, and Head out hunting
+ * goes to the map. ?townfirst=0 opens on the map instead on this phone (=1 undoes that); the browser
+ * tests' server starts with it off (VITE_HUNT_TOWN_FIRST=0), and the town's own tests turn it on.
+ */
+export function townFirst(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const q = new URLSearchParams(location.search).get("townfirst");
+    if (q === "1" || q === "0") localStorage.setItem("hunt-town-first", q);
+    const kept = localStorage.getItem("hunt-town-first");
+    if (kept === "1") return true;
+    if (kept === "0") return false;
+  } catch {
+    /* private mode: fall through */
+  }
+  return import.meta.env.VITE_HUNT_TOWN_FIRST !== "0";
+}
 
 /** Basecamp opens Hollow Creek, in every app. ?hollowcreek=0 goes back to the classic sheet on this phone (=1 undoes that). */
 export function hollowCreekOn(_testApp: boolean): boolean {

@@ -12,11 +12,14 @@ import { goToScreen } from "@/components/screen-tabs";
 import { Talk } from "@/components/talk";
 import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
+import { WINDOW_MS } from "@/lib/cryptids";
+import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
 import { useBackClose } from "@/lib/sheet-back";
-import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, voiceOf, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
+const HollowGame = lazy(() => import("@/components/hollow-games"));
 
 const PAPER = "#f5eede";
 const INK = "#2a2620";
@@ -25,6 +28,11 @@ const LINE = "#d6ccb6";
 const GOLD = "#e2b15a";
 
 /** "Thursday evening": the town's clock is your clock. */
+/** A spot near you with something out this window. */
+export type OutThere = { name: string; kind: string; miles: number; until: number };
+/** The forecast: what's at a spot near you in a window, now or up to 8 hours on. */
+export type Forecast = { window: number; from: number; until: number; spot: string; tile: string; held: boolean; name: string; kind: string; miles: number; creature: string; tier: string; gear: string[]; sure: boolean };
+
 function whenNow(d = new Date()) {
   const h = d.getHours();
   const part = h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 20 ? "evening" : "night";
@@ -48,27 +56,54 @@ export function HollowCreek({
   onBag,
   onClassic,
   onClose,
+  outThere = [],
+  forecast = [],
+  holdsLeft = 0,
+  onHold,
+  catches = null,
+  onGift,
 }: {
+  /** Your catches so far (null until known): the first-day walkthrough runs for a new player. */
+  catches?: number | null;
+  /** The walkthrough's gift after the first catch (true when it was given just now). */
+  onGift?: () => Promise<boolean>;
+  /** Holds left today, and holding what's at a spot now (an error message, or null when it worked). */
+  holdsLeft?: number;
+  onHold?: (f: Forecast) => Promise<string | null>;
+  /** What's out near you over the next 8 hours (the forecast). */
+  forecast?: Forecast[];
+  /** Spots near you with something out right now (nearest first): the strip that sends you out. */
+  outThere?: OutThere[];
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
   /** Open a Hunt screen (everything but a reveal, which shows in the room). */
-  onGo: (go: Exclude<HollowGo, { to: "reveal" } | { to: "road" }>) => void;
+  onGo: (go: Exclude<HollowGo, { to: "reveal" } | { to: "road" } | { to: "game" }>) => void;
   onBag?: (bag: HuntBag) => void;
   /** The old Basecamp sheet, for anything the town doesn't reach yet. */
   onClassic: () => void;
   onClose: () => void;
 }) {
+  const walk = useWalkthrough(catches, townFirst());
   const [placeId, setPlaceId] = useState<string | null>(null);
+  // The walkthrough happens at Luann's counter.
+  useEffect(() => {
+    if (walk.step === "start" || walk.step === "caught" || walk.step === "next") setPlaceId("diner");
+  }, [walk.step]);
   const [picked, setPicked] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"phone" | "pack" | null>(null);
+  const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | null>(null);
   const [road, setRoad] = useState(false);
+  const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
   const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "road") {
       sfx.drive();
       return setRoad(true);
+    }
+    if (go.to === "game") {
+      sfx.doorBell();
+      return setGame(go.game);
     }
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
     onGo(go);
@@ -93,6 +128,22 @@ export function HollowCreek({
     else if (p.go && p.go.to !== "reveal") open(p.go);
   };
 
+  const walkCard =
+    walk.step !== "done" && !sheet ? (
+      <Walkthrough
+        inline={Boolean(place?.room)}
+            step={walk.step}
+            go={walk.go}
+            forecast={forecast}
+            canHold={Boolean(onHold) && holdsLeft > 0 && !forecast.some((f) => f.held)}
+            onHold={onHold}
+            onHeadOut={onClose}
+            onCards={() => open({ to: "cards" })}
+            onForecast={() => setSheet("forecast")}
+            onGift={onGift ?? (async () => false)}
+          />
+    ) : null;
+
   return (
     <div
       role="dialog"
@@ -104,12 +155,13 @@ export function HollowCreek({
     >
       <div className="relative min-h-0 flex-1">
         {place?.id === "station" ? (
-          <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} />
+          <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} onGame={(g) => open({ to: "game", game: g })} />
         ) : place?.room ? (
-          <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} />
+          <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} panel={walk.step !== "out" ? walkCard : null} />
         ) : (
-          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} />
+          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
+        {!place ? walkCard : null}
       </div>
 
       <nav className="flex shrink-0 items-center justify-between gap-3 bg-[#1c1f18] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">
@@ -136,14 +188,21 @@ export function HollowCreek({
         </button>
       </nav>
 
+      {game ? (
+        <Suspense fallback={null}>
+          <HollowGame id={game} onClose={() => setGame(null)} onGo={open} />
+        </Suspense>
+      ) : null}
       {road ? (
         <Suspense fallback={null}>
           <LongRoad onClose={() => setRoad(false)} />
         </Suspense>
       ) : null}
       {sheet ? (
-        <Sheet title={sheet === "phone" ? "Your phone" : "Your backpack"} onClose={() => setSheet(null)}>
-          {sheet === "phone" ? (
+        <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : "Your backpack"} onClose={() => setSheet(null)}>
+          {sheet === "forecast" ? (
+            <ForecastList forecast={forecast} holdsLeft={holdsLeft} onHold={onHold} onGo={() => (setSheet(null), onClose())} />
+          ) : sheet === "phone" ? (
             <PhoneApps cash={cash} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
           ) : (
             <PackItems level={level} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
@@ -163,7 +222,13 @@ function TownScreen({
   onEnter,
   onClassic,
   onLevel,
+  outThere,
+  onHeadOut,
+  onForecast,
 }: {
+  outThere: OutThere[];
+  onHeadOut: () => void;
+  onForecast?: () => void;
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
@@ -266,6 +331,36 @@ function TownScreen({
         <div className="h-24" />
       </div>
 
+      {!sel && outThere.length ? (
+        <button
+          type="button"
+          onClick={onHeadOut}
+          aria-label={`Out there now: something at ${outThere[0]!.name}, ${outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} miles`}, until ${new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Head out.`}
+          className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 text-left shadow-[0_6px_18px_rgba(42,38,32,.25)]"
+          style={{ background: "#2f4a3a", color: PAPER }}
+        >
+          <span className="relative grid size-3 shrink-0 place-items-center" aria-hidden>
+            <span className="absolute inline-flex size-3 rounded-full bg-[#9be08f] opacity-60 motion-safe:animate-ping" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-[#9be08f]" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-semibold tracking-wide text-[#c9e6c0] uppercase">Out there now</span>
+            <span className="block truncate font-serif text-[17px] leading-tight font-semibold">Something at {outThere[0]!.name}</span>
+            <span className="block text-[12.5px] text-[#cfc6b2]">
+              {outThere[0]!.kind} · {outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} mi`} · until {new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+              {outThere.length > 1 ? ` · ${outThere.length - 1} more nearby` : ""}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full px-3 py-2 text-[13px] font-semibold" style={{ background: GOLD, color: INK }}>
+            Go
+          </span>
+        </button>
+      ) : null}
+      {!sel && onForecast ? (
+        <button type="button" onClick={onForecast} className={"absolute right-3 rounded-full px-3 py-1.5 text-[12.5px] font-semibold shadow-[0_2px_6px_rgba(42,38,32,.3)] " + (outThere.length ? "bottom-[92px]" : "bottom-3")} style={{ background: PAPER, color: INK, border: `1.5px solid ${INK}` }}>
+          Tonight's forecast
+        </button>
+      ) : null}
       {sel ? (
         <div className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 shadow-[0_6px_18px_rgba(42,38,32,.25)]" style={{ background: INK, color: PAPER }}>
           <div className="min-w-0 flex-1">
@@ -300,7 +395,22 @@ function RoomHeader({ name, sub, onBack }: { name: string; sub: string; onBack: 
 /** The room's frame: 340px on a 390px phone, the same shape on narrower ones, so the drawing trims the same everywhere. */
 const FRAME_H = "min(340px, 87.2vw)";
 
-function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace; room: HollowRoom; counts: HollowCounts; onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void; onBack: () => void }) {
+function RoomScreen({
+  place,
+  room,
+  counts,
+  onGo,
+  onBack,
+  panel,
+}: {
+  place: HollowPlace;
+  room: HollowRoom;
+  counts: HollowCounts;
+  onGo: (go: Exclude<HollowGo, { to: "reveal" }>) => void;
+  onBack: () => void;
+  /** Something in place of the speaker (the walkthrough at Luann's counter). */
+  panel?: React.ReactNode;
+}) {
   const [at, setAt] = useState(room.spots[0]!.id);
   const [reveal, setReveal] = useState<string | null>(null);
   const spot: HollowSpot = room.spots.find((s) => s.id === at) ?? room.spots[0]!;
@@ -343,6 +453,8 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
       </div>
 
       <div className="flex flex-1 flex-col gap-3 border-t px-3.5 pt-3.5 pb-5" style={{ background: "#fbf7ee", borderColor: LINE }}>
+        {panel ?? (
+        <>
         <Talk
           key={spot.id + (reveal ?? "")}
           who={spot.who}
@@ -369,17 +481,62 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
             </button>
           ))}
         </div>
+        </>
+        )}
       </div>
     </div>
   );
 }
 
 /** Your station: the Hunt's own room and screens, drawn portrait with tall walls. */
-function StationScreen({ onBag, onBack }: { onBag?: (bag: HuntBag) => void; onBack: () => void }) {
+function StationScreen({ onBag, onBack, onGame }: { onBag?: (bag: HuntBag) => void; onBack: () => void; onGame: (g: GameId) => void }) {
+  // The mail: anything that's come is on the porch, and goes in when you're home.
+  const [porch, setPorch] = useState<string | null>(null);
+  const [onWay, setOnWay] = useState(0);
+  useEffect(() => {
+    let unsub = () => {};
+    let dead = false;
+    void import("@/components/hollow-games/mail").then(({ collectMail, useMail }) => {
+      if (dead) return;
+      const show = (s: ReturnType<typeof useMail.getState>) => {
+        setOnWay(s.mail?.length ?? 0);
+        if (!s.porch) return;
+        const { came, waiting } = s.porch;
+        setPorch([came.length ? `The mail came: ${came.join(", ")}. It's in your bag and your kit.` : "", waiting.length ? `No room in your bag for ${waiting.join(", ")}: it's waiting on the porch.` : ""].filter(Boolean).join(" "));
+        s.clearPorch();
+      };
+      unsub = useMail.subscribe(show);
+      show(useMail.getState());
+      void collectMail();
+    });
+    return () => {
+      dead = true;
+      unsub();
+    };
+  }, []);
   return (
     <div className="absolute inset-0 overflow-y-auto overscroll-contain bg-bg text-ink">
       <div style={{ background: PAPER, color: INK }}>
         <RoomHeader name="Your station" sub="Your room, your pets, your things" onBack={onBack} />
+        {porch ? (
+          <p role="status" className="mx-4 mb-2 rounded-xl px-3 py-2 text-[13px]" style={{ background: "#fff8c4", border: "1px solid #e3d48a" }}>
+            📦 {porch}
+          </p>
+        ) : null}
+        <div className="grid grid-cols-2 gap-2 px-4 pb-3">
+          <button type="button" onClick={() => onGame("computer")} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
+            <span className="block font-serif text-[17px] font-semibold">The computer</span>
+            <span className="block text-[12px]" style={{ color: MUTED }}>
+              Squatchslist and the shops{onWay ? ` · ${onWay} in the mail` : ""}
+            </span>
+          </button>
+          <button type="button" onClick={() => onGame("catalog")} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
+            <span className="block font-serif text-[17px] font-semibold">The Big Book</span>
+            <span className="block text-[12px]" style={{ color: MUTED }}>
+              The catalog on the coffee table
+            </span>
+          </button>
+        </div>
       </div>
       <div className="px-4 pb-6">
         <StationTab onBag={onBag} tall />
@@ -387,7 +544,6 @@ function StationScreen({ onBag, onBack }: { onBag?: (bag: HuntBag) => void; onBa
     </div>
   );
 }
-
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="absolute inset-0 z-10 flex flex-col justify-end bg-black/45" onClick={onClose}>
@@ -401,6 +557,76 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
         </div>
         <div className="mt-4">{children}</div>
       </section>
+    </div>
+  );
+}
+
+/** The next 8 hours near you, window by window: where, what, the gear it takes. Later windows can change with the weather. */
+function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecast[]; holdsLeft: number; onHold?: (f: Forecast) => Promise<string | null>; onGo: () => void }) {
+  const t = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const holding = forecast.some((f) => f.held);
+  const hold = async (f: Forecast) => {
+    if (!onHold) return;
+    setBusy(f.spot);
+    const err = await onHold(f);
+    setBusy(null);
+    if (err) setSaid(err);
+    else {
+      sfx.cash();
+      setSaid(`Held. The ${f.creature} waits at ${f.name} until ${t(f.until + WINDOW_MS)}.`);
+    }
+  };
+  const windows = [...new Set(forecast.map((f) => f.window))];
+  return (
+    <div className="grid gap-4" aria-label="The forecast near you">
+      <p className="text-[13px] text-[#cfc6b2]">
+        Within 2 miles of you. Later hours can change with the weather.
+        {onHold ? ` Hold one that's out now and it waits for you through the next window (${holdsLeft} ${holdsLeft === 1 ? "hold" : "holds"} left today, one at a time).` : ""}
+      </p>
+      {said ? (
+        <p role="status" className="rounded-xl bg-[#2f3a2a] px-3 py-2 text-[13.5px] text-[#e7f2dc]">
+          {said}
+        </p>
+      ) : null}
+      {windows.map((w, i) => {
+        const rows = forecast.filter((f) => f.window === w).slice(0, 6);
+        const now = i === 0 && w * WINDOW_MS <= Date.now();
+        return (
+          <section key={w}>
+            <h3 className="mb-1.5 text-[12px] font-semibold tracking-wide text-[#c9e6c0] uppercase">
+              {now ? `Now, until ${t(rows[0]!.until)}` : `${t(rows[0]!.from)} to ${t(rows[0]!.until)}`}
+            </h3>
+            <ul className="grid gap-1.5">
+              {rows.map((f, i) => (
+                <li key={i} className="flex items-center gap-3 rounded-xl bg-[#262a22] px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">
+                      {f.creature}
+                      {f.tier !== "common" ? <span className="ml-1.5 text-[11px] font-semibold text-[#e2b15a] uppercase">{f.tier}</span> : null}
+                    </span>
+                    <span className="block truncate text-[12.5px] text-[#cfc6b2]">
+                      {f.name} · {f.miles < 0.1 ? "right here" : `${f.miles.toFixed(1)} mi`}
+                      {f.gear.length ? ` · needs ${f.gear.join(", ").toLowerCase()}` : ""}
+                    </span>
+                  </span>
+                  {f.held ? (
+                    <span className="shrink-0 rounded-full bg-[#2f3a2a] px-2.5 py-1 text-[12px] font-semibold text-[#c9e6c0]">Held for you</span>
+                  ) : now && onHold && !holding && holdsLeft > 0 ? (
+                    <button type="button" disabled={busy !== null} onClick={() => void hold(f)} aria-label={`Hold the ${f.creature} at ${f.name}`} className="h-11 shrink-0 rounded-full border border-[#c9e6c0] px-3.5 text-[13px] font-semibold text-[#c9e6c0] disabled:opacity-50">
+                      {busy === f.spot ? "Holding…" : "Hold"}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      <button type="button" onClick={onGo} className="h-12 rounded-full bg-[#e23d2b] font-semibold text-[#1a0d0a]">
+        Head out hunting
+      </button>
     </div>
   );
 }

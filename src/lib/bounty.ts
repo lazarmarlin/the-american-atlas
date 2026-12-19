@@ -2296,3 +2296,121 @@ export const devCash = createServerFn({ method: "POST" })
     await sql`update hunt_wallet set cash = cash + ${Math.floor(data.cash)}, film = film + ${Math.floor(data.film ?? 0)} where user_id = ${context.userId}`;
     return walletFor(sql, context.userId);
   });
+
+// --- Mail order: the station's computer and the catalog. Paid now; on your porch the next morning
+// (8 AM Eastern, at least six hours on); handed over the next time you're home (myMail).
+
+export type MailLine = { id: string; item: string; brand: BrandId | null; price: number; shop: string; arrives: number };
+/** The catalog's own "only by mail" line: last week's weekend collab, one each. */
+export async function catalogCollab(day = marketDay()) {
+  const { dropOf, weekOf } = await import("@/lib/brand-events");
+  return dropOf(weekOf(day) - 1);
+}
+function nextMorning(now: number) {
+  const hourET = (t: number) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date(t)));
+  let t = Math.ceil((now + 6 * 3_600_000) / 3_600_000) * 3_600_000;
+  for (let i = 0; i < 48 && hourET(t) !== 8; i++) t += 3_600_000;
+  return t;
+}
+
+export const mailOrder = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const item = String(row.item ?? "");
+    const brand = row.brand == null || row.brand === "plain" ? null : String(row.brand);
+    const shop = String(row.shop ?? "");
+    const gear = GEAR_RE.exec(item)?.[1];
+    if (!KIT_RE.test(item) && !(gear && GEAR_KINDS.includes(gear as GearKind))) throw new Error("That's not in the catalog.");
+    if (!["ridgeway", "cheapskate", "pro", "catalog"].includes(shop)) throw new Error("That's not in the catalog.");
+    return { item, brand, shop };
+  })
+  .handler(async ({ context, data }): Promise<{ wallet: Wallet; mail: MailLine[] }> => {
+    const { brandById, SHOPS, isBrand } = await import("@/lib/brands");
+    const sql = await openSql();
+    await guard(sql, context.userId, "buy");
+    const kit = data.item.startsWith("kit:");
+    const kind = data.item.slice(kit ? 4 : 5);
+    const collab = await catalogCollab();
+    if (data.brand) {
+      if (!isBrand(data.brand) || !brandById.get(data.brand)!.makes.includes(kind as never)) throw new Error("They don't make that.");
+      const carried = data.shop === "catalog" ? data.brand === "abominable" || data.brand === collab.id : SHOPS.find((s) => s.id === data.shop)?.brands.includes(data.brand);
+      if (!carried) throw new Error("That shop doesn't carry that.");
+      if (data.shop === "catalog" && data.brand === collab.id) {
+        const had = await sql<{ n: number }>`select 1 as n from hunt_mail where user_id = ${context.userId} and brand = ${data.brand} and item = ${data.item} and created_at > now() - interval '7 days'`;
+        if (had[0]) throw new Error("One each: you've ordered yours.");
+      }
+    } else if (data.shop !== "ridgeway" && data.shop !== "catalog") throw new Error("That shop doesn't carry plain gear.");
+    const before = await walletFor(sql, context.userId);
+    const price = data.brand ? before.brandPrices?.[`${data.item}|${data.brand}`] : before.prices[data.item];
+    if (!price) throw new Error("That's not in the catalog today.");
+    const id = `mail-${crypto.randomUUID()}`;
+    const rows = await sql<{ cash: number }>`
+      with paid as (
+        update hunt_wallet set cash = cash - ${price} where user_id = ${context.userId} and cash >= ${price} returning cash
+      ), led as (
+        insert into hunt_ledger (id, user_id, amount, reason, ref) select ${ledgerId()}, ${context.userId}, ${-price}, 'buy', ${`mail|${data.item}|${data.brand ?? "plain"}`} from paid
+      ), sent as (
+        insert into hunt_mail (id, user_id, item, brand, price, shop, arrives_at) select ${id}, ${context.userId}, ${data.item}, ${data.brand}, ${price}, ${data.shop}, ${new Date(nextMorning(Date.now()))} from paid
+      )
+      select cash from paid
+    `;
+    if (!rows[0]) throw new Error("Not enough Bounty Bucks for that.");
+    return { wallet: await walletFor(sql, context.userId), mail: await waitingMail(sql, context.userId) };
+  });
+
+async function waitingMail(sql: Sql, userId: string): Promise<MailLine[]> {
+  const rows = await sql<{ id: string; item: string; brand: string | null; price: number; shop: string; arrives_at: unknown }>`select id, item, brand, price, shop, arrives_at from hunt_mail where user_id = ${userId} and delivered_at is null order by arrives_at`;
+  return rows.map((r) => ({ id: r.id, item: r.item, brand: (r.brand as BrandId | null) ?? null, price: Number(r.price), shop: r.shop, arrives: new Date(r.arrives_at as string).getTime() }));
+}
+
+/** What's in the mail, and anything that's arrived handed over: bag gear if there's room (else it waits), kit swapped in (yours to your spares). */
+export const myMail = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ wallet: Wallet; mail: MailLine[]; came: string[]; waiting: string[] }> => {
+    const { brandById } = await import("@/lib/brands");
+    const { spareItem } = await import("@/lib/brand-events");
+    const sql = await openSql();
+    const due = (await waitingMail(sql, context.userId)).filter((m) => m.arrives <= Date.now());
+    const came: string[] = [];
+    const waiting: string[] = [];
+    const cap = await gearCapFor(sql, context.userId, true);
+    for (const m of due) {
+      const kit = m.item.startsWith("kit:");
+      const kind = m.item.slice(kit ? 4 : 5);
+      const name = `${m.brand ? `${brandById.get(m.brand)?.name ?? ""} ` : ""}${kit ? KIT[kind as KitKind].name : GEAR_NAMES[kind as GearKind]}`.trim();
+      if (!kit) {
+        const have = Number((await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = ${m.item}`)[0]?.n ?? 0);
+        if (have >= cap) {
+          waiting.push(name);
+          continue;
+        }
+      }
+      const mark = await sql`update hunt_mail set delivered_at = now() where id = ${m.id} and delivered_at is null returning id`;
+      if (!mark[0]) continue;
+      if (kit) {
+        const had = Boolean((await sql<{ n: number }>`select n from cryptid_bag where user_id = ${context.userId} and item = ${m.item} and n > 0`)[0]);
+        if (had) {
+          const old = (Object.keys((await labelsOf(sql, context.userId))[kind as KitKind] ?? {})[0] as BrandId | undefined) ?? null;
+          await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${spareItem(kind as KitKind, old)}, 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
+        } else await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${m.item}, 1) on conflict (user_id, item) do update set n = 1`;
+        await addLabel(sql, context.userId, kind, m.brand, true);
+        await freshKit(sql, context.userId, kind, m.brand);
+      } else {
+        await sql`insert into cryptid_bag (user_id, item, n) values (${context.userId}, ${m.item}, 1) on conflict (user_id, item) do update set n = cryptid_bag.n + 1`;
+        await addLabel(sql, context.userId, kind, m.brand, false);
+      }
+      came.push(name);
+    }
+    return { wallet: await walletFor(sql, context.userId), mail: await waitingMail(sql, context.userId), came, waiting };
+  });
+
+/** Dev and tests: everything in your mail arrives now. */
+export const devMailNow = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    if (!import.meta.env.DEV) throw new Error("Not here.");
+    const sql = await openSql();
+    await sql`update hunt_mail set arrives_at = now() - interval '1 minute' where user_id = ${context.userId} and delivered_at is null`;
+    return { ok: true };
+  });

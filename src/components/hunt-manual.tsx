@@ -2,6 +2,7 @@
  * The Cryptid Hunt field manual: how the game works, in detail, without spoilers (no creature
  * names or where they live) and without any of the chances behind it.
  */
+import { restartWalkthrough } from "@/components/hollow-walkthrough";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, Search } from "lucide-react";
@@ -729,6 +730,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
     setUnread((cur) => cur.filter((w) => !texts.includes(w.text)));
   };
   const [q, setQ] = useState("");
+  const [again, setAgain] = useState(false);
   const [texts, setTexts] = useState<Record<string, string>>({});
   const hidden = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -808,6 +810,9 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
               Field Manual
             </h1>
             <p className="mt-2 text-center text-sm italic opacity-70">How the hunt works. No spoilers. The creatures you'll have to find for yourself.</p>
+            <button type="button" onClick={() => (restartWalkthrough(), setAgain(true))} className="mx-auto mt-2 block text-sm underline underline-offset-2 opacity-80">
+              {again ? "Luann will walk you through it next time you’re in town." : "Walk me through it again, Luann"}
+            </button>
             <label className="mt-4 flex h-11 items-center gap-2 rounded-full border px-4" style={{ borderColor: `${INK}33`, background: "#fffaf0" }}>
               <Search aria-hidden className="size-4 opacity-50" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the manual" aria-label="Search the manual" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:opacity-50" />
