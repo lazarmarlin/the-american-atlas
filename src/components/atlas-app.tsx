@@ -3848,10 +3848,11 @@ function AtlasShell() {
                     }}
                     className="relative flex w-14 shrink-0 flex-col items-center select-none"
                   >
-                    <span className={"grid size-11 place-items-center rounded-full border shadow-sm backdrop-blur-sm " + (hunting ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface/95")}>
+                    {/* The way into the field journal: a little leather-bound badge, whatever the app's theme. */}
+                    <span className="grid size-11 place-items-center rounded-full shadow-sm" style={{ background: hunting ? "#8a3b2e" : "#f8f2e3", color: hunting ? "#fff8f2" : "#2a2620", boxShadow: "0 0 0 2px #6b4a2a, 0 0 0 3px #4a3018, 0 2px 5px rgba(74,48,24,.3)" }}>
                       <Footprints className="size-5" />
                     </span>
-                    <span className="mt-0.5 max-w-full truncate rounded-full bg-surface/90 px-1.5 text-[10px] leading-4 text-ink">Hunt</span>
+                    <span className="mt-0.5 max-w-full truncate rounded-full bg-surface/90 px-1.5 text-[10px] leading-4 text-ink">{hunting ? "Atlas" : "Hunt"}</span>
                   </button>
                   {squaresView?.game ? (
                     <button
@@ -4921,6 +4922,7 @@ function AtlasShell() {
           color={markerColor}
           onTab={pickTab}
           onCamera={openSnap}
+          journal={hunting}
         />
       ) : null}
       {snapOpen ? (

@@ -81,6 +81,123 @@
   box-shadow: 0 1px 0 rgb(42 38 32 / 0.06), 0 0 0 1px rgb(42 38 32 / 0.05);
 }
 
+/* The Hunt's field journal: everything the Hunt draws (its card on the map, the guide, the bag, pickups,
+   the tab bar while you're hunting) is a page of a worn journal, whatever theme the rest of the app is
+   in. `.journal` goes with `.hollow-paper` (the colors); these are the page, its binding and its tabs. */
+.journal {
+  --journal-ink: #2a2620;
+  --journal-wash: #7d8f7a;
+  --journal-red: #8a3b2e;
+  --journal-amber: #c08a2c;
+  --journal-leather: #6b4a2a;
+  --journal-leather-dark: #4a3018;
+}
+/* A page: cream paper with grain, a soft leather edge, a low warm shadow. */
+.journal-page {
+  position: relative;
+  background-color: #f8f2e3;
+  background-image: url("/hollow-creek/paper.webp");
+  background-size: 256px 256px;
+  border: 1.5px solid #cdbf9f;
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 3px #6b4a2a,
+    0 0 0 4.5px #4a3018,
+    0 6px 14px rgb(74 48 24 / 0.22);
+  color: #2a2620;
+}
+/* Stitching just inside the leather. */
+.journal-page::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px dashed rgb(107 74 42 / 0.28);
+  border-radius: 13px;
+  pointer-events: none;
+}
+/* A leather corner, bottom right. */
+.journal-page::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 26px;
+  height: 26px;
+  background: linear-gradient(135deg, transparent 50%, #6b4a2a 50%);
+  border-bottom-right-radius: 16px;
+  box-shadow: inset -1px -1px 0 #4a3018;
+  pointer-events: none;
+}
+/* A scrap pinned in the journal: a pickup, a catch, a note. */
+.journal-note {
+  position: relative;
+  background: #fffaf0;
+  border: 1px solid #d6ccb6;
+  border-radius: 12px 14px 12px 15px;
+  box-shadow: 0 2px 0 rgb(74 48 24 / 0.1), 2px 3px 8px rgb(74 48 24 / 0.1);
+}
+.journal-note.tilt {
+  transform: rotate(-0.4deg);
+}
+/* A slot in the kit: a little inked box a thing sits in. */
+.journal-slot {
+  background: #fbf7ee;
+  border: 1.5px solid #cdbf9f;
+  border-radius: 14px;
+  box-shadow: inset 0 2px 5px rgb(74 48 24 / 0.1);
+}
+.journal-slot[data-empty="true"] {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+/* Index tabs along a page's edge. */
+.journal-tab {
+  background: #efe6cf;
+  border: 1.5px solid #cdbf9f;
+  border-bottom-width: 3px;
+  border-radius: 10px 10px 8px 8px;
+  color: #2a2620;
+}
+.journal-tab[aria-current="page"],
+.journal-tab[aria-selected="true"],
+.journal-tab[aria-pressed="true"] {
+  background: #fffaf0;
+  border-color: #6b4a2a;
+}
+/* An inked button: the journal's main action. */
+.journal-button {
+  background: #8a3b2e;
+  color: #fff8f2;
+  border-radius: 999px;
+  box-shadow: 0 2px 0 #5f271e;
+}
+.journal-button:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #5f271e;
+}
+/* Whole screens in the journal: the paper under everything, serif headings. */
+.journal.journal-screen {
+  background-color: #f3ecdb;
+  background-image: url("/hollow-creek/paper.webp");
+  background-size: 256px 256px;
+}
+.journal :is(h1, h2, h3) {
+  font-family: var(--font-serif);
+  letter-spacing: 0;
+}
+.journal .rounded-card {
+  box-shadow: 0 1px 0 rgb(42 38 32 / 0.06), 0 0 0 1px rgb(42 38 32 / 0.05);
+}
+/* The radar's pulse on the hunt card when something's close. */
+@keyframes journal-pulse {
+  0% { transform: scale(0.6); opacity: 0.55; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journal-pulse { animation: none !important; }
+}
+
 /* The colored themes (theme.ts PALETTES): light or dark underneath as listed there. */
 .font-hand {
   font-family: "Caveat", "Comic Sans MS", cursive;
