@@ -154,7 +154,7 @@ export function EverythingOwned({ bag, onGo, onClose }: { bag: HuntBag | null; o
   ];
   const worth = sections.flatMap((s) => s.rows).reduce((a, r) => a + (r.value ?? 0), 0);
   return createPortal(
-    <div role="dialog" aria-label="Everything I own" className="fixed inset-0 z-[75] flex flex-col bg-bg">
+    <div role="dialog" aria-label="Everything I own" className="journal hollow-paper fixed inset-0 z-[75] flex flex-col journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
           <p className="font-serif text-2xl leading-none">Everything I own</p>

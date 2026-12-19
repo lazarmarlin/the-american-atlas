@@ -95,7 +95,7 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
     </li>
   );
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex flex-col bg-bg" role="dialog" aria-label="Comments">
+    <div className="journal hollow-paper fixed inset-0 z-[70] flex flex-col journal-screen bg-bg text-ink" role="dialog" aria-label="Comments">
       <div className="flex items-center gap-2 border-b border-line px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
         <p className="min-w-0 flex-1 font-serif text-xl">Comments</p>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-9 place-items-center rounded-full border border-line">

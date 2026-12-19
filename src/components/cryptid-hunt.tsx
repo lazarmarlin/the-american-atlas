@@ -1888,7 +1888,7 @@ function LevelSheet({ info, onManual, onClose }: { info: LevelInfo; onManual: ()
   }
   const p = info.parts;
   return createPortal(
-    <div role="dialog" aria-label="Your level" className="fixed inset-0 z-[66] grid place-items-end bg-black/50" onClick={onClose}>
+    <div role="dialog" aria-label="Your level" className="journal hollow-paper fixed inset-0 z-[66] grid place-items-end bg-black/50" onClick={onClose}>
       <div className="max-h-[88dvh] w-full overflow-x-hidden overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <div>
@@ -1960,7 +1960,7 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
       .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load the leaderboard."));
   }, []);
   return createPortal(
-    <div role="dialog" aria-label="Friends leaderboard" className="fixed inset-0 z-[67] flex flex-col bg-bg" onClick={(e) => e.stopPropagation()}>
+    <div role="dialog" aria-label="Friends leaderboard" className="journal hollow-paper fixed inset-0 z-[67] flex flex-col journal-screen bg-bg text-ink" onClick={(e) => e.stopPropagation()}>
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Leaderboard</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
@@ -2511,7 +2511,7 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
   const creature = creatureById.get(specimen.kind);
   if (!creature) return null;
   return createPortal(
-    <div role="dialog" aria-label={creature.sacred ? `You encountered ${creature.name}` : `You caught a ${creature.name}`} className="fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-black/55" onClick={onClose}>
+    <div role="dialog" aria-label={creature.sacred ? `You encountered ${creature.name}` : `You caught a ${creature.name}`} className="journal hollow-paper fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-black/55" onClick={onClose}>
       {/* Scrolls when it's taller than the screen (a phone still on its side after the binoculars). */}
       <div className="flex min-h-full items-center justify-center p-6 short:py-3">
       <div className="w-full max-w-xs animate-[pop_0.35s_ease-out] rounded-[22px] border-4 bg-surface p-4 shadow-2xl" style={{ borderColor: creature.color }} onClick={(e) => e.stopPropagation()}>
@@ -2872,7 +2872,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
   const states = [...new Set(specimens.map((s) => s.state).filter(Boolean))];
   const counties = [...new Set(specimens.filter((s) => s.county).map((s) => `${s.county}, ${s.state}`))];
   return (
-    <div role="dialog" aria-label={seen ? creature.name : "Unknown creature"} className="fixed inset-0 z-[66] flex flex-col bg-bg">
+    <div role="dialog" aria-label={seen ? creature.name : "Unknown creature"} className="journal hollow-paper fixed inset-0 z-[66] flex flex-col journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate font-serif text-2xl leading-tight">{seen ? creature.name : "???"}</h2>
         <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
@@ -3195,7 +3195,7 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
   useBackClose(onClose);
   const about = event.creature ? creatureById.get(event.creature) : undefined;
   return createPortal(
-    <div role="dialog" aria-label={`Clipping: ${event.title}`} className="fixed inset-0 z-[72] grid place-items-center bg-black/55 p-5" onClick={onClose}>
+    <div role="dialog" aria-label={`Clipping: ${event.title}`} className="journal hollow-paper fixed inset-0 z-[72] grid place-items-center bg-black/55 p-5" onClick={onClose}>
       <article
         className="w-full max-w-sm animate-[pop_0.35s_ease-out] rounded-sm p-5 shadow-2xl"
         style={{ background: PAPER, color: INK, transform: "rotate(-0.6deg)" }}
@@ -3366,7 +3366,7 @@ function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; on
   const got = "pet" in arrival ? arrival.pet : null;
   const kind = got ? petKindWords(got.species, got.breed) : null;
   return createPortal(
-    <div role="dialog" aria-label={arrival.system} className="fixed inset-0 z-[70] grid place-items-center bg-black/50 p-6" onClick={onClose}>
+    <div role="dialog" aria-label={arrival.system} className="journal hollow-paper fixed inset-0 z-[70] grid place-items-center bg-black/50 p-6" onClick={onClose}>
       <div className="w-full max-w-sm rounded-card border border-line bg-surface p-5 text-center shadow-lg" onClick={(e) => e.stopPropagation()}>
         <p className="text-[12px] font-semibold tracking-[0.18em] text-muted uppercase">{arrival.system}</p>
         {got ? (

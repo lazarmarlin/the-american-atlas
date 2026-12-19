@@ -371,7 +371,7 @@ export function WealthTax() {
     }
   };
   return createPortal(
-    <div role="dialog" aria-label="Wealth tax" className="fixed inset-0 z-[90] grid place-items-center bg-black/60 p-5">
+    <div role="dialog" aria-label="Wealth tax" className="journal hollow-paper fixed inset-0 z-[90] grid place-items-center bg-black/60 p-5">
       <div className="w-full max-w-sm overflow-hidden rounded-card border border-line bg-surface shadow-2xl">
         <div className="bg-[#9b2a1e] px-4 py-2 text-center text-[12px] font-black tracking-[0.2em] text-white uppercase">Breaking news</div>
         <div className="p-5">
@@ -418,7 +418,7 @@ function BureauNotice() {
   const name = itemName(notice.item);
   const no = 10000 + Math.floor((Date.now() / 1000) % 89999);
   return createPortal(
-    <div role="dialog" aria-label="Federal Bureau of Resale Oversight" className="fixed inset-0 z-[90] grid place-items-center bg-black/60 p-5" onClick={close}>
+    <div role="dialog" aria-label="Federal Bureau of Resale Oversight" className="journal hollow-paper fixed inset-0 z-[90] grid place-items-center bg-black/60 p-5" onClick={close}>
       <div className="relative w-full max-w-sm rotate-[-0.6deg] rounded-sm border-2 border-[#3a2f1e] bg-[#efe6cf] p-5 text-[#2a2216] shadow-2xl" onClick={(e) => e.stopPropagation()} style={{ fontFamily: "ui-serif, Georgia, serif" }}>
         <p className="text-center text-[10px] font-bold tracking-[0.25em] uppercase">Federal Bureau of Resale Oversight</p>
         <p className="text-center text-[10px] tracking-[0.15em] uppercase opacity-70">Division of Suspicious Surplus · Form 27-B</p>
@@ -533,7 +533,7 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
     ["Sector", SECTOR_NAMES[t.sector]],
   ];
   return createPortal(
-    <div role="dialog" aria-label={`${t.sym} ${t.name}`} className="fixed inset-0 z-[82] flex flex-col overflow-x-hidden overflow-y-auto bg-bg">
+    <div role="dialog" aria-label={`${t.sym} ${t.name}`} className="journal hollow-paper fixed inset-0 z-[82] flex flex-col overflow-x-hidden overflow-y-auto journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-mono text-xl font-semibold">{t.sym}</h2>

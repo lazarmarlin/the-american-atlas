@@ -235,7 +235,7 @@ function JarSheet({ creature, relic, lab, onClose, onMake }: { creature: Creatur
   useBackClose(onClose);
   const w = charmWords(creature);
   return createPortal(
-    <div role="dialog" aria-label={partName(creature)} className="fixed inset-0 z-[67] grid place-items-end bg-black/60" onClick={onClose}>
+    <div role="dialog" aria-label={partName(creature)} className="journal hollow-paper fixed inset-0 z-[67] grid place-items-end bg-black/60" onClick={onClose}>
       <div className="w-full rounded-t-[22px] bg-[#241a13] px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)] text-[#f3e9d2]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-4">
           <Jar creature={creature} size={96} empty={!relic?.n} />

@@ -106,7 +106,7 @@ export function EventSheet({ status, onClose }: { status: EventStatus; onClose: 
   if (!ev) return null;
   const candles = ev.id === "hanukkah";
   return createPortal(
-    <div role="dialog" aria-label={ev.name} className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={onClose}>
+    <div role="dialog" aria-label={ev.name} className="journal hollow-paper fixed inset-0 z-[70] flex items-end justify-center bg-black/50 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={onClose}>
       <div className="w-full max-w-md overflow-hidden rounded-card shadow-xl" style={{ background: ev.tint, color: ev.ink }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3 p-4 pb-2">
           <span className="text-3xl" aria-hidden>

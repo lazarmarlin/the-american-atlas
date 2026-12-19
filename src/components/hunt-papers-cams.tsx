@@ -22,7 +22,7 @@ const INK = "#1f1c17";
 function Screen({ title, onClose, back, children }: { title: string; onClose: () => void; back?: boolean; children: React.ReactNode }) {
   useBackClose(onClose);
   return createPortal(
-    <div role="dialog" aria-label={title} className="fixed inset-0 z-[66] flex flex-col bg-bg">
+    <div role="dialog" aria-label={title} className="journal hollow-paper fixed inset-0 z-[66] flex flex-col journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         {back ? (
           <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">

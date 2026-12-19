@@ -1476,15 +1476,15 @@ export function StationView({ friendId }: { friendId: string }) {
   const look = STATIONS[st?.look ?? wallet?.station ?? "tent"] ?? STATIONS.tent;
   const t = st?.trophies;
   return (
-    <div className="rounded-card p-4 text-white" style={{ background: look.bg }}>
+    <div className="journal hollow-paper journal-page p-4 text-ink">
       {!st ? (
-        <p className="text-sm text-white/70">Unlocking the door…</p>
+        <p className="text-sm text-muted">Unlocking the door…</p>
       ) : (
         <>
           <div className="grid justify-items-center text-center">
             <Glyph name={`station-${st.look}`} emoji={look.emoji} size={110} />
             <h2 className="mt-2 font-serif text-2xl">{friendId ? `${st.name}'s ${look.name.toLowerCase()}` : `Your ${look.name.toLowerCase()}`}</h2>
-            <p className="text-sm text-white/70">
+            <p className="text-sm text-muted">
               {credName(st.cred)} cryptozoologist · credibility {st.cred}
             </p>
           </div>
@@ -1500,20 +1500,21 @@ export function StationView({ friendId }: { friendId: string }) {
                   ["Best grade", t.bestGrade ?? "–"],
                 ] as [string, number | string][]
               ).map(([label, n]) => (
-                <li key={label} className="rounded-lg bg-white/10 px-2 py-2">
+                <li key={label} className="journal-slot px-2 py-2">
                   <p className="font-serif text-2xl">{n}</p>
-                  <p className="text-[11px] text-white/70">{label}</p>
+                  <p className="text-[11px] text-muted">{label}</p>
                 </li>
               ))}
             </ul>
           ) : null}
-          <div className="mt-2">
+          {/* The display case: glass and dark felt, the photos lit inside. */}
+          <div className="mt-3 rounded-xl p-3 text-white empty:hidden" style={{ background: look.bg, boxShadow: "0 0 0 2px #6b4a2a, inset 0 2px 8px rgba(0,0,0,.4)" }}>
             <DisplayCase friendId={friendId} name={friendId ? st.name.split(" ")[0] || st.name : "Your"} />
             {t && t.recordings ? <p className="mt-3 text-xs text-white/70">📼 {t.recordings} night {t.recordings === 1 ? "recording" : "recordings"} with something on the tape.</p> : null}
           </div>
           {!friendId && wallet ? (
             <div className="mt-4">
-              <p className="text-xs font-semibold tracking-wide text-white/70 uppercase">The look</p>
+              <p className="font-serif text-[16px] font-semibold">The look</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {wallet.stations.map((k) => (
                   <button
@@ -1521,13 +1522,13 @@ export function StationView({ friendId }: { friendId: string }) {
                     type="button"
                     aria-pressed={wallet.station === k}
                     onClick={() => void import("@/lib/bounty").then(({ setStation }) => setStation({ data: { station: k } })).then((w) => useWallet.getState().set(w)).catch(() => {})}
-                    className={"rounded-full border px-3 py-1.5 text-sm " + (wallet.station === k ? "border-white bg-white/20" : "border-white/30")}
+                    className="journal-tab px-3 py-1.5 text-sm"
                   >
                     {STATIONS[k]?.emoji} {STATIONS[k]?.name ?? k}
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-white/60">More looks at the outfitters (at Brandt Hardware).</p>
+              <p className="mt-2 text-xs text-muted">More looks at Brandt Hardware.</p>
             </div>
           ) : null}
         </>

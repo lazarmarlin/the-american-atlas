@@ -88,7 +88,7 @@ export function ChestSheet({ name, onBag, onClose }: { name: string; onBag?: (ba
   const carried = chest ? bagRows(chest.bag, chest.film) : [];
   const free = chest ? chest.space - chest.used : 0;
   return createPortal(
-    <div role="dialog" aria-label={name} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-bg">
+    <div role="dialog" aria-label={name} className="journal hollow-paper fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-serif text-2xl leading-tight">{name}</h2>

@@ -41,7 +41,7 @@ export function PickupScene({ sup, left, total, got, onHide }: { sup: Supply; le
   const glyph = glyphOf(sup[1]);
   const plate = plateFor(sup);
   return createPortal(
-    <div role="dialog" aria-label={`Picking up at ${sup[2] || store.kind}`} className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-5" onClick={onHide}>
+    <div role="dialog" aria-label={`Picking up at ${sup[2] || store.kind}`} className="journal hollow-paper fixed inset-0 z-[70] grid place-items-center bg-black/60 p-5" onClick={onHide}>
       <style>{`
         @keyframes ps-drift { from { transform: scale(1) translate(0, 0) } to { transform: scale(1.12) translate(-1.5%, -1%) } }
         @keyframes ps-fly { 0% { transform: translate(0,0) rotate(0) scale(0.6); opacity: 0 } 15% { opacity: 1 } 55% { transform: translate(60px,-60px) rotate(200deg) scale(1.1) } 100% { transform: translate(118px,18px) rotate(360deg) scale(0.75); opacity: 0.9 } }
