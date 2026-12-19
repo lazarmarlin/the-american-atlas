@@ -87,6 +87,13 @@ export const portraitOf = (who: string) => {
   return hit ? `/hollow-creek/portrait-${hit[1]}.webp` : null;
 };
 
+/** How each of them sounds when they talk (1 is middling, lower is deeper). A custom voice file is voice-<id>.mp3. */
+const PITCH: Record<string, number> = { luann: 1.15, halvorsen: 1.05, hal: 0.72, bev: 0.95, bernard: 0.85, vance: 1.3, sue: 1.1, gordon: 0.9, walt: 0.78, terry: 0.95, nancy: 1.0 };
+export const voiceOf = (who: string): { id: string | null; pitch: number } => {
+  const hit = PORTRAITS.find(([name]) => who.startsWith(name));
+  return hit ? { id: hit[1], pitch: PITCH[hit[1]] ?? 1 } : { id: null, pitch: 1 };
+};
+
 const money = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "money", key: "money", view, sub });
 const town = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "town", key: "town", view, sub });
 const station = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab: "station", key: "station", view, sub });

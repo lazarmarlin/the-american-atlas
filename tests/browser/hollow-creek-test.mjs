@@ -40,10 +40,26 @@ for (const width of [390, 320]) {
     }
     await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(500);
   }
+  // Talking: the line types out; a tap shows all of it; the speaker's face is at the side.
+  await town.getByRole("button", { name: /^The Bureau\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(250);
+  const talking = town.getByRole("button", { name: /is talking\. Tap to show the whole line/ });
+  check(`${width}px the line types out`, await talking.count() === 1);
+  await talking.click(); await page.waitForTimeout(150);
+  check(`${width}px a tap shows the whole line`, await town.getByRole("button", { name: /^Dr\. Eleanor Halvorsen: Contracts come in overnight/ }).count() === 1);
+  await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(300);
+  // The speaker button turns every sound off, and back on.
+  await town.getByRole("button", { name: /^Sound on/ }).click();
+  check(`${width}px the speaker button mutes`, (await page.evaluate(() => localStorage.getItem("hollow-sound"))) === "off");
+  await town.getByRole("button", { name: /^Sound off/ }).click();
+  check(`${width}px and unmutes`, (await page.evaluate(() => localStorage.getItem("hollow-sound"))) === "on");
+  // Every sound plays without an error (the made-up ones; no custom files yet).
+  const bad = await page.evaluate(async () => { const s = await import("/src/lib/sfx.ts"); const out = []; for (const k of ["tap", "doorBell", "swoosh", "drive", "shutter", "cash", "lost", "bigfoot", "eerie", "legend", "cardDraw", "cardPlace", "cardFaceDown", "cardFlip", "clash", "ambush", "hoax", "bluff", "scared", "proof", "wound", "yourTurn", "won", "shuffle"]) { try { s[k](); } catch (e) { out.push(k + ": " + e.message); } } try { s.voice(1, "a", "luann"); s.cardEvents([{ e: "draw", side: 0 }, { e: "proof", side: 0 }], 0, 2); } catch (e) { out.push(e.message); } await new Promise((r) => setTimeout(r, 1500)); return out; });
+  check(`${width}px every sound plays`, !bad.length, bad);
   // The vault gag.
   await town.getByRole("button", { name: /^First Bank\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(700);
   await town.getByRole("button", { name: /^The vault/ }).click(); await town.getByRole("button", { name: /^Look closer/ }).click(); await page.waitForTimeout(200);
-  check(`${width}px the vault's IOU`, await town.getByText("IOU everything").isVisible());
+  await town.getByRole("button", { name: /is talking\. Tap/ }).click(); await page.waitForTimeout(150);
+  check(`${width}px the vault's IOU`, await town.getByRole("button", { name: /IOU everything/ }).count() === 1);
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
   // Your station: the Hunt's room, portrait.

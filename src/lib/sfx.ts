@@ -1,0 +1,424 @@
+/**
+ * Hollow Creek's and the Long Road's sounds, made on the spot with Web Audio (nothing to download),
+ * like the night recordings (night-sound.ts) and the pack chimes: voices that blip as the townsfolk
+ * talk, the shop-door bell, the car, the camera, the register, Bigfoot in the trees, the town at
+ * day and at night. One switch turns them all off (kept on the phone).
+ *
+ * Custom sounds: a file in public/sounds/ named in its manifest.json (e.g. "door-bell" for
+ * door-bell.mp3) plays instead of the made-up one. Until a file is there, the made-up one plays.
+ */
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+const KEY = "hollow-sound";
+const subs = new Set<() => void>();
+
+export function soundOn(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+export function setSoundOn(on: boolean) {
+  try {
+    localStorage.setItem(KEY, on ? "on" : "off");
+  } catch {
+    /* fine */
+  }
+  if (!on) stopAmbience();
+  subs.forEach((f) => f());
+}
+export function onSoundChange(f: () => void) {
+  subs.add(f);
+  return () => void subs.delete(f);
+}
+
+function ac(): AudioContext | null {
+  if (typeof window === "undefined" || !soundOn()) return null;
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    ctx ??= new AC();
+    if (!master) {
+      master = ctx.createGain();
+      master.gain.value = 0.55;
+      master.connect(ctx.destination);
+    }
+    if (ctx.state === "suspended") void ctx.resume();
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- custom sound files
+let manifest: Promise<Set<string>> | null = null;
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+function files(): Promise<Set<string>> {
+  manifest ??= fetch("/sounds/manifest.json")
+    .then((r) => (r.ok ? r.json() : []))
+    .then((names: string[]) => new Set(names))
+    .catch(() => new Set<string>());
+  return manifest;
+}
+function buffer(a: AudioContext, name: string): Promise<AudioBuffer | null> {
+  let job = buffers.get(name);
+  if (!job) {
+    job = fetch(`/sounds/${name}.mp3`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => a.decodeAudioData(b))
+      .catch(() => null);
+    buffers.set(name, job);
+  }
+  return job;
+}
+/** Load the manifest early, so the first sound isn't the made-up one by accident. */
+export function preloadSounds() {
+  const a = ac();
+  if (!a) return;
+  void files().then((have) => have.forEach((n) => void buffer(a, n)));
+}
+/** Play the custom file for `name` if there is one, else the made-up sound. */
+function play(name: string, made: (a: AudioContext) => void, vol = 1) {
+  const a = ac();
+  if (!a) return;
+  void files().then(async (have) => {
+    if (!have.has(name)) return made(a);
+    const b = await buffer(a, name);
+    if (!b) return made(a);
+    const src = a.createBufferSource();
+    const g = a.createGain();
+    g.gain.value = vol;
+    src.buffer = b;
+    // A little variety, so repeated sounds don't feel stamped out.
+    src.playbackRate.value = 0.96 + Math.random() * 0.08;
+    src.connect(g).connect(master!);
+    src.start();
+  });
+}
+
+function tone(a: AudioContext, { f, t = 0, dur = 0.12, type = "sine", vol = 0.2, to, attack = 0.005 }: { f: number; t?: number; dur?: number; type?: OscillatorType; vol?: number; to?: number; attack?: number }) {
+  const o = a.createOscillator();
+  const g = a.createGain();
+  const t0 = a.currentTime + t;
+  o.type = type;
+  o.frequency.setValueAtTime(f, t0);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(master!);
+  o.start(t0);
+  o.stop(t0 + dur + 0.02);
+}
+
+let noiseBuf: AudioBuffer | null = null;
+function noise(a: AudioContext, { t = 0, dur = 0.2, vol = 0.2, freq = 1200, q = 0.8, type = "bandpass", attack = 0.005 }: { t?: number; dur?: number; vol?: number; freq?: number; q?: number; type?: BiquadFilterType; attack?: number }) {
+  if (!noiseBuf) {
+    noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = a.createBufferSource();
+  src.buffer = noiseBuf;
+  const f = a.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  const g = a.createGain();
+  const t0 = a.currentTime + t;
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f).connect(g).connect(master!);
+  src.start(t0, Math.random());
+  src.stop(t0 + dur + 0.05);
+}
+
+/** One syllable of someone talking: a soft blip at their pitch, a little different each time. */
+export function voice(pitch: number, ch: string, who?: string) {
+  if (who) return play(`voice-${who}`, (a) => blip(a, pitch, ch), 0.5);
+  const a = ac();
+  if (!a) return;
+  blip(a, pitch, ch);
+}
+function blip(a: AudioContext, pitch: number, ch: string) {
+  const vowel = "aeiouy".includes(ch.toLowerCase());
+  const f = 190 * pitch * (vowel ? 1.18 : 1) * (0.94 + Math.random() * 0.12);
+  tone(a, { f, dur: 0.055, type: "triangle", vol: 0.07, to: f * 0.92 });
+}
+
+/** A tap on something in the town. */
+export function tap() {
+  play("tap", (a) => {
+    noise(a, { dur: 0.035, vol: 0.08, freq: 2400, q: 2 });
+  });
+}
+
+/** The bell over a shop door, as you go in. */
+export function doorBell() {
+  play("door-bell", (a) => {
+    tone(a, { f: 1568, dur: 0.9, vol: 0.06 });
+    tone(a, { f: 2093, t: 0.07, dur: 0.8, vol: 0.05 });
+    tone(a, { f: 1568, t: 0.16, dur: 0.6, vol: 0.035 });
+    noise(a, { dur: 0.06, vol: 0.05, freq: 300, q: 1, type: "lowpass" }); // the door
+  });
+}
+
+/** A sheet sliding up: the phone, the backpack, the album. */
+export function swoosh() {
+  play("sheet", (a) => {
+    noise(a, { dur: 0.22, vol: 0.05, freq: 900, q: 0.6, attack: 0.08 });
+  });
+}
+
+/** The car to the next stop: the engine turns over, pulls away, and fades down the road. */
+export function drive() {
+  play("drive", (a) => {
+    const o = a.createOscillator();
+    const f = a.createBiquadFilter();
+    const g = a.createGain();
+    const t0 = a.currentTime;
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(42, t0);
+    o.frequency.linearRampToValueAtTime(70, t0 + 0.5);
+    o.frequency.linearRampToValueAtTime(58, t0 + 1.4);
+    f.type = "lowpass";
+    f.frequency.value = 320;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.6);
+    o.connect(f).connect(g).connect(master!);
+    o.start(t0);
+    o.stop(t0 + 1.7);
+    noise(a, { dur: 1.5, vol: 0.05, freq: 500, q: 0.5, type: "lowpass", attack: 0.3 }); // tires on gravel
+  });
+}
+
+/** The camera: the shutter's click-clack and the film advancing. */
+export function shutter() {
+  play("shutter", (a) => {
+    noise(a, { dur: 0.03, vol: 0.25, freq: 3500, q: 1.5 });
+    noise(a, { t: 0.06, dur: 0.04, vol: 0.18, freq: 2200, q: 1.5 });
+    for (let i = 0; i < 4; i++) noise(a, { t: 0.18 + i * 0.05, dur: 0.02, vol: 0.06, freq: 1600, q: 3 });
+  });
+}
+
+/** The register: money for a photo. */
+export function cash() {
+  play("cash", (a) => {
+    noise(a, { dur: 0.05, vol: 0.1, freq: 1800, q: 2 });
+    tone(a, { f: 2637, t: 0.08, dur: 0.5, vol: 0.06 });
+    tone(a, { f: 3136, t: 0.14, dur: 0.6, vol: 0.05 });
+  });
+}
+
+/** It got away. */
+export function lost() {
+  play("got-away", (a) => {
+    tone(a, { f: 330, dur: 0.35, type: "triangle", vol: 0.08, to: 247 });
+    tone(a, { f: 247, t: 0.3, dur: 0.6, type: "triangle", vol: 0.07, to: 185 });
+  });
+}
+
+/** Something big in the trees: branches, two heavy steps. */
+export function bigfoot() {
+  play("bigfoot", (a) => {
+    noise(a, { dur: 0.7, vol: 0.09, freq: 1400, q: 0.7, attack: 0.15 });
+    tone(a, { f: 70, t: 0.35, dur: 0.25, vol: 0.18, to: 40 });
+    tone(a, { f: 64, t: 0.8, dur: 0.25, vol: 0.15, to: 38 });
+  });
+}
+
+/** A strange event: a wavering note that doesn't resolve. */
+export function eerie() {
+  play("strange", (a) => {
+    tone(a, { f: 466, dur: 1.4, vol: 0.04, to: 440, attack: 0.3 });
+    tone(a, { f: 698, t: 0.2, dur: 1.2, vol: 0.025, to: 659, attack: 0.3 });
+  });
+}
+
+/** The legend: a low drone and something high, like wind in cables. */
+export function legend() {
+  play("legend", (a) => {
+    tone(a, { f: 55, dur: 3, type: "sawtooth", vol: 0.05, attack: 0.8 });
+    tone(a, { f: 1760, t: 0.5, dur: 2.2, vol: 0.015, to: 1661, attack: 0.6 });
+    noise(a, { dur: 3, vol: 0.03, freq: 700, q: 4, attack: 1 });
+  });
+}
+
+// The town at day (birds) and at night (crickets), very quietly, while Hollow Creek is open.
+let amb: number | null = null;
+let ambSrc: AudioBufferSourceNode | null = null;
+export function startAmbience(night: boolean) {
+  stopAmbience();
+  if (!soundOn() || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const a0 = ac();
+  if (!a0) return;
+  // A recorded loop if there is one (ambience-day / ambience-night), else birds or crickets made up.
+  const name = night ? "ambience-night" : "ambience-day";
+  void files().then(async (have) => {
+    if (!have.has(name)) return;
+    const b = await buffer(a0, name);
+    if (!b || amb === null) return;
+    window.clearInterval(amb);
+    const src = a0.createBufferSource();
+    const g = a0.createGain();
+    g.gain.value = 0.35;
+    src.buffer = b;
+    src.loop = true;
+    src.connect(g).connect(master!);
+    src.start();
+    ambSrc = src;
+  });
+  const step = () => {
+    const a = ac();
+    if (!a) return;
+    if (night) {
+      // A cricket: three quick chirps.
+      const f = 4200 + Math.random() * 600;
+      for (let i = 0; i < 3; i++) tone(a, { f, t: i * 0.06, dur: 0.035, vol: 0.012 });
+    } else {
+      // A bird: a little up-and-down whistle.
+      const f = 2200 + Math.random() * 1400;
+      tone(a, { f, dur: 0.09, vol: 0.014, to: f * 1.3 });
+      tone(a, { f: f * 1.2, t: 0.12, dur: 0.12, vol: 0.012, to: f * 0.9 });
+    }
+  };
+  amb = window.setInterval(step, night ? 900 : 2600);
+}
+export function stopAmbience() {
+  if (amb !== null) window.clearInterval(amb);
+  amb = null;
+  try {
+    ambSrc?.stop();
+  } catch {
+    /* already stopped */
+  }
+  ambSrc = null;
+}
+
+// ---------------------------------------------------------------- Sightings, the card game
+type CardEvent = { e: string; side: 0 | 1; n?: number };
+
+/** A card coming off the deck. */
+export function cardDraw() {
+  play("card-draw", (a) => noise(a, { dur: 0.09, vol: 0.07, freq: 3200, q: 0.8, attack: 0.02 }));
+}
+/** A card set down on the table, face up. */
+export function cardPlace() {
+  play("card-place", (a) => {
+    noise(a, { dur: 0.06, vol: 0.12, freq: 900, q: 0.9 });
+    tone(a, { f: 140, dur: 0.08, vol: 0.08, to: 90 });
+  });
+}
+/** A card set down face down: quieter, a little secretive. */
+export function cardFaceDown() {
+  play("card-face-down", (a) => noise(a, { dur: 0.1, vol: 0.07, freq: 600, q: 0.7, attack: 0.02 }));
+}
+/** A face-down card turned over. */
+export function cardFlip() {
+  play("card-flip", (a) => {
+    noise(a, { dur: 0.07, vol: 0.09, freq: 2600, q: 1.2 });
+    tone(a, { f: 880, t: 0.06, dur: 0.18, vol: 0.05, to: 1175 });
+  });
+}
+/** Two cryptids spooking each other off the same spot. */
+export function clash() {
+  play("clash", (a) => {
+    tone(a, { f: 110, dur: 0.22, type: "triangle", vol: 0.2, to: 55 });
+    noise(a, { dur: 0.15, vol: 0.14, freq: 700, q: 0.6 });
+  });
+}
+/** An ambush from the trees. */
+export function ambush() {
+  play("ambush", (a) => {
+    noise(a, { dur: 0.12, vol: 0.18, freq: 1500, q: 0.8 });
+    tone(a, { f: 220, t: 0.02, dur: 0.18, type: "square", vol: 0.05, to: 110 });
+  });
+}
+/** A hoax goes off: a comic deflating honk. */
+export function hoax() {
+  play("hoax", (a) => {
+    tone(a, { f: 392, dur: 0.18, type: "square", vol: 0.05, to: 330 });
+    tone(a, { f: 330, t: 0.18, dur: 0.35, type: "square", vol: 0.05, to: 196 });
+  });
+}
+/** A bluff called. */
+export function bluff() {
+  play("bluff", (a) => noise(a, { dur: 0.25, vol: 0.08, freq: 1200, q: 0.5, attack: 0.1 }));
+}
+/** A cryptid scared off: a quick retreat into the brush. */
+export function scared() {
+  play("scared", (a) => {
+    noise(a, { dur: 0.35, vol: 0.09, freq: 1800, q: 0.6, attack: 0.03 });
+    tone(a, { f: 660, dur: 0.3, vol: 0.04, to: 330 });
+  });
+}
+/** A Proof: a bright note that climbs as you get closer to making your case. */
+export function proof(total = 1) {
+  play("proof", (a) => {
+    const f = 660 * Math.pow(2, Math.min(6, total) / 12);
+    tone(a, { f, dur: 0.35, vol: 0.07 });
+    tone(a, { f: f * 1.5, t: 0.07, dur: 0.4, vol: 0.05 });
+  });
+}
+/** A cryptid takes a wound. */
+export function wound() {
+  play("wound", (a) => tone(a, { f: 160, dur: 0.12, type: "triangle", vol: 0.1, to: 100 }));
+}
+/** Your turn. */
+export function yourTurn() {
+  play("your-turn", (a) => {
+    tone(a, { f: 784, dur: 0.18, vol: 0.05 });
+    tone(a, { f: 1047, t: 0.12, dur: 0.3, vol: 0.05 });
+  });
+}
+/** A game won: a little fanfare. */
+export function won() {
+  play("win", (a) => [523, 659, 784, 1047].forEach((f, i) => tone(a, { f, t: i * 0.1, dur: 0.45, type: "triangle", vol: 0.07 })));
+}
+/** Shuffling the deck at the start. */
+export function shuffle() {
+  play("shuffle", (a) => {
+    for (let i = 0; i < 7; i++) noise(a, { t: i * 0.045, dur: 0.05, vol: 0.05, freq: 2800, q: 0.9 });
+  });
+}
+
+/** The sounds for a move on the Sightings table (what the table animates, in order). */
+export function cardEvents(events: CardEvent[], me: 0 | 1, proofs: number) {
+  const seen = new Set<string>();
+  events.forEach((ev, i) => {
+    // One sound per kind of thing a move does, a beat apart.
+    if (seen.has(ev.e)) return;
+    seen.add(ev.e);
+    window.setTimeout(() => {
+      switch (ev.e) {
+        case "draw":
+          return cardDraw();
+        case "lure":
+        case "play":
+          return cardPlace();
+        case "rumor":
+          return cardFaceDown();
+        case "confirm":
+          return cardFlip();
+        case "sighting":
+          return shutter();
+        case "clash":
+          return clash();
+        case "ambush":
+          return ambush();
+        case "hoax":
+          return hoax();
+        case "bluff":
+          return bluff();
+        case "scared":
+          return scared();
+        case "proof":
+          return ev.side === me ? proof(proofs) : wound();
+        case "wound":
+          return wound();
+      }
+    }, i * 140);
+  });
+}

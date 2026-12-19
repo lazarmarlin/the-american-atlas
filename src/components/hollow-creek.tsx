@@ -9,8 +9,11 @@ import { ArrowLeft, Backpack, BookOpen, Cctv, ChefHat, ClipboardList, Handshake,
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
+import { Talk } from "@/components/talk";
+import { SoundToggle } from "@/components/sound-toggle";
+import * as sfx from "@/lib/sfx";
 import { useBackClose } from "@/lib/sheet-back";
-import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, voiceOf, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
@@ -63,7 +66,10 @@ export function HollowCreek({
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
   const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
-    if (go.to === "road") return setRoad(true);
+    if (go.to === "road") {
+      sfx.drive();
+      return setRoad(true);
+    }
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
     onGo(go);
   };
@@ -72,13 +78,30 @@ export function HollowCreek({
   useBackClose(() => setPlaceId(null), Boolean(place));
   useBackClose(() => setSheet(null), Boolean(sheet));
 
+  // The town's sounds: birds by day, crickets at night, while it's open.
+  useEffect(() => {
+    sfx.preloadSounds();
+    const h = new Date().getHours();
+    sfx.startAmbience(h >= 20 || h < 6);
+    return () => sfx.stopAmbience();
+  }, []);
   const enter = (p: HollowPlace) => {
-    if (p.room || p.id === "station") setPlaceId(p.id);
+    if (p.room || p.id === "station") {
+      sfx.doorBell();
+      setPlaceId(p.id);
+    }
     else if (p.go && p.go.to !== "reveal") open(p.go);
   };
 
   return (
-    <div role="dialog" aria-label="Hollow Creek" className="fixed inset-0 z-[64] flex flex-col" style={{ background: PAPER, color: INK }}>
+    <div
+      role="dialog"
+      aria-label="Hollow Creek"
+      className="fixed inset-0 z-[64] flex flex-col"
+      style={{ background: PAPER, color: INK }}
+      // Every tap in town clicks; going in a door, the sheets and the road have their own sounds.
+      onClickCapture={(e) => ((e.target as Element).closest?.("button") ? sfx.tap() : undefined)}
+    >
       <div className="relative min-h-0 flex-1">
         {place?.id === "station" ? (
           <StationScreen onBag={onBag} onBack={() => setPlaceId(null)} />
@@ -90,7 +113,7 @@ export function HollowCreek({
       </div>
 
       <nav className="flex shrink-0 items-center justify-between gap-3 bg-[#1c1f18] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f3f0e6]">
-        <button type="button" onClick={() => setSheet("pack")} className="flex w-16 flex-col items-center gap-0.5 text-xs">
+        <button type="button" onClick={() => (sfx.swoosh(), setSheet("pack"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
           <span className="relative grid size-12 place-items-center rounded-full bg-[#262a22]">
             <Backpack className="size-6" aria-hidden />
             <span className="absolute -top-1 -right-1">
@@ -102,7 +125,7 @@ export function HollowCreek({
         <button type="button" onClick={onClose} className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-[#e23d2b] text-base font-semibold text-[#1a0d0a]">
           <MapIcon className="size-5" aria-hidden /> Head out hunting
         </button>
-        <button type="button" onClick={() => setSheet("phone")} className="flex w-16 flex-col items-center gap-0.5 text-xs">
+        <button type="button" onClick={() => (sfx.swoosh(), setSheet("phone"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
           <span className="relative grid size-12 place-items-center rounded-full bg-[#262a22]">
             <Smartphone className="size-6" aria-hidden />
             <span className="absolute -top-1 -right-1">
@@ -190,9 +213,12 @@ function TownScreen({
                   <Glyph name="bounty-bucks" emoji="💵" size={18} /> {cash.toLocaleString()} BB
                 </span>
               ) : null}
-              <button type="button" onClick={onLevel} className="flex h-8 items-center rounded-full border px-3 text-[13px] font-semibold" style={{ borderColor: INK }}>
-                Lv {level.level}, {level.rank}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <SoundToggle className="grid size-8 place-items-center rounded-full border" style={{ borderColor: INK }} />
+                <button type="button" onClick={onLevel} className="flex h-8 items-center rounded-full border px-3 text-[13px] font-semibold" style={{ borderColor: INK }}>
+                  Lv {level.level}, {level.rank}
+                </button>
+              </div>
             </div>
           </header>
 
@@ -278,7 +304,7 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
   const [at, setAt] = useState(room.spots[0]!.id);
   const [reveal, setReveal] = useState<string | null>(null);
   const spot: HollowSpot = room.spots.find((s) => s.id === at) ?? room.spots[0]!;
-  const go = (g: HollowGo) => (g.to === "reveal" ? setReveal(g.text) : onGo(g));
+  const go = (g: HollowGo) => (g.to === "reveal" ? (sfx.eerie(), setReveal(g.text)) : onGo(g));
   // The drawing covers the frame: its own shape, at least the frame's width and height, trimmed around `focus`.
   const inner = useMemo(
     () => ({ aspectRatio: `${room.aspect}`, width: `max(100%, calc(${FRAME_H} * ${room.aspect}))`, left: `${room.focus * 100}%`, top: "50%", transform: `translate(-${room.focus * 100}%, -50%)` }),
@@ -317,24 +343,17 @@ function RoomScreen({ place, room, counts, onGo, onBack }: { place: HollowPlace;
       </div>
 
       <div className="flex flex-1 flex-col gap-3 border-t px-3.5 pt-3.5 pb-5" style={{ background: "#fbf7ee", borderColor: LINE }}>
-        <div className="flex items-start gap-2.5">
-          {portraitOf(spot.who) ? (
-            // The portraits are head-and-shoulders sketches: zoom to the face (and past any lettering in the corners).
-            <span aria-hidden className="size-12 shrink-0 overflow-hidden rounded-full border-2" style={{ borderColor: spot.tint }}>
-              <img src={portraitOf(spot.who)!} alt="" className="-mt-[10%] -ml-[30%] w-[160%] max-w-none" />
-            </span>
-          ) : (
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full font-serif text-lg font-semibold text-[#fbf7ee]" style={{ background: spot.tint }}>
-              {spot.mark}
-            </span>
-          )}
-          <div className="min-w-0 flex-1 rounded-[4px_16px_16px_16px] bg-[#efe7d4] px-3 py-2.5">
-            <p className="text-[12px] font-semibold" style={{ color: MUTED }}>
-              {spot.who}
-            </p>
-            <p className="mt-0.5 text-[14px] leading-snug">{reveal ?? spot.says}</p>
-          </div>
-        </div>
+        <Talk
+          key={spot.id + (reveal ?? "")}
+          who={spot.who}
+          text={reveal ?? spot.says}
+          face={portraitOf(spot.who) ? { src: portraitOf(spot.who)!, zoom: true } : null}
+          mark={spot.mark}
+          tint={spot.tint}
+          pitch={voiceOf(spot.who).pitch}
+          voiceId={voiceOf(spot.who).id}
+          quiet={!voiceOf(spot.who).id}
+        />
         <div className="flex flex-col gap-2">
           {spot.actions.map((a) => (
             <button key={a.label} type="button" onClick={() => go(a.go)} className="flex min-h-14 items-center gap-3 rounded-[14px] border bg-white px-3.5 py-2 text-left" style={{ borderColor: LINE }}>

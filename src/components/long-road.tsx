@@ -6,6 +6,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Binoculars, BookImage, Camera, Coffee, Eye, Film, Footprints, Fuel, Ghost, Landmark, Lock, Moon, MoonStar, Skull, Store, Sun, Sunrise, Sunset, Sparkles, X } from "lucide-react";
 import { useBackClose } from "@/lib/sheet-back";
+import { Talk } from "@/components/talk";
+import { SoundToggle } from "@/components/sound-toggle";
+import * as sfx from "@/lib/sfx";
 import { cardOf, STARTERS } from "@/lib/sightings/cards";
 import { reportFor } from "@/lib/sightings/report";
 import { stopDeck } from "@/lib/sightings/campaign";
@@ -87,7 +90,13 @@ export default function LongRoad({ onClose }: { onClose: () => void }) {
     setRunState(r);
   };
   return (
-    <div role="dialog" aria-label="The Long Road" className="fixed inset-0 z-[70] flex flex-col" style={{ background: PAPER, color: INK }}>
+    <div
+      role="dialog"
+      aria-label="The Long Road"
+      className="fixed inset-0 z-[70] flex flex-col"
+      style={{ background: PAPER, color: INK }}
+      onClickCapture={(e) => ((e.target as Element).closest?.("button") ? sfx.tap() : undefined)}
+    >
       {run ? <Road run={run} setRun={setRun} onClose={onClose} /> : <Start onStart={(deck, style) => setRun(newRun(deck, style))} onClose={onClose} />}
     </div>
   );
@@ -99,12 +108,13 @@ function Header({ title, sub, onClose }: { title: string; sub: string; onClose: 
       <button type="button" aria-label="Back to Hollow Creek" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: INK, color: PAPER }}>
         <ArrowLeft className="size-5" aria-hidden />
       </button>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <h1 className="truncate font-serif text-[24px] leading-tight font-semibold">{title}</h1>
         <p className="truncate text-[13px]" style={{ color: MUTED }}>
           {sub}
         </p>
       </div>
+      <SoundToggle className="grid size-11 shrink-0 place-items-center rounded-full border" style={{ borderColor: LINE }} />
     </header>
   );
 }
@@ -216,6 +226,10 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
   const needsChoice = here && !run.pending && !told && (here.kind === "strange" || here.kind === "shop" || here.kind === "trailhead") && run.visited[run.visited.length - 1] === here.id && !settledHere.current.has(here.id);
 
   const go = (s: RoadStop) => {
+    sfx.drive();
+    // What you hear as you pull in.
+    const arrive: Partial<Record<StopKind, () => void>> = { diner: sfx.doorBell, motel: sfx.doorBell, shop: sfx.doorBell, strange: sfx.eerie, trailhead: sfx.bigfoot, lookout: sfx.swoosh, darkroom: sfx.shutter, legend: sfx.legend };
+    window.setTimeout(() => arrive[s.kind]?.(), 900);
     let next = driveTo(run, s.id);
     setPicked(null);
     setTold(null);
@@ -229,6 +243,11 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
   };
   const choose = (i?: number, buy?: "film" | "gas") => {
     const r = settle(run, i, buy);
+    if (buy && r.run.cash < run.cash) sfx.cash();
+    if (here?.kind === "trailhead" && r.run.trust > run.trust) {
+      sfx.bigfoot();
+      if (r.run.photos.length > run.photos.length) window.setTimeout(sfx.shutter, 900);
+    }
     if (buy) {
       // The shop: buy as much as you like, then carry on.
       setRun(r.run);
@@ -256,6 +275,12 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
   };
   const onResult = (won: boolean, g: Sightings) => {
     const r = finishEncounter(run, won, g);
+    const got = r.run.photos.length > run.photos.length;
+    if (got) {
+      sfx.shutter();
+      if (r.run.photos[r.run.photos.length - 1]?.bomb) window.setTimeout(sfx.bigfoot, 500);
+      window.setTimeout(sfx.cash, 1100);
+    } else if (!won) sfx.lost();
     setRun(r.run);
     setTold(r.line);
   };
@@ -289,11 +314,11 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
         <Gauge icon={<Ghost className="size-3.5" />} label="Fear" n={run.fear} max={MAX.fear} warn />
         <Chip label={`$${run.cash}`} />
         {run.style === "tracker" && !run.readUsed && !run.scouted ? (
-          <button type="button" onClick={() => setRun(readGround(run))} className="flex h-7 items-center gap-1 rounded-full border-2 px-2.5" style={{ borderColor: GOLD, background: "#fff8e8" }}>
+          <button type="button" onClick={() => (sfx.swoosh(), setRun(readGround(run)))} className="flex h-7 items-center gap-1 rounded-full border-2 px-2.5" style={{ borderColor: GOLD, background: "#fff8e8" }}>
             <Footprints className="size-3.5" aria-hidden /> Read the ground
           </button>
         ) : null}
-        <button type="button" onClick={() => setAlbum(true)} className="flex h-7 items-center gap-1 rounded-full px-2.5" style={{ background: INK, color: PAPER }}>
+        <button type="button" onClick={() => (sfx.swoosh(), setAlbum(true))} className="flex h-7 items-center gap-1 rounded-full px-2.5" style={{ background: INK, color: PAPER }}>
           <BookImage className="size-3.5" aria-hidden /> Album {run.photos.length}
         </button>
       </div>
@@ -371,7 +396,16 @@ function Road({ run, setRun, onClose }: { run: RoadRun; setRun: (r: RoadRun | nu
           <EncounterCard run={run} s={here} onStart={startEncounter} />
         ) : told ? (
           <>
-            <p className="text-[14px] leading-snug">{told}</p>
+            <Talk
+              key={told}
+              who={here ? (here.place ?? STOP_INFO[here.kind].name) : "The road"}
+              text={told}
+              face={here && ICON_ART[here.kind] ? { src: `/long-road/icon-${ICON_ART[here.kind]}.webp` } : null}
+              mark={here ? STOP_INFO[here.kind].name[0] : "R"}
+              tint={INK}
+              pitch={0.9}
+              quiet={!here || !["witness", "diner", "strange"].includes(here.kind)}
+            />
             {needsChoice ? null : here?.kind === "shop" ? <ShopButtons run={run} onBuy={(b) => choose(undefined, b)} /> : null}
             <p className="mt-2 text-[12px]" style={{ color: MUTED }}>
               {ahead.length ? "Pick your next stop on the map." : ""}
