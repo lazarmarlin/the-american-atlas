@@ -36,7 +36,7 @@ await story("devStoryClock", { at: atClock(0) });
 const open = async () => {
   await page.goto(BASE + "/"); await page.waitForTimeout(2500);
   await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-  await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(700);
   await page.getByRole("tab", { name: "Town" }).click(); await page.waitForTimeout(800);
   await page.getByRole("tab", { name: /Story/ }).click(); await page.waitForTimeout(1200);

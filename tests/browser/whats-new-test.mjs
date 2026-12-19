@@ -10,7 +10,7 @@ await P.goto(BASE + "/"); await P.waitForTimeout(3000);
 await P.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Reader" }) }), `wn-${Date.now()}@test.dev`);
 await P.goto(BASE + "/"); await P.waitForTimeout(3500);
 await P.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
+await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
 const g = P.getByRole("dialog", { name: /Delivery System/ }); if (await g.count()) await g.getByRole("button").last().click();
 const openManual = async () => { await P.getByRole("button", { name: "Read" }).first().click(); await P.waitForTimeout(800); };
 await openManual();
@@ -24,7 +24,7 @@ await P.getByRole("button", { name: "Back to the contents" }).click(); await P.w
 check("and it's gone from the list", (await box.getByRole("listitem").count()) === n0 - 1 && !(await box.getByText(first, { exact: true }).count()));
 // Stays read after closing and opening again.
 await P.reload(); await P.waitForTimeout(3500);
-await P.getByRole("button", { name: "Cryptid Hunt" }).click().catch(() => {}); await P.waitForTimeout(2500);
+await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click().catch(() => {}); await P.waitForTimeout(2500);
 if (await g.count()) await g.getByRole("button").last().click();
 const read = await P.evaluate(() => JSON.parse(localStorage.getItem("atlas.whats-new-read") ?? "[]"));
 check("remembered", read.includes(first), read);

@@ -11,7 +11,7 @@ for (const width of [360, 320]) {
   await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
   // some cash and a pet so the panels are full
   await page.evaluate(async () => { const { catchCryptid } = await import("/src/lib/hunt.ts"); const b = await import("/src/lib/bounty.ts"); for (const k of ["bigfoot", "mothman", "jersey-devil"]) { const sp = await catchCryptid({ data: { lab: true, kind: k, lat: 40, lon: -80, county: "" } }); await b.filePhoto({ data: { id: sp.id, clear: true } }); await b.sellPhoto({ data: { id: sp.id, clear: true, state: "PA", to: "bureau" } }).catch(() => {}); } const p = await import("/src/lib/pets.ts"); await p.adoptPet({ data: { species: "hound", breed: "german-shepherd", name: "A Very Long Pet Name Indeed" } }).catch(() => {}); });
-  await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1000);
   for (const tab of ["Bag", "Crafting", "Money", "Station"]) {
     await page.getByRole("tab", { name: tab }).click(); await page.waitForTimeout(tab === "Money" || tab === "Station" ? 2500 : 900);

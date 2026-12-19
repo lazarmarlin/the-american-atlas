@@ -22,7 +22,7 @@ if (hanukkahNow) {
   await call("/src/lib/hunt.ts", "catchCryptid", { lab: true, kind: "bigfoot", lat: HOME.lat, lon: HOME.lon, county: "Oneida" });
   const s2 = (await call("/src/lib/hunt-events-api.ts", "huntEventStatus")).ok;
   check("a practice catch in the lab doesn't light one", s2.now.count === 0, s2.now);
-  await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
   const chip = page.getByRole("button", { name: /^Hanukkah: 0 of 8/ });
   check("the hunt card shows it", (await chip.count()) === 1);
   await chip.click(); await page.waitForTimeout(800);

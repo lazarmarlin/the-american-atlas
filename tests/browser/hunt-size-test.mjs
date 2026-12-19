@@ -105,7 +105,7 @@ check("a made-up spot: refused", Boolean(ghost.err), ghost);
 // leave those spots out here, so the nearest is one you catch on the spot.
 const camSpots = await page.evaluate(async ([spots]) => { const c = await import("/src/lib/cryptids.ts"); const s = await import("/src/lib/hunt-states.ts"); const w = c.windowOf(Date.now()); const out = new Set(); for (const win of [w, w - 1]) for (const lv of [1, undefined]) for (const x of c.spawnsFor(spots, win, s.huntStateOf, undefined, false, lv)) if (x.creature.gear) out.add(x.spot[0]); return [...out]; }, [spots]);
 if (camSpots.length) await call("/src/lib/hunt.ts", "devHuntSpots", { tile, spots: spots.filter((p) => !camSpots.includes(p[0])) });
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 const status = await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText();
 check("the hunt opens and finds something here", /Something's here/.test(status), status);
 const marks = await page.evaluate(() => { const m = window.__atlasMap; return m?.getLayer("hunt-areas") ? m.getSource("hunt-marks").serialize().data.features?.length ?? 0 : -1; });
@@ -197,7 +197,7 @@ check("once it's done, the spots are on R2", later.spots?.length === 2, later);
 const fresh = { latitude: 41.2 + Math.random() * 0.3, longitude: -96.1 - Math.random() * 0.3 };
 await ctx.setGeolocation({ ...fresh, accuracy: 8 });
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click();
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click();
 await page.waitForTimeout(9000);
 const freshTile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [fresh.latitude, fresh.longitude]);
 const r2c = await (await fetch("http://127.0.0.1:8098/__ctl")).json();

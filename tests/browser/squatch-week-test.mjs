@@ -54,7 +54,7 @@ check("and this week's recipes", ["Porch Light", "Sad Desk", "Maybe Meatballs"].
 // On the screen: the lamp's listing shows Grok's picture, small in the list and big in the post.
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
 { const g = page.getByRole("dialog", { name: /Delivery System/ }); if (await g.count()) await g.getByRole("button").last().click(); }
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(600);
 await page.getByRole("tab", { name: "Town" }).click(); await page.waitForTimeout(400);
@@ -86,7 +86,7 @@ check("the admin panel shows what's left and why", st2?.artLeft === 1 && /Grok s
 await call(S, "devSquatchClock", { at });
 await page.goto(BASE + "/"); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(2500);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(600);
 await page.getByRole("tab", { name: "Town" }).click(); await page.waitForTimeout(400);
 await page.getByRole("tab", { name: /Squatchslist/ }).click(); await page.waitForTimeout(1500);

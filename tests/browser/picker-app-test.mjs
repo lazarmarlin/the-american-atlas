@@ -10,7 +10,7 @@ await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().t
 await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await page.evaluate(async () => { const b = await import("/src/lib/bounty.ts"); await b.devCash({ data: { cash: 3000 } }); await b.buyBranded({ data: { item: "kit:tripod", brand: "wobbleton", shop: "ridgeway" } }); await b.buyBranded({ data: { item: "kit:plaster", brand: "pete", shop: "pro" } }).catch(() => {}); });
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1500);
 await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("shops", "reviews")); await page.waitForTimeout(2500);

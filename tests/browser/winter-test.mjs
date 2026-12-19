@@ -20,7 +20,7 @@ for (let i = 0; i < 60; i++) spots.push([`osm:n${700000 + i}`, ["woods", "park",
 check("seed (dev)", !(await call("/src/lib/hunt.ts", "devHuntSpots", { tile, spots, supplies: [] })).err);
 const wx = await page.evaluate(async (t) => (await import("/src/lib/hunt-weather.ts")).huntWeather({ data: { tiles: [t] } }), tile);
 check("forecast: snow on the ground, lakes frozen", wx.weather[tile]?.snowCover === true && wx.weather[tile]?.frozen === true, wx);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(7000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(7000);
 const body = await page.locator("body").innerText();
 check("hunt banner: snow tracks and frozen lakes", /Snow on the ground/.test(body) && /lakes are frozen/.test(body), body.slice(0, 600));
 await page.screenshot({ path: "tests/browser/.run/sc/winter.png" });

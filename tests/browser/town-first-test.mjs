@@ -6,7 +6,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 45.6366, longitude: -89.4121, accuracy: 8 }, permissions: ["geolocation"] });
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(3000);
+await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(3000);
 await page.evaluate(() => localStorage.setItem("hunt-walkthrough", "done")); // walkthrough-test covers that
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "tf" }) }), `tf-${Date.now()}@test.dev`);
 // Forty spots right around you (as the hunt test seeds them), so something's out this window.
@@ -16,7 +16,7 @@ await page.evaluate(async () => {
   const spots = []; for (let i = 0; i < 40; i++) spots.push([`osm:n${300000 + i}`, i % 2 ? "woods" : "park", `Spot ${i}`, +(H.lat + ft(400 + (i % 5) * 300)).toFixed(5), +(H.lon + ft((i % 7) * 200, false)).toFixed(5)]);
   await (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots } });
 });
-await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString())); await page.goto("http://127.0.0.1:8080/?townfirst=1"); await page.waitForTimeout(3500);
+await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString())); await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
 const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
 await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
@@ -54,7 +54,7 @@ if (await strip.count()) {
   check("…and Go heads out to the map", !(await town.isVisible()));
 } else console.log("(nothing out near the test spot this window: strip not shown, which is right)");
 // Off switch: ?townfirst=0 opens the map first.
-await page.goto("http://127.0.0.1:8080/?townfirst=0"); await page.waitForTimeout(3500);
+await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=0"); await page.waitForTimeout(3500);
 await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
 await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(2500);
 check("?townfirst=0 opens on the map", !(await town.isVisible()));

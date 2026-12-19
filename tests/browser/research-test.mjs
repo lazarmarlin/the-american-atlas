@@ -42,7 +42,7 @@ const price1 = (await call("myWallet", undefined, "/src/lib/bounty.ts")).ok.pric
 check("outfitters 8% off", price1 === Math.max(1, Math.round(price0 * 0.92)) || Math.abs(price1 - price0 * 0.92) <= 1, [price0, price1]);
 check("again: refused", /already/.test((await call("learnResearch", { id: "haggle" })).err ?? ""));
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(2500);
 await page.evaluate(async ([v, s]) => (await import("/src/components/screen-tabs.tsx")).goToScreen("station", v, s ?? undefined), ["research", null]); await page.waitForTimeout(1500);

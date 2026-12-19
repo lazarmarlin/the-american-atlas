@@ -28,7 +28,7 @@ den = (await call(P, "myDen")).ok;
 const fur = await page.evaluate(async (layout) => (await import("/src/lib/station.ts")).petFurnitureOut(layout, "cat"), den.layout);
 check("the cat's scratching post is out", fur, den.layout);
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(3000);
 const t = await (async () => { let all = ""; for (const [v, s] of [["home"], ["pets"], ["shop", "furniture"], ["shop", "sets"], ["shop", "pets"], ["shop", "luxury"], ["shop", "chests"], ["research"], ["trophies"]]) { await page.evaluate(async ([v, s]) => (await import("/src/components/screen-tabs.tsx")).goToScreen("station", v, s), [v, s ?? null]); await page.waitForTimeout(900); all += "\n" + (await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]')?.innerText ?? "")); } return all; })();

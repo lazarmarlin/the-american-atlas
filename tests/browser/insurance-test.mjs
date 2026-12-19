@@ -30,7 +30,7 @@ check("weather: replaced three times, still yours", replaced === 3 && (await has
 const last = (await call("breakItem", { item: "kit:tripod", why: "Rain got into your tripod.", weather: true })).ok;
 check("fourth claim: policy used up, it's gone", !last.replaced && !(await has()), last.replaced);
 // The card
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(800);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["shops", "insurance"]); await page.waitForTimeout(1500);

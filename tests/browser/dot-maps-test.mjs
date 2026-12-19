@@ -47,7 +47,7 @@ const spots = [["osm:n100001", "woods", "Spot", +(HOME.lat + ft(900)).toFixed(5)
 const supplies = [["osm:n400123", "flour", "Serafin's Food Market", +(HOME.lat + ft(300)).toFixed(5), +(HOME.lon + ft(300, false)).toFixed(5)], ["osm:n300123", "binoculars", "Visitor Center", +(HOME.lat - ft(400)).toFixed(5), HOME.lon]];
 check("seed (dev)", !(await call(H, "devHuntSpots", { tile, spots, supplies })).err);
 await ctx.route(/google\.com\/maps/, (r) => r.fulfill({ contentType: "text/html", body: "<p>maps</p>" }));
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
 // Zoom in on a supply dot and tap it.
 console.log(await page.evaluate(() => { const m = window.__atlasMap; const s = m?.getSource("hunt-marks"); return s ? s.serialize().data.features.map((f) => f.properties.kind + ":" + (f.properties.name ?? "")).slice(0, 20) : "no source " + !!m; }), (await page.getByRole("status").filter({ hasText: "Cryptid Hunt" }).innerText().catch(() => "")).slice(0, 300));
 const dot = await page.evaluate(async () => {

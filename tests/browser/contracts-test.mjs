@@ -34,7 +34,7 @@ if (open[1]) {
 const done = (await call("devContractWork", { key: A.key })).ok;
 check("all steps done: ready to turn in", done.contracts.find((c) => c.key === A.key)?.state === "done", done.contracts.find((c) => c.key === A.key));
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3500);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["jobs", "contracts"]); await page.waitForTimeout(1500);

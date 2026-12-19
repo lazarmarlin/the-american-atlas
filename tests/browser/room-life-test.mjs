@@ -17,7 +17,7 @@ const ad = await call("adoptPet", { species: "possum", name: "Biscuit" });
 check("adopt a pet", !ad.err, ad);
 check("plant a feather", !(await call("devGift", { gift: { kind: "feather" } })).err);
 const openStation = async () => {
-  await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
   await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(2000);
   await page.evaluate(async ([v, s]) => (await import("/src/components/screen-tabs.tsx")).goToScreen("station", v, s ?? undefined), ["home", null]); await page.waitForTimeout(1500);

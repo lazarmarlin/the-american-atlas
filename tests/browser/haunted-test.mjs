@@ -43,7 +43,7 @@ const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try {
 // The area's file (a far-off trailhead only: the ghost town comes from haunted.ts on both sides).
 check("seed the area", !(await call("/src/lib/hunt.ts", "devHuntSpots", { tile: pick.tile, spots: [["osm:n7770001", "woods", "Far trail", lat + 0.02, lon]] })).err);
 
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.getByTestId("emf-meter").waitFor({ timeout: 20000 }).catch(async () => console.log("   tiles:", await page.evaluate(async () => [...(await import("/src/lib/hunt-tiles.ts")).spotCache.entries()].map(([k, v]) => [k, v.spots.length]))));
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.getByTestId("emf-meter").waitFor({ timeout: 20000 }).catch(async () => console.log("   tiles:", await page.evaluate(async () => [...(await import("/src/lib/hunt-tiles.ts")).spotCache.entries()].map(([k, v]) => [k, v.spots.length]))));
 const delivery = page.getByRole("dialog", { name: /Delivery System$/ });
 if (await delivery.count()) { await delivery.getByRole("button").last().click(); await page.waitForTimeout(500); }
 const meter = page.getByTestId("emf-meter");

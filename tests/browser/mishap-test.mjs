@@ -75,7 +75,7 @@ check("storm: the cam got wrecked", cams.cam.broken && cams.lines.length === 1, 
 console.log("   ", cams.lines[0]);
 check("no sightings after it broke", cams.cam.sightings.every((s) => s.at <= cams.cam.broken.at), cams.cam);
 // UI: money tab outfitters + bad luck
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["shops", "insurance"]); await page.waitForTimeout(1500);

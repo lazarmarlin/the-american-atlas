@@ -17,7 +17,7 @@ check("bought 5 BINO", typeof bought === "object", bought);
 const notes = await page.evaluate(async () => { const a = await import("/src/lib/share-alerts.ts"); const day = Math.floor((Date.now() - 5 * 3600e3) / 864e5); let out = []; for (let d = 0; d < 10 && !out.length; d++) out = a.shareNotes([{ sym: "BINO", shares: 5 }], (day + d) * 864e5 + 5 * 3600e3 + 6 * 3600e3, 2); return out; });
 check("alerts: a move note with price and your stake", notes.length >= 1 && /\$BINO [+−]\d+\.\d%.*your 5: \$/.test(notes[0].body), notes);
 console.log("   e.g.", notes[0]?.title, "—", notes[0]?.body);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: /Money & markets/ }).click().catch(() => {}); await page.waitForTimeout(2000);

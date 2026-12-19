@@ -9,9 +9,9 @@ async function person(tag) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.route(/openfreemap/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 8, sources: {}, layers: [] }) }));
   const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-  await page.goto(BASE + "/"); await page.waitForTimeout(2500);
+  await page.goto(BASE + "/?hollowcreek=1"); await page.waitForTimeout(2500);
   await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: email.split("-")[0] }) }), `${tag}-${stamp}@test.dev`);
-  await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+  await page.goto(BASE + "/?hollowcreek=1"); await page.waitForTimeout(3000);
   await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
   const call = (mod, fn, data) => page.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
   return { page, call, errs };
@@ -37,10 +37,10 @@ const nosy = await C.call(S, "legGas", { id: shared.id, add: 3 });
 check("someone not on the leg can't touch the tank", /gone/.test(nosy.err ?? ""), nosy);
 // Ben joins in the planner at the truck stop.
 const p = B.page;
-await p.goto("http://127.0.0.1:8080/?townfirst=1"); await p.waitForTimeout(2500);
+await p.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await p.waitForTimeout(2500);
 await p.evaluate(() => localStorage.setItem("hunt-walkthrough", "done"));
 await B.call(S, "legGas", { id: shared.id, add: 2 });
-await p.goto("http://127.0.0.1:8080/?townfirst=1"); await p.waitForTimeout(3000);
+await p.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await p.waitForTimeout(3000);
 await p.getByRole("button", { name: "Skip" }).click({ timeout: 4000 }).catch(() => {});
 const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
 await p.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});

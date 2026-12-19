@@ -29,7 +29,7 @@ await call(B, "listFilm", { rolls: 1, price: 9 });
 const extras = await call("/src/lib/owned.ts", "myOwnedExtras");
 check("the server's part: photos, catches, listings", extras.ok?.photos?.total === 1 && extras.ok.photos.clear === 1 && extras.ok.catches === 1 && extras.ok.listings.some((l) => /roll of film/.test(l.title)), extras);
 // The screen.
-await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
+await P.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await P.getByRole("button", { name: "Cryptid Hunt" }).click(); await P.waitForTimeout(2500);
 const g = P.getByRole("dialog", { name: /Delivery System/ }); if (await g.count()) await g.getByRole("button").last().click();
 await P.getByRole("button", { name: "Basecamp" }).click(); await P.waitForTimeout(800);
 await P.getByRole("button", { name: /Everything I own/ }).click(); await P.waitForTimeout(3500);

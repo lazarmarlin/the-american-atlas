@@ -62,7 +62,7 @@ const nothing = await call("searchTraces", { spot: spots[79][0], tile, lat: spot
 check("search an empty spot: nothing to find", /nothing to find|already/.test(nothing.err ?? "") || nothing.ok, nothing);
 // 4. The Shelf screen.
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.screenshot({ path: "tests/browser/.run/cam/hunt-icons.png" });
 await page.getByRole("button", { name: "Shelf" }).click(); await page.waitForTimeout(1500);
 const shelfText = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="The Shelf"]')?.innerText);

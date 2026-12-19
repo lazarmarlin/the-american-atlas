@@ -14,7 +14,7 @@ await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
 const supplies = [["osm:n1", "plaster-kit", "Ace", +(HOME.lat + ft(300)).toFixed(5), HOME.lon], ["osm:n2", "binoculars", "Visitors", +(HOME.lat - ft(300)).toFixed(5), HOME.lon], ["osm:n3", "flour", "Bakery", HOME.lat, +(HOME.lon + ft(400, false)).toFixed(5)], ["osm:n4", "sugar", "Cafe", HOME.lat, +(HOME.lon - ft(400, false)).toFixed(5)]];
 await page.evaluate(async ([tile, supplies]) => (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots: [], supplies } }), [tile, supplies]);
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(6000);
 await page.screenshot({ path: "tests/browser/.run/cam/icons-map.png" });
 console.log(errs.length ? errs : "no errors");
 await browser.close();

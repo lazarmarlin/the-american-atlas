@@ -24,7 +24,7 @@ const p = A.page;
 
 // The Hunt's Cards button shows packs waiting.
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
-await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
+await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
 check("the Hunt's Cards button shows 3 packs to open", (await p.getByRole("button", { name: "Sightings cards (3 new)" }).count()) === 1);
 
 // Money and cards to trade.

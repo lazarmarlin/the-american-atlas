@@ -32,7 +32,7 @@ check("level up noted once", r.up[0] === null && r.up[1] === 1 && r.up[2] === nu
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "lvl" }) }), `lvl-${Date.now()}@test.dev`);
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 check("hunt card shows Lv 1", (await page.getByRole("button", { name: "Level 1" }).count()) === 1);
 await page.getByRole("button", { name: "Level 1" }).click(); await page.waitForTimeout(500);
 const sheet = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Your level"]')?.innerText);

@@ -35,7 +35,7 @@ const annId = (await Bo.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const st = (await Bo.call(B, "fieldStation", { friendId: annId })).ok;
 check("Bob visits Ann's cabin", st?.look === "cabin" && st.name === "ann", st);
 // UI: Ann's station
-await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
+await A.page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await A.page.getByRole("button", { name: "Cryptid Hunt" }).click(); await A.page.waitForTimeout(4000);
 await A.page.getByRole("button", { name: "Basecamp" }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("tab", { name: "Station" }).click(); await A.page.waitForTimeout(2500);
 await A.page.screenshot({ path: "tests/browser/.run/sc/station.png" });

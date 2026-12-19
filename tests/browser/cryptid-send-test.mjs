@@ -42,7 +42,7 @@ const fcall = (P, mod, fn, data) => P.evaluate(async ([mod, fn, data]) => { cons
 const code = (await fcall(page, "/src/lib/friends.ts", "myFriendCode")).code;
 await fcall(friendPage, "/src/lib/friends.ts", "acceptFriend", { code });
 const meId = (await fcall(friendPage, "/src/lib/friends.ts", "listFriends"))[0].id;
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
 await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="${name}"]`).first().click(); await page.waitForTimeout(1000);
 await page.getByRole("button", { name: "See the photo" }).last().click(); await page.waitForTimeout(1200);

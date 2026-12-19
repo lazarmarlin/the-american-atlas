@@ -15,7 +15,7 @@ await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 const call = (fn, data) => page.evaluate(async ([fn, data]) => { try { const m = await import("/src/lib/hunt.ts"); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [fn, data]);
 
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 const card = page.getByRole("status").filter({ hasText: "Cryptid Hunt" });
 const text = await card.innerText();
 check("the lab is on, with the practice trail right here", /Lab/.test(text) && /Something's here/.test(text) && /Lab Trail/.test(text), text);

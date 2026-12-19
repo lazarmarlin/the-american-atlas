@@ -12,7 +12,7 @@ await p.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "PO
 await p.goto(BASE + "/"); await p.waitForTimeout(3000);
 await p.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
-await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
+await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
 await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor({ timeout: 15000 }); await p.waitForTimeout(800);
 // Play tab
 await p.getByRole("tab", { name: "Play", exact: true }).click(); await p.waitForTimeout(2500);

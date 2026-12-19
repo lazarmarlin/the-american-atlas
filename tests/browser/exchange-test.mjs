@@ -50,7 +50,7 @@ check(`cooked food sells for more than its ingredients (${worth.length} recipes)
 // Crafted: a lens built on the phone.
 await page.evaluate(async () => { const { kvStore } = await import("/src/lib/idb-kv.ts"); await kvStore("hunt-gadgets").put("state", { lens: { builds: [], ready: 2, storeDays: {} }, radar: { builds: [], ready: 0, onUntil: 0, lastAlert: 0, lastKey: "" } }); });
 // UI
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4500);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4500);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(2500);
 await page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["markets", "stocks"]); await page.waitForTimeout(1500);

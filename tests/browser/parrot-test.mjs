@@ -52,7 +52,7 @@ if (soldH) {
   console.log(debate.slice(0, 3).join("\n"));
 }
 // The room: the parrot flies and squawks
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(3000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(3500);
 const sq = page.getByRole("status").filter({ hasText: /Squawk/ });

@@ -44,7 +44,7 @@ if (far) {
 }
 
 // The UI: the "Can't get there?" row (before buying, it says binoculars are needed).
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 const row = page.getByLabel("Spot it from here");
 check("the hunt offers to spot it from here", (await row.count()) === 1 && /Can't get there\?/.test(await row.innerText()), await page.locator("body").innerText().then((t) => t.slice(-600)));
 check("without binoculars it says so", /Needs .*binoculars/i.test(await row.innerText()), await row.innerText());
@@ -53,10 +53,10 @@ await page.screenshot({ path: "tests/browser/.run/sc/far-spot.png" });
 // Buy binoculars: "Use binoculars" opens the camera as binoculars, held sideways.
 await call("/src/lib/bounty.ts", "buyItem", { item: "gear:binoculars" });
 await page.evaluate(async () => (await import("/src/lib/hunt-bag.ts").catch(() => null))?.loadBag?.());
-await page.getByRole("button", { name: "Cryptid Hunt" }).click().catch(() => {}); await page.waitForTimeout(400);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click().catch(() => {}); await page.waitForTimeout(400);
 await page.reload(); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.getByLabel("Spot it from here").getByRole("button", { name: "Use binoculars" }).click(); await page.waitForTimeout(1500);
 const cam = page.getByRole("dialog", { name: "Cryptid camera" });
 check("binoculars: asks you to turn the phone sideways", (await cam.getByText("Turn your phone sideways").count()) === 1 && (await cam.getByRole("button", { name: "Take the shot" }).isDisabled()));

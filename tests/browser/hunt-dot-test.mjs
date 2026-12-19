@@ -13,7 +13,7 @@ await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: 
 await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString()));
 await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 const dot = () => page.evaluate(() => { const m = window.__atlasMap; const s = m?.getSource("you"); const d = s?.serialize?.().data ?? s?._data; const f = d?.features?.[0]; return f ? { at: f.geometry.coordinates, h: f.properties.h ?? null } : null; });
 const first = await dot();
 check("hunting: your dot is on the map", first && Math.abs(first.at[1] - HOME.lat) < 0.001, first);

@@ -9,10 +9,10 @@ const offSide = (page, w, label) => page.evaluate(([w, label]) => { const d = do
 for (const width of [390, 320]) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 } });
   const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-  await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
+  await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3000);
   await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "hg" }) }), `hg${width}-${Date.now()}@test.dev`);
   await page.evaluate(() => import("/src/lib/bounty.ts").then((m) => m.devCash({ data: { cash: 2000 } })));
-  await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString())); await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
+  await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString())); await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3500);
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
   const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
   await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});

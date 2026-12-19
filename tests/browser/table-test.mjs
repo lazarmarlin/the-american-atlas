@@ -20,7 +20,7 @@ const lamp = den.layout.floor.find((f) => f.id === "oil-lamp");
 let r = await call("arrangeRoom", { floor: den.layout.floor.map((f) => (f.id === "typewriter" ? { ...f, x: lamp.x, y: lamp.y } : f)), wall: den.layout.wall });
 check("two small things on one tile: no", /in the way/.test(r.err ?? ""), r);
 // UI: drag the desk; its things ride along
-await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
+await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Station" }).click(); await page.waitForTimeout(3000);
 const room = page.getByLabel(/^Your room:/);

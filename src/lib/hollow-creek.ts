@@ -414,5 +414,6 @@ export function hollowCreekOn(_testApp: boolean): boolean {
   } catch {
     /* private mode: fall through */
   }
-  return true;
+  // The browser tests' server starts with it off (most of them drive the classic Basecamp); ?hollowcreek=1 turns it on.
+  return import.meta.env.VITE_HUNT_HOLLOW_CREEK !== "0";
 }
