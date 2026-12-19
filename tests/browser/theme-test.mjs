@@ -37,7 +37,7 @@ for (const [id, base] of [["highway","dark"],["redwood","dark"],["aurora","dark"
   await page.screenshot({ path: `tests/browser/.run/sc/theme-${id}.png` });
 }
 await page.goto(BASE + "/?settings=map"); await page.getByRole("radiogroup", { name: "Look" }).waitFor({ timeout: 20000 }).catch(() => {});
-check("the picker lists all 15", await page.getByRole("radiogroup", { name: "Look" }).getByRole("radio").count() === 15);
+check("the picker lists all 16 (Hollow Creek too)", await page.getByRole("radiogroup", { name: "Look" }).getByRole("radio").count() === 16);
 await page.getByRole("radiogroup", { name: "Look" }).scrollIntoViewIfNeeded().catch(() => {}); await page.screenshot({ path: "tests/browser/.run/sc/theme-picker.png" });
 await set("system"); await page.waitForTimeout(600);
 a = await attrs();
