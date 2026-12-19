@@ -17,7 +17,7 @@ const compass = (a: { lat: number; lon: number }, b: { lat: number; lon: number 
   return ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((deg + 360) % 360) / 45) % 8];
 };
 
-export function RoadStrip({ leg, at, onMoveOn, onEnd }: { leg: OutLeg; at: { lat: number; lon: number } | null; onMoveOn: () => void; onEnd: () => void }) {
+export function RoadStrip({ leg, at, onMoveOn, onEnd, onStakeout }: { leg: OutLeg; at: { lat: number; lon: number } | null; onMoveOn: () => void; onEnd: () => void; onStakeout?: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -57,7 +57,14 @@ export function RoadStrip({ leg, at, onMoveOn, onEnd }: { leg: OutLeg; at: { lat
       </button>
       {stop?.here && !stop.done ? (
         <div className="mt-1.5 flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-muted">{stop.line}</span>
+          <span className="min-w-0 flex-1 text-muted">
+            {stop.game === "won" ? "You won the stakeout: it holds still for you." : stop.game === "lost" ? "You lost the stakeout: it's skittish." : stop.line}
+          </span>
+          {onStakeout && !stop.game && (stop.kind === "stakeout" || stop.kind === "haunt" || stop.kind === "landmark") && stop.creature ? (
+            <button type="button" onClick={onStakeout} className="h-9 shrink-0 rounded-full bg-ink px-3 text-[13px] font-semibold text-bg">
+              {stop.legend ? "The legend: stake it out" : "Stake it out"}
+            </button>
+          ) : null}
           <button type="button" onClick={onMoveOn} className="h-9 shrink-0 rounded-full border border-line px-3 text-[13px]">
             Move on
           </button>

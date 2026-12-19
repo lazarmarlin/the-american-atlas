@@ -105,7 +105,7 @@ export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClo
     }
   };
   const view = useMemo(() => viewSightings(g, SOLO_YOU), [g]);
-  const rival = save.wager?.rival ?? aiName(save.level);
+  const rival = save.wager?.rival ?? (save.road && save.aiDeckName ? save.aiDeckName : aiName(save.level));
   const again = () => {
     recorded.current = false;
     setReward(null);

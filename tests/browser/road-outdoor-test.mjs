@@ -40,14 +40,16 @@ await planner.getByRole("radio", { name: /On foot/ }).click();
 await planner.getByRole("button", { name: /^Start the leg/ }).click(); await page.waitForTimeout(2500);
 check("starting heads out to the map", !(await town.isVisible()));
 const strip = page.getByRole("region", { name: "Your Long Road leg" });
-check("the map shows the leg and the gas", (await strip.isVisible()) && /2 gallons/.test((await strip.getByLabel(/gallons of gas/).getAttribute("aria-label")) ?? ""));
+// (A first leg's county is new: a gallon more, once a day.)
+const countyGallon = async () => ((await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")))).log.some((l) => /new county/.test(l)) ? 1 : 0);
+check("the map shows the leg and the gas", (await strip.isVisible()) && new RegExp(`${2 + (await countyGallon())} gallons`).test((await strip.getByLabel(/gallons of gas/).getAttribute("aria-label")) ?? ""));
 await page.screenshot({ path: "tests/browser/.run/sc/road-map.png" });
 const leg = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
 const first = leg.stops[0];
 // Walk there.
 await ctx.setGeolocation({ latitude: first.lat, longitude: first.lon, accuracy: 5 }); await page.waitForTimeout(6000);
 const after = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
-check("getting to the first stop spends a gallon", !!after.stops[0].here && after.gas === 1 + Math.floor(after.miles / 0.5), { stop: after.stops[0], gas: after.gas, miles: after.miles });
+check("getting to the first stop spends a gallon", !!after.stops[0].here && after.gas === 1 + Math.floor(after.miles / 0.5) + (await countyGallon()), { gas: after.gas, miles: after.miles, log: after.log });
 check("…and says what's there", /1 of \d+|2 of \d+/.test(await strip.innerText()), await strip.innerText());
 await page.screenshot({ path: "tests/browser/.run/sc/road-strip.png" });
 const odd = page.getByRole("region", { name: "Something strange" });
@@ -59,11 +61,26 @@ if (await odd.count()) {
   check("…and keep going puts it away", !(await odd.count()));
 } else console.log("(no strange event fit this stop and hour)");
 if (first.kind === "stakeout") {
+  // A game of Sightings first, if you like.
+  const stake = strip.getByRole("button", { name: /Stake it out/ });
+  check("at a stakeout: stake it out first", await stake.isVisible().catch(() => false));
+  if (await stake.isVisible().catch(() => false)) {
+    await stake.click(); await page.waitForTimeout(3000);
+    check("…opens a game of Sightings", (await page.getByText(/opening hand/i).count()) > 0);
+    await page.screenshot({ path: "tests/browser/.run/sc/road-stakeout.png" });
+    await page.getByRole("button", { name: /^(Back|Close|Leave)/ }).first().click().catch(() => {});
+    await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(800);
+  }
   const got = await page.evaluate(async (s) => { const { catchCryptid } = await import("/src/lib/hunt.ts"); return catchCryptid({ data: { tile: s.tile, spot: s.spot, lat: s.lat, lon: s.lon, accuracy: 5, county: "" } }).then((x) => x.kind, (e) => "error: " + e.message); }, first);
   check("the stakeout's cryptid can be caught", !/^error/.test(got), got);
   await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(3000);
   const done = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
   check("the catch finishes the stakeout", !!done.stops[0].done, done.stops[0]);
+  // Move on through the rest: the leg's done, and it counts toward your Hunt level.
+  for (let i = 0; i < 6; i++) { const mv = page.getByRole("region", { name: "Your Long Road leg" }); const ok = await page.evaluate(() => { const l = JSON.parse(localStorage.getItem("road-outdoor-leg")); return !l.done; }); if (!ok) break; await page.evaluate(() => { const l = JSON.parse(localStorage.getItem("road-outdoor-leg")); const s = l.stops.find((x) => !x.done); s.done = Date.now(); if (l.stops.every((x) => x.done)) l.done = Date.now(); localStorage.setItem("road-outdoor-leg", JSON.stringify(l)); }); }
+  await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(4000);
+  const fin = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
+  check("a finished leg counts toward your Hunt level", fin.log.some((l) => /^Hunt XP: \+\d+/.test(l)), fin.log.slice(0, 3));
   await page.screenshot({ path: "tests/browser/.run/sc/spot-memory.png" });
   const mem = await page.getByLabel("This spot remembers you").innerText().catch(() => "");
   check("the spot remembers the catch", /You caught a here: .+/.test(mem), mem);

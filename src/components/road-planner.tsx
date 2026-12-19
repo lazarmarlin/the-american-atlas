@@ -9,6 +9,8 @@ import { nearbyNow } from "@/lib/hunt-local";
 import { MODES, planLeg, saveLeg, type Mode } from "@/lib/long-road/outdoor";
 import { STOP_INFO } from "@/lib/long-road/road";
 import * as sfx from "@/lib/sfx";
+import { useTrailCams } from "@/lib/trail-cams";
+import { creatureById } from "@/lib/cryptids";
 
 const ICON = { foot: Footprints, bike: Bike, car: Car } as const;
 
@@ -33,11 +35,17 @@ export function RoadPlanner({ onStart, onHome, onClose }: { onStart: () => void;
     }
   };
   const near = nearbyNow();
+  const camState = useTrailCams();
   const plan = useMemo(() => {
     if (!near) return { why: "Open the Hunt map for a minute first, so the road knows what’s around you." };
     const h = new Date().getHours();
-    return planLeg(mode, near.at, near.spots, near.supplies, h >= 18 || h < 6);
-  }, [near, mode]);
+    // A trail cam that's caught something you haven't seen: a stop, and a lead.
+    const cams = (camState?.cams ?? []).map((c) => {
+      const s = c.sightings.find((x) => !x.seen);
+      return { n: c.n, lat: c.lat, lon: c.lon, caught: s ? (creatureById.get(s.kind)?.name ?? "something") : null };
+    });
+    return planLeg(mode, near.at, near.spots, near.supplies, h >= 18 || h < 6, cams);
+  }, [near, mode, camState]);
   const start = async () => {
     if ("why" in plan) return;
     setBusy(true);

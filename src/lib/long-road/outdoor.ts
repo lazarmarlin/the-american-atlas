@@ -37,6 +37,12 @@ export type OutStop = {
   creature?: string;
   /** No ideal place in range: a stand-in that can do the job. */
   sub: boolean;
+  /** A lead that points on down the road (a witness's tip, your trail cam's catch). */
+  lead?: string;
+  /** A stakeout's game of Sightings, played first: won (steadier, clearer) or lost (skittish). */
+  game?: "won" | "lost";
+  /** The landmark tonight is the legend version (a full moon, a sky event, real fog). */
+  legend?: boolean;
   /** Arrived (paid its gas) and finished, with what happened. */
   here?: number;
   done?: number;
@@ -64,7 +70,7 @@ const FOOD = new Set(["flour", "meat", "fish", "produce", "sugar"]);
 const HAUNT_KINDS = new Set(["graves", "ruins", "bridge"]);
 
 /** Builds a leg from the places around you, nearest first, ending at the landmark. Or why it can't. */
-export function planLeg(mode: Mode, at: { lat: number; lon: number }, spots: NearSpot[], supplies: NearSupply[], night: boolean): OutLeg | { why: string } {
+export function planLeg(mode: Mode, at: { lat: number; lon: number }, spots: NearSpot[], supplies: NearSupply[], night: boolean, cams: { n: number; lat: number; lon: number; caught: string | null }[] = []): OutLeg | { why: string } {
   const r = MODES[mode].miles;
   const inRange = spots.filter((s) => s.miles <= r);
   const out = inRange.filter((s) => s.creature);
@@ -95,6 +101,9 @@ export function planLeg(mode: Mode, at: { lat: number; lon: number }, spots: Nea
   if (diner) stops.push({ id: `diner-${diner.sup[0]}`, kind: "diner", name: diner.sup[2], lat: diner.sup[3], lon: diner.sup[4], tile: diner.tile, sub: !/diner/i.test(diner.sup[2]) });
   const shop = near.find((s) => s.sup[1] === "plaster-kit");
   if (shop) stops.push({ id: `shop-${shop.sup[0]}`, kind: "shop", name: shop.sup[2], lat: shop.sup[3], lon: shop.sup[4], tile: shop.tile, sub: true });
+  // Your trail cam caught something since you were last out: it's a stop, and the start of a lead.
+  const cam = cams.find((c) => c.caught && Math.hypot((c.lat - at.lat) * 69, (c.lon - at.lon) * 69 * Math.cos((at.lat * Math.PI) / 180)) <= r);
+  if (cam) stops.push({ id: `cam-${cam.n}`, kind: "witness", name: `Your trail cam #${cam.n}`, lat: cam.lat, lon: cam.lon, sub: false, lead: `Your trail cam caught a ${cam.caught} here. Check it in Cams, and look for its tracks.` });
   // A trailhead if there's room: Bigfoot's snack.
   const woods = inRange.find((s) => !used.has(s.spot[0]) && s.spot[1] === "woods");
   if (woods && stops.length < 4) stops.push(fromSpot(woods, "trailhead"));
@@ -109,6 +118,12 @@ export function planLeg(mode: Mode, at: { lat: number; lon: number }, spots: Nea
     from = next;
   }
   path.push(fromSpot(landmark, "landmark"));
+  // Witnesses point on down the road: at what's out at the next encounter.
+  path.forEach((s, i) => {
+    if (s.kind !== "witness" || s.lead) return;
+    const ahead = path.slice(i + 1).find((x) => x.creature);
+    if (ahead) s.lead = `Someone saw a ${ahead.creature} out by ${ahead.name}. That's your next lead.`;
+  });
   if (path.length < 2) return { why: "Not enough places near you for a leg. Try by bike or car, or somewhere with more around." };
   return { v: 1, id: `leg-${Date.now().toString(36)}`, mode, made: Date.now(), stops: path, gas: MODES[mode].free, miles: 0, milesPaid: 0, log: [] };
 }
@@ -118,6 +133,25 @@ const dist = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) 
 
 /** Where you're headed: the first stop not done yet. */
 export const nextStop = (leg: OutLeg) => leg.stops.find((s) => !s.done) ?? null;
+
+/** A stakeout's game is over: what it means for the camera. */
+export function stakeoutResult(leg: OutLeg, stopId: string, won: boolean): OutLeg {
+  return { ...leg, stops: leg.stops.map((s) => (s.id === stopId ? { ...s, game: won ? "won" : "lost" } : s)), log: [won ? "You won the stakeout: it holds still for you." : "You lost the stakeout: it's skittish now.", ...leg.log].slice(0, 20) };
+}
+/** A new county on the road: a gallon, once a day. */
+export function countyGas(leg: OutLeg, county: string, day = new Date().toDateString()): OutLeg | null {
+  try {
+    const seen = new Set(JSON.parse(localStorage.getItem("road-counties") ?? "[]") as string[]);
+    if (!county || seen.has(county)) return null;
+    seen.add(county);
+    localStorage.setItem("road-counties", JSON.stringify([...seen].slice(-500)));
+    if (localStorage.getItem("road-county-gas") === day) return null;
+    localStorage.setItem("road-county-gas", day);
+  } catch {
+    return null;
+  }
+  return { ...leg, gas: Math.min(9, leg.gas + 1), log: [`+1 gas: a new county, ${county}`, ...leg.log].slice(0, 20) };
+}
 
 /** Real miles covered: gas for every stretch of them (by the leg's way of getting around). */
 export function addMiles(leg: OutLeg, miles: number): OutLeg {
@@ -139,7 +173,11 @@ export function arrive(leg: OutLeg, stop: OutStop, now: number, rumor: string | 
     case "stakeout":
     case "haunt":
     case "landmark":
-      line = stop.creature ? `${stop.creature} is out here. Open the camera and get the shot.` : "Quiet for now. Look for tracks.";
+      line = stop.legend
+        ? `Tonight it's the legend version. ${stop.creature ?? "Something"} is out here: stake it out, then get the shot.`
+        : stop.creature
+          ? `${stop.creature} is out here. Stake it out with a game of Sightings first if you like, then get the shot.`
+          : "Quiet for now. Look for tracks.";
       break;
     case "diner":
       line = rumor ? `Over coffee: ${rumor}` : "Coffee and a slice. Nobody’s seen anything today.";
@@ -151,7 +189,7 @@ export function arrive(leg: OutLeg, stop: OutStop, now: number, rumor: string | 
       done = now;
       break;
     case "witness":
-      line = rumor ? `The librarian lowers her voice: ${rumor}` : "Nobody at the desk has seen a thing.";
+      line = stop.lead ?? (rumor ? `The librarian lowers her voice: ${rumor}` : "Nobody at the desk has seen a thing.");
       done = now;
       break;
     case "lookout":

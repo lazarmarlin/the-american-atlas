@@ -73,13 +73,14 @@ import { EMF_X } from "@/lib/photo-market";
 import { MASTERY_TRACKS_X } from "@/lib/research";
 import { TURF_TRACKS_X, useAtlasPerks } from "@/lib/atlas-hunt";
 import { CLUE_MILES, setLocal, setNearby, type LocalSpot } from "@/lib/hunt-local";
-import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, finishStop, loadLeg, nextStop, onLeg, saveLeg, type NearSpot, type OutLeg, type OutStop } from "@/lib/long-road/outdoor";
+import { addMiles, arrive, ARRIVE_FEET, ARRIVE_MPH, countyGas, finishStop, loadLeg, nextStop, onLeg, saveLeg, stakeoutResult, type NearSpot, type OutLeg, type OutStop } from "@/lib/long-road/outdoor";
+import type { SoloSave } from "@/lib/sightings/solo";
 import { RoadStrip, StrangeCard } from "@/components/road-strip";
 import { markStrange, strangeFor, type RealStrange } from "@/lib/long-road/strange-real";
 import { TipCard } from "@/components/tip-card";
 import { tip } from "@/lib/tips";
 import { walkStep } from "@/components/hollow-walkthrough";
-import { isFullMoon } from "@/lib/hunt-sky";
+import { isFullMoon, skyEvents as skyEventsAt } from "@/lib/hunt-sky";
 import { spotMemory, visitSpot } from "@/lib/spot-memory";
 import { setHuntFix } from "@/lib/hunt-fix";
 import { noteLiveFix } from "@/lib/live-dot";
@@ -129,6 +130,7 @@ const SUPPLY_MILES = 0.5;
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
 const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
+const SoloMatch = lazy(() => import("@/components/sightings/sightings-solo").then((m) => ({ default: m.SoloMatch })));
 
 export function CryptidHunt({
   onMarks,
@@ -898,8 +900,11 @@ export function CryptidHunt({
     if (stop && !stop.here && feetBetween(fix.lat, fix.lon, stop.lat, stop.lon) <= ARRIVE_FEET && (fix.mph == null || fix.mph <= ARRIVE_MPH)) {
       const later = forecast.find((f) => f.from > Date.now());
       const rumor = later ? `a ${later.creature} is due at ${later.name} around ${new Date(later.from).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : null;
-      const settle = (from: OutLeg) => {
-        const r = arrive(from, stop, Date.now(), rumor);
+      const settle = (from0: OutLeg) => {
+        // The landmark on a night that lines up (a full moon, a sky event, real fog): the legend version.
+        const legend = stop.kind === "landmark" && (isFullMoon(Date.now()) || skyEventsAt(Date.now()).length > 0 || skyHere?.kind === "fog");
+        const from = legend ? { ...from0, stops: from0.stops.map((s) => (s.id === stop.id ? { ...s, legend: true } : s)) } : from0;
+        const r = arrive(from, legend ? { ...stop, legend: true } : stop, Date.now(), rumor);
         if ("why" in r) {
           if (legWarned.current !== stop.id + r.why) {
             legWarned.current = stop.id + r.why;
@@ -998,6 +1003,52 @@ export function CryptidHunt({
     }
     if (bag && Object.values(bag.gear).some((n) => (n ?? 0) >= gearCap(level.level))) tip("bag-full");
   }, [mine, bag, level.level]);
+  // A stakeout's game of Sightings, before the camera.
+  const [roadMatch, setRoadMatch] = useState<{ save: SoloSave; stop: string } | null>(null);
+  const startStakeout = async () => {
+    const stop = leg && nextStop(leg);
+    if (!leg || !stop) return;
+    const [{ newSolo }, { STARTERS }, { RIVAL_DECKS }] = await Promise.all([import("@/lib/sightings/solo"), import("@/lib/sightings/cards"), import("@/lib/sightings/rival-decks")]);
+    const theirs = RIVAL_DECKS[Math.abs([...stop.id].reduce((h, c) => h * 31 + c.charCodeAt(0), 7)) % RIVAL_DECKS.length]!;
+    const level = stop.legend || stop.kind === "landmark" ? "hermit" : stop.kind === "haunt" ? "ranger" : "rookie";
+    setRoadMatch({ stop: stop.id, save: newSolo({ level, myDeck: STARTERS[0]!.cards, myDeckName: STARTERS[0]!.name, aiDeck: theirs.cards, aiDeckName: stop.creature ?? theirs.name, road: true }) });
+  };
+  const stakeFor = (spotId: string | undefined): "won" | "lost" | "legend" | undefined => {
+    const stop = leg?.stops.find((s) => s.spot === spotId && s.here && !s.done);
+    return stop?.game === "won" && stop.legend ? "legend" : stop?.game;
+  };
+  // The leg's done: it counts toward your Hunt level (once).
+  useEffect(() => {
+    if (!leg?.done || leg.log.some((l) => l.startsWith("Hunt XP"))) return;
+    const id = leg.id;
+    const stops = leg.stops.filter((s) => s.here).length;
+    const landmark = Boolean(leg.stops[leg.stops.length - 1]?.here);
+    void import("@/lib/hunt")
+      .then((m) => m.roadLegXp({ data: { id, stops, landmark } }))
+      .then((r) => `Hunt XP: +${r.xp} for the leg.`)
+      .catch((e) => `Hunt XP: ${e instanceof Error ? e.message : "not this time."}`)
+      .then((line) => {
+        const cur = loadLeg();
+        if (cur?.id === id) saveLeg({ ...cur, log: [line, ...cur.log].slice(0, 20) });
+        setNote(line.replace(/^Hunt XP: /, ""));
+      });
+  }, [leg]);
+  // A new county on the road: a gallon, once a day (checked every few minutes while the leg's on).
+  const countyAt = useRef(0);
+  useEffect(() => {
+    if (!fix || !leg || leg.done || Date.now() - countyAt.current < 5 * 60_000) return;
+    countyAt.current = Date.now();
+    void countyName(fix.lat, fix.lon)
+      .then((c) => {
+        const cur = loadLeg();
+        const next = cur && countyGas(cur, c);
+        if (next) {
+          saveLeg(next);
+          setNote(`A new county, ${c}: a gallon of gas.`);
+        }
+      })
+      .catch(() => {});
+  }, [fix, leg]);
   const moveOn = () => {
     const stop = leg && nextStop(leg);
     if (leg && stop) saveLeg(finishStop(leg, stop.id, `Moved on from ${stop.name}.`, Date.now()));
@@ -1383,6 +1434,19 @@ export function CryptidHunt({
   return (
     <>
       {arrival ? <DeliveryPopup arrival={arrival} onClose={() => setArrival(null)} /> : null}
+      {roadMatch ? (
+        <Suspense fallback={null}>
+          <SoloMatch
+            start={roadMatch.save}
+            onResult={(won) => {
+              const cur = loadLeg();
+              if (cur) saveLeg(stakeoutResult(cur, roadMatch.stop, won));
+              setNote(won ? "You won the stakeout: it holds still for you. Get the shot." : "You lost the stakeout: it's skittish now. Get the shot anyway.");
+            }}
+            onClose={() => setRoadMatch(null)}
+          />
+        </Suspense>
+      ) : null}
       <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
         <div ref={cardRef} role="status" className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface/95 p-3 shadow-md backdrop-blur-sm">
           <div className="flex items-center gap-3">
@@ -1420,7 +1484,7 @@ export function CryptidHunt({
             </p>
           ) : null}
           <TipCard className="mt-2" />
-          {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} /> : null}
+          {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} onStakeout={() => void startStakeout()} /> : null}
           {roadStrange && leg ? <StrangeCard event={roadStrange} leg={leg} onDone={() => setRoadStrange(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -1644,6 +1708,7 @@ export function CryptidHunt({
           seed={"spawn" in camera.target ? catchSeed(camera.target.spawn.spot[0], windowOf(Date.now()), camera.creature.id) : `bait:${camera.target.bait}`}
           binoculars={"spawn" in camera.target && camera.target.far === true}
           forgiving={(mine?.length ?? 0) === 0}
+          stakeout={"spawn" in camera.target ? stakeFor(camera.target.spawn.spot[0]) : undefined}
           gearClear={gearClearFor(bag, [...gearFor(camera.creature), ...("spawn" in camera.target && camera.target.far ? (["binoculars"] as GearKind[]) : [])])}
           onClose={() => setCamera(null)}
           onFled={() => {

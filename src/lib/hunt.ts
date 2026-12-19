@@ -432,6 +432,31 @@ export const myHolds = createServerFn({ method: "POST" })
     return { holds: await holdsOf(sql, context.userId), left: Math.max(0, HOLDS_A_DAY - (today[0]?.n ?? 0)) };
   });
 
+/**
+ * A Long Road leg finished (long-road/outdoor.ts): its stops count toward your Hunt level, not their
+ * own rewards. 15 XP a stop, 50 more for the landmark, one leg a day, and only with a real catch
+ * in the last 12 hours (a leg is an outing, and outings catch things).
+ */
+export const ROAD_XP = { stop: 15, landmark: 50, max: 140 } as const;
+export const roadLegXp = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "").slice(0, 80);
+    if (!/^leg-[a-z0-9-]{4,60}$/.test(id)) throw new Error("Unknown leg.");
+    return { id, stops: Math.max(0, Math.min(6, Math.floor(Number(row.stops) || 0))), landmark: row.landmark === true };
+  })
+  .handler(async ({ context, data }): Promise<{ xp: number; level: LevelInfo }> => {
+    const sql = await openSql();
+    const out = await sql<{ id: string }>`select id from cryptid_specimens where user_id = ${context.userId} and not test and caught_at > now() - interval '12 hours' limit 1`;
+    if (!out[0]) throw new Error("A leg counts once you've caught something on it.");
+    const today = await sql<{ n: number }>`select count(*)::int as n from cryptid_xp where user_id = ${context.userId} and source = 'road' and at > now() - interval '20 hours'`;
+    if ((today[0]?.n ?? 0) > 0) throw new Error("One leg a day counts toward your level.");
+    const xp = Math.min(ROAD_XP.max, data.stops * ROAD_XP.stop + (data.landmark ? ROAD_XP.landmark : 0));
+    await sql`insert into cryptid_xp (user_id, source, ref, xp) values (${context.userId}, 'road', ${data.id}, ${xp}) on conflict do nothing`;
+    return { xp, level: await userLevel(sql, context.userId) };
+  });
+
 /** The walkthrough's gift after your first catch: Hal's binoculars, once ever. */
 export const walkthroughGift = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
