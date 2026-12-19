@@ -26,6 +26,9 @@ const LINE = "#d6ccb6";
 const GOLD = "#e2b15a";
 
 /** "Thursday evening": the town's clock is your clock. */
+/** A spot near you with something out this window. */
+export type OutThere = { name: string; kind: string; miles: number; until: number };
+
 function whenNow(d = new Date()) {
   const h = d.getHours();
   const part = h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 20 ? "evening" : "night";
@@ -49,7 +52,10 @@ export function HollowCreek({
   onBag,
   onClassic,
   onClose,
+  outThere = [],
 }: {
+  /** Spots near you with something out right now (nearest first): the strip that sends you out. */
+  outThere?: OutThere[];
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
@@ -114,7 +120,7 @@ export function HollowCreek({
         ) : place?.room ? (
           <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} />
         ) : (
-          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} />
+          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} />
         )}
       </div>
 
@@ -174,7 +180,11 @@ function TownScreen({
   onEnter,
   onClassic,
   onLevel,
+  outThere,
+  onHeadOut,
 }: {
+  outThere: OutThere[];
+  onHeadOut: () => void;
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
@@ -277,6 +287,31 @@ function TownScreen({
         <div className="h-24" />
       </div>
 
+      {!sel && outThere.length ? (
+        <button
+          type="button"
+          onClick={onHeadOut}
+          aria-label={`Out there now: something at ${outThere[0]!.name}, ${outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} miles`}, until ${new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Head out.`}
+          className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 text-left shadow-[0_6px_18px_rgba(42,38,32,.25)]"
+          style={{ background: "#2f4a3a", color: PAPER }}
+        >
+          <span className="relative grid size-3 shrink-0 place-items-center" aria-hidden>
+            <span className="absolute inline-flex size-3 rounded-full bg-[#9be08f] opacity-60 motion-safe:animate-ping" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-[#9be08f]" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-semibold tracking-wide text-[#c9e6c0] uppercase">Out there now</span>
+            <span className="block truncate font-serif text-[17px] leading-tight font-semibold">Something at {outThere[0]!.name}</span>
+            <span className="block text-[12.5px] text-[#cfc6b2]">
+              {outThere[0]!.kind} · {outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} mi`} · until {new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+              {outThere.length > 1 ? ` · ${outThere.length - 1} more nearby` : ""}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full px-3 py-2 text-[13px] font-semibold" style={{ background: GOLD, color: INK }}>
+            Go
+          </span>
+        </button>
+      ) : null}
       {sel ? (
         <div className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 shadow-[0_6px_18px_rgba(42,38,32,.25)]" style={{ background: INK, color: PAPER }}>
           <div className="min-w-0 flex-1">

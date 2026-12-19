@@ -380,6 +380,25 @@ export const PLACES: HollowPlace[] = [
 export const placeBadge = (p: HollowPlace, counts: HollowCounts) =>
   p.id === "terry" ? (counts.cams ?? 0) : p.id === "station" ? (counts.dish ?? 0) : (p.room?.spots ?? []).reduce((n, s) => n + (s.badge ? (counts[s.badge] ?? 0) : 0), 0);
 
+/**
+ * The town is the Hunt's main screen: opening the Hunt lands in Hollow Creek, and Head out hunting
+ * goes to the map. ?townfirst=0 opens on the map instead on this phone (=1 undoes that); the browser
+ * tests' server starts with it off (VITE_HUNT_TOWN_FIRST=0), and the town's own tests turn it on.
+ */
+export function townFirst(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const q = new URLSearchParams(location.search).get("townfirst");
+    if (q === "1" || q === "0") localStorage.setItem("hunt-town-first", q);
+    const kept = localStorage.getItem("hunt-town-first");
+    if (kept === "1") return true;
+    if (kept === "0") return false;
+  } catch {
+    /* private mode: fall through */
+  }
+  return import.meta.env.VITE_HUNT_TOWN_FIRST !== "0";
+}
+
 /** Basecamp opens Hollow Creek, in every app. ?hollowcreek=0 goes back to the classic sheet on this phone (=1 undoes that). */
 export function hollowCreekOn(_testApp: boolean): boolean {
   if (typeof window === "undefined") return false;

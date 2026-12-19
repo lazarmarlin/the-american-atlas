@@ -65,8 +65,8 @@ import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/compon
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
-import { HollowCreek } from "@/components/hollow-creek";
-import { hollowCreekOn, type HollowGo } from "@/lib/hollow-creek";
+import { HollowCreek, type OutThere } from "@/components/hollow-creek";
+import { hollowCreekOn, townFirst, type HollowGo } from "@/lib/hollow-creek";
 import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
@@ -681,6 +681,13 @@ export function CryptidHunt({
       }
     }
     setLocal({ window: win, spots, at: Date.now(), level: level.level });
+    setOutThere(
+      spots
+        .filter((s) => s.spawn && !s.caught)
+        .sort((a, b) => a.miles - b.miles)
+        .slice(0, 5)
+        .map((s) => ({ name: s.spot[2] || HUNT_KIND_NAMES[s.spot[1]], kind: HUNT_KIND_NAMES[s.spot[1]], miles: s.miles, until: (win + 1) * WINDOW_MS })),
+    );
   }, [spawns, tiles, fix, caughtHere, win, level.level]);
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
@@ -690,7 +697,10 @@ export function CryptidHunt({
   const [bagOpen, setBagOpen] = useState(false);
   /** Hollow Creek, the town (test app, or ?hollowcreek=1): Basecamp opens it instead of the sheet. */
   const [hollowOn] = useState(() => hollowCreekOn(TEST_APP));
-  const [townOpen, setTownOpen] = useState(false);
+  // The town is the Hunt's main screen: it opens first, and Head out hunting goes to the map.
+  const [townOpen, setTownOpen] = useState(() => hollowOn && townFirst());
+  /** What's out near you right now, for the town's "Out there now" strip. */
+  const [outThere, setOutThere] = useState<OutThere[]>([]);
   const townCash = useWallet((st) => st.wallet?.cash ?? null);
   /** Gear nearly worn out (under a fifth left): Hal's repair bench shows how many. */
   const townRepairs = useWallet((st) => Object.values(st.wallet?.kitLife ?? {}).filter((l) => conditionOf(l) < 0.2).length);
@@ -1443,6 +1453,7 @@ export function CryptidHunt({
             setBagOpen(true);
           }}
           onClose={() => setTownOpen(false)}
+          outThere={outThere}
         />
       ) : null}
       {bagOpen ? (
