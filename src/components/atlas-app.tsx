@@ -564,8 +564,10 @@ function AtlasShell() {
     setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: [[lon - 0.004, lat - 0.004], [lon + 0.004, lat + 0.004]], maxZoom: 16 }));
   }, []);
   /** The hunt shows a few places at once (you and the spot the paper's on about). */
+  const [huntTarget, setHuntTarget] = useState<{ lat: number; lon: number; name: string } | null>(null);
   const huntShow = useCallback((points: [number, number][]) => {
-    setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points, maxZoom: 16 }));
+    // The hunt card covers the bottom half: fit into the map above it.
+    setFitTo((cur) => ({ tick: (cur?.tick ?? 0) + 1, points, maxZoom: 16, bottom: 0.55 }));
   }, []);
   const gameOn = gameMap && Boolean(squaresView?.game);
   const [spotFeatures, setSpotFeatures] = useState<{ board: string; features: GeoJSON.Feature[] } | null>(null);
@@ -1767,7 +1769,7 @@ function AtlasShell() {
   }, [ahead]);
 
   const [sendPlace, setSendPlace] = useState<Mark | null>(null);
-  const [fitTo, setFitTo] = useState<{ tick: number; points: [number, number][]; maxZoom: number } | null>(null);
+  const [fitTo, setFitTo] = useState<{ tick: number; points: [number, number][]; maxZoom: number; bottom?: number } | null>(null);
 
   /** "I'm here" from Drive: the name of the spot, worked out when it opens. */
   const [hereLabel, setHereLabel] = useState<string | null>(null);
@@ -3533,6 +3535,7 @@ function AtlasShell() {
               topInset={topInset}
               groupSpots={groupDots}
               huntMarks={hunting ? huntMarks : undefined}
+              huntTarget={hunting ? huntTarget : null}
               home={homePin}
               centerOut={mapCenter}
               onGroupStop={(id) => setGroupPick(group?.spots.find((s) => s.id === id) ?? null)}
@@ -3609,7 +3612,12 @@ function AtlasShell() {
               onFirstFix={huntCenter}
               onFix={onHuntFix}
               onShow={huntShow}
+              onTarget={(t) => {
+                setHuntTarget(t);
+                if (t) huntShow([[t.lon, t.lat]]);
+              }}
               onClose={() => {
+                setHuntTarget(null);
                 setHunting(false);
                 setHuntDot(null);
                 huntDotAt.current = 0;

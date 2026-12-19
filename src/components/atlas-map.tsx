@@ -170,7 +170,8 @@ type Props = {
   /** Bumped to fit the chosen state again (Android back from zoomed in). */
   focusTick?: number;
   /** Fit the view to these points ([lon, lat]) each time the tick changes. */
-  fitTo?: { tick: number; points: [number, number][]; maxZoom: number } | null;
+  /** Fit the map to these places; `bottom` keeps that share of the screen clear (a card over the map). */
+  fitTo?: { tick: number; points: [number, number][]; maxZoom: number; bottom?: number } | null;
   /** Whether the map is zoomed in past the whole-country view. */
   onAway?: (away: boolean) => void;
   /** The view after each move: [south, west, north, east] and the zoom. */
@@ -186,6 +187,8 @@ type Props = {
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
   huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string }[];
+  /** The Hunt's "go here": a spot you tapped Go on, marked with a pulsing ring and its name. */
+  huntTarget?: { lat: number; lon: number; name: string } | null;
   /** Your home (only you see it): a house pin, with its range (feet) drawn faintly when `range` is set. */
   home?: { lat: number; lon: number; range?: number } | null;
   /** The cryptid bestiary: each state's share of its own creatures caught (0–1), or null to hide it. */
@@ -457,6 +460,7 @@ export function AtlasMap({
   tripRoutes = [],
   groupSpots = EMPTY_SPOTS,
   huntMarks = EMPTY_HUNT,
+  huntTarget = null,
   home = null,
   bestiary = null,
   centerOut,
@@ -2300,7 +2304,7 @@ export function AtlasMap({
         [Math.min(...xs), Math.min(...ys)],
         [Math.max(...xs), Math.max(...ys)],
       ],
-      { padding: 60, maxZoom: fitTo.maxZoom, duration: duration() },
+      { padding: fitTo.bottom ? { top: 70, left: 60, right: 60, bottom: Math.round(map.getContainer().clientHeight * fitTo.bottom) + 30 } : 60, maxZoom: fitTo.maxZoom, duration: duration() },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitTo?.tick, ready]);
@@ -2337,6 +2341,48 @@ export function AtlasMap({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spotlight?.id, spotlight?.lon, spotlight?.lat, ready]);
+
+  // The Hunt's "go here": a pulsing ring, a dot and the place's name, on top of everything the Hunt draws.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const source = map.getSource("hunt-target") as GeoJSONSource | undefined;
+    if (!huntTarget) {
+      source?.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+    if (!source) {
+      map.addSource("hunt-target", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "hunt-target-pulse", type: "circle", source: "hunt-target", paint: { "circle-radius": 22, "circle-color": "#8a3b2e", "circle-opacity": 0.3, "circle-stroke-width": 2, "circle-stroke-color": "#8a3b2e", "circle-stroke-opacity": 0.5 } });
+      map.addLayer({ id: "hunt-target-dot", type: "circle", source: "hunt-target", paint: { "circle-radius": 9, "circle-color": "#8a3b2e", "circle-stroke-width": 3, "circle-stroke-color": "#fffaf0" } });
+      map.addLayer({
+        id: "hunt-target-name",
+        type: "symbol",
+        source: "hunt-target",
+        layout: { "text-field": ["get", "name"], "text-size": 14, "text-offset": [0, 1.5], "text-anchor": "top", "text-allow-overlap": true, "text-ignore-placement": true, "text-font": ["Noto Sans Regular"] },
+        paint: { "text-color": "#2a2620", "text-halo-color": "#fffaf0", "text-halo-width": 2 },
+      });
+    }
+    for (const id of ["hunt-target-pulse", "hunt-target-dot", "hunt-target-name"]) map.moveLayer(id);
+    (map.getSource("hunt-target") as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties: { name: huntTarget.name }, geometry: { type: "Point", coordinates: [huntTarget.lon, huntTarget.lat] } }],
+    });
+    if (reducedMotion()) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = ((t - t0) % 1600) / 1600;
+      if (map.getLayer("hunt-target-pulse")) {
+        map.setPaintProperty("hunt-target-pulse", "circle-radius", 10 + p * 36);
+        map.setPaintProperty("hunt-target-pulse", "circle-opacity", 0.4 * (1 - p));
+        map.setPaintProperty("hunt-target-pulse", "circle-stroke-opacity", 0.7 * (1 - p));
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [ready, huntTarget?.lat, huntTarget?.lon, huntTarget?.name]);
 
   useEffect(() => {
     const map = mapRef.current;

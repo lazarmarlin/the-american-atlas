@@ -1,10 +1,11 @@
 /**
  * The Shelf: rows of wooden shelves with a glass jar for every creature you've found a specimen of
- * (a hair tuft, a feather, a scale…), and the charms you make from them and wear.
+ * (a hair tuft, a feather, a scale…), and the charms you make from them and wear. A page of the journal,
+ * the jars in a wooden specimen cabinet on it. Open from the backpack or your station.
  */
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { creatureById, SHOWN_CREATURES, type Creature } from "@/lib/cryptids";
 import { OUTLINES } from "@/lib/cryptid-outlines";
 import { useCreatureArt } from "@/lib/cryptid-art";
@@ -19,7 +20,8 @@ import { PART_GLYPH_NAME } from "@/lib/glyph-map";
 
 // --- The art.
 
-const WALL = "linear-gradient(180deg, #2a1f17 0%, #1d1510 100%)";
+/** The back of the specimen cabinet: dark warm wood, so the glass and the tinted jars show. */
+const CABINET = "linear-gradient(180deg, #4a3420 0%, #3a2818 100%)";
 const PLANK = "linear-gradient(180deg, #8a5d35 0%, #6e4526 55%, #4f301a 100%)";
 
 /** A glass jar: tinted liquid in the creature's color with its silhouette floating in it, a lid and a paper label. */
@@ -128,23 +130,23 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
   const wear = (id: string, on: boolean) => act(async () => (await import("@/lib/hunt")).wearCharm({ data: { id, on, lab: shelfLab() } }));
 
   return createPortal(
-    <div role="dialog" aria-label="The Shelf" className="fixed inset-0 z-[66] flex flex-col text-[#f3e9d2]" style={{ background: WALL }}>
-      <div className="safe-top flex items-center gap-3 border-b border-white/10 px-4 py-3">
+    <div role="dialog" aria-label="The Shelf" className="journal hollow-paper journal-screen fixed inset-0 z-[66] flex flex-col text-ink">
+      <header className="safe-top flex shrink-0 items-center gap-2.5 px-3.5 pt-3.5 pb-2">
+        <button type="button" aria-label="Close" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-[#2a2620] text-[#f5eede]">
+          <ArrowLeft className="size-5" aria-hidden />
+        </button>
         <div className="min-w-0 flex-1">
-          <h2 className="font-serif text-2xl leading-tight">The Shelf</h2>
-          <p className="text-sm opacity-70">
+          <h2 className="truncate font-serif text-[24px] leading-tight font-semibold">The Shelf</h2>
+          <p className="truncate text-[13px] text-muted">
             {jars.length} of {total} jars · specimens turn up now and then
           </p>
         </div>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-white/20">
-          <X className="size-5" />
-        </button>
-      </div>
+      </header>
       <div className="flex-1 overflow-y-auto px-4 pb-10">
-        {note ? <p className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-sm">{note}</p> : null}
-        <section className="mt-4">
-          <h3 className="text-xs font-semibold tracking-wide uppercase opacity-70">
-            Charms · wearing {worn.length} of {shelf?.slots ?? 1}
+        {note ? <p className="journal-note mt-2 px-3 py-2 text-sm">{note}</p> : null}
+        <section className="mt-2">
+          <h3 className="font-serif text-[18px] font-semibold">
+            Charms <span className="font-sans text-[13px] font-normal text-muted">· wearing {worn.length} of {shelf?.slots ?? 1}</span>
           </h3>
           {shelf?.charms.length ? (
             <ul className="mt-2 grid gap-1.5">
@@ -154,7 +156,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
                 const w = charmWords(c);
                 const ready = ch.readyAt <= now;
                 return (
-                  <li key={ch.id} className={"flex items-center gap-3 rounded-xl border p-2.5 " + (ch.worn ? "border-[#e2b15a] bg-[#e2b15a]/10" : "border-white/15")}>
+                  <li key={ch.id} className="journal-note flex items-center gap-3 p-2.5" style={ch.worn ? { borderColor: "#c08a2c", background: "#fbf1d8" } : undefined}>
                     <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: `${c.color}44` }} aria-hidden>
                       <Glyph name={PART_GLYPH_NAME[c.body]} emoji={PART_GLYPH[c.body]} size={34} />
                     </span>
@@ -162,18 +164,18 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
                       <span className="block truncate text-sm font-medium">
                         {c.name} charm{ch.kind.startsWith("lab:") ? " (lab)" : ""}
                       </span>
-                      <span className="block text-xs opacity-75">
+                      <span className="block text-xs text-muted">
                         {w.power}: {w.does} · {w.xp}
                       </span>
                     </span>
                     {!ready ? (
-                      <span className="text-xs opacity-75">{Math.max(1, Math.ceil((ch.readyAt - now) / 60_000))} min</span>
+                      <span className="font-hand text-[15px] text-muted">{Math.max(1, Math.ceil((ch.readyAt - now) / 60_000))} min</span>
                     ) : ch.worn ? (
-                      <button type="button" onClick={() => void wear(ch.id, false)} className="h-9 rounded-full border border-white/30 px-3 text-xs font-semibold">
+                      <button type="button" onClick={() => void wear(ch.id, false)} className="journal-tab h-9 px-3 text-xs font-semibold">
                         Take off
                       </button>
                     ) : (
-                      <button type="button" onClick={() => void wear(ch.id, true)} className="h-9 rounded-full bg-[#e2b15a] px-3 text-xs font-semibold text-[#1d1510]">
+                      <button type="button" onClick={() => void wear(ch.id, true)} className="journal-button h-9 px-3.5 text-xs font-semibold">
                         Wear
                       </button>
                     )}
@@ -182,11 +184,12 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
               })}
             </ul>
           ) : (
-            <p className="mt-1 text-sm opacity-70">Make a charm from a specimen: tap a jar. Every charm boosts your XP while you wear it, and each has its own power.</p>
+            <p className="mt-1 text-sm text-muted">Make a charm from a specimen: tap a jar. Every charm boosts your XP while you wear it, and each has its own power.</p>
           )}
-          <p className="mt-2 text-xs opacity-60">More charm slots at level 8 and 16.</p>
+          <p className="mt-2 text-xs text-muted">More charm slots at level 8 and 16.</p>
         </section>
-        <section className="mt-6 grid gap-7">
+        <h3 className="mt-6 font-serif text-[18px] font-semibold">Specimen jars</h3>
+        <section className="mt-2 grid gap-7 rounded-[14px] px-2.5 pt-4 pb-4 text-[#f3e9d2]" style={{ background: CABINET, boxShadow: "inset 0 0 0 5px #6b4a2a, inset 0 0 0 6px #2a1d10, inset 0 10px 18px rgba(0,0,0,.35), 0 3px 8px rgba(74,48,24,.25)" }} aria-label="Specimen cabinet">
           {rows.map((row, i) => (
             <div key={i}>
               <div className="grid grid-cols-4 items-end gap-1 px-1">
@@ -194,10 +197,10 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
                   cell ? (
                     <button key={cell.r.kind} type="button" onClick={() => setOpen({ c: cell.c, kind: cell.r.kind })} aria-label={`${partName(cell.c)}${cell.r.n ? ` ×${cell.r.n}` : " (used up)"}`} className="relative flex flex-col items-center">
                       <Jar creature={cell.c} size={70} empty={cell.r.n === 0} />
-                      {cell.r.n > 1 ? <span className="absolute top-1 right-1 rounded-full bg-[#e2b15a] px-1.5 text-[10px] font-bold text-[#1d1510]">×{cell.r.n}</span> : null}
+                      {cell.r.n > 1 ? <span className="absolute top-1 right-1 rounded-full bg-[#e2b15a] px-1.5 text-[10px] font-bold text-[#2a2620]">×{cell.r.n}</span> : null}
                     </button>
                   ) : (
-                    <span key={`e${j}`} className="flex flex-col items-center opacity-60">
+                    <span key={`e${j}`} className="flex flex-col items-center opacity-45">
                       <Jar size={70} empty />
                     </span>
                   ),
@@ -236,30 +239,32 @@ function JarSheet({ creature, relic, lab, onClose, onMake }: { creature: Creatur
   const w = charmWords(creature);
   return createPortal(
     <div role="dialog" aria-label={partName(creature)} className="journal hollow-paper fixed inset-0 z-[67] grid place-items-end bg-black/60" onClick={onClose}>
-      <div className="w-full rounded-t-[22px] bg-[#241a13] px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)] text-[#f3e9d2]" onClick={(e) => e.stopPropagation()}>
+      <div className="journal-screen w-full rounded-t-[26px] px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-4">
-          <Jar creature={creature} size={96} empty={!relic?.n} />
+          <span className="shrink-0 rounded-[12px] p-1.5" style={{ background: CABINET, boxShadow: "inset 0 0 0 3px #6b4a2a" }}>
+            <Jar creature={creature} size={84} empty={!relic?.n} />
+          </span>
           <div className="min-w-0 flex-1">
-            <h3 className="font-serif text-2xl leading-tight">
+            <h3 className="font-serif text-2xl leading-tight font-semibold">
               {partName(creature)}
               {lab ? " (lab)" : ""}
             </h3>
-            <p className="mt-1 text-sm opacity-75">
+            <p className="mt-1 text-sm text-muted">
               {relic?.n ?? 0} in the jar · {relic?.found ?? 0} found in all
             </p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-full border border-white/20">
+          <button type="button" aria-label="Close" onClick={onClose} className="journal-tab grid size-11 shrink-0 place-items-center">
             <X className="size-5" />
           </button>
         </div>
-        <div className="mt-4 rounded-xl border border-white/15 p-3">
-          <p className="text-xs font-semibold tracking-wide uppercase opacity-70">A charm from it</p>
+        <div className="journal-note mt-4 p-3">
+          <p className="font-hand text-[16px] leading-none text-muted">A charm from it</p>
           <p className="mt-1 text-[15px] font-medium">
             {w.power}: {w.does}
           </p>
-          <p className="text-sm opacity-75">And {w.xp} while you wear it.</p>
+          <p className="text-sm text-muted">And {w.xp} while you wear it.</p>
         </div>
-        <button type="button" disabled={!relic?.n} onClick={onMake} className="mt-4 h-12 w-full rounded-full bg-[#e2b15a] text-[15px] font-semibold text-[#1d1510] disabled:opacity-40">
+        <button type="button" disabled={!relic?.n} onClick={onMake} className="journal-button mt-4 h-12 w-full text-[15px] font-semibold disabled:opacity-40">
           {relic?.n ? `Make a charm (${lab ? "a few seconds" : `${Math.round(buildTime(CHARM_MS) / 60_000)} min`})` : "None left in the jar"}
         </button>
       </div>

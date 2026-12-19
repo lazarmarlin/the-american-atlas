@@ -32,7 +32,7 @@ const GOLD = "#e2b15a";
 
 /** "Thursday evening": the town's clock is your clock. */
 /** A spot near you with something out this window. */
-export type OutThere = { name: string; kind: string; miles: number; until: number };
+export type OutThere = { name: string; kind: string; miles: number; until: number; lat: number; lon: number };
 /** The forecast: what's at a spot near you in a window, now or up to 8 hours on. */
 export type Forecast = { window: number; from: number; until: number; spot: string; tile: string; held: boolean; name: string; kind: string; miles: number; creature: string; tier: string; gear: string[]; sure: boolean };
 
@@ -60,6 +60,7 @@ export function HollowCreek({
   onClassic,
   onClose,
   outThere = [],
+  onGoTo,
   forecast = [],
   holdsLeft = 0,
   onHold,
@@ -77,6 +78,8 @@ export function HollowCreek({
   forecast?: Forecast[];
   /** Spots near you with something out right now (nearest first): the strip that sends you out. */
   outThere?: OutThere[];
+  /** Go on "Out there now": head out and mark that spot on the map. */
+  onGoTo?: (spot: OutThere) => void;
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
@@ -180,7 +183,7 @@ export function HollowCreek({
         ) : place?.room ? (
           <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} panel={walk.step !== "out" ? walkCard : null} />
         ) : (
-          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
+          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onGoTo={onGoTo} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
         {!place ? walkCard : null}
         {walk.step === "done" && !sheet ? <TipCard className="absolute inset-x-3 top-28 z-20" /> : null}
@@ -253,10 +256,12 @@ function TownScreen({
   onLevel,
   outThere,
   onHeadOut,
+  onGoTo,
   onForecast,
 }: {
   outThere: OutThere[];
   onHeadOut: () => void;
+  onGoTo?: (spot: OutThere) => void;
   onForecast?: () => void;
   counts: HollowCounts;
   cash: number | null;
@@ -363,7 +368,7 @@ function TownScreen({
       {!sel && outThere.length ? (
         <button
           type="button"
-          onClick={onHeadOut}
+          onClick={() => (onGoTo ? onGoTo(outThere[0]!) : onHeadOut())}
           aria-label={`Out there now: something at ${outThere[0]!.name}, ${outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} miles`}, until ${new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Head out.`}
           className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 text-left shadow-[0_6px_18px_rgba(42,38,32,.25)]"
           style={{ background: "#fffaf0", color: INK, border: "1.5px solid #6b4a2a", boxShadow: "0 3px 0 #4a3018, 0 6px 14px rgba(74,48,24,.25)" }}
@@ -563,6 +568,7 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
             ["Furniture", "For your room and your pets’ comfort", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "shop" })],
             ["Your research", "What the Bureau’s taught you", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "research" })],
             ["Trophies", "What you’ve earned", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "trophies" })],
+            ["The Shelf", "Specimen jars and the charms you wear", () => onGo({ to: "shelf" })],
             ["The computer", `Squatchslist and the shops${onWay ? ` · ${onWay} in the mail` : ""}`, () => onGame("computer")],
             ["The Big Book", "The catalog on the coffee table", () => onGame("catalog")],
             ["Camp stove", "Cook bait, build trail cams and lenses", () => onGo({ to: "basecamp", tab: "craft" })],

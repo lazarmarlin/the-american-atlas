@@ -1,6 +1,6 @@
 // Hollow Creek's game screens: the ticker board (every stock, the sectors, the passbook, Vance sent away
 // and called back), Hal's aisles (compare, basket, pay), Cheapskate at the truck stop (pegs, the bin, the
-// register) and the Pro Shop (cases, Brock, the booth). Nothing spills off the side at 390 or 320.
+// register) and the Pro Shop (its room, the cases, Brock). Nothing spills off the side at 390 or 320.
 import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 400)); };
@@ -100,19 +100,19 @@ for (const width of [390, 320]) {
   check(`${width}px Cheapskate: nothing off the side`, !(await offSide(page, width, "Cheapskate Outdoors")).length, await offSide(page, width, "Cheapskate Outdoors"));
   await back(); await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
-  // --- The Pro Shop, on Main Street
-  await town.getByRole("button", { name: /^Squatchmaster Pro Shop/ }).first().click(); await page.waitForTimeout(300);
-  await town.getByRole("button", { name: "Open" }).click(); await page.waitForTimeout(1500);
+  // --- The Pro Shop, on Main Street: its own building and room, then the glass cases
+  await enter("Squatchmaster Pro Shop");
+  await town.getByRole("button", { name: /^Look in the cases/ }).first().click(); await page.waitForTimeout(1500);
   const ps = page.getByRole("dialog", { name: "The Pro Shop" });
   check(`${width}px the Pro Shop opens`, await ps.isVisible());
   check(`${width}px Brock steers you to the Squatchmaster`, (await ps.getByText(/Or you could get serious/).count()) === 1);
-  await ps.getByRole("button", { name: "Try it in the booth" }).click(); await page.waitForTimeout(300);
-  check(`${width}px the demo booth opens`, await page.getByRole("dialog", { name: "The demo booth" }).isVisible());
-  await page.screenshot({ path: `${SHOTS}/hg-${width}-booth.png` });
-  await back();
+  check(`${width}px no demo booth`, (await ps.getByRole("button", { name: /booth/i }).count()) === 0);
+  check(`${width}px it says how it stacks up against plain gear`, await ps.getByLabel("Next to plain gear").isVisible());
   await page.screenshot({ path: `${SHOTS}/hg-${width}-proshop.png` });
   check(`${width}px Pro Shop: nothing off the side`, !(await offSide(page, width, "The Pro Shop")).length, await offSide(page, width, "The Pro Shop"));
   await back(); await page.waitForTimeout(300);
+  await page.screenshot({ path: `${SHOTS}/hg-${width}-proshop-room.png` });
+  await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
   // --- The Bureau's job board
   await enter("The Bureau");
