@@ -359,8 +359,8 @@ export const PLACES: HollowPlace[] = [
 export const placeBadge = (p: HollowPlace, counts: HollowCounts) =>
   p.id === "terry" ? (counts.cams ?? 0) : p.id === "station" ? (counts.dish ?? 0) : (p.room?.spots ?? []).reduce((n, s) => n + (s.badge ? (counts[s.badge] ?? 0) : 0), 0);
 
-/** The test app opens Hollow Creek from Basecamp; anyone else can try it with ?hollowcreek=1 (and turn it off with =0). */
-export function hollowCreekOn(testApp: boolean): boolean {
+/** Basecamp opens Hollow Creek, in every app. ?hollowcreek=0 goes back to the classic sheet on this phone (=1 undoes that). */
+export function hollowCreekOn(_testApp: boolean): boolean {
   if (typeof window === "undefined") return false;
   try {
     const q = new URLSearchParams(location.search).get("hollowcreek");
@@ -371,5 +371,5 @@ export function hollowCreekOn(testApp: boolean): boolean {
   } catch {
     /* private mode: fall through */
   }
-  return testApp;
+  return true;
 }

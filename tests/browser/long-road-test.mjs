@@ -12,7 +12,10 @@ for (const width of [390, 320]) {
   await page.evaluate(() => (localStorage.setItem("hunt-delivery-day", new Date().toDateString()), localStorage.setItem("hunt-hollow-creek", "1"), localStorage.removeItem("long-road-run")));
   await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
-  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt")?.click()); await page.waitForTimeout(4000);
+  const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
+  await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(`(${hunt})()?.click()`);
+  await page.getByRole("button", { name: "Basecamp" }).waitFor({ timeout: 30000 }).catch(() => {});
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1200);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
   await town.getByRole("button", { name: /^Truck stop\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(600);

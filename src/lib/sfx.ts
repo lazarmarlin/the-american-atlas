@@ -28,6 +28,29 @@ export function setSoundOn(on: boolean) {
   if (!on) stopAmbience();
   subs.forEach((f) => f());
 }
+/** Your levels for each sound (1 is as made, 0 silent, 2 twice as loud), and for everything. */
+const LEVELS = "sfx-levels";
+export type Levels = Record<string, number>;
+export function levels(): Levels {
+  try {
+    return JSON.parse(localStorage.getItem(LEVELS) || "{}") as Levels;
+  } catch {
+    return {};
+  }
+}
+export function setLevel(name: string, v: number) {
+  const next = { ...levels(), [name]: Math.max(0, Math.min(2, v)) };
+  try {
+    localStorage.setItem(LEVELS, JSON.stringify(next));
+  } catch {
+    /* fine */
+  }
+  if (master) master.gain.value = BASE * (next.all ?? 1);
+  subs.forEach((f) => f());
+}
+const levelOf = (name: string) => levels()[name] ?? 1;
+const BASE = 0.55;
+
 export function onSoundChange(f: () => void) {
   subs.add(f);
   return () => void subs.delete(f);
@@ -40,7 +63,7 @@ function ac(): AudioContext | null {
     ctx ??= new AC();
     if (!master) {
       master = ctx.createGain();
-      master.gain.value = 0.55;
+      master.gain.value = BASE * levelOf("all");
       master.connect(ctx.destination);
     }
     if (ctx.state === "suspended") void ctx.resume();
@@ -78,16 +101,29 @@ export function preloadSounds() {
   void files().then((have) => have.forEach((n) => void buffer(a, n)));
 }
 /** Play the custom file for `name` if there is one, else the made-up sound. */
-function play(name: string, made: (a: AudioContext) => void, vol = 1) {
+function play(name: string, made: (a: AudioContext) => void, vol = 1, level = name) {
   const a = ac();
   if (!a) return;
+  const lv = levelOf(level);
+  if (lv <= 0) return;
+  const makeUp = () => {
+    const g = a.createGain();
+    g.gain.value = lv;
+    g.connect(master!);
+    out = g;
+    try {
+      made(a);
+    } finally {
+      out = null;
+    }
+  };
   void files().then(async (have) => {
-    if (!have.has(name)) return made(a);
+    if (!have.has(name)) return makeUp();
     const b = await buffer(a, name);
-    if (!b) return made(a);
+    if (!b) return makeUp();
     const src = a.createBufferSource();
     const g = a.createGain();
-    g.gain.value = vol;
+    g.gain.value = vol * lv;
     src.buffer = b;
     // A little variety, so repeated sounds don't feel stamped out.
     src.playbackRate.value = 0.96 + Math.random() * 0.08;
@@ -95,6 +131,10 @@ function play(name: string, made: (a: AudioContext) => void, vol = 1) {
     src.start();
   });
 }
+
+/** Where the made-up sounds go: the sound's own level, then the master. */
+let out: AudioNode | null = null;
+const dest = () => out ?? master!;
 
 function tone(a: AudioContext, { f, t = 0, dur = 0.12, type = "sine", vol = 0.2, to, attack = 0.005 }: { f: number; t?: number; dur?: number; type?: OscillatorType; vol?: number; to?: number; attack?: number }) {
   const o = a.createOscillator();
@@ -106,7 +146,7 @@ function tone(a: AudioContext, { f, t = 0, dur = 0.12, type = "sine", vol = 0.2,
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(master!);
+  o.connect(g).connect(dest());
   o.start(t0);
   o.stop(t0 + dur + 0.02);
 }
@@ -129,17 +169,14 @@ function noise(a: AudioContext, { t = 0, dur = 0.2, vol = 0.2, freq = 1200, q = 
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(f).connect(g).connect(master!);
+  src.connect(f).connect(g).connect(dest());
   src.start(t0, Math.random());
   src.stop(t0 + dur + 0.05);
 }
 
 /** One syllable of someone talking: a soft blip at their pitch, a little different each time. */
 export function voice(pitch: number, ch: string, who?: string) {
-  if (who) return play(`voice-${who}`, (a) => blip(a, pitch, ch), 0.5);
-  const a = ac();
-  if (!a) return;
-  blip(a, pitch, ch);
+  play(who ? `voice-${who}` : "voice", (a) => blip(a, pitch, ch), 0.5, "voice");
 }
 function blip(a: AudioContext, pitch: number, ch: string) {
   const vowel = "aeiouy".includes(ch.toLowerCase());
@@ -263,27 +300,31 @@ export function startAmbience(night: boolean) {
     window.clearInterval(amb);
     const src = a0.createBufferSource();
     const g = a0.createGain();
-    g.gain.value = 0.35;
+    g.gain.value = 0.35 * levelOf("ambience");
     src.buffer = b;
     src.loop = true;
     src.connect(g).connect(master!);
     src.start();
     ambSrc = src;
   });
-  const step = () => {
-    const a = ac();
-    if (!a) return;
-    if (night) {
-      // A cricket: three quick chirps.
-      const f = 4200 + Math.random() * 600;
-      for (let i = 0; i < 3; i++) tone(a, { f, t: i * 0.06, dur: 0.035, vol: 0.012 });
-    } else {
-      // A bird: a little up-and-down whistle.
-      const f = 2200 + Math.random() * 1400;
-      tone(a, { f, dur: 0.09, vol: 0.014, to: f * 1.3 });
-      tone(a, { f: f * 1.2, t: 0.12, dur: 0.12, vol: 0.012, to: f * 0.9 });
-    }
-  };
+  const step = () =>
+    play(
+      "ambience-made",
+      (a) => {
+        if (night) {
+          // A cricket: three quick chirps.
+          const f = 4200 + Math.random() * 600;
+          for (let i = 0; i < 3; i++) tone(a, { f, t: i * 0.06, dur: 0.035, vol: 0.012 });
+        } else {
+          // A bird: a little up-and-down whistle.
+          const f = 2200 + Math.random() * 1400;
+          tone(a, { f, dur: 0.09, vol: 0.014, to: f * 1.3 });
+          tone(a, { f: f * 1.2, t: 0.12, dur: 0.12, vol: 0.012, to: f * 0.9 });
+        }
+      },
+      1,
+      "ambience",
+    );
   amb = window.setInterval(step, night ? 900 : 2600);
 }
 export function stopAmbience() {
@@ -302,24 +343,24 @@ type CardEvent = { e: string; side: 0 | 1; n?: number };
 
 /** A card coming off the deck. */
 export function cardDraw() {
-  play("card-draw", (a) => noise(a, { dur: 0.09, vol: 0.07, freq: 3200, q: 0.8, attack: 0.02 }));
+  play("card-draw", (a) => noise(a, { dur: 0.09, vol: 0.15, freq: 3200, q: 0.8, attack: 0.02 }));
 }
 /** A card set down on the table, face up. */
 export function cardPlace() {
   play("card-place", (a) => {
-    noise(a, { dur: 0.06, vol: 0.12, freq: 900, q: 0.9 });
-    tone(a, { f: 140, dur: 0.08, vol: 0.08, to: 90 });
+    noise(a, { dur: 0.06, vol: 0.22, freq: 900, q: 0.9 });
+    tone(a, { f: 140, dur: 0.08, vol: 0.15, to: 90 });
   });
 }
 /** A card set down face down: quieter, a little secretive. */
 export function cardFaceDown() {
-  play("card-face-down", (a) => noise(a, { dur: 0.1, vol: 0.07, freq: 600, q: 0.7, attack: 0.02 }));
+  play("card-face-down", (a) => noise(a, { dur: 0.1, vol: 0.14, freq: 600, q: 0.7, attack: 0.02 }));
 }
 /** A face-down card turned over. */
 export function cardFlip() {
   play("card-flip", (a) => {
-    noise(a, { dur: 0.07, vol: 0.09, freq: 2600, q: 1.2 });
-    tone(a, { f: 880, t: 0.06, dur: 0.18, vol: 0.05, to: 1175 });
+    noise(a, { dur: 0.07, vol: 0.16, freq: 2600, q: 1.2 });
+    tone(a, { f: 880, t: 0.06, dur: 0.18, vol: 0.09, to: 1175 });
   });
 }
 /** Two cryptids spooking each other off the same spot. */
@@ -339,38 +380,38 @@ export function ambush() {
 /** A hoax goes off: a comic deflating honk. */
 export function hoax() {
   play("hoax", (a) => {
-    tone(a, { f: 392, dur: 0.18, type: "square", vol: 0.05, to: 330 });
-    tone(a, { f: 330, t: 0.18, dur: 0.35, type: "square", vol: 0.05, to: 196 });
+    tone(a, { f: 392, dur: 0.18, type: "square", vol: 0.07, to: 330 });
+    tone(a, { f: 330, t: 0.18, dur: 0.35, type: "square", vol: 0.07, to: 196 });
   });
 }
 /** A bluff called. */
 export function bluff() {
-  play("bluff", (a) => noise(a, { dur: 0.25, vol: 0.08, freq: 1200, q: 0.5, attack: 0.1 }));
+  play("bluff", (a) => noise(a, { dur: 0.25, vol: 0.14, freq: 1200, q: 0.5, attack: 0.1 }));
 }
 /** A cryptid scared off: a quick retreat into the brush. */
 export function scared() {
   play("scared", (a) => {
-    noise(a, { dur: 0.35, vol: 0.09, freq: 1800, q: 0.6, attack: 0.03 });
-    tone(a, { f: 660, dur: 0.3, vol: 0.04, to: 330 });
+    noise(a, { dur: 0.35, vol: 0.15, freq: 1800, q: 0.6, attack: 0.03 });
+    tone(a, { f: 660, dur: 0.3, vol: 0.07, to: 330 });
   });
 }
 /** A Proof: a bright note that climbs as you get closer to making your case. */
 export function proof(total = 1) {
   play("proof", (a) => {
     const f = 660 * Math.pow(2, Math.min(6, total) / 12);
-    tone(a, { f, dur: 0.35, vol: 0.07 });
-    tone(a, { f: f * 1.5, t: 0.07, dur: 0.4, vol: 0.05 });
+    tone(a, { f, dur: 0.35, vol: 0.12 });
+    tone(a, { f: f * 1.5, t: 0.07, dur: 0.4, vol: 0.08 });
   });
 }
 /** A cryptid takes a wound. */
 export function wound() {
-  play("wound", (a) => tone(a, { f: 160, dur: 0.12, type: "triangle", vol: 0.1, to: 100 }));
+  play("wound", (a) => tone(a, { f: 160, dur: 0.12, type: "triangle", vol: 0.17, to: 100 }));
 }
 /** Your turn. */
 export function yourTurn() {
   play("your-turn", (a) => {
-    tone(a, { f: 784, dur: 0.18, vol: 0.05 });
-    tone(a, { f: 1047, t: 0.12, dur: 0.3, vol: 0.05 });
+    tone(a, { f: 784, dur: 0.18, vol: 0.09 });
+    tone(a, { f: 1047, t: 0.12, dur: 0.3, vol: 0.09 });
   });
 }
 /** A game won: a little fanfare. */
@@ -380,7 +421,7 @@ export function won() {
 /** Shuffling the deck at the start. */
 export function shuffle() {
   play("shuffle", (a) => {
-    for (let i = 0; i < 7; i++) noise(a, { t: i * 0.045, dur: 0.05, vol: 0.05, freq: 2800, q: 0.9 });
+    for (let i = 0; i < 7; i++) noise(a, { t: i * 0.045, dur: 0.05, vol: 0.1, freq: 2800, q: 0.9 });
   });
 }
 
@@ -422,3 +463,43 @@ export function cardEvents(events: CardEvent[], me: 0 | 1, proofs: number) {
     }, i * 140);
   });
 }
+
+/** Every sound, as the sound menu lists them: what it's called, and how to hear it. */
+export const SOUND_LIST: { group: string; items: { id: string; label: string; test: () => void }[] }[] = [
+  {
+    group: "Sightings",
+    items: [
+      { id: "shuffle", label: "Shuffle", test: () => shuffle() },
+      { id: "card-draw", label: "Draw a card", test: () => cardDraw() },
+      { id: "card-place", label: "Play a card", test: () => cardPlace() },
+      { id: "card-face-down", label: "Face-down card", test: () => cardFaceDown() },
+      { id: "card-flip", label: "Card turned over", test: () => cardFlip() },
+      { id: "shutter", label: "Sighting (the shutter)", test: () => shutter() },
+      { id: "clash", label: "Clash", test: () => clash() },
+      { id: "ambush", label: "Ambush", test: () => ambush() },
+      { id: "hoax", label: "Hoax", test: () => hoax() },
+      { id: "bluff", label: "Bluff", test: () => bluff() },
+      { id: "scared", label: "Scared off", test: () => scared() },
+      { id: "proof", label: "Proof", test: () => proof(3) },
+      { id: "wound", label: "Wound", test: () => wound() },
+      { id: "your-turn", label: "Your turn", test: () => yourTurn() },
+      { id: "win", label: "You win", test: () => won() },
+      { id: "got-away", label: "You lose", test: () => lost() },
+    ],
+  },
+  {
+    group: "Hollow Creek and the road",
+    items: [
+      { id: "voice", label: "Voices", test: () => ["h", "e", "l", "l", "o"].forEach((c, i) => window.setTimeout(() => voice(1, c), i * 60)) },
+      { id: "tap", label: "Taps", test: () => tap() },
+      { id: "door-bell", label: "Shop door", test: () => doorBell() },
+      { id: "sheet", label: "Phone and backpack", test: () => swoosh() },
+      { id: "ambience", label: "Birds and crickets", test: () => play("ambience-made", (a) => tone(a, { f: 2600, dur: 0.12, vol: 0.014, to: 3300 }), 1, "ambience") },
+      { id: "drive", label: "Driving", test: () => drive() },
+      { id: "cash", label: "Getting paid", test: () => cash() },
+      { id: "bigfoot", label: "Bigfoot", test: () => bigfoot() },
+      { id: "strange", label: "Strange things", test: () => eerie() },
+      { id: "legend", label: "The legend", test: () => legend() },
+    ],
+  },
+];

@@ -1,4 +1,4 @@
-// Hollow Creek: Basecamp opens the town (with ?hollowcreek=1); every building opens its room, every
+// Hollow Creek: Basecamp opens the town (on by default); every building opens its room, every
 // room's first action opens a real screen, the phone and backpack sheets open, and nothing spills off the side.
 import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
@@ -8,12 +8,16 @@ const offSide = (page, w) => page.evaluate((w) => { const d = document.querySele
 for (const width of [390, 320]) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 } });
   const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
-  await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3000);
+  await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3000);
   await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "hc" }) }), `hc${width}-${Date.now()}@test.dev`);
-  await page.evaluate(() => (localStorage.setItem("hunt-delivery-day", new Date().toDateString()), localStorage.setItem("hunt-hollow-creek", "1"))); await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
+  // Hollow Creek is on by default now: no switch set.
+  await page.evaluate(() => localStorage.setItem("hunt-delivery-day", new Date().toDateString())); await page.goto("http://127.0.0.1:8080/"); await page.waitForTimeout(3500);
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
   // The map's controls can be tucked away on a short screen: press the Hunt button wherever it is.
-  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt")?.click()); await page.waitForTimeout(4000);
+  const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
+  await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(`(${hunt})()?.click()`);
+  await page.getByRole("button", { name: "Basecamp" }).waitFor({ timeout: 30000 }).catch(() => {});
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1500);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
   check(`${width}px Basecamp opens Hollow Creek`, await town.isVisible());
@@ -47,11 +51,20 @@ for (const width of [390, 320]) {
   await talking.click(); await page.waitForTimeout(150);
   check(`${width}px a tap shows the whole line`, await town.getByRole("button", { name: /^Dr\. Eleanor Halvorsen: Contracts come in overnight/ }).count() === 1);
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(300);
-  // The speaker button turns every sound off, and back on.
-  await town.getByRole("button", { name: /^Sound on/ }).click();
-  check(`${width}px the speaker button mutes`, (await page.evaluate(() => localStorage.getItem("hollow-sound"))) === "off");
-  await town.getByRole("button", { name: /^Sound off/ }).click();
-  check(`${width}px and unmutes`, (await page.evaluate(() => localStorage.getItem("hollow-sound"))) === "on");
+  // The speaker button opens the sound menu: a switch for every sound, and a level for each.
+  await town.getByRole("button", { name: "Sound (on)" }).click(); await page.waitForTimeout(300);
+  const menu = page.getByRole("dialog", { name: "Sound" });
+  check(`${width}px the sound menu opens`, await menu.isVisible());
+  await page.screenshot({ path: `${SHOTS}/hc-${width}-sound-menu.png` });
+  await menu.getByRole("switch", { name: "All sounds" }).click();
+  check(`${width}px the switch turns every sound off`, (await page.evaluate(() => localStorage.getItem("hollow-sound"))) === "off");
+  await menu.getByRole("switch", { name: "All sounds" }).click();
+  check(`${width}px and back on`, (await page.evaluate(() => localStorage.getItem("hollow-sound"))) === "on");
+  await menu.getByRole("slider", { name: "Draw a card level" }).fill("1.8");
+  check(`${width}px each sound has its own level`, (await page.evaluate(() => JSON.parse(localStorage.getItem("sfx-levels") || "{}")["card-draw"])) === 1.8);
+  const wideMenu = await page.evaluate((w) => [...document.querySelectorAll('[role="dialog"][aria-label="Sound"] *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && (r.right > w + 1 || r.left < -1); }).length, width);
+  check(`${width}px the menu fits`, wideMenu === 0, wideMenu);
+  await menu.getByRole("button", { name: "Close" }).click(); await page.waitForTimeout(300);
   // Every sound plays without an error (the made-up ones; no custom files yet).
   const bad = await page.evaluate(async () => { const s = await import("/src/lib/sfx.ts"); const out = []; for (const k of ["tap", "doorBell", "swoosh", "drive", "shutter", "cash", "lost", "bigfoot", "eerie", "legend", "cardDraw", "cardPlace", "cardFaceDown", "cardFlip", "clash", "ambush", "hoax", "bluff", "scared", "proof", "wound", "yourTurn", "won", "shuffle"]) { try { s[k](); } catch (e) { out.push(k + ": " + e.message); } } try { s.voice(1, "a", "luann"); s.cardEvents([{ e: "draw", side: 0 }, { e: "proof", side: 0 }], 0, 2); } catch (e) { out.push(e.message); } await new Promise((r) => setTimeout(r, 1500)); return out; });
   check(`${width}px every sound plays`, !bad.length, bad);
