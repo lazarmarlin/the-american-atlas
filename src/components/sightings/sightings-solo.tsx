@@ -15,7 +15,7 @@ import { GuideSheet } from "@/components/sightings/sightings-guide";
 const PACE = 1700;
 const FIRST_MOVE = 1300;
 
-export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => void }) {
+export function SoloMatch({ start, onClose, onResult }: { start: SoloSave; onClose: () => void; /** The Long Road: told once when the game ends. */ onResult?: (won: boolean, game: Sightings) => void }) {
   const [save, setSave] = useState(start);
   const [note, setNote] = useState<string | null>(null);
   const [guide, setGuide] = useState(false);
@@ -28,7 +28,8 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
   const update = useCallback((game: Sightings) => {
     setSave((s) => {
       const next = { ...s, game };
-      saveSolo(next);
+      // A road encounter isn't the saved solo game: it mustn't replace one you have going.
+      if (!s.road) saveSolo(next);
       return next;
     });
   }, []);
@@ -56,6 +57,11 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
   useEffect(() => {
     if (g.phase !== "over" || recorded.current) return;
     recorded.current = true;
+    if (save.road) {
+      // A Long Road encounter: the road settles it (photos, Fear); no packs, no win record.
+      onResult?.(g.winner === 0, g);
+      return;
+    }
     recordResult(save.level, g.winner === 0);
     saveSolo(null);
     if (g.winner === 0 && save.stop)
@@ -110,7 +116,7 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
         note={note}
         onClose={onClose}
         onHelp={() => setGuide(true)}
-        exitLabel="Done"
+        exitLabel={save.road ? "Back to the road" : "Done"}
         overActions={
           <>
             {reward ? (
@@ -118,9 +124,11 @@ export function SoloMatch({ start, onClose }: { start: SoloSave; onClose: () => 
                 {reward}
               </p>
             ) : null}
-            <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
-              Play again
-            </button>
+            {save.road ? null : (
+              <button type="button" onClick={again} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-again">
+                Play again
+              </button>
+            )}
             {g.tape ? (
               <button type="button" onClick={() => setReplay(true)} className="mt-4 mr-2 h-11 rounded-full border border-[#1d3024] px-6" data-testid="sg-replay-open">
                 Replay

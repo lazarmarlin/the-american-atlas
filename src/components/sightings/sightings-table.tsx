@@ -1,6 +1,8 @@
 // The SIGHTINGS table: a match, full screen. Your rival's three slots on top, the three Haunts, yours
 // below, your hand along the bottom. Tap a card for what it can do; targets light up. Every move is
 // checked on the server (rules.ts), so the table only has to offer sensible ones.
+import * as sfx from "@/lib/sfx";
+import { SoundToggle } from "@/components/sound-toggle";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, CircleHelp, Eye, Footprints, Ghost, Lightbulb, ScrollText } from "lucide-react";
@@ -70,6 +72,19 @@ export function SightingsTable({
   const mine = view.players[me];
   const theirs = view.players[foe];
   const myTurn = view.phase === "play" && view.active === me && view.me !== null;
+  // Sounds: a shuffle as the table opens, a chime when it's your turn, the result at the end.
+  useEffect(() => {
+    sfx.preloadSounds();
+    sfx.shuffle();
+  }, []);
+  useEffect(() => {
+    if (myTurn) sfx.yourTurn();
+  }, [myTurn, view.turn]);
+  useEffect(() => {
+    if (view.phase !== "over" || view.me === null) return;
+    if (view.winner === me) sfx.won();
+    else if (view.winner !== null) sfx.lost();
+  }, [view.phase]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<{ kind: "hand"; uid: number } | { kind: "slot"; side: Side; slot: number } | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
@@ -120,6 +135,7 @@ export function SightingsTable({
     for (const e of events) if ("slot" in e) spots.add(`${e.side}:${e.slot}`);
     for (const e of events) if ("at" in e) spots.add(`${"side" in e && (e.e === "hoax" || e.e === "bluff") ? (e.e === "bluff" ? e.side : other(e.side)) : other(e.side)}:${e.at}`);
     setFlash(spots);
+    sfx.cardEvents(events, me as 0 | 1, view.players[me as 0 | 1]?.proof ?? 0);
     const made = effectsOf(events);
     setFx(made);
     const id = Date.now() + Math.random();
@@ -487,7 +503,15 @@ export function SightingsTable({
   };
 
   return createPortal(
-    <div role="dialog" aria-label="Sightings table" className="fixed inset-0 z-[80] flex flex-col text-white" style={{ background: SG.edge }} data-testid="sg-table">
+    <div
+      role="dialog"
+      aria-label="Sightings table"
+      className="fixed inset-0 z-[80] flex flex-col text-white"
+      style={{ background: SG.edge }}
+      data-testid="sg-table"
+      // Every tap on the table clicks (a card picked up, a button pressed); the moves have their own sounds.
+      onClickCapture={(e) => ((e.target as Element).closest?.("button, [role=button]") ? sfx.tap() : undefined)}
+    >
       <TableLight hour={view.clock} />
       {/* Rival */}
       <header className="relative flex items-center gap-2 px-2 pt-[max(env(safe-area-inset-top),0.5rem)] pb-1">
@@ -505,6 +529,7 @@ export function SightingsTable({
             {view.basic ? null : <EvidenceChips p={theirs} who="them" />}
           </div>
         </div>
+        <SoundToggle className="grid size-10 place-items-center rounded-full active:bg-white/10" />
         {onHelp ? (
           <button type="button" aria-label="How to play" onClick={onHelp} className="grid size-10 place-items-center rounded-full active:bg-white/10">
             <CircleHelp className="size-5" />
