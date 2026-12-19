@@ -14,14 +14,20 @@ import type { Thread } from "@/lib/messages";
 
 /**
  * [the message it's pinned to, color, points "x y x y …", how (else the drawing's `m`)]:
- *  "p" drawn on or around a bubble: pixels from the bubble's top-left corner, so a circle stays
- *      around its message on any phone, whichever side the bubble sits on;
+ *  "p" drawn on or around a bubble on the left: pixels from the bubble's top-left corner, so a circle
+ *      stays around its message on any phone;
+ *  "e" drawn on or around a bubble, measured from its edges: a bubble's size differs from phone to
+ *      phone (fonts, screen width, how its words wrap), so pixels from one corner slid the ink
+ *      sideways (off the screen, even). Each coordinate says where it is against the bubble:
+ *      before it (−px from its near edge), over it (1000 + thousandths of the bubble), or past it
+ *      (3000 + px from its far edge). A circle around a message stays around it at any size, and
+ *      a smile beside it stays beside it;
  *  "c" drawn in the open: x in thousandths of the chat's width when drawn (the tag's `w`; older ones
  *      have none and are read as drawn on a phone), y in pixels below the row's top. Shown at the
  *      size it was drawn, centered, so it never stretches;
  *  "b" marking up one bubble: x and y in thousandths of the bubble.
  */
-export type StrokeKind = "p" | "c" | "b";
+export type StrokeKind = "p" | "e" | "c" | "b";
 export type Stroke = [string, string, string] | [string, string, string, StrokeKind];
 export type InkTag = { m: "c" | "b"; s: Stroke[]; w?: number };
 /** The width older open drawings are read at. */
@@ -39,7 +45,7 @@ function parseInk(value: string): InkTag | null {
   try {
     const t = JSON.parse(value) as InkTag;
     if ((t.m !== "c" && t.m !== "b") || !Array.isArray(t.s)) return null;
-    const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])) && (k[3] === undefined || k[3] === "p" || k[3] === "c" || k[3] === "b"));
+    const s = t.s.filter((k) => Array.isArray(k) && typeof k[0] === "string" && /^#[0-9a-f]{6}$/i.test(String(k[1])) && /^[-0-9 ]{1,8000}$/.test(String(k[2])) && (k[3] === undefined || k[3] === "p" || k[3] === "e" || k[3] === "c" || k[3] === "b"));
     const w = typeof t.w === "number" && t.w >= 200 && t.w <= 4000 ? Math.round(t.w) : undefined;
     return s.length ? { m: t.m, s, ...(w ? { w } : {}) } : null;
   } catch {
@@ -137,6 +143,11 @@ function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke, frame: F
     if (!bubble) return null;
     const b = within(box, bubble);
     for (let i = 0; i + 1 < nums.length; i += 2) pts.push([b.x + nums[i]!, b.y + nums[i + 1]!]);
+  } else if (kind === "e") {
+    const bubble = bubbleEl(box, stroke[0]);
+    if (!bubble) return null;
+    const b = within(box, bubble);
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([fromEdges(nums[i]!, b.x, b.w), fromEdges(nums[i + 1]!, b.y, b.h)]);
   } else if (kind === "c") {
     const row = rowEl(box, stroke[0]);
     if (!row) return null;
@@ -149,6 +160,18 @@ function placeStroke(box: HTMLElement, mode: "c" | "b", stroke: Stroke, frame: F
     for (let i = 0; i + 1 < nums.length; i += 2) pts.push([b.x + (nums[i]! / 1000) * b.w, b.y + (nums[i + 1]! / 1000) * b.h]);
   }
   return pts.length ? pts : null;
+}
+
+/** One coordinate against a bubble's span [start, start + size] (the "e" kind, above). */
+function toEdges(v: number, start: number, size: number): number {
+  if (v < start) return Math.max(-2000, Math.round(v - start));
+  if (v > start + size) return 3000 + Math.min(2000, Math.round(v - start - size));
+  return 1000 + Math.round(((v - start) / Math.max(1, size)) * 1000);
+}
+function fromEdges(n: number, start: number, size: number): number {
+  if (n < 1000) return start + n;
+  if (n >= 3000) return start + size + (n - 3000);
+  return start + ((n - 1000) / 1000) * size;
 }
 
 /** Screen points (content coordinates) → a stroke pinned the way `mode` says. */
@@ -177,8 +200,9 @@ function pinStroke(box: HTMLElement, drawing: Exclude<Drawing, false>, color: st
     if (!best || score > best.score) best = { el, b, score };
   }
   if (best) {
-    const enc = pts.map(([x, y]) => `${Math.round(x - best!.b.x)} ${Math.round(y - best!.b.y)}`);
-    return [best.el.dataset.bubble!, color, enc.join(" "), "p"];
+    const b = best.b;
+    const enc = pts.map(([x, y]) => `${toEdges(x, b.x, b.w)} ${toEdges(y, b.y, b.h)}`);
+    return [best.el.dataset.bubble!, color, enc.join(" "), "e"];
   }
   // In the open: the message whose row the stroke started on (the last row starting above it).
   const startY = pts[0]![1];
@@ -207,6 +231,20 @@ function badgeSpot(pts: [number, number][], w: number): [number, number] {
   const gap = 10;
   const x = x0 - gap >= 8 ? x0 - gap : Math.min(w - 8, x1 + gap);
   return [x, Math.max(8, y0 - gap)];
+}
+
+/** A drawing that would run off the side (a phone narrower than the artist's, or ink pinned the old
+ *  way to a right-side bubble) slides back on, whole, so nothing is cut off. */
+function onScreen(all: [number, number][][], w: number): [number, number][][] {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  for (const pts of all) for (const [x] of pts) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x));
+  const margin = 6;
+  let dx = 0;
+  if (x1 - x0 > w - margin * 2) dx = margin - x0; // wider than the screen: line up its left side
+  else if (x1 > w - margin) dx = w - margin - x1;
+  else if (x0 < margin) dx = margin - x0;
+  return dx ? all.map((pts) => pts.map(([x, y]) => [x + dx, y] as [number, number])) : all;
 }
 
 const pathOf = (pts: [number, number][]) => "M" + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" L");
@@ -278,7 +316,8 @@ export function ChatInk({
           paths.push({ d: pathOf(pts), color: stroke[1] });
         }
         if (!all.length) return [];
-        return [{ row, paths, pts: all, badge: badgeSpot(all.flat(), box.clientWidth) }];
+        const fitted = onScreen(all, box.clientWidth);
+        return [{ row, paths: fitted.map((pts, i) => ({ d: pathOf(pts), color: paths[i]!.color })), pts: fitted, badge: badgeSpot(fitted.flat(), box.clientWidth) }];
       }),
     );
     setLivePlaced(

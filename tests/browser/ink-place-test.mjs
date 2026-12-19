@@ -87,6 +87,35 @@ const dotOff = async (page) => {
 };
 const d1 = await dotOff(p), d2 = await dotOff(q);
 check("the artist's dot sits off the drawing, not on it", d1.outside && d2.outside, { d1, d2 });
+// Ana circles her OWN message (on the right), and the screen narrows so the bubble wraps to a new width
+// (another phone, a bigger font): the circle stays around it, and on screen.
+await p.evaluate(async ([bId, stamp]) => {
+  const m = await import("/src/lib/messages.ts");
+  await m.sendToThread({ data: { thread: { kind: "friend", id: bId }, id: `m-own${stamp}`, kind: "text", body: "This one is mine and long enough to wrap onto more than one line on a phone" } });
+}, [(await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id, stamp]);
+await p.waitForTimeout(3500);
+const mine = p.getByText("This one is mine and long enough", { exact: false });
+await mine.scrollIntoViewIfNeeded(); await p.waitForTimeout(500);
+await p.getByTestId("ink-pen").click(); await p.waitForTimeout(300);
+const mb = await mine.boundingBox();
+const mx = mb.x + mb.width / 2, my = mb.y + mb.height / 2, mrx = mb.width / 2 + 14, mry = mb.height / 2 + 10;
+await p.mouse.move(mx - mrx, my); await p.mouse.down();
+for (let i = 1; i <= 24; i++) { const a = (i / 24) * Math.PI * 2; await p.mouse.move(mx - Math.cos(a) * mrx, my - Math.sin(a) * mry); }
+await p.mouse.up(); await p.waitForTimeout(3200);
+await p.getByRole("button", { name: "Done drawing" }).click(); await p.waitForTimeout(800);
+const ownOff = async () => {
+  const ink = await lastInk(p);
+  const msg = await mine.boundingBox();
+  const vw = p.viewportSize().width;
+  return { dx: Math.round(ink.x + ink.width / 2 - (msg.x + msg.width / 2)), right: Math.round(ink.x + ink.width), vw };
+};
+const own1 = await ownOff();
+check("a circle around your own message is around it", Math.abs(own1.dx) < 14, own1);
+await p.setViewportSize({ width: 330, height: 844 }); await p.waitForTimeout(1200);
+await mine.scrollIntoViewIfNeeded(); await p.waitForTimeout(600);
+const own2 = await ownOff();
+check("narrower screen, the bubble re-wraps: the circle stays with your message", Math.abs(own2.dx) < 24, own2);
+check("…and isn't cut off at the edge", own2.right <= own2.vw, own2);
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 await browser.close();
 process.exit(fails ? 1 : 0);
