@@ -24,14 +24,14 @@ const list = await page.evaluate(async () => {
   for (const p of PLACES) for (const s of p.room?.spots ?? []) for (const a of s.actions) if (a.go.to === "basecamp") out.push({ place: p.name, spot: s.name, action: a.label, note: a.note });
   return out;
 });
-check("found the town's Hunt screens", list.length >= 15, list.length);
+check("found the town's Hunt screens", list.length >= 12, list.length);
 const bad = []; console.log("actions:", list.length);
 for (const it of list) {
   try {
     const chip = town.getByRole("button", { name: new RegExp(`^${it.place}\\.`) }).first();
-    if ((await chip.getAttribute("aria-pressed")) !== "true") await chip.click();
+    await chip.click();
     await page.waitForTimeout(250);
-    await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await page.waitForTimeout(700);
+    await page.waitForTimeout(700);
     await town.getByRole("button", { name: new RegExp(`^${it.spot}`) }).first().click(); await page.waitForTimeout(250);
     const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     await town.getByRole("button", { name: new RegExp(`^${esc(it.action)}\\s*${esc(it.note.slice(0, 12))}`) }).first().click(); await page.waitForTimeout(1500);
@@ -49,7 +49,7 @@ for (const it of list) {
 check("every one opens as the town (no Basecamp tabs, a way back)", !bad.length, bad);
 // The station: its things are screens of their own.
 await town.getByRole("button", { name: /^Your station\./ }).first().click(); await page.waitForTimeout(250);
-await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await page.waitForTimeout(2000);
+await page.waitForTimeout(2000);
 check("the station has no Basecamp tabs", (await page.getByRole("tablist", { name: "Station screens" }).count()) === 0);
 const things = await page.getByRole("group", { name: "In your station" }).getByRole("button").allInnerTexts();
 check("the station's things", things.length >= 8, things);

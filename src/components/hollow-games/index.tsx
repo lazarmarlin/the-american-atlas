@@ -48,6 +48,6 @@ export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose:
     case "wagers":
       return <Wagers onBack={onClose} />;
     case "darkroom":
-      return <Darkroom onBack={onClose} />;
+      return <Darkroom onBack={onClose} onDesk={() => (onClose(), onGo({ to: "basecamp", tab: "money", key: "money", view: "friends" }))} />;
   }
 }

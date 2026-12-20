@@ -15,6 +15,15 @@ await ctx.route(/_serverFn\//, (route) => {
   const payload = '{"t":{"t":10,"i":0,"p":{"k":["data","context"],"v":[{"t":10,"i":1,"p":{"k":["lab"],"v":[{"t":2,"s":2}]},"o":0},{"t":11,"i":2,"p":{"k":["bearerToken"],"v":[{"t":2,"s":1}]},"o":0}]},"o":0},"f":127,"m":[]}';
   return route.continue({ url: base + "?payload=" + encodeURIComponent(payload) });
 });
+// Lab catches (the test's) show up as your photos.
+await ctx.route(/_serverFn\//, (route) => {
+  const u = route.request().url();
+  const fn = Buffer.from((u.split("/_serverFn/")[1] || "").split("?")[0], "base64").toString();
+  if (!/mySpecimens/.test(fn) || !u.includes("?")) return route.continue();
+  const [base] = u.split("?");
+  const payload = '{"t":{"t":10,"i":0,"p":{"k":["data","context"],"v":[{"t":10,"i":1,"p":{"k":["lab"],"v":[{"t":2,"s":2}]},"o":0},{"t":11,"i":2,"p":{"k":["bearerToken"],"v":[{"t":2,"s":1}]},"o":0}]},"o":0},"f":127,"m":[]}';
+  return route.continue({ url: base + "?payload=" + encodeURIComponent(payload) });
+});
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto(BASE + "/"); await page.waitForTimeout(3000);
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Counter" }) }), `ct-${Date.now()}@test.dev`);
@@ -58,11 +67,12 @@ const o = (await call("photoOffers", { id: ids[1], clear: true, state: "WI" })).
 check("graded + enhanced: buyers knock some off", o.bureau.parts.some((p) => /Enhanced/.test(p)), o.bureau);
 // UI: the counter button in the grade panel (ids[2])
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
-await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
-await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="Bigfoot"]`).first().click(); await page.waitForTimeout(1000);
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
+await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);
+await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("friends")); await page.waitForTimeout(2500);
 let found = false;
 for (let k = 0; k < 2 && !found; k++) {
-  await page.getByRole("button", { name: "See the photo" }).nth(k).click(); await page.waitForTimeout(600);
+  await page.getByRole("button", { name: "Bigfoot photo", exact: true }).nth(k).click(); await page.waitForTimeout(600);
   await page.getByRole("button", { name: "Grade" }).click(); await page.waitForTimeout(2500);
   const t = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Bigfoot photo"]')?.innerText ?? "");
   if (/Walgreens/.test(t)) { found = true; check("counter button: done for today", /done for today/.test(t), t); await page.screenshot({ path: "tests/browser/.run/sc/counter.png" }); }

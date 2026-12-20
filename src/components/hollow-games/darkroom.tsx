@@ -5,11 +5,9 @@
  */
 import { useEffect, useState } from "react";
 import { GameFrame } from "@/components/hollow-games/frame";
-import { SellPhoto } from "@/components/hunt-money";
 import { creatureById, type Specimen } from "@/lib/cryptids";
 import { getHuntPhoto, saveHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { DevelopBench, type DevelopMode } from "@/components/hollow-games/develop-bench";
-import { useWallet } from "@/lib/hunt-wallet";
 import * as sfx from "@/lib/sfx";
 
 const KEY = "hunt-developed";
@@ -30,13 +28,12 @@ const markDeveloped = (id: string) => {
 
 type Roll = { sp: Specimen; photo: HuntPhoto };
 
-export function Darkroom({ onBack }: { onBack: () => void }) {
+export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo desk at the Bureau, where photos are sold. */ onDesk: () => void }) {
   const [rolls, setRolls] = useState<Roll[] | null>(null);
   const [open, setOpen] = useState<Roll | null>(null);
   const [up, setUp] = useState(false);
   /** Opened undeveloped: it comes up out of the white. */
   const [fresh, setFresh] = useState(false);
-  const where = useWallet((s) => s.where);
   useEffect(() => {
     let dead = false;
     void (async () => {
@@ -76,8 +73,20 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
         line = "Saved, just: it came out clear. Not pretty, but clear.";
       } else line = mode === "quick" ? "Developed." : r.added ? `A good develop: a little better than it was shot.` : "It came out as it was shot.";
     } catch (e) {
-      line = e instanceof Error && /Already developed/.test(e.message) ? "Already developed." : "The darkroom’s light came on: no connection. Try again.";
-      if (!/Already/.test(line)) return setResult(line);
+      const why = e instanceof Error ? e.message : "";
+      // The server's own reasons are final (it's been developed, graded, listed or sold, or isn't yours);
+      // anything else is the connection, and it can be tried again.
+      const final = /Already developed|Too late to develop|isn't yours|Unknown (catch|photo|creature)/.exec(why);
+      if (!final) {
+        setFresh(false);
+        return setResult("The darkroom’s light came on: no connection. Try again.");
+      }
+      if (!/Already/.test(why)) {
+        markDeveloped(open.sp.id);
+        setFresh(false);
+        return setResult(/Too late/.test(why) ? "Too late to develop that one: it’s been graded, listed or sold." : why);
+      }
+      line = "Already developed.";
     }
     window.setTimeout(() => {
       markDeveloped(open.sp.id);
@@ -107,9 +116,9 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
             ) : null}
             {up || fresh ? <p className="text-center font-serif text-[18px] text-[#f1d9c9]">{up ? `${name(open.sp)}, ${open.sp.spotName}` : "Developing…"}</p> : null}
             {up ? (
-              <div className="text-white">
-                <SellPhoto specimenId={open.sp.id} clear={open.photo.clear} state={where.state || open.sp.state} paper={where.paper} />
-              </div>
+              <button type="button" onClick={onDesk} className="h-12 rounded-full text-[15px] font-semibold" style={{ background: "#f1d9c9", color: "#2a1412" }}>
+                Take it to the photo desk
+              </button>
             ) : null}
             <button type="button" onClick={() => setOpen(null)} className="h-11 rounded-full border text-[14px] font-semibold text-[#f1d9c9]" style={{ borderColor: "#f1d9c955" }}>
               Back to the rolls

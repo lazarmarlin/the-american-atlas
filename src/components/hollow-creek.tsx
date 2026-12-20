@@ -6,7 +6,7 @@
  */
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Armchair, Backpack, BookOpen, Camera, Cctv, ChefHat, ClipboardList, FlaskConical, GraduationCap, Handshake, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, Star, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
+import { ArrowLeft, Armchair, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
@@ -97,20 +97,20 @@ export function HollowCreek({
   useEffect(() => {
     if (walk.step === "start" || walk.step === "caught" || walk.step === "next") setPlaceId("diner");
   }, [walk.step]);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | null>(null);
+  const [sheet, setSheet] = useState<"phone" | "pack" | "forecast" | "directory" | null>(null);
   const [road, setRoad] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
-  const open = (go: Exclude<HollowGo, { to: "reveal" }>) => {
+  const open = (go: Exclude<HollowGo, { to: "reveal" }>, quiet = false) => {
     if (go.to === "road") {
       sfx.swoosh();
       return setPlanning(true);
     }
     if (go.to === "game") {
-      sfx.doorBell();
+      // The door bell is for walking in from the street; inside a shop or at home a tap is just a tap.
+      if (!placeId && !quiet) sfx.doorBell();
       return setGame(go.game);
     }
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
@@ -147,7 +147,7 @@ export function HollowCreek({
   }, []);
   const enter = (p: HollowPlace) => {
     if (p.room || p.id === "station") {
-      sfx.doorBell();
+      if (p.id !== "station") sfx.doorBell();
       setPlaceId(p.id);
     }
     else if (p.go && p.go.to !== "reveal") open(p.go);
@@ -176,7 +176,12 @@ export function HollowCreek({
       className="journal hollow-paper fixed inset-0 z-[64] flex flex-col"
       style={{ background: PAPER, color: INK }}
       // Every tap in town clicks; going in a door, the sheets and the road have their own sounds.
-      onClickCapture={(e) => ((e.target as Element).closest?.("button") ? sfx.tap() : undefined)}
+      onClickCapture={(e) => {
+        const t = e.target as Element;
+        // Pieces in your station make their own sound when tapped: no click on top of it.
+        if (t.closest?.("[data-own-sound]")) return;
+        if (t.closest?.("button")) sfx.tap();
+      }}
     >
       <div className="relative min-h-0 flex-1">
         {place?.id === "station" ? (
@@ -184,7 +189,7 @@ export function HollowCreek({
         ) : place?.room ? (
           <RoomScreen key={place.id} place={place} room={place.room} counts={counts} onGo={open} onBack={() => setPlaceId(null)} panel={walk.step !== "out" ? walkCard : null} />
         ) : (
-          <TownScreen counts={counts} cash={cash} level={level} picked={picked} onPick={setPicked} onEnter={enter} onClassic={onClassic} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onGoTo={onGoTo} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
+          <TownScreen counts={counts} cash={cash} level={level} onEnter={enter} onDirectory={() => (sfx.swoosh(), setSheet("directory"))} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onGoTo={onGoTo} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
         {!place ? walkCard : null}
         {walk.step === "done" && !sheet ? <TipCard className="absolute inset-x-3 top-28 z-20" /> : null}
@@ -194,9 +199,6 @@ export function HollowCreek({
         <button type="button" onClick={() => (sfx.swoosh(), setSheet("pack"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
           <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
             <InkIcon name="bag" size={28} />
-            <span className="absolute -top-1 -right-1">
-              <Badge n={counts.dish ?? 0} small />
-            </span>
           </span>
           Backpack
         </button>
@@ -252,8 +254,10 @@ export function HollowCreek({
         </Suspense>
       ) : null}
       {sheet ? (
-        <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : "Your backpack"} onClose={() => setSheet(null)}>
-          {sheet === "forecast" ? (
+        <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : sheet === "directory" ? "Town directory" : "Your backpack"} onClose={() => setSheet(null)}>
+          {sheet === "directory" ? (
+            <Directory onPlace={(p) => (setSheet(null), enter(p))} onGo={(g) => (setSheet(null), open(g, true))} onClassic={() => (setSheet(null), onClassic())} />
+          ) : sheet === "forecast" ? (
             <ForecastList forecast={forecast} holdsLeft={holdsLeft} onHold={onHold} onGo={() => (setSheet(null), onClose())} />
           ) : sheet === "phone" ? (
             <PhoneApps cash={cash} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
@@ -270,10 +274,8 @@ function TownScreen({
   counts,
   cash,
   level,
-  picked,
-  onPick,
   onEnter,
-  onClassic,
+  onDirectory,
   onLevel,
   outThere,
   onHeadOut,
@@ -287,10 +289,8 @@ function TownScreen({
   counts: HollowCounts;
   cash: number | null;
   level: { level: number; rank: string };
-  picked: string | null;
-  onPick: (id: string | null) => void;
   onEnter: (p: HollowPlace) => void;
-  onClassic: () => void;
+  onDirectory: () => void;
   onLevel: () => void;
 }) {
   const [now, setNow] = useState(() => whenNow());
@@ -298,7 +298,6 @@ function TownScreen({
     const t = setInterval(() => setNow(whenNow()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const sel = PLACES.find((p) => p.id === picked) ?? null;
   return (
     <>
       <div className="absolute inset-0 overflow-y-auto overscroll-contain">
@@ -322,10 +321,7 @@ function TownScreen({
             <div className="min-w-0 rounded-[12px] px-3 pt-1 pb-1.5" style={{ background: "rgba(251,247,238,.9)", boxShadow: "0 0 0 1px rgba(42,38,32,.18), 0 2px 6px rgba(42,38,32,.18)", color: INK }}>
               <h1 className="font-serif text-[24px] leading-tight font-semibold">Hollow Creek</h1>
               <p className="text-[13px]" style={{ color: MUTED }}>
-                {now.words} ·{" "}
-                <button type="button" onClick={onClassic} className="underline underline-offset-2">
-                  Classic Basecamp
-                </button>
+                {now.words}
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -344,13 +340,12 @@ function TownScreen({
           </header>
 
           {PLACES.map((p) => {
-            const on = picked === p.id;
             const n = placeBadge(p, counts);
             const chipOnly = p.w === 0;
             const chip = (
               <span
-                className={"inline-flex h-[24px] items-center gap-1 rounded-[6px] border px-2 font-serif text-[13px] leading-none font-semibold whitespace-nowrap " + (chipOnly && !on ? "border-dashed" : "")}
-                style={{ background: on ? GOLD : "rgba(251,247,238,.94)", color: INK, borderColor: on ? "#8a6a22" : "rgba(42,38,32,.45)", boxShadow: "0 1px 0 rgba(42,38,32,.25), 0 2px 5px rgba(42,38,32,.18)" }}
+                className={"inline-flex h-[24px] items-center gap-1 rounded-[6px] border px-2 font-serif text-[13px] leading-none font-semibold whitespace-nowrap " + (chipOnly ? "border-dashed" : "")}
+                style={{ background: "rgba(251,247,238,.94)", color: INK, borderColor: "rgba(42,38,32,.45)", boxShadow: "0 1px 0 rgba(42,38,32,.25), 0 2px 5px rgba(42,38,32,.18)" }}
               >
                 {p.name}
                 <Badge n={n} small />
@@ -360,9 +355,8 @@ function TownScreen({
               <button
                 key={p.id}
                 type="button"
-                aria-pressed={on}
                 aria-label={`${p.name}. ${p.who}`}
-                onClick={() => onPick(on ? null : p.id)}
+                onClick={() => onEnter(p)}
                 className="absolute flex h-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center px-2"
                 style={{ left: `${p.x}%`, top: `${p.y}%` }}
               >
@@ -372,11 +366,10 @@ function TownScreen({
               <button
                 key={p.id}
                 type="button"
-                aria-pressed={on}
                 aria-label={`${p.name}. ${p.who}`}
-                onClick={() => onPick(on ? null : p.id)}
+                onClick={() => onEnter(p)}
                 className={"absolute flex justify-center rounded-xl border-2 " + (p.tagBelow ? "items-end" : "items-start")}
-                style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%`, borderColor: on ? GOLD : "transparent", background: on ? "rgba(226,177,90,.16)" : "transparent" }}
+                style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%`, borderColor: "transparent" }}
               >
                 {/* The tag sits just above the roof, so the building shows. */}
                 <span className={p.tagBelow ? "-mb-[18px]" : "-mt-[22px]"}>{chip}</span>
@@ -388,21 +381,13 @@ function TownScreen({
         <div className="h-24" />
       </div>
 
-      {!sel && onForecast ? (
+      <button type="button" onClick={onDirectory} className="absolute left-3 bottom-3 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold shadow-[0_2px_6px_rgba(42,38,32,.3)]" style={{ background: PAPER, color: INK, border: `1.5px solid ${INK}` }}>
+        <Signpost className="size-4" aria-hidden /> Town directory
+      </button>
+      {onForecast ? (
         <button type="button" onClick={onForecast} className="absolute right-3 bottom-3 rounded-full px-3 py-1.5 text-[12.5px] font-semibold shadow-[0_2px_6px_rgba(42,38,32,.3)]" style={{ background: PAPER, color: INK, border: `1.5px solid ${INK}` }}>
           Tonight's forecast
         </button>
-      ) : null}
-      {sel ? (
-        <div className="journal-page journal-framed !absolute inset-x-2 bottom-2 flex items-center gap-3 px-1.5 py-0" style={{ borderWidth: 15, borderImageWidth: "15px" }}>
-          <div className="min-w-0 flex-1">
-            <p className="font-serif text-[19px] leading-tight font-semibold">{sel.name}</p>
-            <p className="text-[13px] text-muted">{sel.who}</p>
-          </div>
-          <button type="button" onClick={() => onEnter(sel)} className="journal-button h-11 shrink-0 px-4 text-sm font-semibold">
-            {sel.room || sel.id === "station" ? "Go inside" : "Open"}
-          </button>
-        </div>
       ) : null}
     </>
   );
@@ -576,7 +561,7 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
     ["Furniture", Armchair, station("shop")],
     ["Research", GraduationCap, station("research")],
     ["Trophies", Trophy, station("trophies")],
-    ["The Shelf", FlaskConical, () => onGo({ to: "shelf" })],
+    ["Shelf", FlaskConical, () => onGo({ to: "shelf" })],
     [onWay ? `Computer · ${onWay}` : "Computer", Monitor, () => onGame("computer")],
     ["Big Book", BookOpen, () => onGame("catalog")],
     ["Stove", ChefHat, craft],
@@ -598,7 +583,7 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
           <Camera className="size-5 shrink-0 opacity-80" aria-hidden />
           <span className="min-w-0 flex-1">
             <span className="block font-serif text-[16px] font-semibold leading-tight">The darkroom</span>
-            <span className="block text-[12px] opacity-80">Develop your photos, and sell them</span>
+            <span className="block text-[12px] opacity-80">Develop your photos</span>
           </span>
           <span aria-hidden className="opacity-70">›</span>
         </button>
@@ -622,6 +607,77 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
     </div>
   );
 }
+/** Your station's screens, for the directory (the room itself opens them from its pieces). */
+const STATION_LINKS: { label: string; note: string; go: Exclude<HollowGo, { to: "reveal" }> }[] = [
+  { label: "The darkroom", note: "Develop your photos", go: { to: "game", game: "darkroom" } },
+  { label: "Computer", note: "Squatchslist, the shops, your mail", go: { to: "game", game: "computer" } },
+  { label: "Big Book", note: "Abominable’s mail-order catalog", go: { to: "game", game: "catalog" } },
+  { label: "Stove", note: "Cook bait, build trail cams and lenses", go: { to: "basecamp", tab: "craft" } },
+  { label: "Shelf", note: "Specimen jars and charms", go: { to: "shelf" } },
+  { label: "Trophies", note: "What you’ve earned", go: { to: "basecamp", tab: "station", key: "station", view: "trophies" } },
+  { label: "Research", note: "What the Bureau’s taught you", go: { to: "basecamp", tab: "station", key: "station", view: "research" } },
+  { label: "Your pets", note: "How they’re doing", go: { to: "basecamp", tab: "station", key: "station", view: "pets" } },
+  { label: "Furniture", note: "For your room", go: { to: "basecamp", tab: "station", key: "station", view: "shop" } },
+  { label: "Bag", note: "What you’re carrying", go: { to: "basecamp", tab: "bag" } },
+];
+
+/**
+ * Every place in town and every screen inside it, in one list (the signpost on Main Street): find a
+ * screen by name and go straight there, or walk into the place.
+ */
+function Directory({ onPlace, onGo, onClassic }: { onPlace: (p: HollowPlace) => void; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void; onClassic: () => void }) {
+  const [q, setQ] = useState("");
+  const places = PLACES.map((p) => {
+    const links =
+      p.id === "station"
+        ? STATION_LINKS
+        : (p.room?.spots ?? []).flatMap((s) => s.actions.flatMap((a) => (a.go.to === "reveal" ? [] : [{ label: a.label, note: a.note, go: a.go }])));
+    return { p, links };
+  });
+  const needle = q.trim().toLowerCase();
+  const hits = needle
+    ? places
+        .map(({ p, links }) => ({ p, links: p.name.toLowerCase().includes(needle) ? links : links.filter((l) => `${l.label} ${l.note}`.toLowerCase().includes(needle)) }))
+        .filter(({ p, links }) => links.length || p.name.toLowerCase().includes(needle))
+    : places;
+  return (
+    <div className="grid gap-4">
+      <label className="flex h-11 items-center gap-2 rounded-full border px-3.5" style={{ borderColor: LINE, background: "#fff" }}>
+        <Search className="size-4 shrink-0" style={{ color: MUTED }} aria-hidden />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a place or a screen" aria-label="Find a place or a screen" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
+      </label>
+      {hits.length ? null : <p className="text-center text-[14px]" style={{ color: MUTED }}>Nothing in town by that name.</p>}
+      {hits.map(({ p, links }) => (
+        <section key={p.id} aria-label={p.name} className="grid gap-1.5">
+          <button type="button" onClick={() => onPlace(p)} className="flex items-baseline justify-between gap-2 text-left">
+            <span className="font-serif text-[19px] leading-tight font-semibold">{p.name}</span>
+            <span className="shrink-0 text-[12.5px] font-semibold underline underline-offset-2" style={{ color: MUTED }}>
+              Go inside
+            </span>
+          </button>
+          <ul className="grid gap-1.5">
+            {links.map((l) => (
+              <li key={l.label}>
+                <button type="button" onClick={() => onGo(l.go)} className="flex min-h-12 w-full items-center gap-3 rounded-[12px] border bg-white px-3 py-1.5 text-left" style={{ borderColor: LINE }}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-semibold leading-tight">{l.label}</span>
+                    <span className="block truncate text-[12.5px]" style={{ color: MUTED }}>
+                      {l.note}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <button type="button" onClick={onClassic} className="mt-2 text-center text-[13px] underline underline-offset-2" style={{ color: MUTED }}>
+        The old Basecamp menus
+      </button>
+    </div>
+  );
+}
+
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const swipe = useSwipeDown(onClose);
   return (
@@ -736,9 +792,6 @@ function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: Hollow
     { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} BB`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },
     { label: "Stocks", note: "Your shares", icon: <TrendingUp className="size-6" />, tint: "#9cc7b0", go: { to: "game", game: "stocks" } },
     { label: "Critter", note: "The feed", icon: <Glyph name="critter-logo" emoji="🦗" size={26} />, tint: "#7fb26a", go: m("critter") },
-    { label: "Squatchslist", note: "Leads and trades", icon: <ClipboardList className="size-6" />, tint: "#d9a07a", go: { to: "basecamp", tab: "town", key: "town", view: "list" } },
-    { label: "Sponsors", note: "Brand deals", icon: <Handshake className="size-6" />, tint: "#8fb3d1", go: m("shops", "brands") },
-    { label: "Reviews", note: "Gear you rated", icon: <Star className="size-6" />, tint: "#c9b98f", go: m("shops", "reviews") },
     { label: "Trail cams", note: "What they saw", icon: <Cctv className="size-6" />, tint: "#b9a3c9", badge: counts.cams, go: { to: "cams" } },
     { label: "Papers", note: "The latest", icon: <Newspaper className="size-6" />, tint: "#cfc8b8", badge: counts.papers, go: { to: "papers" } },
   ];
@@ -747,11 +800,9 @@ function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: Hollow
 
 function PackItems({ level, counts, onGo }: { level: { level: number; rank: string }; counts: HollowCounts; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   const tiles: Tile[] = [
-    { label: "Field journal", note: "Everything you’ve seen", icon: <BookOpen className="size-6" />, tint: "#d9a07a", go: { to: "guide" } },
-    { label: "Bureau ID", note: `Level ${level.level}`, icon: <IdCard className="size-6" />, tint: "#8fb3d1", go: { to: "level" } },
-    { label: "Your bag", note: "What you’re carrying", icon: <Backpack className="size-6" />, tint: "#c9b98f", go: { to: "basecamp", tab: "bag" } },
-    { label: "Camp stove", note: "Cook a dish", icon: <ChefHat className="size-6" />, tint: GOLD, badge: counts.dish, go: { to: "basecamp", tab: "craft" } },
-    { label: "Shelf", note: "Specimens and charms", icon: <Trophy className="size-6" />, tint: "#b9a3c9", go: { to: "shelf" } },
+    { label: "Field guide", note: "Everything you’ve seen", icon: <BookOpen className="size-6" />, tint: "#d9a07a", go: { to: "guide" } },
+    { label: "Your level", note: `Level ${level.level}`, icon: <IdCard className="size-6" />, tint: "#8fb3d1", go: { to: "level" } },
+    { label: "Bag", note: "What you’re carrying", icon: <Backpack className="size-6" />, tint: "#c9b98f", go: { to: "basecamp", tab: "bag" } },
     { label: "Cards", note: "Sightings decks", icon: <span className="text-lg font-bold">♠</span>, tint: "#7fb26a", badge: counts.cards, go: { to: "cards" } },
   ];
   return <Tiles tiles={tiles} onGo={onGo} />;

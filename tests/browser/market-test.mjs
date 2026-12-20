@@ -93,7 +93,7 @@ check("take down film: back in the bag", after === before + 12, [before, after])
   check("the photo's List panel: change it to $22", rp.ok?.price === 22 && (await A.call(B, "marketBoard")).ok.mine.find((l) => l.id === listed.id)?.price === 22, rp);
   check("someone else can't change it", /isn't yours/.test((await Bo.call(B, "repriceListing", { id: listed.id, price: 1 })).err ?? ""));
   board = (await A.call(D, "sqTakeDown", { id: listed.id })).ok;
-  check("take it down: says where the photo went (back with her catch)", /Taken down\. The photo's yours again, with your catch/.test(board?.note ?? ""), board?.note);
+  check("take it down: says where the photo went (the photo desk)", /Taken down\. The photo's yours again, at the photo desk/.test(board?.note ?? ""), board?.note);
   const again = (await A.call(B, "listPhoto", { id: ids[0].id, clear: true, price: 1, image: ids[0].url, thumb: ids[0].url })).ok;
   check("…and it lists again straight away, at a new price", again?.id && again.id !== listed.id, again);
   const stir = (await A.call(D, "devMarketStir", { id: again.id, hours: 3, sure: "buy" })).ok;
@@ -115,7 +115,7 @@ await Bo.page.getByRole("button", { name: "Basecamp" }).click(); await Bo.page.w
 await Bo.page.getByRole("tab", { name: "Money" }).click(); await Bo.page.waitForTimeout(2500);
 await Bo.page.evaluate(async ([v, s]) => (await import("/src/components/hunt-money.tsx")).openMoney(v, s ?? undefined), ["friends", null]); await Bo.page.waitForTimeout(1500);
 const bt = await Bo.page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]')?.innerText ?? "");
-check("Bob's Money tab: his collection (the market is on Squatchslist)", /Squatchslist now/i.test(bt) && /Your collection/i.test(bt), bt.slice(0, 600));
+check("Bob's photo desk: his photos and the bought ones", /Your photos/i.test(bt) && /Bought, staged/i.test(bt), bt.slice(0, 600));
 await Bo.page.evaluate(() => [...document.querySelectorAll('[role="dialog"][aria-label="Basecamp"] p')].find((p) => /Friends market/i.test(p.textContent))?.scrollIntoView());
 await Bo.page.screenshot({ path: "tests/browser/.run/sc/market.png" });
 await Bo.page.getByRole("button", { name: "Bigfoot photo" }).click(); await Bo.page.waitForTimeout(1500);

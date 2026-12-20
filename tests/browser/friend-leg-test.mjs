@@ -47,7 +47,7 @@ await p.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {})
 await p.evaluate(`(${hunt})()?.click()`); await p.waitForTimeout(5000);
 const town = p.getByRole("dialog", { name: "Hollow Creek" });
 await town.getByRole("button", { name: /^Truck stop\./ }).click(); await p.waitForTimeout(300);
-await town.getByRole("button", { name: "Go inside" }).click(); await p.waitForTimeout(900);
+await p.waitForTimeout(900);
 await town.getByRole("button", { name: /^The Long Road/ }).click(); await p.waitForTimeout(800);
 await p.getByLabel("A friend’s leg code").fill(shared.code);
 await p.getByRole("button", { name: "Join their leg" }).click(); await p.waitForTimeout(3000);

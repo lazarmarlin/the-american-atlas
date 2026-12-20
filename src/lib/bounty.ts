@@ -1630,15 +1630,14 @@ export const listingGone = createServerOnlyFn(async (sql: Sql, me: string, id: s
   return "That didn't work.";
 });
 
-/** Where a listing's thing went when it came down: a photo back with your catch, its trail cam or your collection; film and goods in your bag; a pet home. */
-export const backFrom = createServerOnlyFn(async (sql: Sql, me: string, what: string, specimenId: string | null): Promise<string> => {
+/** Where a listing's thing went when it came down: a photo to the photo desk; film and goods in your bag; a pet home. */
+export const backFrom = createServerOnlyFn(async (_sql: Sql, _me: string, what: string, specimenId: string | null): Promise<string> => {
   if (what === "film" || what === "item") return "It's back in your bag.";
   if (what === "pet") return "They're back home at your station.";
   if (!specimenId) return "It's yours again.";
-  if (specimenId.startsWith("tc-")) return "The photo's yours again: it's with its trail cam, and in Money › Your collection. List it again from there.";
-  if (specimenId.startsWith("hx-")) return "The photo's yours again, in Money › Your collection. List it again from there.";
-  const own = (await sql<{ user_id: string }>`select user_id from cryptid_specimens where id = ${specimenId}`)[0]?.user_id === me;
-  return own ? "The photo's yours again, with your catch. List it again from there." : "The photo's yours again, in Money › Your collection. List it again from there.";
+  if (specimenId.startsWith("tc-")) return "The photo's yours again: it's at the photo desk in the Bureau. List it again from there.";
+  if (specimenId.startsWith("hx-")) return "The photo's yours again, at the photo desk in the Bureau. List it again from there.";
+  return "The photo's yours again, at the photo desk in the Bureau. List it again from there.";
 });
 
 /** A new price for one of your listings (the photo's List panel). */

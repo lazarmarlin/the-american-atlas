@@ -13,8 +13,6 @@ import { buildTime } from "@/lib/hunt-level";
 import { drawPaperPhoto, keepPaperPhoto, markRead, outNow, useIssues, type Issue } from "@/lib/newspapers";
 import { BATTERY_MS, BUILD_MS, camLive, camShots, drawSighting, MAX_OUT, markKept, markSeen, nightAt, removeCam, useTrailCams, type Sighting, type TrailCam } from "@/lib/trail-cams";
 import { saveHuntPhoto } from "@/lib/hunt-photos";
-import { useWallet } from "@/lib/hunt-wallet";
-import { ListPhoto, SellPhoto } from "@/components/hunt-money";
 
 const PAPER = "#f3ecdc";
 const INK = "#1f1c17";
@@ -326,15 +324,11 @@ function ShotView({ cam, sighting, onClose }: { cam: TrailCam; sighting: Sightin
  */
 function SellShot({ cam, sighting, shot }: { cam: TrailCam; sighting: Sighting; shot: string }) {
   const [id, setId] = useState<string | null>(sighting.kept ?? null);
-  const [panel, setPanel] = useState<"sell" | "list" | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const where = useWallet((s) => s.where);
-  async function keep(next: "sell" | "list") {
-    if (id) {
-      setPanel((v) => (v === next ? null : next));
-      return;
-    }
+  // One place sells photos (the photo desk at the Bureau): here you just keep it, and it goes there.
+  async function keep() {
+    if (id) return;
     setBusy(true);
     setNote(null);
     try {
@@ -343,9 +337,8 @@ function SellShot({ cam, sighting, shot }: { cam: TrailCam; sighting: Sighting; 
       await saveHuntPhoto(got.id, { url: shot, clear: false, odds: 0, at: sighting.at });
       await markKept(cam.id, sighting.at, got.id);
       setId(got.id);
-      setPanel(next);
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "No connection: buyers need one.");
+      setNote(e instanceof Error ? e.message : "No connection: keeping it needs one.");
     } finally {
       setBusy(false);
     }
@@ -353,24 +346,15 @@ function SellShot({ cam, sighting, shot }: { cam: TrailCam; sighting: Sighting; 
   return (
     // Taps in here don't close the photo.
     <div className="mt-4" onClick={(e) => e.stopPropagation()}>
-      <div className="flex flex-wrap justify-center gap-2">
-        {(["sell", "list"] as const).map((p) => (
-          <button
-            key={p}
-            type="button"
-            disabled={busy}
-            aria-expanded={panel === p}
-            onClick={() => void keep(p)}
-            className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
-          >
-            {p === "sell" ? "Sell" : "List on Squatchslist"}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-xs text-white/55">Trail cam footage sells for less than a camera photo. Kept photos are at the photo desk in the Bureau too.</p>
+      {id ? (
+        <p className="text-sm text-white/85">Kept. It’s at the photo desk in the Bureau: sell it, grade it or list it there.</p>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => void keep()} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
+          Keep it for the photo desk
+        </button>
+      )}
+      {!id ? <p className="mt-2 text-xs text-white/55">Trail cam footage sells for less than a camera photo.</p> : null}
       {note ? <p className="mt-2 text-xs text-white/80">{note}</p> : null}
-      {id && panel === "sell" ? <SellPhoto specimenId={id} clear={false} state={where.state} paper={where.paper} /> : null}
-      {id && panel === "list" ? <ListPhoto specimenId={id} clear={false} /> : null}
     </div>
   );
 }

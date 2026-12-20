@@ -469,6 +469,7 @@ export function IsoRoom({
       el: (
         <button
           type="button"
+          data-own-sound=""
           aria-label={purposeOf(f.id) ? `${d.name}: ${purposeOf(f.id)}` : d.name}
           onClick={() => {
             if (editing) return;

@@ -6,7 +6,7 @@
  * It sits over the town (z 66) in paper and ink whatever theme the app is in: `.hollow-paper` gives
  * anything the app already has, drawn inside, the town's colours.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Talk } from "@/components/talk";
 import { useWallet } from "@/lib/hunt-wallet";
@@ -20,6 +20,27 @@ export const CARD = "#fbf7ee";
 export const GOLD = "#e2b15a";
 
 export type Keeper = { who: string; says: string; mark: string; tint: string };
+
+/** A keeper's line, once heard, stays put away this long: back out and in again and they don't repeat it. */
+const QUIET_FOR = 30 * 60_000;
+/** A finished line puts itself away after this long. */
+const LINGER = 2600;
+const heardKey = (title: string) => `keeper-heard:${title}`;
+const heard = (title: string, says: string) => {
+  try {
+    const was = JSON.parse(localStorage.getItem(heardKey(title)) ?? "null") as { says: string; at: number } | null;
+    return Boolean(was && was.says === says && Date.now() - was.at < QUIET_FOR);
+  } catch {
+    return false;
+  }
+};
+const markHeard = (title: string, says: string) => {
+  try {
+    localStorage.setItem(heardKey(title), JSON.stringify({ says, at: Date.now() }));
+  } catch {
+    // Fine: they'll say it again next time.
+  }
+};
 
 export function GameFrame({
   title,
@@ -39,7 +60,27 @@ export function GameFrame({
 }) {
   useBackClose(onBack);
   const cash = useWallet((s) => s.wallet?.cash ?? null);
-  const [talk, setTalk] = useState(true);
+  const [talk, setTalk] = useState(() => typeof window === "undefined" || !heard(title, keeper.says));
+  // A new line (the keeper answering something you did) comes back out, unless it was just heard.
+  const lastSays = useRef(keeper.says);
+  useEffect(() => {
+    if (lastSays.current === keeper.says) return;
+    lastSays.current = keeper.says;
+    if (!heard(title, keeper.says)) setTalk(true);
+  }, [title, keeper.says]);
+  const hide = useRef<number | null>(null);
+  useEffect(() => () => void (hide.current != null && window.clearTimeout(hide.current)), []);
+  const putAway = () => {
+    if (hide.current != null) window.clearTimeout(hide.current);
+    hide.current = null;
+    markHeard(title, keeper.says);
+    setTalk(false);
+  };
+  const finished = () => {
+    markHeard(title, keeper.says);
+    if (hide.current != null) window.clearTimeout(hide.current);
+    hide.current = window.setTimeout(putAway, LINGER);
+  };
   const face = portraitOf(keeper.who);
   const voice = voiceOf(keeper.who);
   return (
@@ -62,7 +103,11 @@ export function GameFrame({
         {!talk ? (
           <button
             type="button"
-            onClick={() => setTalk(true)}
+            onClick={() => {
+              if (hide.current != null) window.clearTimeout(hide.current);
+              hide.current = null;
+              setTalk(true);
+            }}
             aria-label={`Call ${keeper.who.split(",")[0]} back`}
             className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border-2 font-serif font-semibold"
             style={{ background: keeper.tint, borderColor: keeper.tint, color: CARD }}
@@ -75,7 +120,7 @@ export function GameFrame({
       <div className="grid shrink-0 transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none" style={{ gridTemplateRows: talk ? "1fr" : "0fr" }}>
         <div className="min-h-0 overflow-hidden">
           <div className="px-3.5 pb-2.5">
-            <Talk who={keeper.who} text={keeper.says} face={face ? { src: face, zoom: true } : null} mark={keeper.mark} tint={keeper.tint} pitch={voice.pitch} voiceId={voice.id} onDismiss={() => setTalk(false)} />
+            <Talk who={keeper.who} text={keeper.says} face={face ? { src: face, zoom: true } : null} mark={keeper.mark} tint={keeper.tint} pitch={voice.pitch} voiceId={voice.id} onDone={finished} onDismiss={putAway} />
           </div>
         </div>
       </div>
