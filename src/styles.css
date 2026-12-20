@@ -1631,3 +1631,15 @@ html.real-ar body > *:not(.real-ar-layer) {
 @media (prefers-reduced-motion: reduce) {
   .skyr *, .skyr-s-storm { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---- The darkroom bench (develop-bench.tsx) */
+.dev-liquid { pointer-events: none; background: repeating-radial-gradient(ellipse at 30% 40%, rgba(255, 120, 100, 0.08) 0 6px, rgba(255, 255, 255, 0) 6px 14px), linear-gradient(120deg, rgba(255, 90, 70, 0.14), rgba(255, 255, 255, 0) 40%, rgba(255, 90, 70, 0.1)); background-size: 160% 160%, 100% 100%; mix-blend-mode: multiply; animation: dev-ripple 4s ease-in-out infinite alternate; }
+@keyframes dev-ripple { from { background-position: 0% 0%, 0 0; } to { background-position: 60% 40%, 0 0; } }
+.dev-stream { background: repeating-linear-gradient(180deg, rgba(190, 225, 240, 0.85) 0 10px, rgba(150, 200, 225, 0.55) 10px 18px); border-radius: 6px; filter: blur(0.6px); animation: dev-stream 0.35s linear infinite; }
+@keyframes dev-stream { from { background-position: 0 0; } to { background-position: 0 18px; } }
+.dev-hang { animation: dev-hang 2.4s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+@keyframes dev-hang { 0% { transform: translate(-50%, -120%) rotate(0deg); } 30% { transform: translate(-50%, 0) rotate(6deg); } 55% { transform: translate(-50%, 0) rotate(-4deg); } 75% { transform: translate(-50%, 0) rotate(2deg); } 100% { transform: translate(-50%, 0) rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .dev-liquid, .dev-stream, .dev-hang { animation: none !important; }
+  .dev-hang { transform: translate(-50%, 0); }
+}

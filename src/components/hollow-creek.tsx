@@ -110,7 +110,8 @@ export function HollowCreek({
       return setPlanning(true);
     }
     if (go.to === "game") {
-      sfx.doorBell();
+      // The door bell is for walking in from the street; inside a shop or at home a tap is just a tap.
+      if (!placeId) sfx.doorBell();
       return setGame(go.game);
     }
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
@@ -147,7 +148,7 @@ export function HollowCreek({
   }, []);
   const enter = (p: HollowPlace) => {
     if (p.room || p.id === "station") {
-      sfx.doorBell();
+      if (p.id !== "station") sfx.doorBell();
       setPlaceId(p.id);
     }
     else if (p.go && p.go.to !== "reveal") open(p.go);
@@ -176,7 +177,12 @@ export function HollowCreek({
       className="journal hollow-paper fixed inset-0 z-[64] flex flex-col"
       style={{ background: PAPER, color: INK }}
       // Every tap in town clicks; going in a door, the sheets and the road have their own sounds.
-      onClickCapture={(e) => ((e.target as Element).closest?.("button") ? sfx.tap() : undefined)}
+      onClickCapture={(e) => {
+        const t = e.target as Element;
+        // Pieces in your station make their own sound when tapped: no click on top of it.
+        if (t.closest?.("[data-own-sound]")) return;
+        if (t.closest?.("button")) sfx.tap();
+      }}
     >
       <div className="relative min-h-0 flex-1">
         {place?.id === "station" ? (

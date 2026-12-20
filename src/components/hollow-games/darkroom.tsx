@@ -76,8 +76,20 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
         line = "Saved, just: it came out clear. Not pretty, but clear.";
       } else line = mode === "quick" ? "Developed." : r.added ? `A good develop: a little better than it was shot.` : "It came out as it was shot.";
     } catch (e) {
-      line = e instanceof Error && /Already developed/.test(e.message) ? "Already developed." : "The darkroom’s light came on: no connection. Try again.";
-      if (!/Already/.test(line)) return setResult(line);
+      const why = e instanceof Error ? e.message : "";
+      // The server's own reasons are final (it's been developed, graded, listed or sold, or isn't yours);
+      // anything else is the connection, and it can be tried again.
+      const final = /Already developed|Too late to develop|isn't yours|Unknown (catch|photo|creature)/.exec(why);
+      if (!final) {
+        setFresh(false);
+        return setResult("The darkroom’s light came on: no connection. Try again.");
+      }
+      if (!/Already/.test(why)) {
+        markDeveloped(open.sp.id);
+        setFresh(false);
+        return setResult(/Too late/.test(why) ? "Too late to develop that one: it’s been graded, listed or sold." : why);
+      }
+      line = "Already developed.";
     }
     window.setTimeout(() => {
       markDeveloped(open.sp.id);

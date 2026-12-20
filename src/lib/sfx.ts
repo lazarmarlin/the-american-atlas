@@ -222,6 +222,31 @@ export function tap() {
   });
 }
 
+// ---------------------------------------------------------------- the darkroom bench
+/** The darkroom timer's tick. */
+export function timerTick(hi = false) {
+  play("timer-tick", (a) => tone(a, { f: hi ? 1760 : 1320, dur: 0.05, type: "square", vol: 0.02 }), 1, "darkroom");
+}
+/** The print sliding into a tray: a slosh. */
+export function slosh() {
+  play("slosh", (a) => {
+    noise(a, { dur: 0.45, vol: 0.12, freq: 700, q: 0.7, attack: 0.04 });
+    noise(a, { t: 0.12, dur: 0.3, vol: 0.06, freq: 1600, q: 1, attack: 0.03 });
+  }, 1, "darkroom");
+}
+/** Running water over the print. */
+export function rinse() {
+  play("rinse", (a) => noise(a, { dur: 0.7, vol: 0.08, freq: 2600, q: 0.4, attack: 0.08 }), 1, "darkroom");
+}
+/** A clothespin snapping onto the line. */
+export function clip() {
+  play("clip", (a) => (noise(a, { dur: 0.03, vol: 0.16, freq: 3200, q: 3 }), noise(a, { t: 0.04, dur: 0.05, vol: 0.06, freq: 900, q: 2 })), 1, "darkroom");
+}
+/** The enlarger lamp switching on. */
+export function lampOn() {
+  play("lamp-on", (a) => (noise(a, { dur: 0.04, vol: 0.12, freq: 1800, q: 2 }), tone(a, { f: 120, t: 0.02, dur: 0.4, vol: 0.02 })), 1, "darkroom");
+}
+
 /** The bell over a shop door, as you go in. */
 export function doorBell() {
   play("door-bell", (a) => {
