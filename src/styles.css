@@ -1135,21 +1135,27 @@ html.real-ar body > *:not(.real-ar-layer) {
 .sky-leaf { top: 0; animation: sky-leaf 11s linear infinite; }
 @keyframes sky-meteor { 0%, 88% { opacity: 0; transform: translate(0, 0) rotate(-25deg); } 90% { opacity: 1; } 100% { opacity: 0; transform: translate(-160px, 70px) rotate(-25deg); } }
 .sky-meteor { background: linear-gradient(90deg, rgba(255,255,255,0.95), transparent); animation: sky-meteor 7s linear infinite; }
-/* Opening the Hunt (atlas-app.tsx): a journal page swings over from the right and away to the left,
-   uncovering the Hunt. Paper and its leather edge; none at all with reduced motion. */
-@keyframes hunt-page-turn {
-  0% { transform: perspective(1400px) rotateY(-92deg); opacity: 1; }
-  45% { transform: perspective(1400px) rotateY(0deg); opacity: 1; }
-  100% { transform: perspective(1400px) rotateY(88deg); opacity: 0.6; visibility: hidden; }
+/* Between the Atlas and the Hunt (hunt-door.tsx): a circle of the other world opens from the badge you
+   tapped, says where you're going, and lifts away once the world under it has changed. None with reduced motion. */
+.hunt-door {
+  clip-path: circle(0 at var(--x) var(--y));
+  animation: hunt-door-cover 0.43s cubic-bezier(0.6, 0, 0.3, 1) forwards, hunt-door-lift 0.36s 0.8s ease-in forwards;
 }
-.hunt-page-turn {
-  transform-origin: left center;
-  background: #f3ecdb url("/hunt-ui/paper-texture.webp") 0 0 / 320px 320px;
-  box-shadow: inset 10px 0 0 #6b4a2a, inset 14px 0 0 #4a3018, 0 0 40px rgba(42, 30, 18, 0.35);
-  animation: hunt-page-turn 0.75s cubic-bezier(0.45, 0.05, 0.35, 1) forwards;
+@keyframes hunt-door-cover { to { clip-path: circle(150vmax at var(--x) var(--y)); } }
+@keyframes hunt-door-lift { to { opacity: 0; transform: scale(1.05); } }
+.hunt-door-paper {
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(74, 48, 24, 0.28)), #f3ecdb url("/hunt-ui/paper-texture.webp") 0 0 / 320px 320px;
 }
+.hunt-door-atlas {
+  background:
+    repeating-linear-gradient(0deg, transparent 0 47px, color-mix(in srgb, var(--color-ink) 7%, transparent) 47px 48px),
+    repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--color-ink) 7%, transparent) 47px 48px),
+    var(--color-surface);
+}
+.hunt-door-sign { animation: hunt-door-sign 0.34s 0.2s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes hunt-door-sign { from { opacity: 0; transform: translateY(14px) scale(0.92); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .hunt-page-turn { display: none; }
+  .hunt-door { display: none; }
 }
 /* Leaving a screen (sheet-grab.tsx): a full screen's back arrow, first in its header. */
 .screen-back {
