@@ -433,6 +433,12 @@ function TownScreen({
   return (
     <>
       <div className="absolute inset-0 overflow-y-auto overscroll-contain">
+        {/* The drawing sits a little down the page, so the hill's tags (Terry's shack) clear the header:
+            above it, its own top edge mirrored, so the paper runs on without a seam. */}
+        <div aria-hidden className="relative mx-auto h-14 w-full max-w-[520px]">
+          <div className="absolute inset-0 -scale-y-100" style={{ backgroundImage: `url(${now.dark ? MAIN_STREET.night : MAIN_STREET.art})`, backgroundSize: "100% auto", backgroundPosition: "top" }} />
+          {now.dusk ? <div className="absolute inset-0" style={{ background: "#c77b3a", opacity: 0.16, mixBlendMode: "multiply" }} /> : null}
+        </div>
         <div className="relative mx-auto w-full max-w-[520px]" style={{ aspectRatio: `${MAIN_STREET.aspect}` }}>
           <img src={now.dark ? MAIN_STREET.night : MAIN_STREET.art} alt={`Hollow Creek${now.dark ? " at night" : ""}, drawn in ink: a main street of shops and houses with trees and lampposts`} className="absolute inset-0 size-full select-none" draggable={false} />
           {ADDED_BUILDINGS.map((b) => (
@@ -448,7 +454,7 @@ function TownScreen({
           {/* Dusk warms the town a little (night has its own drawing). */}
           {now.dusk ? <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "#c77b3a", opacity: 0.16, mixBlendMode: "multiply" }} /> : null}
 
-          <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] [&_button]:pointer-events-auto">
+          <header className="pointer-events-none absolute inset-x-0 -top-14 z-10 flex items-start justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] [&_button]:pointer-events-auto">
             {/* On a paper label, so it reads over the painted sky (and the moon) at any hour. */}
             <div className="min-w-0 rounded-[12px] px-3 pt-1 pb-1.5" style={{ background: "rgba(251,247,238,.9)", boxShadow: "0 0 0 1px rgba(42,38,32,.18), 0 2px 6px rgba(42,38,32,.18)", color: INK }}>
               <h1 className="font-serif text-[24px] leading-tight font-semibold">Hollow Creek</h1>
