@@ -68,8 +68,6 @@ function Clouds({ r, count, color, top = 30, dark = false }: { r: () => number; 
   );
 }
 const heart = "M12 21 C12 21 2 14 2 8 A5 5 0 0 1 12 6 A5 5 0 0 1 22 8 C22 14 12 21 12 21 Z";
-const bat = "M0 6 C3 2 6 2 8 5 C9 3 10 3 11 4 C12 3 13 3 14 5 C16 2 19 2 22 6 C19 5 17 6 16 8 C14 7 13 8 11 9 C9 8 8 7 6 8 C5 6 3 5 0 6 Z";
-const foot = "M30 2 C34 2 37 5 37 9 L38 12 C44 13 48 17 49 24 L52 40 C53 45 51 48 49 46 L46 34 L45 42 L44 50 L47 64 L52 76 L45 78 L40 66 L36 54 L32 54 L30 66 L27 78 L20 77 L24 64 L25 50 L23 40 L21 30 L16 44 C15 48 12 47 12 44 L15 26 C16 18 20 13 25 12 L24 8 C24 4 26 2 30 2 Z";
 
 export function SkyReaction({ id, play, side = "mine", onDone }: { id: string; play: number; side?: "mine" | "theirs"; onDone: () => void }) {
   useEffect(() => {
@@ -167,14 +165,10 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs"): ReactN
           {n(70).map((i) => (
             <span key={i} className="skyr-warp" style={v({ "--a": `${(i / 70) * 360}deg`, "--d": `${1.1 + r() * 0.9}s` })} />
           ))}
-          <div className="skyr-earth">
-            <div className="skyr-earth-land" />
-            <div className="skyr-earth-clouds" />
-          </div>
+          <div className="skyr-earth" />
           <div className="skyr-moonpass" />
           <div className="skyr-galaxy">
-            <div className="skyr-galaxy-arms" />
-            <div className="skyr-galaxy-core" />
+            <img src="/sky-art/sky-galaxy.webp" alt="" className="skyr-galaxy-img" />
           </div>
         </>
       );
@@ -268,9 +262,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs"): ReactN
           <div className="skyr-fill" style={{ background: "radial-gradient(circle at 70% 30%, #1b1640, #07081a 60%)" }} />
           <Stars r={r} count={90} on />
           <div className="skyr-saturn">
-            <div className="skyr-ring skyr-ring-back" />
-            <div className="skyr-planet" />
-            <div className="skyr-ring skyr-ring-front" />
+            <img src="/sky-art/sky-saturn.webp" alt="" className="skyr-img" />
           </div>
           {n(3).map((i) => (
             <span key={i} className="skyr-moonlet" style={v({ "--d": `${i * 0.5}s`, top: `${30 + i * 18}%` })} />
@@ -297,12 +289,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs"): ReactN
           <div className="skyr-ufo-fly">
             <div className="skyr-beam" />
             <div className="skyr-ufo">
-              <div className="skyr-dome" />
-              <div className="skyr-disc">
-                {n(6).map((i) => (
-                  <span key={i} className="skyr-ufo-light" style={v({ left: `${12 + i * 15}%`, "--d": `${i * 0.15}s` })} />
-                ))}
-              </div>
+              <img src="/sky-art/sky-ufo.webp" alt="" className="skyr-img" />
             </div>
           </div>
           <div className="skyr-abductee">🐄</div>
@@ -363,7 +350,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs"): ReactN
           {n(6).map((i) => (
             <div key={i} className="skyr-plume" style={v({ "--d": `${i * 0.5}s`, "--x": `${-8 + r() * 16}%` })} />
           ))}
-          <div className="skyr-volcano" />
+          <img src="/sky-art/sky-volcano.webp" alt="" className="skyr-volcano" />
           <div className="skyr-lava" />
           {n(16).map((i) => (
             <span key={i} className="skyr-ember-big" style={v({ "--d": `${0.4 + r() * 3}s`, "--dx": `${-30 + r() * 60}vw`, "--up": `${-(20 + r() * 35)}vh` })} />
@@ -405,10 +392,10 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs"): ReactN
           <div className="skyr-moon skyr-moon-full" />
           <Hills colors={["#3a2a4a"]} />
           <div className="skyr-squatch">
-            <svg viewBox="0 0 60 80" className="skyr-squatch-body">
-              <path d={foot} fill="#120c14" />
-              <circle cx="33.5" cy="7" r="1.1" fill="#ffcf5a" className="skyr-eyes" />
-            </svg>
+            <div className="skyr-squatch-body">
+              <img src="/sky-art/sky-bigfoot-walk.webp" alt="" className="skyr-img" />
+              <span className="skyr-eyes" />
+            </div>
           </div>
           <Trees color="#120c14" h={20} />
           {n(10).map((i) => (
@@ -424,9 +411,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs"): ReactN
           {n(40).map((i) => {
             const s = 14 + r() * 26;
             return (
-              <svg key={i} className="skyr-bat" style={v({ width: s, "--d": `${r() * 2.6}s`, "--y0": `${70 + r() * 25}vh`, "--y1": `${r() * 40}vh`, "--t": `${2.2 + r() * 1.6}s` })} viewBox="0 0 22 10">
-                <path d={bat} fill="#0d0814" />
-              </svg>
+              <img key={i} src="/sky-art/sky-bat.webp" alt="" className="skyr-bat" style={v({ width: s, "--d": `${r() * 2.6}s`, "--y0": `${70 + r() * 25}vh`, "--y1": `${r() * 40}vh`, "--t": `${2.2 + r() * 1.6}s` })} />
             );
           })}
           <Trees color="#0d0814" h={14} />
