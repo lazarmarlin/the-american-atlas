@@ -8,10 +8,12 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { RotateCw, Undo2 } from "lucide-react";
 import { Glyph } from "@/components/glyph";
-import { RoomWindow, type Quad } from "@/components/hunt-window";
+import { RoomWindow, useOutside, type Quad } from "@/components/hunt-window";
+import { DARK, FX, LIGHTS, SEATS, type Fx } from "@/lib/room-fx";
+import { phaseAt } from "@/lib/room-life";
 import { PetPortrait } from "@/components/hunt-station";
 import { glyphSrc } from "@/lib/live-glyphs";
-import { PETS, moodOf, isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type WallItem } from "@/lib/station";
+import { PETS, moodOf, isSmall, isSurface, SURFACE, surfaceUnder, FINISHES, TINTS, type Finish, type FinishKind, comfortX, COZY, decorById, DECOR, isChest, fitsFloor, fitsWall, footOf, layoutComfort, onWall, petLevel, placedIds, roomSize, type FloorItem, type Layout, type Pet, type Species, type WallItem } from "@/lib/station";
 
 type Look = { floor: [string, string]; line: string; wallL: string; wallR: string; trim: string };
 const LOOKS: Record<string, Look> = {
@@ -104,6 +106,8 @@ export function IsoRoom({
     return () => ro.disconnect();
   }, []);
 
+  // The time of day and the weather outside: the room darkens at night, lit by its lamps and fire.
+  const outside = useOutside();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Layout>(layout);
   const baseFinish: Finish = finish ?? { floor: station, wall: station, floorTint: "none", wallTint: "none" };
@@ -275,7 +279,7 @@ export function IsoRoom({
     return set;
   }, [shown]);
   const home = pets.filter((p) => !p.listed).slice(0, 6);
-  const [spots, setSpots] = useState<Record<string, { x: number; y: number; flip: boolean }>>({});
+  const [spots, setSpots] = useState<Record<string, { x: number; y: number; flip: boolean; seat?: string }>>({});
   const [petTap, setPetTap] = useState<string | null>(null);
   useEffect(() => {
     const open: { x: number; y: number }[] = [];
@@ -285,19 +289,31 @@ export function IsoRoom({
       setSpots((prev) => {
         const next = { ...prev };
         const taken = new Set<string>();
+        const seated = new Set(Object.entries(prev).filter(([id, sp]) => sp.seat && home.some((h) => h.id === id)).map(([, sp]) => sp.seat!));
         for (const p of home) {
           const was = prev[p.id];
+          // Up on the furniture: a cat on the bookshelf, a dog in its house, a bird on its perch.
+          // Once settled there it stays a while.
+          if (was?.seat && shown.floor.some((f) => f.id === was.seat) && Math.random() < 0.72) continue;
+          if (was?.seat) seated.delete(was.seat);
+          const seats = shown.floor.filter((f) => SEATS[f.id]?.who.includes(p.species as Species) && !seated.has(f.id) && !surfaceUnder(shown, f));
+          if (seats.length && Math.random() < (p.species === "parrot" ? 0.5 : 0.4)) {
+            const f = seats[Math.floor(Math.random() * seats.length)]!;
+            seated.add(f.id);
+            next[p.id] = { x: f.x, y: f.y, flip: Math.random() < 0.5, seat: f.id };
+            continue;
+          }
           // A parrot flies: anywhere, over the furniture too, and it rarely sits still.
           if (p.species === "parrot") {
             const all: { x: number; y: number }[] = [];
             for (let x = 0; x < size.w; x++) for (let y = 0; y < size.d; y++) all.push({ x, y });
-            if (was && Math.random() < 0.25) continue;
+            if (was && !was.seat && Math.random() < 0.25) continue;
             const to = all[Math.floor(Math.random() * all.length)]!;
             next[p.id] = { ...to, flip: was ? to.x - to.y < was.x - was.y : Math.random() < 0.5 };
             continue;
           }
           // Mostly stay put; sometimes wander, and the rug is a favorite.
-          if (was && !standing.has(`${was.x},${was.y}`) && Math.random() < 0.55) {
+          if (was && !was.seat && !standing.has(`${was.x},${was.y}`) && Math.random() < 0.55) {
             taken.add(`${was.x},${was.y}`);
             continue;
           }
@@ -418,6 +434,16 @@ export function IsoRoom({
   };
 
   const sprites: { key: string; z: number; el: React.ReactElement }[] = [];
+  /** Where a floor piece is drawn: its picture's box, where its feet are, and its depth. */
+  const pieceBox = (f: FloorItem) => {
+    const fp = footOf(f.id, f.rot);
+    const table = surfaceUnder(shown, f);
+    const [cx, cy0] = iso(f.x + fp.w / 2, f.y + fp.d / 2);
+    const cy = cy0 - (table ? SURFACE[table.id]! * tw : 0);
+    const w = ((fp.w + fp.d) / 2) * tw * FURNITURE_FILL * scaleOf(f.id);
+    const feetY = cy + ((th * (fp.w + fp.d)) / 4) * (table ? 0.2 : 0.62);
+    return { left: cx - w / 2, top: feetY - w * 0.98, w, feetY, z: (f.x + fp.w + f.y + fp.d) * 10 };
+  };
   // While a table's dragged, what's on it rides along.
   const riding = ghost && isSurface(ghost.id) ? shown.floor.find((o) => o.id === ghost.id) : null;
   for (const f of shown.floor) {
@@ -444,9 +470,10 @@ export function IsoRoom({
         <button
           type="button"
           aria-label={purposeOf(f.id) ? `${d.name}: ${purposeOf(f.id)}` : d.name}
-          disabled={!editing && !(onChest && isChest(f.id)) && !purposeOf(f.id)}
           onClick={() => {
             if (editing) return;
+            // Every piece makes its sound; some open something too.
+            void import("@/lib/sfx").then((m) => m.pieceSound(f.id));
             if (purposeOf(f.id)) onUse!(f.id);
             else if (onChest && isChest(f.id)) onChest(f.id);
           }}
@@ -454,12 +481,13 @@ export function IsoRoom({
           onPointerMove={onItemMove}
           onPointerUp={onItemUp}
           onPointerCancel={onItemUp}
-          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : (onChest && isChest(f.id)) || purposeOf(f.id) ? "cursor-pointer" : "pointer-events-none")}
+          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : "cursor-pointer")}
           style={{ left: cx - w / 2, top: feetY - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.8 : 1, transform: at.rot ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 3px #e2b15a) drop-shadow(0 0 1px #e2b15a)" : "drop-shadow(0 2px 1px rgba(42,30,18,0.35))" }}
         >
           {/* Where it stands: a soft shadow on the floor under it. */}
           {table ? null : <span aria-hidden className="absolute bottom-[1%] left-[12%] h-[16%] w-[76%] rounded-[50%]" style={{ background: "radial-gradient(closest-side, rgba(30,20,10,.38), rgba(30,20,10,0))" }} />}
-          {art ? <img src={art} alt="" draggable={false} className="relative h-full w-full object-contain object-bottom" style={{ filter: "brightness(1.22) contrast(1.04)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}
+          {art ? <img src={art} alt="" draggable={false} className={"relative h-full w-full object-contain object-bottom" + (!editing && FX[f.id]?.some((x) => x.kind === "rock") ? " rfx-rock" : "")} style={{ filter: "brightness(1.22) contrast(1.04)" }} /> : <span className="grid h-full w-full place-items-end justify-center pb-1" style={{ fontSize: w * 0.6 }}>{d.emoji}</span>}
+          {!editing && art && FX[f.id] ? <PieceFx fx={FX[f.id]!} w={w} /> : null}
         </button>
       ),
     });
@@ -467,15 +495,32 @@ export function IsoRoom({
   for (const p of home) {
     const s = spots[p.id];
     if (!s) continue;
-    const flier = p.species === "parrot";
-    const [cx, cy0] = iso(s.x + 0.5, s.y + 0.5);
-    // Up in the air, above whatever's below.
-    const cy = flier ? cy0 - tw * 0.7 : cy0;
-    const w = tw * (flier ? 0.42 : petFill(p.species));
-    const resting = !flier && cozy.has(`${s.x},${s.y}`);
+    // Sitting on a piece of furniture (if it's still there), else on the floor or in the air.
+    const seatOn = s.seat && !editing ? shown.floor.find((f) => f.id === s.seat) : undefined;
+    const seat = seatOn ? SEATS[seatOn.id] : undefined;
+    const flier = p.species === "parrot" && !seat;
+    const w = tw * (p.species === "parrot" ? 0.42 : petFill(p.species)) * (seat?.inside ? 0.85 : 1);
+    let cx: number;
+    let cy: number;
+    let z: number;
+    if (seatOn && seat) {
+      const b = pieceBox(seatOn);
+      const sx = seat.x ?? 0.5;
+      cx = b.left + (seatOn.rot ? 1 - sx : sx) * b.w;
+      // The pet's feet on the seat (its picture's bottom sits a little below its feet).
+      cy = b.feetY - seat.lift * b.w * 0.98 - th * 0.22;
+      z = b.z + 2;
+    } else {
+      const [x0, y0] = iso(s.x + 0.5, s.y + 0.5);
+      cx = x0;
+      // Up in the air, above whatever's below.
+      cy = flier ? y0 - tw * 0.7 : y0;
+      z = flier ? 10_000 : (s.x + s.y + 2) * 10 + 5;
+    }
+    const resting = !flier && (seat ? Boolean(seat.nap) : cozy.has(`${s.x},${s.y}`));
     sprites.push({
       key: `pet-${p.id}`,
-      z: flier ? 10_000 : (s.x + s.y + 2) * 10 + 5,
+      z,
       el: (
         <button
           type="button"
@@ -509,6 +554,70 @@ export function IsoRoom({
     });
   }
   sprites.sort((a, b) => a.z - b.z);
+
+  // --- Light: dark after sundown (dimmer at dusk and dawn), with pools of light around the lamps,
+  // the fire, the screen and the jukebox, and a little light from the window.
+  const phase = phaseAt(outside.hour);
+  const gray = outside.sky && outside.sky.kind !== "clear" && outside.sky.kind !== "cloud";
+  const dark = DARK[phase] ?? DARK.day!;
+  const darkA = Math.min(0.75, dark.a + (gray && phase !== "night" ? 0.12 : 0));
+  const pools: { x: number; y: number; r: number; color: string; fire: boolean }[] = [];
+  for (const f of shown.floor) {
+    const L = LIGHTS[f.id];
+    if (!L) continue;
+    const b = pieceBox(f);
+    pools.push({ x: b.left + (f.rot ? 1 - L.x : L.x) * b.w, y: b.top + L.y * b.w, r: L.reach * tw, color: L.color, fire: f.id === "fireplace" || f.id === "woodstove" });
+  }
+  for (const w of shown.wall) {
+    const L = LIGHTS[w.id];
+    if (!L) continue;
+    const [x, y] = slotCenter(w.wall, w.at);
+    pools.push({ x, y, r: L.reach * tw, color: L.color, fire: false });
+  }
+  if (windowAt && phase !== "day") {
+    const [x, y] = slotCenter(windowAt.wall, windowAt.at);
+    pools.push({ x, y: y + hangH * 0.3, r: tw * (phase === "night" ? 1.3 : 2), color: phase === "night" ? "120,150,230" : "255,170,110", fire: false });
+  }
+  const outline = [up(left, wallH), up(corner, wallH), up(right, wallH), right, iso(size.w, size.d), left].map(([x, y]) => `${x.toFixed(0)}px ${y.toFixed(0)}px`).join(", ");
+  const roomLight =
+    darkA > 0 && !editing ? (
+      <>
+        <div
+          aria-hidden
+          data-testid="room-dark"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            clipPath: `polygon(${outline})`,
+            mixBlendMode: "multiply",
+            background: [...pools.map((p) => `radial-gradient(circle at ${p.x.toFixed(0)}px ${p.y.toFixed(0)}px, rgba(255,255,255,0.95) 0, rgba(255,255,255,0.5) ${(p.r * 0.45).toFixed(0)}px, rgba(255,255,255,0) ${p.r.toFixed(0)}px)`), `rgba(${dark.tint},${darkA})`].join(", "),
+          }}
+        />
+        {pools.length ? (
+          <div
+            aria-hidden
+            className={"pointer-events-none absolute inset-0" + (pools.some((p) => p.fire) ? " room-glow" : "")}
+            style={{
+              clipPath: `polygon(${outline})`,
+              mixBlendMode: "screen",
+              background: pools.map((p) => `radial-gradient(circle at ${p.x.toFixed(0)}px ${p.y.toFixed(0)}px, rgba(${p.color},${(0.5 * darkA + 0.05).toFixed(2)}) 0, rgba(${p.color},0) ${(p.r * 0.85).toFixed(0)}px)`).join(", "),
+            }}
+          />
+        ) : null}
+      </>
+    ) : null;
+
+  // --- Sound: the fire, the clock, the aquarium and rain on the roof, while you're in the room.
+  const hears = { fire: shown.floor.some((f) => f.id === "fireplace" || f.id === "woodstove"), clock: shown.floor.some((f) => f.id === "grandfather-clock"), bubbles: shown.floor.some((f) => f.id === "lake-aquarium"), rain: ["rain", "storm"].includes(outside.sky?.kind ?? "") };
+  const hearsKey = onPeek && !editing ? JSON.stringify(hears) : "";
+  useEffect(() => {
+    if (!hearsKey) return;
+    let stop = () => {};
+    void import("@/lib/sfx").then((m) => {
+      m.startRoomAmbience(JSON.parse(hearsKey) as typeof hears);
+      stop = m.stopRoomAmbience;
+    });
+    return () => stop();
+  }, [hearsKey]);
 
   const comfort = layoutComfort(shown);
   return (
@@ -561,13 +670,17 @@ export function IsoRoom({
                 role={!editing && purposeOf(w.id) ? "button" : undefined}
                 aria-label={!editing && purposeOf(w.id) ? `${d.name}: ${purposeOf(w.id)}` : undefined}
                 tabIndex={!editing && purposeOf(w.id) ? 0 : undefined}
-                onClick={() => !editing && purposeOf(w.id) && onUse!(w.id)}
+                onClick={() => {
+                  if (editing) return;
+                  void import("@/lib/sfx").then((m) => m.pieceSound(w.id));
+                  if (purposeOf(w.id)) onUse!(w.id);
+                }}
                 onKeyDown={(e) => !editing && purposeOf(w.id) && (e.key === "Enter" || e.key === " ") && onUse!(w.id)}
                 onPointerDown={(e) => {
                   if (!editing) return;
                   e.stopPropagation();
                   setSel({ id: w.id });
-                }} style={editing || purposeOf(w.id) ? { cursor: "pointer", pointerEvents: "auto" } : undefined}>
+                }} style={{ cursor: "pointer", pointerEvents: "auto" }}>
                 {art ? (
                   <image href={art} width="1" height="1" preserveAspectRatio="xMidYMid meet" transform={wallMatrix(w)} style={{ filter: "brightness(1.35)" }} />
                 ) : (
@@ -626,6 +739,7 @@ export function IsoRoom({
             {s.el}
           </div>
         ))}
+        {roomLight}
       </div>
 
       {editable && !editing ? (
@@ -767,5 +881,48 @@ export function IsoRoom({
       ) : null}
       {note ? <p className="mt-2 text-xs text-accent">{note}</p> : null}
     </div>
+  );
+}
+
+/** What moves on a piece: a fire, steam, bubbles, a screen, a pendulum, a lighthouse lens. */
+function PieceFx({ fx, w }: { fx: Fx[]; w: number }) {
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0">
+      {fx.map((x, i) => {
+        if (x.kind === "rock") return null;
+        const at = { left: `${x.x * 100}%`, top: `${x.y * 100}%` };
+        const disc = (r: number) => ({ ...at, width: r * 2 * w, height: r * 2 * w });
+        if (x.kind === "fire")
+          return (
+            <span key={i}>
+              <span className="rfx rfx-fire" style={disc(x.r)} />
+              {[0, 0.6, 1.2].map((d, k) => (
+                <span key={k} className="rfx rfx-ember" style={{ left: `${(x.x + (k - 1) * x.r * 0.5) * 100}%`, top: `${(x.y - x.r * 0.3) * 100}%`, animationDelay: `${d}s` }} />
+              ))}
+            </span>
+          );
+        if (x.kind === "flame") return <span key={i} className="rfx rfx-flame" style={disc(x.r)} />;
+        if (x.kind === "screen") return <span key={i} className="rfx rfx-screen" style={disc(x.r)} />;
+        if (x.kind === "jukebox") return <span key={i} className="rfx rfx-juke" style={disc(x.r)} />;
+        if (x.kind === "sweep") return <span key={i} className="rfx rfx-sweep" style={disc(x.r)} />;
+        if (x.kind === "blink") return <span key={i} className="rfx rfx-blink" style={at} />;
+        if (x.kind === "pendulum") return <span key={i} className="rfx rfx-pendulum" style={{ left: at.left, top: `${(x.y - x.r * 2) * 100}%`, height: x.r * 2.4 * w }} />;
+        if (x.kind === "steam")
+          return (
+            <span key={i}>
+              {[0, 0.9, 1.7].map((d, k) => (
+                <span key={k} className="rfx rfx-steam" style={{ ...at, animationDelay: `${d}s` }} />
+              ))}
+            </span>
+          );
+        return (
+          <span key={i}>
+            {[0, 0.5, 1.1, 1.7].map((d, k) => (
+              <span key={k} className="rfx rfx-bubble" style={{ left: `${(x.x - 0.15 + k * 0.1) * 100}%`, top: `${x.y * 100}%`, animationDelay: `${d}s` }} />
+            ))}
+          </span>
+        );
+      })}
+    </span>
   );
 }

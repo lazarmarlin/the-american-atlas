@@ -25,7 +25,10 @@ export function setSoundOn(on: boolean) {
   } catch {
     /* fine */
   }
-  if (!on) stopAmbience();
+  if (!on) {
+    stopAmbience();
+    stopRoomAmbience();
+  }
   subs.forEach((f) => f());
 }
 /** Your levels for each sound (1 is as made, 0 silent, 2 twice as loud), and for everything. */
@@ -362,6 +365,122 @@ export function stopAmbience() {
   ambSrc = null;
 }
 
+// ---------------------------------------------------------------- your station's room
+/** A note of a little tune: a soft plucked tone. */
+const pluck = (a: AudioContext, f: number, t: number, vol = 0.07, dur = 0.35) => tone(a, { f, t, dur, type: "triangle", vol });
+const wood = (a: AudioContext, t = 0, f = 900) => noise(a, { t, dur: 0.06, vol: 0.12, freq: f, q: 3 });
+const creak = (a: AudioContext, t = 0) => tone(a, { f: 180, t, dur: 0.45, type: "sawtooth", vol: 0.018, to: 240, attack: 0.08 });
+const chime = (a: AudioContext, f: number, t = 0) => {
+  tone(a, { f, t, dur: 1.6, vol: 0.06 });
+  tone(a, { f: f * 2.01, t, dur: 1.1, vol: 0.02 });
+};
+const crackle = (a: AudioContext, n = 6) => {
+  for (let i = 0; i < n; i++) noise(a, { t: Math.random() * 0.9, dur: 0.02 + Math.random() * 0.03, vol: 0.05 + Math.random() * 0.08, freq: 1500 + Math.random() * 3000, q: 1.5 });
+};
+const bubble = (a: AudioContext, t = 0) => {
+  const f = 500 + Math.random() * 500;
+  tone(a, { f, t, dur: 0.08, vol: 0.05, to: f * 2.2 });
+};
+/** What each piece in your room sounds like when you tap it. */
+const PIECE: Record<string, (a: AudioContext) => void> = {
+  jukebox: (a) => [392, 494, 587, 494, 440, 523, 659, 587].forEach((f, i) => pluck(a, f, i * 0.2, 0.06, 0.3)),
+  "grand-piano": (a) => [262, 330, 392, 523, 392, 330].forEach((f, i) => tone(a, { f, t: i * 0.14, dur: 0.9, vol: 0.05 })),
+  typewriter: (a) => {
+    for (let i = 0; i < 7; i++) wood(a, i * 0.09 + Math.random() * 0.03, 2600);
+    tone(a, { f: 2100, t: 0.75, dur: 0.5, vol: 0.05 });
+  },
+  "ham-radio": (a) => {
+    noise(a, { dur: 0.9, vol: 0.05, freq: 1800, q: 0.4 });
+    [0, 0.12, 0.2, 0.4, 0.48].forEach((t, i) => tone(a, { f: 700, t: 0.3 + t, dur: i % 2 ? 0.05 : 0.12, type: "square", vol: 0.02 }));
+  },
+  rocker: (a) => (creak(a), creak(a, 0.6)),
+  cot: (a) => creak(a),
+  "antler-throne": (a) => creak(a),
+  "lumber-recliner": (a) => (creak(a), noise(a, { t: 0.1, dur: 0.3, vol: 0.03, freq: 400, q: 0.5 })),
+  "grandfather-clock": (a) => [523, 659, 587, 392].forEach((f, i) => chime(a, f, i * 0.55)),
+  "lookout-bell": (a) => chime(a, 880),
+  "survey-buoy": (a) => (chime(a, 440), chime(a, 446, 0.02)),
+  "crystal-chandelier": (a) => [2400, 3000, 2700, 3300].forEach((f, i) => tone(a, { f, t: i * 0.09, dur: 0.4, vol: 0.02 })),
+  "beaded-curtain": (a) => {
+    for (let i = 0; i < 10; i++) wood(a, Math.random() * 0.4, 3000 + Math.random() * 2000);
+  },
+  "chest-wood": (a) => (creak(a), wood(a, 0.35, 300)),
+  "chest-trunk": (a) => (creak(a), wood(a, 0.35, 300)),
+  "chest-strongbox": (a) => [0, 0.1, 0.2].forEach((t) => wood(a, t, 4000)),
+  telescope: (a) => tone(a, { f: 300, dur: 0.4, type: "sawtooth", vol: 0.012, to: 600 }),
+  "gilded-telescope": (a) => tone(a, { f: 300, dur: 0.4, type: "sawtooth", vol: 0.012, to: 600 }),
+  icebox: (a) => (wood(a, 0, 250), wood(a, 0.05, 2000)),
+  fireplace: (a) => crackle(a, 9),
+  woodstove: (a) => (crackle(a, 6), wood(a, 0, 220)),
+  "camp-stove": (a) => tone(a, { f: 1800, dur: 1.2, vol: 0.03, to: 2300, attack: 0.3 }),
+  "lake-aquarium": (a) => {
+    for (let i = 0; i < 5; i++) bubble(a, i * 0.12 + Math.random() * 0.05);
+  },
+  "computer-desk": (a) => (tone(a, { f: 880, dur: 0.15, type: "square", vol: 0.02 }), tone(a, { f: 1320, t: 0.16, dur: 0.2, type: "square", vol: 0.02 })),
+  "coffee-table": (a) => noise(a, { dur: 0.25, vol: 0.06, freq: 3500, q: 0.6, attack: 0.05 }),
+  bookshelf: (a) => noise(a, { dur: 0.25, vol: 0.06, freq: 3500, q: 0.6, attack: 0.05 }),
+  "specimen-shelf": (a) => [0, 0.08].forEach((t) => tone(a, { f: 2600 + Math.random() * 600, t, dur: 0.25, vol: 0.03 })),
+  "trophy-shelf": (a) => tone(a, { f: 3100, dur: 0.4, vol: 0.03 }),
+  "pack-hook": (a) => noise(a, { dur: 0.3, vol: 0.06, freq: 2500, q: 1, attack: 0.02 }),
+  "hay-bale": (a) => noise(a, { dur: 0.4, vol: 0.05, freq: 5000, q: 0.4, attack: 0.05 }),
+  "scratching-post": (a) => [0, 0.15, 0.3].forEach((t) => noise(a, { t, dur: 0.1, vol: 0.05, freq: 4200, q: 0.8 })),
+  "oil-lamp": (a) => wood(a, 0, 3000),
+  "lava-lamp": (a) => wood(a, 0, 3000),
+  "brass-lantern": (a) => wood(a, 0, 3000),
+  "open-sign": (a) => creak(a),
+  "spirit-table": (a) => tone(a, { f: 220, dur: 1.4, vol: 0.04, to: 160, attack: 0.3 }),
+  "great-lens": (a) => tone(a, { f: 110, dur: 1.2, vol: 0.05, attack: 0.2 }),
+  "fire-finder": (a) => [0, 0.06, 0.12, 0.18].forEach((t) => wood(a, t, 3500)),
+};
+export const pieceSound = (id: string) => play(`room-${id}`, (a) => (PIECE[id] ?? ((x: AudioContext) => wood(x, 0, 700)))(a), 1, "room");
+
+let roomTimers: number[] = [];
+let rainSrc: AudioBufferSourceNode | null = null;
+/** Your room's own sounds while you're in it: the fire, the clock, the aquarium, rain on the roof. */
+export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: boolean; rain: boolean }) {
+  stopRoomAmbience();
+  if (!soundOn()) return;
+  const a0 = ac();
+  if (!a0) return;
+  const every = (ms: number, f: (a: AudioContext) => void) => roomTimers.push(window.setInterval(() => play("room-ambience", f, 1, "room-ambience"), ms));
+  if (o.fire) every(1400, (a) => crackle(a, 3));
+  if (o.clock) {
+    let tock = false;
+    every(1000, (a) => {
+      tock = !tock;
+      noise(a, { dur: 0.03, vol: 0.05, freq: tock ? 1400 : 1900, q: 6 });
+    });
+  }
+  if (o.bubbles) every(2300, (a) => bubble(a));
+  if (o.rain && levelOf("room-ambience") > 0) {
+    // A soft, steady patter: noise through a low filter, looped.
+    const buf = a0.createBuffer(1, a0.sampleRate * 2, a0.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.002 ? 3 : 1);
+    const src = a0.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const f = a0.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 1800;
+    const g = a0.createGain();
+    g.gain.value = 0.05 * levelOf("room-ambience");
+    src.connect(f).connect(g).connect(master!);
+    src.start();
+    rainSrc = src;
+  }
+}
+export function stopRoomAmbience() {
+  roomTimers.forEach((t) => window.clearInterval(t));
+  roomTimers = [];
+  try {
+    rainSrc?.stop();
+  } catch {
+    /* already stopped */
+  }
+  rainSrc = null;
+}
+
 // ---------------------------------------------------------------- Sightings, the card game
 type CardEvent = { e: string; side: 0 | 1; n?: number };
 
@@ -524,6 +643,13 @@ export const SOUND_LIST: { group: string; items: { id: string; label: string; te
       { id: "bigfoot", label: "Bigfoot", test: () => bigfoot() },
       { id: "strange", label: "Strange things", test: () => eerie() },
       { id: "legend", label: "The legend", test: () => legend() },
+    ],
+  },
+  {
+    group: "Your station",
+    items: [
+      { id: "room", label: "Tapping your furniture", test: () => pieceSound("jukebox") },
+      { id: "room-ambience", label: "The fire, the clock, rain on the roof", test: () => play("room-ambience", (a) => crackle(a, 6), 1, "room-ambience") },
     ],
   },
 ];

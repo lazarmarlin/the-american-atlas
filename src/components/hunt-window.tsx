@@ -28,7 +28,7 @@ const GRAY: Record<SkyPhase, [string, string]> = {
 };
 
 /** Where you are (the hunt's last fix, or the last one the app knew) and its weather, kept fresh. */
-function useOutside() {
+export function useOutside() {
   const [now, setNow] = useState(() => Date.now());
   const [sky, setSky] = useState<SkyNow | null>(null);
   useEffect(() => {
