@@ -10,8 +10,14 @@ SRC = ROOT / "art" / "glyphs"
 OUT = ROOT / "public" / "hunt-glyphs"
 OUT.mkdir(parents=True, exist_ok=True)
 
+import sys
+# Optional: only rebuild the glyphs whose names start with these ("iso-"); the list still has them all.
+ONLY = sys.argv[1:]
 names, total = [], 0
 for src in sorted(SRC.glob("*.png")):
+    if ONLY and not any(src.stem.startswith(p) for p in ONLY):
+        names.append(src.stem)
+        continue
     im = Image.open(src).convert("RGBA")
     # Trim the empty margin (keeping a little), so a glyph fills its box.
     box = im.getchannel("A").point(lambda a: 255 if a > 12 else 0).getbbox()
@@ -20,7 +26,8 @@ for src in sorted(SRC.glob("*.png")):
         im = im.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(im.width, box[2] + pad), min(im.height, box[3] + pad)))
         side = max(im.size)
         sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-        sq.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+        # Room furniture stands on the floor: its feet at the bottom of the square, not floating mid-way.
+        sq.paste(im, ((side - im.width) // 2, side - im.height if src.stem.startswith("iso-") else (side - im.height) // 2))
         im = sq
     im.thumbnail((224, 224), Image.LANCZOS)
     dest = OUT / f"{src.stem}.webp"

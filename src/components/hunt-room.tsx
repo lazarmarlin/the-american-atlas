@@ -32,7 +32,15 @@ const glyphUrl = (name: string) => glyphSrc(name);
 const texture = (kind: "floor" | "wall", station: string) => glyphUrl(`${kind}-${station}`);
 /** A thing's picture: its slanted room art when there is some (iso-rocker), else its icon. */
 /** Small things (a lamp, a radio) draw smaller than furniture. */
-const scaleOf = (id: string) => (decorById.get(id)?.slot === "desk" ? 0.6 : id === "jackalope-mount" ? 0.8 : 1);
+/** How big a piece stands in its tile(s), next to the rest: a hay bale is small, Bigfoot is tall. */
+const SCALE: Record<string, number> = {
+  "jackalope-mount": 0.8, "hay-bale": 0.7, "scratching-post": 0.65, perch: 0.7, "mile-marker": 0.75, "survey-buoy": 0.8,
+  "fox-in-hat": 0.7, "legend-cast": 0.75, "gilded-cast": 0.75, driftwood: 0.8, terrarium: 0.8, "coffee-table": 0.85,
+  "chest-wood": 0.75, "chest-strongbox": 0.7, "chest-trunk": 0.85, "camp-stove": 0.75, "fire-finder": 0.85, "dog-house": 0.9,
+  icebox: 0.9, "spirit-table": 0.9, "specimen-shelf": 1.05, "antler-throne": 1.1, "lake-aquarium": 1.1,
+  "grandfather-clock": 1.2, "grand-piano": 1.25, "bigfoot-statue": 1.35,
+};
+const scaleOf = (id: string) => (decorById.get(id)?.slot === "desk" ? 0.6 : (SCALE[id] ?? 1));
 /** How much of its tiles' width a piece of furniture is drawn across: inside its footprint, with floor showing around it. */
 const FURNITURE_FILL = 0.74;
 /** Pets, against a floor tile's width: a cat is a good deal smaller than a stove. */
