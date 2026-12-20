@@ -73,7 +73,7 @@ export function Computer({ onBack }: { onBack: () => void }) {
   const inCart = (k: Kind, m: Make) => cart.some((c) => c.k === k && c.m === m);
 
   return (
-    <GameFrame title="Your computer" sub="In the corner of your station" keeper={{ who: "A sticky note on the monitor", says: "Anything you order from here comes by mail. On the porch by morning.", mark: "✎", tint: "#b8902a" }} onBack={onBack}>
+    <GameFrame title="Your computer" sub="Order from home: the same shops, by mail" keeper={{ who: "A sticky note on the monitor", says: "Anything you order from here comes by mail. On the porch by morning.", mark: "✎", tint: "#b8902a" }} onBack={onBack}>
       <main className="mx-2 flex min-h-0 flex-1 flex-col rounded-[14px_14px_10px_10px] p-3 pb-2" style={{ background: "linear-gradient(#e8e0c8, #d4caae)", boxShadow: "inset 0 -4px 0 #b8ad8e, 0 4px 10px rgba(0,0,0,.3)" }}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg" style={{ background: "#2f6f6a", boxShadow: `inset 0 0 0 3px ${INK}, inset 0 0 18px rgba(0,0,0,.45)` }}>
           <div className="m-2 mb-1 flex min-h-0 flex-1 flex-col border-2 bg-white" style={{ borderColor: INK, boxShadow: "3px 3px 0 rgba(0,0,0,.35)" }}>

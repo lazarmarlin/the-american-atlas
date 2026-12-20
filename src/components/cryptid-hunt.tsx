@@ -67,7 +67,7 @@ import { CaseFile, MoneyPanel } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
-import { HollowCreek, type Forecast, type OutThere } from "@/components/hollow-creek";
+import { HollowCreek, OutsideBar, type Forecast, type OutThere } from "@/components/hollow-creek";
 import { townScreen } from "@/lib/hollow-creek";
 import type { MoneyView } from "@/components/hunt-money";
 import type { TownView } from "@/components/hunt-town";
@@ -75,7 +75,7 @@ import type { StationView_ } from "@/components/hunt-station";
 
 /** A Hunt screen opened from town: which one (Basecamp's tab, view and sub-screen), and its name and line on the paper. */
 type TownScreen = { tab: "bag" | "craft" | "money" | "station" | "town"; view?: string; panelSub?: string; title: string; sub: string };
-import { hollowCreekOn, townFirst, type HollowGo } from "@/lib/hollow-creek";
+import { hollowCreekOn, townFirst, type HollowCounts, type HollowGo } from "@/lib/hollow-creek";
 import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
@@ -301,7 +301,10 @@ export function CryptidHunt({
     return () => window.clearTimeout(t);
   }, [levelUp]);
   const [mapping, setMapping] = useState(false);
-  useBackClose(onClose, !guide && !caught);
+  // Registered once, at the bottom: the field guide and a new catch have their own handlers above it.
+  // (Turning it off while they were open put it back on top when they closed, above the town and
+  // its sheets, so the next back left the whole hunt.)
+  useBackClose(onClose);
   // The hunt card's height, so the map's buttons can sit just above it.
   const cardRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -360,16 +363,24 @@ export function CryptidHunt({
   };
   // Your worn charms (kept on the phone for the camera, trail cams, radar and builds).
   useShelf();
+  /** Whether the town is on, and how it opens a screen: for a tapped notification (set up once, below). */
+  const hollowOnRef = useRef(false);
+  const townGoRef = useRef<(go: Exclude<HollowGo, { to: "reveal" }>) => void>(() => {});
   // A tapped notification: open what it was about.
   useEffect(() => {
     const show = (open: HuntOpen) => {
       if (open.open === "trailcam") setCamsOpen({ id: open.cam });
       else if (open.open === "newspaper") setPapersOpen({ id: open.issue });
       else if (open.open === "town") {
-        // A new chapter: Basecamp › Town › Story (or the screen it names).
+        // A new chapter: the story (or the screen it names), as the town shows it.
+        if (hollowOnRef.current) return townGoRef.current({ to: "basecamp", tab: "town", key: "town", view: open.screen ?? "story" });
         void import("@/components/hunt-town").then(({ openTown }) => openTown((open.screen ?? "story") as never));
         setBagTab("town");
         setBagOpen(true);
+      } else if ((open.open === "critter" || open.open === "money") && hollowOnRef.current) {
+        // In town: that one Money screen, on the town's paper.
+        if (open.open === "critter" && open.post) setCritterOpen(open.post);
+        townGoRef.current(open.open === "critter" ? { to: "basecamp", tab: "money", key: "money", view: "critter" } : { to: "basecamp", tab: "money", key: "money", view: open.view, sub: open.sub });
       } else if (open.open === "critter" || open.open === "money") {
         // A reply on Critter: Money › Critter, with the thread open. A fund or share alert: its Money screen.
         void import("@/components/screen-tabs").then(({ goToScreen }) => goToScreen("money", open.open === "critter" ? "critter" : open.view, open.open === "money" ? open.sub : undefined));
@@ -822,6 +833,7 @@ export function CryptidHunt({
   const [bagOpen, setBagOpen] = useState(false);
   /** Hollow Creek, the town (test app, or ?hollowcreek=1): Basecamp opens it instead of the sheet. */
   const [hollowOn] = useState(() => hollowCreekOn(TEST_APP));
+  hollowOnRef.current = hollowOn;
   // The town is the Hunt's main screen: it opens first, and Head out hunting goes to the map.
   const [townOpen, setTownOpen] = useState(() => hollowOn && townFirst());
   /** What's out near you right now, for the town's "Out there now" strip. */
@@ -838,6 +850,7 @@ export function CryptidHunt({
   const townCash = useWallet((st) => st.wallet?.cash ?? null);
   /** Gear nearly worn out (under a fifth left): Hal's repair bench shows how many. */
   const townRepairs = useWallet((st) => Object.values(st.wallet?.kitLife ?? {}).filter((l) => conditionOf(l) < 0.2).length);
+  const townCounts: HollowCounts = { papers: unreadIssues(issues), cams: unseenShots(cams), cards: cardPacks, dish: bag?.cooking && bag.cooking.readyAt <= Date.now() ? 1 : 0, repairs: townRepairs };
   const townGo = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "basecamp") {
       // From town: that one screen, on the town's paper, back to town (not Basecamp's tabs).
@@ -851,6 +864,7 @@ export function CryptidHunt({
     else if (go.to === "shelf") setShelfOpen(true);
     else if (go.to === "guide") setGuide(true);
   };
+  townGoRef.current = townGo;
   /** A Hunt screen opened from town: one screen, drawn as the town (BagSheet's town mode). */
   const [bagTown, setBagTown] = useState<TownScreen | null>(null);
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
@@ -1504,7 +1518,7 @@ export function CryptidHunt({
           />
         </Suspense>
       ) : null}
-      <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
+      <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex flex-col items-center">
         {/* The hunt card: a page of the field journal, leather-bound, laid on the map. */}
         <div
           ref={cardRef}
@@ -1539,12 +1553,17 @@ export function CryptidHunt({
                   )}
                 </span>
               </button>
-              <button type="button" aria-label="Basecamp" onClick={() => (hollowOn ? setTownOpen(true) : setBagOpen(true))} className="journal-tab grid size-11 shrink-0 place-items-center">
-                <Tent className="size-5" />
-              </button>
-              <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="journal-tab grid size-11 shrink-0 place-items-center">
-                <InkIcon name="journal" size={24} />
-              </button>
+              {/* With the town on, the bar under the card has these (the backpack holds the field guide). */}
+              {!hollowOn ? (
+                <>
+                  <button type="button" aria-label="Basecamp" onClick={() => setBagOpen(true)} className="journal-tab grid size-11 shrink-0 place-items-center">
+                    <Tent className="size-5" />
+                  </button>
+                  <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="journal-tab grid size-11 shrink-0 place-items-center">
+                    <InkIcon name="journal" size={24} />
+                  </button>
+                </>
+              ) : null}
               <button type="button" aria-label="Stop hunting" onClick={onClose} className="journal-tab grid size-11 shrink-0 place-items-center">
                 <X className="size-5" />
               </button>
@@ -1557,12 +1576,16 @@ export function CryptidHunt({
               <p className="font-serif text-[19px] leading-none font-semibold">Cryptid Hunt</p>
               <p className="font-hand mt-0.5 truncate text-[15px] leading-none text-muted">{new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
             </div>
-            <button type="button" aria-label="Basecamp" onClick={() => (hollowOn ? setTownOpen(true) : setBagOpen(true))} className="journal-tab grid size-11 place-items-center">
-              <Tent className="size-5" />
-            </button>
-            <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="journal-tab grid size-11 place-items-center">
-              <InkIcon name="journal" size={24} />
-            </button>
+            {!hollowOn ? (
+              <>
+                <button type="button" aria-label="Basecamp" onClick={() => setBagOpen(true)} className="journal-tab grid size-11 place-items-center">
+                  <Tent className="size-5" />
+                </button>
+                <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="journal-tab grid size-11 place-items-center">
+                  <InkIcon name="journal" size={24} />
+                </button>
+              </>
+            ) : null}
             <button type="button" aria-label="Stop hunting" onClick={onClose} className="journal-tab grid size-11 place-items-center">
               <X className="size-5" />
             </button>
@@ -1591,6 +1614,14 @@ export function CryptidHunt({
           {leg ? <RoadStrip leg={leg} at={fix} onMoveOn={moveOn} onEnd={() => saveLeg(null)} onStakeout={() => void startStakeout()} /> : null}
           {roadStrange && leg ? <StrangeCard event={roadStrange} leg={leg} onDone={() => setRoadStrange(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
+          {/* With the town on, cards, cams and the journal are in the backpack and on the phone (the bar under the card). */}
+          {hollowOn ? (
+            huntEvent ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <EventChip status={huntEvent} onOpen={() => setEventOpen(true)} />
+              </div>
+            ) : null
+          ) : (
           <div className="mt-2 flex flex-wrap gap-2">
             <BadgeButton label="Sightings cards" count={cardPacks} onClick={() => setCardsOpen(true)}>
               <GalleryHorizontalEnd className="size-4" /> Cards
@@ -1604,7 +1635,8 @@ export function CryptidHunt({
               <InkIcon name="journal" size={18} /> {moreOpen ? "Less" : "Journal"}
             </BadgeButton>
           </div>
-          {moreOpen ? (
+          )}
+          {moreOpen && !hollowOn ? (
             <div className="mt-2 flex flex-wrap gap-2" aria-label="Journal">
               <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="journal-tab flex h-10 items-center px-3 text-sm font-bold whitespace-nowrap text-accent" style={{ borderColor: "#8a3b2e" }}>
               Lv {level.level}
@@ -1813,6 +1845,7 @@ export function CryptidHunt({
           </div>
           )}
         </div>
+        {hollowOn ? <OutsideBar counts={townCounts} cash={townCash} level={{ level: level.level, rank: level.rank }} onTown={() => setTownOpen(true)} onGo={townGo} /> : null}
       </div>
       {drift ? <StrangeDrift glyph={drift} /> : null}
       {clipping ? <ClippingCard event={clipping} count={strange?.clippings.find((c) => c.id === clipping.id)?.count ?? 1} onClose={() => setClipping(null)} /> : null}
@@ -1888,7 +1921,7 @@ export function CryptidHunt({
       {caught ? <SpecimenReveal specimen={caught} onClose={() => setCaught(null)} /> : null}
       {townOpen ? (
         <HollowCreek
-          counts={{ papers: unreadIssues(issues), cams: unseenShots(cams), cards: cardPacks, dish: bag?.cooking && bag.cooking.readyAt <= Date.now() ? 1 : 0, repairs: townRepairs }}
+          counts={townCounts}
           cash={townCash}
           level={{ level: level.level, rank: level.rank }}
           onGo={townGo}

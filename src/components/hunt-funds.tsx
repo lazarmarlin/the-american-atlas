@@ -36,6 +36,7 @@ function Spark({ values, up }: { values: number[]; up: boolean }) {
 
 export function HedgeFunds() {
   const [board, setBoard] = useState<FundsBoard | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,9 +49,11 @@ export function HedgeFunds() {
     try {
       const b = await (await api()).fundsBoard();
       setBoard(b);
+      setLoadErr(null);
       void import("@/lib/fund-alerts").then(({ fundAlertsOn, scheduleFundAlerts }) => (fundAlertsOn() ? scheduleFundAlerts(stakesOf(b)) : undefined)).catch(() => {});
-    } catch {
-      /* not signed in, or offline */
+    } catch (e) {
+      // Said, not hidden: a blank screen looks like the funds are gone.
+      setLoadErr(e instanceof Error && e.message ? e.message : "No connection: the funds need one.");
     }
   }
   useEffect(() => {
@@ -58,7 +61,17 @@ export function HedgeFunds() {
     const t = window.setInterval(() => document.visibilityState !== "hidden" && void load(), 60_000);
     return () => window.clearInterval(t);
   }, []);
-  if (!board) return null;
+  if (!board)
+    return (
+      <div className="rounded-card border border-line bg-surface p-4 text-sm">
+        <p className="text-muted">{loadErr ? `The funds didn't load: ${loadErr}` : "Opening the funds…"}</p>
+        {loadErr ? (
+          <button type="button" onClick={() => void load()} className="mt-2 h-10 rounded-full border border-line px-4 font-semibold">
+            Try again
+          </button>
+        ) : null}
+      </div>
+    );
   async function run(what: () => Promise<FundsBoard | { board: FundsBoard; paid: number; fee: number; trophy?: string }>, done?: string | ((r: { paid: number; fee: number; trophy?: string }) => string)) {
     if (busy) return;
     setBusy(true);

@@ -74,6 +74,10 @@ export type HollowPlace = {
   go?: HollowGo;
   /** Not open yet. */
   soon?: string;
+  /** A gear shop's place in the market, said on its door: cheapest, everyday, top-end. */
+  tier?: string;
+  /** Closed to you until this Hunt level (shown on the street: "Opens at level 4"). */
+  opensAt?: number;
 };
 
 export const MAIN_STREET = { art: "/hollow-creek/main-street.webp", night: "/hollow-creek/main-street-night.webp", aspect: 720 / 1280 };
@@ -109,10 +113,7 @@ const TOWN_SCREENS: Record<string, [string, string]> = {
   "money:wallet": ["Your wallet", "Bounty Bucks, film, and what you owe"],
   "money:critter": ["Critter", "What everyone’s posting"],
   "money:friends": ["The photo desk", "Sell, grade and list your photos"],
-  "money:markets": ["The Exchange", "Shares in the cryptid trade"],
-  "money:markets:index": ["Cryptid Index", "How the whole market is doing"],
-  "money:markets:funds": ["Hedge funds", "Ponzi Pines and the others"],
-  "money:markets:brokers": ["Brokers", "Someone else trades for you"],
+  "money:markets": ["First Bank", "Shares, the index, funds and brokers"],
   "money:shops": ["The outfitters", "Gear for the field"],
   "money:shops:insurance": ["Sasquatch Mutual", "Policies and claims for your gear"],
   "money:shops:reviews": ["Reviews", "What folks think of the gear"],
@@ -254,6 +255,7 @@ export const PLACES: HollowPlace[] = [
           says: "Coffee’s on the house if you tell me what you saw. Dale swears last night’s lights were a drone. Dale is wrong.",
           actions: [
             { label: "Who’s around", note: "The townsfolk", go: town("people") },
+            { label: "Around town", note: "Where the story’s happening", go: town("places") },
           ] },
         { id: "board", name: "Corkboard", x: 50.2, y: 17.6, who: "The corkboard", mark: "S", tint: "#77705f",
           says: "Squatchslist, pinned up by hand. Half the cards are in Plaster Pete’s handwriting.",
@@ -274,6 +276,7 @@ export const PLACES: HollowPlace[] = [
     id: "hardware",
     name: "Brandt Hardware",
     who: "Hal: gear and repairs",
+    tier: "Everyday gear",
     x: 56.2, y: 36.7, w: 27.1, h: 10.2,
     room: {
       art: "/hollow-creek/hardware.webp",
@@ -301,6 +304,7 @@ export const PLACES: HollowPlace[] = [
     id: "mutual",
     name: "Sasquatch Mutual",
     who: "Gear insurance",
+    opensAt: 2,
     x: 6.9, y: 46.1, w: 22.2, h: 15.6,
     room: {
       art: "/hollow-creek/mutual.webp",
@@ -325,6 +329,7 @@ export const PLACES: HollowPlace[] = [
     id: "bank",
     name: "First Bank",
     who: "Ponzi Pines is upstairs",
+    opensAt: 3,
     x: 69.4, y: 47.3, w: 25.7, h: 12.9,
     room: {
       art: "/hollow-creek/bank.webp",
@@ -355,6 +360,7 @@ export const PLACES: HollowPlace[] = [
     id: "rescue",
     name: "Animal rescue",
     who: "Bev: pets",
+    opensAt: 2,
     x: 68.8, y: 60.2, w: 22.9, h: 14.8,
     room: {
       art: "/hollow-creek/rescue.webp",
@@ -379,6 +385,8 @@ export const PLACES: HollowPlace[] = [
     id: "proshop",
     name: "Squatchmaster Pro Shop",
     who: "Brock: the serious gear",
+    tier: "Top-end gear",
+    opensAt: 3,
     x: 58, y: 76.5, w: 28, h: 15,
     room: {
       art: "/hollow-creek/proshop.webp",
@@ -409,6 +417,7 @@ export const PLACES: HollowPlace[] = [
     id: "truck",
     name: "Truck stop",
     who: "Nancy: the Long Road starts here",
+    tier: "Cheapest gear (Cheapskate)",
     x: 5, y: 76.5, w: 30, h: 15,
     room: {
       art: "/hollow-creek/truck-stop.webp",
@@ -469,4 +478,14 @@ export function hollowCreekOn(_testApp: boolean): boolean {
   }
   // The browser tests' server starts with it off (most of them drive the classic Basecamp); ?hollowcreek=1 turns it on.
   return import.meta.env.VITE_HUNT_HOLLOW_CREEK !== "0";
+}
+
+/** Whether a place is open to you yet (the browser tests set hunt-town-all-open to walk in anywhere). */
+export function placeOpen(p: HollowPlace, level: number) {
+  if (!p.opensAt || level >= p.opensAt) return true;
+  try {
+    return localStorage.getItem("hunt-town-all-open") === "1";
+  } catch {
+    return false;
+  }
 }

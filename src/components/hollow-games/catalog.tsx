@@ -49,7 +49,7 @@ export function Catalog({ onBack }: { onBack: () => void }) {
   const total = wallet ? ticked.reduce((s, l) => s + (priceOf(wallet, l.k, l.m) ?? 0), 0) : 0;
 
   return (
-    <GameFrame title="The Big Book" sub="Abominable Supply Co. · mail order" keeper={{ who: "Abominable Supply Co.", says: "Everything we make, plus a few things nobody else has. Tick what you want and mail the card.", mark: "A", tint: BLUE }} onBack={onBack}>
+    <GameFrame title="The Big Book" sub="Rare gear, by mail order" keeper={{ who: "Abominable Supply Co.", says: "Everything we make, plus a few things nobody else has. Tick what you want and mail the card.", mark: "A", tint: BLUE }} onBack={onBack}>
       <main className="relative mx-2 mb-2 flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col rounded-l-sm px-3 pt-3 pb-2" style={{ background: "linear-gradient(#fbf6e6, #f4ecd2)", boxShadow: "0 3px 10px rgba(0,0,0,.3), inset -8px 0 10px -6px rgba(0,0,0,.15)" }}>
           <div className="flex shrink-0 items-baseline justify-between border-b-2 pb-1" style={{ borderColor: BLUE }}>

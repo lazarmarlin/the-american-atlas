@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 45.6366, longitude: -89.4121, accuracy: 8 }, permissions: ["geolocation"] });
-const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+const page = await ctx.newPage(); await page.addInitScript(() => localStorage.setItem("hunt-town-all-open", "1")); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(2500);
 await page.evaluate(() => localStorage.setItem("hunt-walkthrough", "done"));
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "wg" }) }), `wg-${Date.now()}@test.dev`);

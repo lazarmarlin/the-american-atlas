@@ -45,7 +45,8 @@ export function spotMemory(spot: HuntSpot, mine: Specimen[] | null, cams: TrailC
   const here = (mine ?? []).filter((s) => s.spotId === spot[0]).sort((a, b) => b.caughtAt - a.caughtAt);
   if (here.length) {
     const last = here[0]!;
-    parts.push(`You caught ${here.length === 1 ? "a" : here.length} here: ${creatureById.get(last.kind)?.name ?? "something"}${here.length > 1 ? " most recently" : ""}, ${day(last.caughtAt)}`);
+    const name = creatureById.get(last.kind)?.name ?? "something";
+    parts.push(here.length === 1 ? `You caught a ${name} here, ${day(last.caughtAt)}` : `You've caught ${here.length} here, most recently a ${name}, ${day(last.caughtAt)}`);
   }
   if (prevVisit) parts.push(`last here ${ago(now - prevVisit)}`);
   const cam = (cams ?? []).find((c) => feetBetween(c.lat, c.lon, spot[3], spot[4]) <= 300);

@@ -133,8 +133,8 @@ await page.screenshot({ path: "tests/browser/.run/cam/shot.png" });
 // Keeping it for the photo desk (where every photo is sold): one button under the photo (keeping it
 // needs an account: squatch-book-test sells one).
 const shotDialog = page.locator('[role="dialog"][aria-label="Trail cam photo"]');
-check("a trail cam photo is kept for the photo desk", (await shotDialog.getByRole("button", { name: "Keep it for the photo desk" }).count()) === 1, await shotDialog.innerText());
-await shotDialog.getByRole("button", { name: "Keep it for the photo desk" }).click(); await page.waitForTimeout(1500);
+check("a trail cam photo is kept for the photo desk", (await shotDialog.getByRole("button", { name: "Keep it", exact: true }).count()) === 1, await shotDialog.innerText());
+await shotDialog.getByRole("button", { name: "Keep it", exact: true }).click(); await page.waitForTimeout(1500);
 check("…tapping it doesn't close the photo", (await shotDialog.count()) === 1);
 // 6. Place flow (fake camera).
 await page.evaluate(async () => {

@@ -69,7 +69,7 @@ export function ProShop({ onBack, start }: { onBack: () => void; start?: BrandId
   return (
     <GameFrame
       title="The Pro Shop"
-      sub="Squatchmaster · the glass cases"
+      sub="Top-end gear: the best, at a price"
       keeper={{ who: "Brock, Senior Gear Consultant", says: "Hey, chief. You look like someone who's tired of blurry photos. Let's fix that.", mark: "B", tint: "#1f2328" }}
       onBack={onBack}
     >

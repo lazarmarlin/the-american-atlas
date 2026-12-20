@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 300)); };
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 45.6366, longitude: -89.4121, accuracy: 8 }, permissions: ["geolocation"] });
-const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+const page = await ctx.newPage(); await page.addInitScript(() => localStorage.setItem("hunt-town-all-open", "1")); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(3000);
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "tf" }) }), `tf-${Date.now()}@test.dev`);
 // Forty spots right around you (as the hunt test seeds them), so something's out this window.
@@ -40,7 +40,7 @@ await card.getByRole("button", { name: "I’ll go look" }).click(); await page.w
 check("I'll go look heads out to the map", !(await town.isVisible()));
 const holds = await page.evaluate(async () => (await import("/src/lib/hunt.ts")).myHolds());
 check("her tip is held for you", holds.holds.length === 1, holds);
-await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(2500);
+await page.getByRole("button", { name: "Into town" }).click(); await page.waitForTimeout(2500);
 const still = await card.innerText().catch(() => "");
 check("back in town: still looking?", /Still looking\? It’s out at Spot \d+/.test(still), still);
 // The first catch.
@@ -81,7 +81,7 @@ check("the binoculars are in the bag", JSON.stringify(bag).includes("binoculars"
 const twice = await page.evaluate(async () => (await import("/src/lib/hunt.ts")).walkthroughGift());
 check("the gift only comes once", twice.given === false, twice);
 await page.screenshot({ path: "tests/browser/.run/sc/walk-caught.png" });
-await card.getByRole("button", { name: "Later" }).click(); await page.waitForTimeout(4500);
+await card.getByRole("button", { name: "Later" }).click(); await page.waitForTimeout(7000);
 const next = await card.innerText().catch(() => "");
 check("then what's next", /field manual/.test(next), next);
 await card.getByRole("button", { name: "Thanks, Luann" }).click(); await page.waitForTimeout(500);

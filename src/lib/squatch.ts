@@ -20,7 +20,7 @@
  * addresses, and an AI check where it's set up), can be reported, and expire after a week.
  */
 import { GEAR_GLYPHS, GEAR_KINDS, GEAR_NAMES, type GearKind } from "@/lib/hunt-supplies";
-import { INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, type Ingredient } from "@/lib/hunt-recipes";
+import { INGREDIENTS, INGREDIENT_GLYPHS, INGREDIENT_NAMES, RECIPES, SECRET_RECIPES, type Ingredient } from "@/lib/hunt-recipes";
 import { specialEmoji, specialName } from "@/lib/squatch-shops";
 import { KIT, type KitKind } from "@/lib/photo-market";
 
@@ -32,7 +32,7 @@ export const spareKind = (item: string): KitKind | null => {
 
 export type Section = "sale" | "photos" | "furniture" | "pets" | "recipes" | "wanted" | "free" | "missed" | "community";
 export const SECTIONS: { id: Section; name: string; blurb: string; item: boolean; shops?: boolean; listFrom?: string }[] = [
-  { id: "sale", name: "for sale", blurb: "gear, ingredients, film, used kit, junk", item: true },
+  { id: "sale", name: "for sale", blurb: "gear, ingredients, cooked bait, local specialties, film, used kit, junk", item: true },
   { id: "photos", name: "photos", blurb: "cryptid pictures, blurry and otherwise", item: true, listFrom: "List a photo from its viewer (List), or a trail cam photo from its trail cam." },
   { id: "furniture", name: "furniture & decor", blurb: "estate sales, garages, nobody's sure whose", item: true, shops: true },
   { id: "pets", name: "pets", blurb: "rescues and exotics, each one a character", item: true, shops: true },
@@ -50,7 +50,11 @@ export const BUY_SECTIONS: Section[] = ["sale", "photos", "furniture", "pets", "
 
 /** What can change hands: gear and ingredients (bag items). */
 export const TRADE_ITEMS: string[] = [...GEAR_KINDS.map((k) => `gear:${k}`), ...INGREDIENTS.map((k) => `ing:${k}`)];
-export const tradeable = (item: string) => TRADE_ITEMS.includes(item);
+/** Everything you make or find can be sold too: bait you cooked, and local specialties you picked up. */
+const BAIT_FOODS = new Set([...Object.keys(RECIPES), ...SECRET_RECIPES.map((r) => r.food)]);
+const SPECIALS = new Set(Object.values(RECIPES).flatMap((r) => (r.special ? [r.special] : [])));
+export const madeOrFound = (item: string) => (item.startsWith("bait:") && BAIT_FOODS.has(item.slice(5))) || (item.startsWith("spec:") && SPECIALS.has(item.slice(5)));
+export const tradeable = (item: string) => TRADE_ITEMS.includes(item) || madeOrFound(item);
 export function itemName(item: string) {
   const special = specialName(item);
   if (special) return special;
@@ -58,6 +62,8 @@ export function itemName(item: string) {
   if (kit) return `${KIT[kit].name} (used)`;
   if (item.startsWith("gear:")) return GEAR_NAMES[item.slice(5) as GearKind] ?? item;
   if (item.startsWith("ing:")) return INGREDIENT_NAMES[item.slice(4) as Ingredient] ?? item;
+  if (item.startsWith("bait:")) return `${item.slice(5)} (cooked bait)`;
+  if (item.startsWith("spec:")) return item.slice(5);
   return item;
 }
 export function itemEmoji(item: string) {
@@ -67,6 +73,8 @@ export function itemEmoji(item: string) {
   if (kit) return KIT[kit].emoji;
   if (item.startsWith("gear:")) return GEAR_GLYPHS[item.slice(5) as GearKind] ?? "📦";
   if (item.startsWith("ing:")) return INGREDIENT_GLYPHS[item.slice(4) as Ingredient] ?? "📦";
+  if (item.startsWith("bait:")) return "🍲";
+  if (item.startsWith("spec:")) return "🧺";
   return "📦";
 }
 

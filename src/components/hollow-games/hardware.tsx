@@ -41,7 +41,7 @@ export function Hardware({ onBack }: { onBack: () => void }) {
   const c = sel.map(info);
 
   return (
-    <GameFrame title="Brandt Hardware" sub="Ridgeway Outfitters dealer" keeper={{ who: "Hal Brandt", says: "Plain gear and the names I trust. I wrote what I think on every box.", mark: "H", tint: "#7d6c4a" }} onBack={onBack}>
+    <GameFrame title="Brandt Hardware" sub="Everyday gear: the middle of the road" keeper={{ who: "Hal Brandt", says: "Plain gear and the names I trust. I wrote what I think on every box.", mark: "H", tint: "#7d6c4a" }} onBack={onBack}>
       <div role="tablist" aria-label="Aisles" className="flex shrink-0 gap-1.5 overflow-x-auto px-2.5 pb-2 [scrollbar-width:none]">
         {AISLES.map((a, i) => (
           <button

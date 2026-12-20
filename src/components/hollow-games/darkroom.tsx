@@ -26,7 +26,8 @@ const markDeveloped = (id: string) => {
   }
 };
 
-type Roll = { sp: Specimen; photo: HuntPhoto };
+/** A roll: a catch's photo, or a trail cam shot you kept (its film comes here too). */
+type Roll = { sp: Pick<Specimen, "id" | "kind" | "spotName" | "state">; photo: HuntPhoto };
 
 export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo desk at the Bureau, where photos are sold. */ onDesk: () => void }) {
   const [rolls, setRolls] = useState<Roll[] | null>(null);
@@ -43,6 +44,14 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
       for (const sp of mine.slice(0, 60)) {
         const photo = await getHuntPhoto(sp.id);
         if (photo && !photo.sold && !photo.bought) out.push({ sp, photo });
+      }
+      // Trail cam shots you kept for the photo desk: developed here first, like any film.
+      const { myCollection } = await import("@/lib/bounty");
+      const owned = await myCollection().catch(() => []);
+      for (const o of owned) {
+        if (!o.specimenId.startsWith("tc-") || o.grade != null || o.listed) continue;
+        const photo = await getHuntPhoto(o.specimenId);
+        if (photo?.url && !photo.sold) out.push({ sp: { id: o.specimenId, kind: o.kind, spotName: "Trail cam", state: "" }, photo });
       }
       if (!dead) setRolls(out);
     })();
@@ -94,7 +103,7 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
       setResult(line);
     }, 3200);
   };
-  const name = (sp: Specimen) => creatureById.get(sp.kind)?.name ?? "Something";
+  const name = (sp: Roll["sp"]) => creatureById.get(sp.kind)?.name ?? "Something";
   return (
     <GameFrame title="The darkroom" sub="Your photos from outside, developed here" keeper={{ who: "The darkroom", says: "Red light on. Pick a roll, and give it a minute in the tray.", mark: "D", tint: "#7a1f1a" }} onBack={onBack}>
       <main className="mx-2.5 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto rounded-lg p-3 pb-6 [scrollbar-width:none]" style={{ background: "#2a1412", boxShadow: "inset 0 0 0 3px #4a1f1a" }}>
