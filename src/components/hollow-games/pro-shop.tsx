@@ -16,6 +16,7 @@ import * as sfx from "@/lib/sfx";
 const GILT = "#c9a54a";
 const GLASS = "linear-gradient(160deg, rgba(255,255,255,.75), rgba(214,226,230,.55) 45%, rgba(190,205,210,.6))";
 const key = (k: Kind, b: BrandId) => `${k}|${b}`;
+const BROCK_FACE = "/hollow-creek/portrait-brock.webp";
 
 /** How often a brand's gear breaks, in words. */
 const breaks = (wear: number) => (wear < 0.8 ? "rarely" : wear > 1.1 ? "often" : "sometimes");
@@ -154,9 +155,7 @@ export function ProShop({ onBack, start }: { onBack: () => void; start?: BrandId
             ) : null}
             {upsell ? (
               <button type="button" onClick={() => setAt(key(fk, "squatchmaster"))} className="mt-2 flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-left text-[12.5px]" style={{ borderColor: GILT, background: "#fbf3dc" }}>
-                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full font-serif font-bold" style={{ background: "#1f2328", color: GILT }}>
-                  B
-                </span>
+                <img src={BROCK_FACE} alt="" aria-hidden width={28} height={28} className="size-7 shrink-0 rounded-full object-cover" style={{ boxShadow: `0 0 0 1.5px ${GILT}` }} />
                 <span className="flex-1">
                   You could get the {shortName(fb)}. Or you could get serious: the Squatchmaster, ${upsell}.
                 </span>

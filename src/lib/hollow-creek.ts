@@ -79,14 +79,14 @@ export const MAIN_STREET = { art: "/hollow-creek/main-street.webp", night: "/hol
 /** Buildings drawn separately and set on Main Street (centre and width in % of the drawing). */
 export const ADDED_BUILDINGS = [
   { id: "terry", art: "/hollow-creek/terry-outside.webp", x: 47, y: 21.5, w: 20, alt: "Terry's shack up the hill, with an antenna and a satellite dish" },
-  { id: "proshop", art: "/hollow-creek/proshop-outside.webp", x: 20, y: 84, w: 27, alt: "The Squatchmaster Pro Shop: a new glass-fronted store with gold trim and a spotlight on the sign" },
+  { id: "proshop", art: "/hollow-creek/proshop-outside.webp", x: 19, y: 85, w: 31, alt: "The Squatchmaster Pro Shop: a brand-new white store with gold-framed windows full of lit glass cases, a spotlight on a blank black sign, and a red carpet up the steps" },
   { id: "truck", art: "/hollow-creek/truck-stop-outside.webp", x: 60, y: 80, w: 30, alt: "The truck stop where the road leaves town: a diner, two gas pumps and a parked semi" },
 ];
 
 /** The townsfolk's portraits, by the name a spot's speaker starts with. */
 const PORTRAITS: [string, string][] = [
   ["Luann", "luann"], ["Dr. Eleanor Halvorsen", "halvorsen"], ["Hal Brandt", "hal"], ["Bev Calloway", "bev"], ["Bernard Pines", "bernard"],
-  ["Vance Kettle", "vance"], ["Sue Marsh", "sue"], ["Gordon Pike", "gordon"], ["Walt Embry", "walt"], ["Terry Vasquez", "terry"], ["Nancy", "nancy"],
+  ["Vance Kettle", "vance"], ["Sue Marsh", "sue"], ["Gordon Pike", "gordon"], ["Walt Embry", "walt"], ["Terry Vasquez", "terry"], ["Nancy", "nancy"], ["Brock", "brock"],
 ];
 export const portraitOf = (who: string) => {
   const hit = PORTRAITS.find(([name]) => who.startsWith(name));
@@ -380,18 +380,18 @@ export const PLACES: HollowPlace[] = [
     id: "proshop",
     name: "Squatchmaster Pro Shop",
     who: "Brock: the serious gear",
-    x: 7.5, y: 78, w: 25, h: 12,
+    x: 5, y: 77, w: 28, h: 15,
     room: {
       art: "/hollow-creek/proshop.webp",
       aspect: 1.5,
-      focus: 0.5,
-      alt: "The Squatchmaster Pro Shop inside: lit glass cases of gear on a polished floor, a spotlight case in the middle and Brock's counter at the back",
+      focus: 0.62,
+      alt: "The Squatchmaster Pro Shop inside: glass cases of binoculars, thermal and night-vision cameras on wooden plinths under spotlights, a red rug, two big posters of a tall hairy figure in a spotlight, and Brock's counter with a register",
       sub: "Squatchmaster · the new place on Main",
       spots: [
-        { id: "cases", name: "Glass cases", x: 40, y: 50, ...BROCK,
+        { id: "cases", name: "Glass cases", x: 36, y: 56, ...BROCK,
           says: "Every case is lit from above, chief. That's not for you. That's for the gear.",
           actions: [{ label: "Look in the cases", note: "Squatchmaster, Night Owl, Spooky Signals, Pete's", go: game("proshop") }] },
-        { id: "counter", name: "Brock's counter", x: 72, y: 60, ...BROCK,
+        { id: "counter", name: "Brock's counter", x: 81, y: 47, ...BROCK,
           says: "Squatchmaster's on the Exchange, you know. Buy the gear, buy the stock. That's called synergy.",
           actions: [
             { label: "The Exchange", note: "Squatchmaster and the other brands' stock", go: game("exchange") },
