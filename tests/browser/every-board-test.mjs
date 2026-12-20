@@ -1,0 +1,65 @@
+// The Every ___ in ___ board: every state park in Pennsylvania from Pittsburgh. Counts them, plans the
+// route (nearest first, by road from the router), totals, a map with numbered pins, days with Google
+// Maps links; ticking a stop off; and the router down (straight-line estimates).
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8080";
+let fails = 0; const check = (l, c, x) => { if (!c) fails++; console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x ?? "").slice(0, 600)); };
+const HERE = { latitude: 40.4406, longitude: -79.9959 };
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--disable-dev-shm-usage"] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, geolocation: HERE, permissions: ["geolocation"] });
+const json = (r, body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+await ctx.route(/openfreemap/, (r) => json(r, { version: 8, sources: {}, layers: [] }));
+await ctx.route(/wikipedia\.org|wikidata\.org/, (r) => json(r, { query: { geosearch: [], search: [], pages: {} }, search: [], entities: {} }));
+let routerDown = false, calls = 0;
+await ctx.route(/router\.project-osrm\.org/, (r) => {
+  calls++;
+  if (routerDown) return json(r, { code: "Error" }, 503);
+  const pts = decodeURIComponent(new URL(r.request().url()).pathname.split("/driving/")[1]).split(";").map((s) => s.split(",").map(Number));
+  const legs = pts.slice(1).map((b, i) => { const a = pts[i]; const miles = Math.hypot((b[0] - a[0]) * 53, (b[1] - a[1]) * 69) * 1.25; return { distance: miles * 1609.344, duration: (miles / 50) * 3600 }; });
+  return json(r, { code: "Ok", routes: [{ legs, geometry: { coordinates: pts } }] });
+});
+const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+await page.goto(BASE + "/"); await page.waitForTimeout(3000);
+await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Pat" }) }), `every-${Date.now()}@test.dev`);
+await page.goto(BASE + "/"); await page.waitForTimeout(3500);
+await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await page.evaluate(([lat, lon]) => localStorage.setItem("atlas.last-fix", JSON.stringify({ lat, lon, t: Date.now() })), [HERE.latitude, HERE.longitude]);
+const b = await page.evaluate(async () => (await import("/src/lib/boards.ts")).createBoard({ data: { kind: "every", title: "PA parks" } }));
+check("an Every board", b?.kind === "every", b);
+const dlg = page.getByRole("dialog", { name: "Boards" });
+await page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^Boards/ }).click(); await page.waitForTimeout(1500);
+await dlg.getByRole("button", { name: /PA parks/ }).first().click(); await page.waitForTimeout(2500);
+await page.screenshot({ path: "tests/browser/.run/every-1.png" });
+await dlg.getByRole("button", { name: /^In:/ }).click(); await page.waitForTimeout(400);
+await page.getByRole("option", { name: /^Pennsylvania/ }).click(); await page.waitForTimeout(2500);
+const count = await dlg.getByTestId("every-count").innerText();
+check("counts the state parks in Pennsylvania", /^1\d\d state parks in Pennsylvania/.test(count), count);
+await dlg.getByRole("button", { name: /^Plan the route to all/ }).click();
+await dlg.getByTestId("every-summary").waitFor({ timeout: 60000 });
+await page.waitForTimeout(1500);
+await dlg.getByRole("button", { name: /^Every:/ }).scrollIntoViewIfNeeded(); await page.screenshot({ path: "tests/browser/.run/every-top.png" });
+const sum = await dlg.getByTestId("every-summary").innerText();
+check("totals: stops, miles, hours, days", /1\d\d\s*stops/.test(sum) && /days/.test(sum), sum);
+check("routed in chunks", calls >= 5, calls);
+const pins = await dlg.getByTestId("every-map").locator("circle").count();
+check("a numbered pin for each stop", pins > 100, pins);
+const first = await page.evaluate(async () => {
+  const { loadKinds, milesBetween } = await import("/src/lib/board-places.ts");
+  const pa = (await loadKinds(["park"])).filter((p) => p.state === "PA" && !/national/i.test(p.name));
+  return pa.sort((a, b) => milesBetween(a, { lat: 40.4406, lon: -79.9959 }) - milesBetween(b, { lat: 40.4406, lon: -79.9959 }))[0].name;
+});
+const day1 = await dlg.getByRole("listitem").first().innerText();
+check("starts at the nearest one to you", day1.includes(first), [first, day1]);
+const links = await dlg.locator("a[href*=\"google.com/maps\"]").count();
+check("each day has a Google Maps link", links >= 5, links);
+await dlg.getByRole("button", { name: /^Visited: / }).first().click(); await page.waitForTimeout(2000);
+check("ticking a stop off", (await dlg.getByRole("button", { name: /^Not visited: / }).count()) === 1);
+await page.screenshot({ path: "tests/browser/.run/every-2.png", fullPage: true });
+await dlg.getByTestId("every-map").scrollIntoViewIfNeeded(); await page.screenshot({ path: "tests/browser/.run/every-3.png" });
+routerDown = true;
+await dlg.getByRole("button", { name: "Make the route again" }).click();
+await dlg.getByText(/straight lines/).waitFor({ timeout: 60000 }).catch(() => {});
+check("router down: straight-line estimates", await dlg.getByText(/straight lines/).count() > 0);
+check("no page errors", !errs.length, errs);
+console.log(fails ? `${fails} FAILED` : "ALL PASS");
+await browser.close();

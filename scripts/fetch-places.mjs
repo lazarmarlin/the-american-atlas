@@ -57,6 +57,8 @@ const OSM = {
   byway: `${US}relation["route"="road"]["name"~"Scenic Byway|Scenic Highway|Scenic Drive|All-American Road|Scenic Route|Scenic Loop|Byway$",i](area.us);out geom;`,
   historic: `${US}relation["route"~"^(road|hiking|historic|foot|bicycle)$"]["name"~"^(Historic )?(Lincoln Highway|Dixie Highway|Santa Fe Trail|Santa Fe National Historic Trail|Oregon Trail|Oregon National Historic Trail|California Trail|California National Historic Trail|Mormon (Pioneer )?Trail|Mormon Pioneer National Historic Trail|Pony Express|Lewis (and|&) Clark|Trail of Tears|Old Spanish (Trail|National Historic Trail)|El Camino Real|Jefferson Highway|Yellowstone Trail|National Road|Historic National Road|Great River Road|Bankhead Highway|Lee Highway|Victory Highway|Arrow Highway|Meridian Highway|Atlantic Highway|Mohawk Trail|Natchez Trace)",i](area.us);out geom;`,
   ship: `${US}nwr["historic"="ship"]["name"](area.us);out center tags;`,
+  // Roadside giants and oddities: named attractions and artworks with the tell-tale names.
+  roadside: `${US}(nwr["tourism"~"^(attraction|artwork)$"]["name"~"World'?s (Largest|Biggest|Tallest|Smallest|Only)|Largest .* in the World|Muffler Man|Paul Bunyan|Babe the Blue Ox|Mystery Spot|Mystery House|Mystery Hill|Gravity Hill|Giant |^Big |Dinosaur|Roadside|Teapot|Uniroyal Gal|Twine Ball|Ball of Twine|Corn Palace|Wigwam|Cadillac Ranch|Carhenge|Bottle Tree",i](area.us);nwr["tourism"="artwork"]["artwork_type"~"statue|sculpture"]["name"~"^(The )?(Giant|Big|Huge|Large|Largest) ",i](area.us););out center tags;`,
   preslib: `${US}nwr["name"~"Presidential (Library|Center|Museum)|Presidential Library|Presidential Site|Birthplace of President",i](area.us);out center tags;`,
   rivers: `${US}relation["waterway"="river"]["name"~"^(${RIVERS.join("|")})$"](area.us);out geom;`,
 };
@@ -89,6 +91,8 @@ const WD = {
   observatory: base(`${ofClass("astronomical observatory")} ?item wikibase:sitelinks ?sl . FILTER(?sl >= 2)`),
   planetarium: base(ofClass("planetarium")),
   ghost: base(ofClass("ghost town")),
+  roadside: base(ofClass("roadside attraction", "novelty architecture", "mimetic architecture", "Muffler Man", "giant statue")),
+  roadsidebig: base(`VALUES ?t { wd:Q179700 wd:Q860861 wd:Q4989906 wd:Q570116 } ?item wdt:P31 ?t . ?item rdfs:label ?l . FILTER(LANG(?l) = "en" && REGEX(?l, "^(The )?(World'?s (Largest|Biggest|Tallest)|Largest|Giant|Big) ", "i"))`),
   skiresort: base(ofClass("ski resort", "ski area")),
   tunnel: base(`${ofClass("road tunnel")} OPTIONAL { ?item wdt:P2043 ?len . }`, "?len"),
   dam: base(`?item wdt:P31/wdt:P279* wd:Q12323 . OPTIONAL { ?item p:P2048/psn:P2048/wikibase:quantityAmount ?h . } ?item wikibase:sitelinks ?sl . FILTER(?sl >= 4 || ?h >= 60)`, "?h"),
