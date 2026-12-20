@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { GOLD_PER_CARD, cardOf, goldSerial, nameWithVariant, variantOf } from "@/lib/sightings/cards";
 import { CardPic } from "@/components/sightings/sightings-card";
+import { packChime } from "@/lib/sfx";
 
 const GLOW: Record<string, string> = { common: "", uncommon: "#8fd1a0", rare: "#8ec3ff", ultra: "#c89bff", legendary: "#ffd77a", sacred: "#ff9a86" };
-const NOTE: Record<string, number> = { common: 440, uncommon: 523, rare: 659, ultra: 784, legendary: 880, sacred: 988 };
 
 /** How a pulled card shines: its tier, or brighter for a variant. */
 export function glowOf(id: string): string {
@@ -17,30 +17,13 @@ export function glowOf(id: string): string {
   return GLOW[c.rarity] ?? "";
 }
 
-let audio: AudioContext | null = null;
-/** A short, quiet chime: one note for a Common, a little chord for rarer cards. */
+/** A short, quiet chime: one note for a Common, a little chord for rarer cards (sfx.ts packChime). */
 export function chime(id: string) {
   try {
     if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    audio ??= new AudioContext();
     const c = cardOf(id);
     const v = variantOf(id);
-    const base = v === "gold" ? 1046 : NOTE[c.rarity] ?? 440;
-    const notes = c.rarity === "common" && !v ? [base] : v === "gold" ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.5];
-    const t0 = audio.currentTime;
-    notes.forEach((f, i) => {
-      const o = audio!.createOscillator();
-      const g = audio!.createGain();
-      o.type = "sine";
-      o.frequency.value = f;
-      const t = t0 + i * 0.07;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.05, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
-      o.connect(g).connect(audio!.destination);
-      o.start(t);
-      o.stop(t + 0.65);
-    });
+    packChime(v === "gold" ? "gold" : c.rarity);
   } catch {
     /* no sound here: the look still works */
   }
