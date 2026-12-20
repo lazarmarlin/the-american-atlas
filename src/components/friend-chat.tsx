@@ -23,7 +23,8 @@ import { FxPicker, FxText } from "@/components/chat-fx";
 import { ChatWeatherChip } from "@/components/chat-weather";
 import { ChatSky, logRidgeSighting, ridgeHit, type SkyStarShot } from "@/components/chat-sky";
 import { SkyReaction } from "@/components/sky-reaction";
-import { isSkyReaction } from "@/lib/stickers";
+import { SkyWheel, pickAt, wheelCentre } from "@/components/sky-wheel";
+import { isSkyReaction, stickerInfo } from "@/lib/stickers";
 
 /** Sky reactions sent one after another by the same person: shown side by side, in a row. */
 function skyRun<T extends { id: string; kind: string; fromId: string; at: number; sticker?: { id: string } | null }>(list: T[], index: number) {
@@ -1996,6 +1997,76 @@ export function ChatThread({
       sendSkyStar(thread, x);
     }
   };
+  // Holding the empty background (not a message or a button) opens the wheel of sky reactions.
+  const [wheel, setWheel] = useState<{ x: number; y: number } | null>(null);
+  const [wheelHover, setWheelHover] = useState<string | null>(null);
+  const skyHold = useRef<{ x: number; y: number; timer: number; open: boolean } | null>(null);
+  const skyHoldDrop = () => {
+    if (skyHold.current) window.clearTimeout(skyHold.current.timer);
+    skyHold.current = null;
+  };
+  const skyPick = (id: string) => {
+    setWheel(null);
+    setWheelHover(null);
+    const sticker = stickerInfo(id);
+    if (sticker) void sendSticker(sticker);
+  };
+  const skyHoldDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    skyHoldDrop();
+    if (!fill || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if ((event.target as HTMLElement).closest("[data-bubble], button, a, input, textarea, img, video, audio, [role='button'], [contenteditable]")) return;
+    const { clientX: x, clientY: y } = event;
+    const timer = window.setTimeout(() => {
+      if (!skyHold.current) return;
+      skyHold.current.open = true;
+      navigator.vibrate?.(12);
+      setWheelHover(null);
+      setWheel(wheelCentre(x, y));
+    }, 450);
+    skyHold.current = { x, y, timer, open: false };
+  };
+  const skyHoldMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const h = skyHold.current;
+    if (h && !h.open && Math.hypot(event.clientX - h.x, event.clientY - h.y) > 10) skyHoldDrop();
+  };
+  const skyHoldUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const h = skyHold.current;
+    if (h?.open) return; // the wheel's own finger-tracking (below) has it
+    skyHoldDrop();
+    skyTap(event);
+  };
+  // Once the wheel is up under a held finger, follow that finger wherever it goes: slid onto a reaction and
+  // let go sends it; let go anywhere else and the wheel stays up to tap.
+  const wheelOpen = Boolean(wheel);
+  useEffect(() => {
+    if (!wheelOpen || !skyHold.current?.open) return;
+    // Only a finger that slid counts: the wheel may open with a reaction already under it (near an edge).
+    const from = { x: skyHold.current.x, y: skyHold.current.y };
+    let slid = false;
+    const move = (e: PointerEvent) => {
+      if (!slid && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 12) return;
+      slid = true;
+      setWheelHover(pickAt(e.clientX, e.clientY));
+    };
+    const up = (e: PointerEvent) => {
+      skyHoldDrop();
+      const id = slid ? pickAt(e.clientX, e.clientY) : null;
+      if (id) {
+        // The click that follows this let-go mustn't land on what's under the wheel.
+        e.preventDefault();
+        skyPick(id);
+      }
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", skyHoldDrop, true);
+    return () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", skyHoldDrop, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wheelOpen]);
   const skyMe = useMemo(() => (you ? { lat: Math.round(you.lat * 10) / 10, lon: Math.round(you.lon * 10) / 10 } : guessSpot()), [you ? Math.round(you.lat * 10) : null, you ? Math.round(you.lon * 10) : null]);
   const friendName = useMemo(() => rows?.find((r) => r.fromId === thread.id)?.fromName ?? "Their", [rows, thread.id]);
   const skyThem = useMemo(() => {
@@ -2049,6 +2120,17 @@ export function ChatThread({
       }}
     >
       {skyOn ? <ChatSky me={skyMe} them={skyThem} fx={skyFx} mood={skyMood} beats={beats} meId={meId} shots={skyShots} seed={skySeed} /> : null}
+      {wheel ? (
+        <SkyWheel
+          at={wheel}
+          hover={wheelHover}
+          onPick={skyPick}
+          onClose={() => {
+            setWheel(null);
+            setWheelHover(null);
+          }}
+        />
+      ) : null}
       {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} onDone={() => setSkyReact(null)} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
@@ -2116,8 +2198,12 @@ export function ChatThread({
       ) : null}
       <div
         ref={scroller}
-        onPointerUp={skyTap}
+        onPointerDown={skyHoldDown}
+        onPointerMove={skyHoldMove}
+        onPointerUp={skyHoldUp}
+        onPointerCancel={skyHoldDrop}
         onScroll={(event) => {
+          if (skyHold.current && !skyHold.current.open) skyHoldDrop();
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
           // Just a few texts up (glancing back): a new one still brings you down to it.

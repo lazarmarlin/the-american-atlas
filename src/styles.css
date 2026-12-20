@@ -1657,3 +1657,14 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes arrive-room { to { opacity: 1; } }
 .arrive-sign { animation: arrive-sign 0.5s 0.15s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 @keyframes arrive-sign { from { opacity: 0; transform: translateY(-18px) rotate(-2deg); } to { opacity: 1; transform: none; } }
+
+/* The wheel of sky reactions (sky-wheel.tsx): it opens out from your finger. */
+.sky-wheel { animation: sky-wheel-open 0.22s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+@keyframes sky-wheel-open { from { opacity: 0; transform: scale(0.6) rotate(-20deg); } to { opacity: 1; transform: none; } }
+.sky-wheel-pick { animation: sky-wheel-pick 0.24s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes sky-wheel-pick { from { opacity: 0; scale: 0.4; } to { opacity: 1; scale: 1; } }
+.sky-wheel-dim { background: rgb(0 0 0 / 0.14); animation: sky-wheel-dim 0.2s ease-out both; }
+@keyframes sky-wheel-dim { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sky-wheel, .sky-wheel-pick, .sky-wheel-dim { animation: none; }
+}
