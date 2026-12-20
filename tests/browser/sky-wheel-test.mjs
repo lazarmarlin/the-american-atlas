@@ -49,7 +49,7 @@ check("a quick tap opens nothing", (await A_.getByRole("dialog", { name: "Sky re
 await A_.mouse.down(); await A_.waitForTimeout(700);
 const wheel = A_.getByRole("dialog", { name: "Sky reactions" });
 check("holding the background opens the wheel", await wheel.isVisible());
-check("all 20 sky reactions are on it", (await wheel.locator("[data-sky-pick]").count()) === 20);
+check("all 35 sky reactions are on it", (await wheel.locator("[data-sky-pick]").count()) === 35);
 const rb = await wheel.getByRole("button", { name: "Rainbow", exact: true }).boundingBox();
 await A_.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2, { steps: 6 }); await A_.waitForTimeout(250);
 check("the middle names the one under your finger", (await wheel.getByText("Rainbow", { exact: true }).count()) === 1);

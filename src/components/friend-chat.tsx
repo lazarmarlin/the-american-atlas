@@ -1936,13 +1936,17 @@ export function ChatThread({
   }, [starKey, skyOn]);
   // Sky reactions (stickers.ts, set "sky"): a new one sent in the chat plays across the background
   // for everyone here; tapping one in the chat plays it again.
-  const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs" } | null>(null);
+  const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs"; double?: boolean } | null>(null);
   const skyPlayed = useRef<Set<string> | null>(null);
   const newSky = useMemo(() => {
     const now = Date.now();
     for (let i = (rows?.length ?? 0) - 1; i >= 0 && i >= (rows?.length ?? 0) - 12; i--) {
       const m = rows![i]!;
-      if (m.kind === "sticker" && isSkyReaction(m.sticker?.id) && now - m.at < 45_000) return { msg: m.id, id: m.sticker!.id, side: m.fromId === meId ? ("mine" as const) : ("theirs" as const) };
+      if (m.kind === "sticker" && isSkyReaction(m.sticker?.id) && now - m.at < 45_000) {
+        // Someone else sent the same one within 10 seconds before it: it plays bigger, for both of you.
+        const double = rows!.slice(Math.max(0, i - 8), i).some((o) => o.kind === "sticker" && o.sticker?.id === m.sticker!.id && o.fromId !== m.fromId && m.at - o.at <= 10_000);
+        return { msg: m.id, id: m.sticker!.id, side: m.fromId === meId ? ("mine" as const) : ("theirs" as const), double };
+      }
     }
     return null;
   }, [rows, meId]);
@@ -1962,7 +1966,7 @@ export function ChatThread({
     } catch {
       /* fine */
     }
-    setSkyReact((cur) => ({ id: newSky.id, side: newSky.side, play: (cur?.play ?? 0) + 1 }));
+    setSkyReact((cur) => ({ id: newSky.id, side: newSky.side, double: newSky.double, play: (cur?.play ?? 0) + 1 }));
   }, [newSky]);
   useEffect(() => {
     const again = (e: Event) => {
@@ -2131,7 +2135,7 @@ export function ChatThread({
           }}
         />
       ) : null}
-      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} onDone={() => setSkyReact(null)} /> : null}
+      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} onDone={() => setSkyReact(null)} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk
