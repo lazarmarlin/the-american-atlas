@@ -121,11 +121,15 @@ function buffer(a: AudioContext, name: string): Promise<AudioBuffer | null> {
   }
   return job;
 }
-/** Load the manifest early, so the first sound isn't the made-up one by accident. */
-export function preloadSounds() {
+/**
+ * Load the sound list early, and the recordings a screen is about to need (names starting with
+ * these), so the first one plays on time. Everything else loads the first time it plays: all 116
+ * at once would be megabytes to download and far more to hold in memory on a phone.
+ */
+export function preloadSounds(prefixes: string[] = []) {
   const a = ac();
   if (!a) return;
-  void files().then((have) => have.forEach((n) => void buffer(a, n)));
+  void files().then((have) => have.forEach((n) => prefixes.some((p) => n.startsWith(p)) && void buffer(a, n)));
 }
 /** Play the custom file for `name` if there is one, else the made-up sound. */
 function play(name: string, made: (a: AudioContext) => void, vol = 1, level = name) {
@@ -436,43 +440,87 @@ export const pieceSound = (id: string) => play(`room-${id}`, (a) => (PIECE[id] ?
 
 let roomTimers: number[] = [];
 let rainSrc: AudioBufferSourceNode | null = null;
-/** Your room's own sounds while you're in it: the fire, the clock, the aquarium, rain on the roof. */
+let roomLoops: AudioBufferSourceNode[] = [];
+/** Your room's own sounds while you're in it: the fire, the clock, the aquarium, rain on the roof.
+ * Recorded loops (fireplace.mp3 and friends in public/sounds) play when present; the made-up
+ * crackles and ticks cover for any that aren't. */
+let roomGen = 0;
 export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: boolean; rain: boolean }) {
   stopRoomAmbience();
+  // The recordings load in the background: if the room's been left (or its sounds changed) by the
+  // time one's ready, it doesn't start.
+  const gen = roomGen;
+  const live = () => gen === roomGen;
   if (!soundOn()) return;
   const a0 = ac();
   if (!a0) return;
-  const every = (ms: number, f: (a: AudioContext) => void) => roomTimers.push(window.setInterval(() => play("room-ambience", f, 1, "room-ambience"), ms));
-  if (o.fire) every(1400, (a) => crackle(a, 3));
-  if (o.clock) {
-    let tock = false;
-    every(1000, (a) => {
-      tock = !tock;
-      noise(a, { dur: 0.03, vol: 0.05, freq: tock ? 1400 : 1900, q: 6 });
-    });
-  }
-  if (o.bubbles) every(2300, (a) => bubble(a));
-  if (o.rain && levelOf("room-ambience") > 0) {
-    // A soft, steady patter: noise through a low filter, looped.
-    const buf = a0.createBuffer(1, a0.sampleRate * 2, a0.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.002 ? 3 : 1);
+  const lv = levelOf("room-ambience");
+  const loopFile = async (name: string, gain: number): Promise<boolean> => {
+    const have = await files();
+    if (!have.has(name)) return false;
+    const b = await buffer(a0, name);
+    if (!b) return false;
+    if (!live()) return true;
     const src = a0.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    const f = a0.createBiquadFilter();
-    f.type = "lowpass";
-    f.frequency.value = 1800;
     const g = a0.createGain();
-    g.gain.value = 0.05 * levelOf("room-ambience");
-    src.connect(f).connect(g).connect(master!);
+    g.gain.value = gain * lv;
+    src.buffer = b;
+    src.loop = true;
+    src.connect(g).connect(master!);
     src.start();
-    rainSrc = src;
-  }
+    roomLoops.push(src);
+    return true;
+  };
+  const every = (ms: number, f: (a: AudioContext) => void) => live() && roomTimers.push(window.setInterval(() => play("room-ambience", f, 1, "room-ambience"), ms));
+  if (o.fire)
+    void loopFile("fireplace", 0.5).then((ok) => {
+      if (!ok) every(1400, (a) => crackle(a, 3));
+    });
+  if (o.clock)
+    void loopFile("clock-tick", 0.35).then((ok) => {
+      if (ok) return;
+      let tock = false;
+      every(1000, (a) => {
+        tock = !tock;
+        noise(a, { dur: 0.03, vol: 0.05, freq: tock ? 1400 : 1900, q: 6 });
+      });
+    });
+  if (o.bubbles)
+    void loopFile("aquarium-bubbles", 0.4).then((ok) => {
+      if (!ok) every(2300, (a) => bubble(a));
+    });
+  if (o.rain && lv > 0)
+    void loopFile("rain-roof", 0.5).then((ok) => {
+      if (ok || !live()) return;
+      // A soft, steady patter: noise through a low filter, looped.
+      const buf = a0.createBuffer(1, a0.sampleRate * 2, a0.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.002 ? 3 : 1);
+      const src = a0.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const f = a0.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = 1800;
+      const g = a0.createGain();
+      g.gain.value = 0.05 * lv;
+      src.connect(f).connect(g).connect(master!);
+      src.start();
+      rainSrc = src;
+    });
 }
 export function stopRoomAmbience() {
+  roomGen++;
   roomTimers.forEach((t) => window.clearInterval(t));
   roomTimers = [];
+  roomLoops.forEach((s) => {
+    try {
+      s.stop();
+    } catch {
+      /* already stopped */
+    }
+  });
+  roomLoops = [];
   try {
     rainSrc?.stop();
   } catch {
@@ -636,6 +684,21 @@ export function shuffle() {
   play("shuffle", (a) => {
     for (let i = 0; i < 7; i++) noise(a, { t: i * 0.045, dur: 0.05, vol: 0.1, freq: 2800, q: 0.9 });
   });
+}
+
+/** Opening a pack: a chime that climbs with the card's rarity (pack-<tier>.mp3 when present). */
+const PACK_NOTE: Record<string, number> = { common: 440, uncommon: 523, rare: 659, ultra: 784, legendary: 880, sacred: 988, gold: 1046 };
+export function packChime(tier: string) {
+  play(
+    `pack-${tier}`,
+    (a) => {
+      const base = PACK_NOTE[tier] ?? 440;
+      const notes = tier === "common" ? [base] : tier === "gold" ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.5];
+      notes.forEach((f, i) => tone(a, { f, t: i * 0.07, dur: 0.6, vol: 0.09 }));
+    },
+    1,
+    "pack",
+  );
 }
 
 /** The sounds for a move on the Sightings table (what the table animates, in order). */

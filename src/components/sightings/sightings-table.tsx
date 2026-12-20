@@ -74,7 +74,7 @@ export function SightingsTable({
   const myTurn = view.phase === "play" && view.active === me && view.me !== null;
   // Sounds: a shuffle as the table opens, a chime when it's your turn, the result at the end.
   useEffect(() => {
-    sfx.preloadSounds();
+    sfx.preloadSounds(["card-", "shuffle", "your-turn", "bluff", "clash", "proof", "hoax", "got-away", "win"]);
     sfx.shuffle();
   }, []);
   useEffect(() => {

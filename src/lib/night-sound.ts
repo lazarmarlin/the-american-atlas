@@ -1,8 +1,9 @@
 /**
- * What a night recording sounds like, made up on the spot with Web Audio (nothing's stored):
- * crickets and wind under everything, and the creature's voice by its body: a howl, a screech,
- * a hum, thumps and a whoop, a splash, chittering. Seeded by the recording, so it's the same
- * tape every time.
+ * What a night recording sounds like: a real night bed (wind and crickets) under everything, and
+ * the creature's real voice by its body — a howl, a screech, a hum, thumps and a whoop, a hiss,
+ * chittering — from the recordings in public/sounds (night-*.mp3, see SOUNDS.md). Seeded by the
+ * recording, so it's the same tape every time: the seed sets when the voice comes in and its pitch.
+ * If a recording file can't load, the made-up Web Audio version covers for it.
  */
 import type { Body } from "@/lib/cryptids";
 
@@ -19,6 +20,30 @@ function seeded(seed: string) {
 }
 
 let ctx: AudioContext | null = null;
+const bufs = new Map<string, Promise<AudioBuffer | null>>();
+function load(ac: AudioContext, name: string): Promise<AudioBuffer | null> {
+  let job = bufs.get(name);
+  if (!job) {
+    job = fetch(`/sounds/${name}.mp3`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => ac.decodeAudioData(b))
+      .catch(() => null);
+    bufs.set(name, job);
+  }
+  return job;
+}
+
+/** Which recording each body speaks with. */
+const VOICE_FILES: Partial<Record<Body, string[]>> = {
+  hound: ["night-howl"],
+  beast: ["night-howl"],
+  winged: ["night-screech", "night-thumps"],
+  glow: ["night-hum"],
+  biped: ["night-thumps", "night-whoop"],
+  serpent: ["night-hiss", "night-hum"],
+  small: ["night-chitter"],
+  hopper: ["night-chitter"],
+};
 
 /** Play a recording (about 8 seconds). Returns a stop function. */
 export function playNight(seed: string, body: Body | null): () => void {
@@ -27,11 +52,82 @@ export function playNight(seed: string, body: Body | null): () => void {
   const ac = ctx;
   void ac.resume();
   const r = seeded(seed);
-  const t0 = ac.currentTime + 0.05;
+  // A short head start so the recordings can load before the tape rolls.
+  const t0 = ac.currentTime + 0.3;
   const out = ac.createGain();
   out.gain.value = 0.5;
   out.connect(ac.destination);
+  const srcs: AudioBufferSourceNode[] = [];
+  let stopped = false;
+  let stopSynth: (() => void) | null = null;
+
+  const playBuf = (b: AudioBuffer, at: number, o: { vol?: number; rate?: number; loop?: boolean; dur?: number; fadeIn?: number; fadeOutAt?: number }) => {
+    if (stopped) return;
+    const src = ac.createBufferSource();
+    src.buffer = b;
+    src.loop = o.loop ?? false;
+    src.playbackRate.value = o.rate ?? 1;
+    const g = ac.createGain();
+    const vol = o.vol ?? 1;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + (o.fadeIn ?? 0.05));
+    if (o.fadeOutAt) {
+      g.gain.setValueAtTime(vol, o.fadeOutAt - 0.6);
+      g.gain.exponentialRampToValueAtTime(0.0001, o.fadeOutAt);
+    }
+    src.connect(g).connect(out);
+    src.start(at);
+    if (o.dur) src.stop(at + o.dur + 0.1);
+    srcs.push(src);
+  };
+
+  void (async () => {
+    const p = 0.85 + r() * 0.4; // this tape's pitch, same every listen
+    const voiceAt = t0 + 2 + r() * 2;
+    const bed = await load(ac, "night-bed");
+    if (stopped) return;
+    if (!bed) {
+      // No recordings on this build: the made-up tape, as before.
+      stopSynth = synthNight(ac, out, seeded(seed), body, t0, true, true);
+      return;
+    }
+    playBuf(bed, t0, { vol: 0.55, rate: 0.95 + r() * 0.1, loop: true, dur: 8.5, fadeIn: 0.6, fadeOutAt: t0 + 8.3 });
+    const names = body ? (VOICE_FILES[body] ?? []) : [];
+    const loaded = await Promise.all(names.map((n) => load(ac, n)));
+    if (stopped) return;
+    if (names.length && loaded.some((b) => !b)) {
+      // A voice recording is missing: the made-up voice covers, over the real bed.
+      stopSynth = synthNight(ac, out, seeded(seed), body, t0, false, true);
+      return;
+    }
+    const [first, second] = loaded;
+    if (first) playBuf(first, voiceAt, { vol: 0.9, rate: body === "biped" ? 1 : p, fadeIn: 0.08 });
+    if (second) {
+      if (body === "winged") playBuf(second, voiceAt + 1.2, { vol: 0.22, rate: 1.5, fadeIn: 0.05 }); // wings beating away
+      else if (body === "biped") playBuf(second, voiceAt + 1.7, { vol: 0.85, rate: p, fadeIn: 0.08 });
+      else if (body === "serpent") playBuf(second, voiceAt + 0.4, { vol: 0.35, rate: 0.7, fadeIn: 0.3 });
+    }
+    if ((body === "small" || body === "hopper") && first) playBuf(first, voiceAt + 2.2, { vol: 0.65, rate: p * 1.12, fadeIn: 0.08 });
+  })();
+
+  return () => {
+    stopped = true;
+    stopSynth?.();
+    srcs.forEach((s) => {
+      try {
+        s.stop();
+      } catch {
+        /* already stopped */
+      }
+    });
+    out.disconnect();
+  };
+}
+
+/** The made-up tape, kept as a cover for any recording file that can't load. */
+function synthNight(ac: AudioContext, out: GainNode, r: () => number, body: Body | null, t0: number, withBed: boolean, withVoice: boolean): () => void {
   const stops: (() => void)[] = [];
+  let silenced = false;
   const noise = (dur: number) => {
     const buf = ac.createBuffer(1, Math.ceil(ac.sampleRate * dur), ac.sampleRate);
     const d = buf.getChannelData(0);
@@ -40,29 +136,39 @@ export function playNight(seed: string, body: Body | null): () => void {
     src.buffer = buf;
     return src;
   };
-  // Wind: filtered noise.
-  const wind = noise(8.5);
-  const lp = ac.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.value = 500;
-  const wg = ac.createGain();
-  wg.gain.value = 0.12;
-  wind.connect(lp).connect(wg).connect(out);
-  wind.start(t0);
-  stops.push(() => wind.stop());
-  // Crickets: little high chirps.
-  for (let i = 0; i < 18; i++) {
-    const at = t0 + i * 0.45 + r() * 0.1;
-    const o = ac.createOscillator();
-    o.frequency.value = 4200 + r() * 400;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(0.03, at + 0.02);
-    g.gain.linearRampToValueAtTime(0, at + 0.12);
-    o.connect(g).connect(out);
-    o.start(at);
-    o.stop(at + 0.15);
+  if (withBed) {
+    // Wind: filtered noise.
+    const wind = noise(8.5);
+    const lp = ac.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 500;
+    const wg = ac.createGain();
+    wg.gain.value = 0.12;
+    wind.connect(lp).connect(wg).connect(out);
+    wind.start(t0);
+    stops.push(() => wind.stop());
+    // Crickets: little high chirps.
+    for (let i = 0; i < 18; i++) {
+      const at = t0 + i * 0.45 + r() * 0.1;
+      const o = ac.createOscillator();
+      o.frequency.value = 4200 + r() * 400;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.03, at + 0.02);
+      g.gain.linearRampToValueAtTime(0, at + 0.12);
+      o.connect(g).connect(out);
+      o.start(at);
+      o.stop(at + 0.15);
+      stops.push(() => {
+        try {
+          o.stop();
+        } catch {
+          /* done */
+        }
+      });
+    }
   }
+  if (!withVoice) return () => {};
   const voiceAt = t0 + 2 + r() * 2;
   const tone = (type: OscillatorType, f0: number, path: [number, number][], vol: number, vibrato = 0) => {
     const o = ac.createOscillator();
@@ -87,6 +193,13 @@ export function playNight(seed: string, body: Body | null): () => void {
     o.connect(g).connect(out);
     o.start(voiceAt);
     o.stop(voiceAt + end + 0.05);
+    stops.push(() => {
+      try {
+        o.stop();
+      } catch {
+        /* done */
+      }
+    });
   };
   const burst = (at: number, dur: number, freq: number, vol: number) => {
     const n = noise(dur);
@@ -98,6 +211,13 @@ export function playNight(seed: string, body: Body | null): () => void {
     g.gain.exponentialRampToValueAtTime(0.001, at + dur);
     n.connect(bp).connect(g).connect(out);
     n.start(at);
+    stops.push(() => {
+      try {
+        n.stop();
+      } catch {
+        /* done */
+      }
+    });
   };
   const p = 0.8 + r() * 0.5;
   switch (body) {
@@ -133,12 +253,21 @@ export function playNight(seed: string, body: Body | null): () => void {
         o.connect(g).connect(out);
         o.start(at);
         o.stop(at + 0.08);
+        stops.push(() => {
+          try {
+            o.stop();
+          } catch {
+            /* done */
+          }
+        });
       }
       break;
     default:
       break;
   }
   return () => {
+    if (silenced) return;
+    silenced = true;
     stops.forEach((s) => {
       try {
         s();
@@ -146,6 +275,5 @@ export function playNight(seed: string, body: Body | null): () => void {
         /* already stopped */
       }
     });
-    out.disconnect();
   };
 }
