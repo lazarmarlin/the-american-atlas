@@ -16,6 +16,7 @@ import { PLACE_TAGS, tagById } from "@/lib/place-tags";
 import { loadKinds, withTag, type LatLon, type PoolPlace } from "@/lib/board-places";
 import { hoursWords, mapsLinks, orderStops, planDays, routeStops, type Leg, type Stop } from "@/lib/every-route";
 import type { BoardItem } from "@/lib/boards";
+import { WikiCard, type WikiPlace } from "@/components/wiki-card";
 
 /** The most stops one board holds. */
 const MAX_STOPS = 400;
@@ -81,6 +82,9 @@ export function EveryBoard({ api }: { api: BoardApi }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [line, setLine] = useState<LatLon[] | null>(null);
   const stopRef = useRef<AbortController | null>(null);
+  const [reading, setReading] = useState<WikiPlace | null>(null);
+  // The year John Margolies photographed a stop (some of the roadside ones), so old ones read as old.
+  const [shotIn, setShotIn] = useState<Map<string, string>>(new Map());
 
   useEffect(() => void stateShapes().then(setShapes), []);
   const states = useMemo(() => shapes.map((s) => ({ abbr: s.abbr, name: s.name })).sort((a, b) => a.name.localeCompare(b.name)), [shapes]);
@@ -99,6 +103,10 @@ export function EveryBoard({ api }: { api: BoardApi }) {
   }, [what, where]);
 
   const stops = board.doc.items.filter((i) => i.place && i.place.lat != null);
+  const anyMrg = stops.some((s) => /:mrg\d+$/.test(s.place!.id));
+  useEffect(() => {
+    if (anyMrg) void import("@/lib/margolies").then((m) => m.margoliesYears()).then(setShotIn);
+  }, [anyMrg]);
   const legs: Leg[] = stops.map((i) => ({ miles: Number(i.meta?.mi) || 0, minutes: Number(i.meta?.min) || 0 }));
   const days = planDays(legs, hours, stopMin);
   const lineKey = `every-line:${board.id}:${stops.map((s) => s.id).join(",").length}:${String(extra.builtAt ?? "")}`;
@@ -294,8 +302,17 @@ export function EveryBoard({ api }: { api: BoardApi }) {
                         <li key={s.id} className="flex items-center gap-2.5 border-t border-line py-2">
                           <span className={"grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-bold " + (s.done ? "bg-[#8fb47c] text-white" : "border border-line")}>{s.done ? <Check className="size-3.5" /> : i + 1}</span>
                           <span className="min-w-0 flex-1">
-                            <span className={"block truncate text-[14.5px] " + (s.done ? "text-muted line-through" : "")}>{s.text}</span>
-                            <span className="block text-[12px] text-faint">{i === 0 && !start ? "Start here" : `${Math.round(legs[i]!.miles)} mi · ${hoursWords(legs[i]!.minutes)} from ${i === 0 ? "you" : "the last"}`}</span>
+                            <button
+                              type="button"
+                              onClick={() => setReading({ id: s.place!.id, name: s.place!.name, lat: s.place!.lat ?? null, lon: s.place!.lon ?? null, state: s.place!.state, category: s.place!.category })}
+                              className={"block max-w-full truncate text-left text-[14.5px] " + (s.done ? "text-muted line-through" : "")}
+                            >
+                              {s.text}
+                            </button>
+                            <span className="block text-[12px] text-faint">
+                              {i === 0 && !start ? "Start here" : `${Math.round(legs[i]!.miles)} mi · ${hoursWords(legs[i]!.minutes)} from ${i === 0 ? "you" : "the last"}`}
+                              {shotIn.get(s.place!.id) ? ` · photographed ${shotIn.get(s.place!.id)}, may be gone` : ""}
+                            </span>
                           </span>
                           {canEdit ? (
                             <button type="button" aria-label={s.done ? `Not visited: ${s.text}` : `Visited: ${s.text}`} onClick={() => api.update(s.id, { done: !s.done, doneOn: s.done ? null : new Date().toISOString().slice(0, 10) })} className="grid size-9 shrink-0 place-items-center rounded-full border border-line">
@@ -318,6 +335,7 @@ export function EveryBoard({ api }: { api: BoardApi }) {
           })}
         </>
       ) : null}
+      {reading ? <WikiCard place={reading} onClose={() => setReading(null)} /> : null}
     </>
   );
 }
