@@ -1394,6 +1394,168 @@ function art(id: string, me: string): ReactNode {
           <Word y={114} size={18} fill="#bdf5d8">AURORA</Word>
         </>
       );
+    case "sky-rainbow":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#9fd4f5" />
+          {[RED, ORANGE, YELLOW, GREEN, BLUE, "#7a5ad0"].map((c, i) => (
+            <path key={i} d={`M${22 + i * 5} 76 A${38 - i * 5} ${38 - i * 5} 0 0 1 ${98 - i * 5} 76`} fill="none" stroke={c} strokeWidth={5} />
+          ))}
+          <ellipse cx={30} cy={78} rx={16} ry={9} fill="#fff" strokeWidth={2} />
+          <ellipse cx={92} cy={78} rx={16} ry={9} fill="#fff" strokeWidth={2} />
+          <Word y={114} size={17} fill="#fff">RAINBOW</Word>
+        </>
+      );
+    case "sky-snow":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#b9c8dc" />
+          <path d="M16 78 Q38 66 60 76 Q82 66 104 78 L100 92 Q60 104 20 92 Z" fill="#fff" strokeWidth={2} />
+          {[
+            [36, 34, 6],
+            [64, 26, 8],
+            [86, 44, 5],
+            [48, 56, 5],
+            [74, 60, 6],
+          ].map(([x, y, s], i) => (
+            <g key={i} stroke="#fff" strokeWidth={2}>
+              <path d={`M${x! - s!} ${y} L${x! + s!} ${y} M${x} ${y! - s!} L${x} ${y! + s!} M${x! - s! * 0.7} ${y! - s! * 0.7} L${x! + s! * 0.7} ${y! + s! * 0.7} M${x! - s! * 0.7} ${y! + s! * 0.7} L${x! + s! * 0.7} ${y! - s! * 0.7}`} />
+            </g>
+          ))}
+          <Word y={114} size={16} fill="#fff">SNOW DAY</Word>
+        </>
+      );
+    case "sky-whirlwind":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#e2c99a" />
+          <path d="M30 30 Q60 22 90 30 Q62 40 40 42 Q64 50 80 52 Q60 60 50 62 Q60 70 64 80" fill="none" stroke="#fff" strokeWidth={5} />
+          <ellipse cx={34} cy={60} rx={7} ry={4} fill={RED} transform="rotate(-30 34 60)" strokeWidth={1.5} />
+          <ellipse cx={88} cy={66} rx={7} ry={4} fill={ORANGE} transform="rotate(40 88 66)" strokeWidth={1.5} />
+          <Word y={114} size={15} fill="#fff">WHIRLWIND</Word>
+        </>
+      );
+    case "sky-saturn":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#141436" />
+          <circle cx={60} cy={54} r={20} fill="#e2c48a" strokeWidth={2.5} />
+          <path d="M44 48 h32 M42 56 h36" stroke="#c49458" strokeWidth={3} />
+          <ellipse cx={60} cy={56} rx={40} ry={10} fill="none" stroke="#f0dcae" strokeWidth={4} transform="rotate(-14 60 56)" />
+          <path d={sparkle(26, 30, 4)} fill="#fff" strokeWidth={1} />
+          <Word y={114} size={18} fill="#f0dcae">SATURN</Word>
+        </>
+      );
+    case "sky-eclipse":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#0f1430" />
+          <circle cx={60} cy={50} r={26} fill="#fff6c8" strokeWidth={0} />
+          <circle cx={63} cy={50} r={24} fill="#0b0c14" strokeWidth={2} />
+          <circle cx={84} cy={38} r={3.5} fill="#fff" strokeWidth={0} />
+          <Word y={114} size={18} fill="#fff6c8">ECLIPSE</Word>
+        </>
+      );
+    case "sky-ufo":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#131a3a" />
+          <path d="M44 50 L28 94 L92 94 L76 50 Z" fill="#bfffe0" opacity={0.55} strokeWidth={0} />
+          <ellipse cx={60} cy={34} rx={14} ry={11} fill="#8fd8e8" strokeWidth={2.5} />
+          <ellipse cx={60} cy={44} rx={32} ry={10} fill="#b8c0ca" strokeWidth={2.5} />
+          {[38, 50, 62, 74, 84].map((x) => (
+            <circle key={x} cx={x} cy={45} r={2.5} fill={YELLOW} strokeWidth={1} />
+          ))}
+          <Word y={114} size={20} fill="#bfffe0">UFO!</Word>
+        </>
+      );
+    case "sky-love":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#ffb3c8" />
+          <path d={heart(60, 58, 30)} fill={RED} />
+          <path d={heart(30, 36, 10)} fill="#fff" />
+          <path d={heart(92, 34, 8)} fill="#fff" />
+          <Word y={114} size={18} fill="#fff">LOVE</Word>
+        </>
+      );
+    case "sky-confetti":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#fff2d6" />
+          {[
+            [30, 34, RED],
+            [48, 24, BLUE],
+            [72, 30, GREEN],
+            [88, 46, YELLOW],
+            [40, 58, PINK],
+            [64, 52, "#c08aff"],
+            [82, 70, RED],
+            [30, 74, BLUE],
+          ].map(([x, y, c], i) => (
+            <rect key={i} x={Number(x)} y={Number(y)} width={7} height={11} fill={String(c)} transform={`rotate(${i * 37} ${x} ${y})`} strokeWidth={1.5} />
+          ))}
+          <Word y={114} size={18} fill={ORANGE}>PARTY!</Word>
+        </>
+      );
+    case "sky-fuming":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#7a1e12" />
+          <path d="M18 92 L48 46 L56 50 L64 44 L72 50 L102 92 Z" fill="#2a1410" strokeWidth={2.5} />
+          <ellipse cx={60} cy={46} rx={10} ry={5} fill="#ffb43a" strokeWidth={0} />
+          <circle cx={50} cy={28} r={9} fill="#4a3434" strokeWidth={2} />
+          <circle cx={66} cy={20} r={11} fill="#5a4040" strokeWidth={2} />
+          <Word y={114} size={18} fill="#ffb43a">FUMING</Word>
+        </>
+      );
+    case "sky-drizzle":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#8c94a2" />
+          <ellipse cx={60} cy={36} rx={30} ry={14} fill="#5d6676" strokeWidth={2.5} />
+          {[40, 52, 64, 76].map((x) => (
+            <path key={x} d={`M${x} 56 l-4 12`} stroke="#d4dff0" strokeWidth={2.5} />
+          ))}
+          <Word y={114} size={15} fill="#e3ebf6">RAIN ON ME</Word>
+        </>
+      );
+    case "sky-heat":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#ffc861" />
+          <circle cx={60} cy={44} r={22} fill="#fff0a0" strokeWidth={2.5} />
+          {[66, 74, 82].map((y) => (
+            <path key={y} d={`M26 ${y} q8 -5 16 0 q8 5 16 0 q8 -5 16 0 q8 5 16 0`} fill="none" stroke="#e2602a" strokeWidth={2.5} />
+          ))}
+          <Word y={114} size={18} fill="#fff0a0">SO HOT</Word>
+        </>
+      );
+    case "sky-bigfoot":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#b8664e" />
+          <circle cx={84} cy={34} r={10} fill="#fff1c0" strokeWidth={2} />
+          <path d="M14 82 L24 64 L30 74 L38 58 L46 76 L58 60 L70 78 L80 62 L90 76 L104 66 L104 96 Q60 106 16 96 Z" fill="#120c14" strokeWidth={2} />
+          <path d="M54 40 c4 0 6 3 6 6 l1 3 c4 1 6 4 7 9 l2 10 -3 0 -2 -8 0 8 1 10 3 9 -5 1 -3 -8 -2 -7 -2 0 -1 8 -2 7 -5 -1 3 -9 0 -9 -2 -7 -3 9 -3 -1 2 -12 c1 -5 3 -8 7 -9 l0 -3 c0 -3 2 -6 6 -6 z" fill="#120c14" strokeWidth={0} />
+          <Word y={114} size={16} fill="#fff1c0">I SAW IT</Word>
+        </>
+      );
+    case "sky-bats":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#3b2050" />
+          <circle cx={60} cy={50} r={24} fill="#f1e4b0" strokeWidth={2} />
+          {[
+            [44, 42, 1],
+            [70, 56, 0.8],
+            [80, 34, 0.6],
+          ].map(([x, y, s], i) => (
+            <path key={i} transform={`translate(${x} ${y}) scale(${s})`} d="M-14 0 C-10 -6 -5 -6 -3 -2 C-1 -4 1 -4 3 -2 C5 -6 10 -6 14 0 C10 -1 7 1 6 4 C3 2 1 3 0 5 C-1 3 -3 2 -6 4 C-7 1 -10 -1 -14 0 Z" fill="#0d0814" strokeWidth={0} />
+          ))}
+          <Word y={114} size={20} fill="#f1e4b0">BATS!</Word>
+        </>
+      );
     default:
       return (
         <Word y={66} size={40}>

@@ -1922,16 +1922,16 @@ export function ChatThread({
   }, [starKey, skyOn]);
   // Sky reactions (stickers.ts, set "sky"): a new one sent in the chat plays across the background
   // for everyone here; tapping one in the chat plays it again.
-  const [skyReact, setSkyReact] = useState<{ id: string; play: number } | null>(null);
+  const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs" } | null>(null);
   const skyPlayed = useRef<Set<string> | null>(null);
   const newSky = useMemo(() => {
     const now = Date.now();
     for (let i = (rows?.length ?? 0) - 1; i >= 0 && i >= (rows?.length ?? 0) - 12; i--) {
       const m = rows![i]!;
-      if (m.kind === "sticker" && isSkyReaction(m.sticker?.id) && now - m.at < 45_000) return { msg: m.id, id: m.sticker!.id };
+      if (m.kind === "sticker" && isSkyReaction(m.sticker?.id) && now - m.at < 45_000) return { msg: m.id, id: m.sticker!.id, side: m.fromId === meId ? ("mine" as const) : ("theirs" as const) };
     }
     return null;
-  }, [rows]);
+  }, [rows, meId]);
   useEffect(() => {
     if (!newSky) return;
     if (!skyPlayed.current) {
@@ -1948,7 +1948,7 @@ export function ChatThread({
     } catch {
       /* fine */
     }
-    setSkyReact((cur) => ({ id: newSky.id, play: (cur?.play ?? 0) + 1 }));
+    setSkyReact((cur) => ({ id: newSky.id, side: newSky.side, play: (cur?.play ?? 0) + 1 }));
   }, [newSky]);
   useEffect(() => {
     const again = (e: Event) => {
@@ -2036,7 +2036,7 @@ export function ChatThread({
       }}
     >
       {skyOn ? <ChatSky me={skyMe} them={skyThem} fx={skyFx} mood={skyMood} beats={beats} meId={meId} shots={skyShots} seed={skySeed} /> : null}
-      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} onDone={() => setSkyReact(null)} /> : null}
+      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} onDone={() => setSkyReact(null)} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk

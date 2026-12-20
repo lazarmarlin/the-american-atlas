@@ -103,6 +103,19 @@ export const STICKERS: StickerInfo[] = [
   { id: "sky-zoom", label: "To the Milky Way", emoji: "🌌", motion: "spin", set: "sky" },
   { id: "sky-fireworks", label: "Fireworks", emoji: "🎆", motion: "pop", set: "sky" },
   { id: "sky-aurora", label: "Northern lights", emoji: "✨", motion: "float", set: "sky" },
+  { id: "sky-rainbow", label: "Rainbow", emoji: "🌈", motion: "float", set: "sky" },
+  { id: "sky-snow", label: "Snow day", emoji: "❄️", motion: "float", set: "sky" },
+  { id: "sky-whirlwind", label: "Whirlwind", emoji: "🌪️", motion: "spin", set: "sky" },
+  { id: "sky-saturn", label: "Saturn", emoji: "🪐", motion: "float", set: "sky" },
+  { id: "sky-eclipse", label: "Eclipse", emoji: "🌑", motion: "pop", set: "sky" },
+  { id: "sky-ufo", label: "UFO", emoji: "🛸", motion: "wobble", set: "sky" },
+  { id: "sky-love", label: "Love", emoji: "💖", motion: "bounce", set: "sky" },
+  { id: "sky-confetti", label: "Confetti", emoji: "🎉", motion: "pop", set: "sky" },
+  { id: "sky-fuming", label: "Fuming", emoji: "🌋", motion: "shake", set: "sky" },
+  { id: "sky-drizzle", label: "Rain on me", emoji: "🌧️", motion: "float", set: "sky" },
+  { id: "sky-heat", label: "Heat wave", emoji: "🥵", motion: "wobble", set: "sky" },
+  { id: "sky-bigfoot", label: "Bigfoot", emoji: "👣", motion: "bounce", set: "sky" },
+  { id: "sky-bats", label: "Bats", emoji: "🦇", motion: "wobble", set: "sky" },
 ];
 
 /** A sky reaction (plays across the chat's background), not an ordinary sticker. */

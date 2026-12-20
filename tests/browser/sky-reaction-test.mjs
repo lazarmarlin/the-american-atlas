@@ -51,7 +51,7 @@ await A.page.screenshot({ path: "tests/browser/.run/fun/peek-typing.png" });
 await B.page.locator("textarea").fill("");
 await A.page.getByRole("button", { name: "Stickers", exact: true }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("button", { name: "Sky", exact: true }).click(); await A.page.waitForTimeout(500);
-check("the Sky tab has the reactions", (await A.page.getByRole("button", { name: /^Send (Storm|Good morning|Good night|Meteor shower|To the Milky Way|Fireworks|Northern lights)$/ }).count()) === 7);
+check("the Sky tab has all 20 reactions", (await A.page.getByRole("button", { name: /^Send (Storm|Good morning|Good night|Meteor shower|To the Milky Way|Fireworks|Northern lights|Rainbow|Snow day|Whirlwind|Saturn|Eclipse|UFO|Love|Confetti|Fuming|Rain on me|Heat wave|Bigfoot|Bats)$/ }).count()) === 20);
 await A.page.screenshot({ path: "tests/browser/.run/fun/sky-tray.png" });
 await A.page.getByRole("button", { name: "Send Storm" }).click();
 await A.page.waitForTimeout(1300);
@@ -62,10 +62,13 @@ check("bea sees it too", (await B.page.locator('[data-testid="sky-reaction"][dat
 await B.page.waitForTimeout(300); await B.page.screenshot({ path: "tests/browser/.run/fun/sky-storm-b.png" });
 await A.page.waitForTimeout(6000);
 check("then it's gone", (await A.page.locator('[data-testid="sky-reaction"]').count()) === 0);
-for (const [name, id] of [["Good morning", "morning"], ["Good night", "night"], ["Meteor shower", "meteors"], ["To the Milky Way", "zoom"], ["Fireworks", "fireworks"], ["Northern lights", "aurora"]]) {
+const ALL = [["Good morning", "morning"], ["Good night", "night"], ["Meteor shower", "meteors"], ["To the Milky Way", "zoom"], ["Fireworks", "fireworks"], ["Northern lights", "aurora"], ["Rainbow", "rainbow"], ["Snow day", "snow"], ["Whirlwind", "whirlwind"], ["Saturn", "saturn"], ["Eclipse", "eclipse"], ["UFO", "ufo"], ["Love", "love"], ["Confetti", "confetti"], ["Fuming", "fuming"], ["Rain on me", "drizzle"], ["Heat wave", "heat"], ["Bigfoot", "bigfoot"], ["Bats", "bats"]];
+for (const [name, id] of ALL) {
   await A.page.getByRole("button", { name: "Stickers", exact: true }).click(); await A.page.waitForTimeout(500);
   await A.page.getByRole("button", { name: "Sky", exact: true }).click(); await A.page.waitForTimeout(300);
-  await A.page.getByRole("button", { name: `Send ${name}` }).click();
+  await A.page.getByRole("button", { name: `Send ${name}` }).scrollIntoViewIfNeeded(); await A.page.getByRole("button", { name: `Send ${name}` }).click();
+  await A.page.waitForTimeout(400);
+  if (!(await A.page.locator(`[data-testid="sky-reaction"][data-kind="sky-${id}"]`).count())) check(`${name} plays`, false);
   for (const at of [1200, 2800]) { await A.page.waitForTimeout(at === 1200 ? 1200 : 1600); await A.page.screenshot({ path: `tests/browser/.run/fun/sky-${id}-${at}.png` }); }
   await A.page.waitForTimeout(3500);
 }
