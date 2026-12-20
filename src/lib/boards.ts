@@ -33,15 +33,16 @@ export type BoardKind =
   | "squares"
   | "finder"
   | "collect"
+  | "every"
   | "explore"
   | "lyrics"
   | "along"
   | "reach"
   | "today"
   | GameKind;
-export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "explore", "collect", "along", "lyrics", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
+export const ALL_KINDS: BoardKind[] = ["todo", "pack", "trip", "wish", "finder", "explore", "collect", "every", "along", "lyrics", "reach", "today", "car", "split", "meals", "check", "postcards", "budget", "fuel", "journal", "bestof", "plates", "bingo", "alpha", "cows", "chains", "guess", "county", "trivia", "squares", ...GAME_KINDS];
 /** The place boards with a list of kept places that tick off as you get to them, like the wish list. */
-const PLACE_LIST_KINDS = new Set<string>(["collect", "along", "reach", "today", "explore"]);
+const PLACE_LIST_KINDS = new Set<string>(["collect", "every", "along", "reach", "today", "explore"]);
 type BoardCategory = "plan" | "money" | "car" | "play" | "games" | "memories";
 /** Small extra facts on an item or a board (a game's score, a fill-up's gallons). */
 export type BoardMeta = Record<string, string | number | boolean | null>;
@@ -155,6 +156,7 @@ export const BOARD_KINDS: { id: BoardKind; name: string; line: string; cats: Boa
   { id: "today", name: "Today's picks", line: "Today's weather where you are, and the places it's good for.", cats: ["plan"] },
   { id: "explore", name: "Explorer", line: "Ghost towns, ruins and abandoned buildings near you: whether you can go, their history, and a plan for who's going.", cats: ["plan"] },
   { id: "collect", name: "Collections", line: "Get to them all: every capitol, every World's Largest. Fills in as you travel.", cats: ["plan"] },
+  { id: "every", name: "Every ___ in ___", line: "Every state park in Pennsylvania, in one road trip: the nearest first, no doubling back, day by day.", cats: ["plan"] },
   { id: "meals", name: "Camp meals", line: "Meals and groceries, so nobody forgets the coffee.", cats: ["plan"] },
   { id: "split", name: "Split costs", line: "Who paid for what, and who owes whom.", cats: ["money"] },
   { id: "budget", name: "Trip budget", line: "Set an amount, see what's left for each day.", cats: ["money"] },

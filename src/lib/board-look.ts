@@ -14,6 +14,7 @@ export const KIND_LOOK: Record<BoardKind, Look> = {
   lyrics: { icon: Music, tint: "#c96b9a", label: "Lyrics", done: "", doneSection: "", empty: "", add: "" },
   explore: { icon: Ghost, tint: "#a3876e", label: "Explorer", done: "been", doneSection: "Been there", empty: "", add: "" },
   collect: { icon: Medal, tint: "#e0c050", label: "Collections", done: "been", doneSection: "Been there", empty: "Pick a collection above.", add: "" },
+  every: { icon: Route, tint: "#c4432f", label: "Every ___ in ___", done: "been", doneSection: "Been there", empty: "Pick what and where above.", add: "" },
   along: { icon: Route, tint: "#e8705f", label: "Along my route", done: "been", doneSection: "Been there", empty: "Pick where you're starting and going above.", add: "" },
   reach: { icon: Target, tint: "#6fc3ad", label: "Within reach", done: "been", doneSection: "Been there", empty: "Pick how much driving you've got above.", add: "" },
   today: { icon: CloudSun, tint: "#74aee0", label: "Today's picks", done: "been", doneSection: "Been there", empty: "", add: "" },
