@@ -1289,6 +1289,111 @@ function art(id: string, me: string): ReactNode {
           </Word>
         </>
       );
+    // Sky reactions: a round window on the sky, with what's about to play across the chat.
+    case "sky-storm":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#2b3150" />
+          <ellipse cx={46} cy={40} rx={26} ry={13} fill="#5a6078" strokeWidth={2} />
+          <ellipse cx={74} cy={34} rx={24} ry={12} fill="#6c7390" strokeWidth={2} />
+          <path d="M64 44 L50 70 L62 70 L54 92 L78 60 L65 60 L74 44 Z" fill={YELLOW} strokeWidth={2.5} />
+          <path d="M30 60 l-4 10 M38 66 l-4 10 M86 62 l-4 10" stroke="#9fb6e0" strokeWidth={2} />
+          <Word y={114} size={20} fill={YELLOW}>STORM!</Word>
+        </>
+      );
+    case "sky-morning":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#ffcf7a" />
+          <path d="M14 70 A46 46 0 0 0 106 70 Z" fill="#f08a3c" strokeWidth={0} />
+          {[...Array(9)].map((_, i) => (
+            <path key={i} d={`M60 74 L${60 + 44 * Math.cos(Math.PI + (i * Math.PI) / 8)} ${74 + 44 * Math.sin(Math.PI + (i * Math.PI) / 8)}`} stroke="#fff3c4" strokeWidth={3} />
+          ))}
+          <circle cx={60} cy={74} r={18} fill={YELLOW} />
+          <path d="M16 80 q22 -12 44 0 q22 12 44 0 L104 96 Q60 110 16 96 Z" fill="#7a5a8c" strokeWidth={2} />
+          <Word y={114} size={15} fill="#fff3c4">GOOD MORNING</Word>
+        </>
+      );
+    case "sky-night":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#1b2350" />
+          <path d="M70 24 a24 24 0 1 0 14 40 a19 19 0 1 1 -14 -40 Z" fill="#f6eab0" strokeWidth={2} />
+          {[
+            [32, 36],
+            [40, 68],
+            [86, 30],
+            [92, 66],
+            [28, 54],
+          ].map(([x, y], i) => (
+            <path key={i} d={sparkle(x!, y!, 4)} fill="#fff" strokeWidth={1} />
+          ))}
+          <Word y={114} size={16} fill="#f6eab0">GOOD NIGHT</Word>
+        </>
+      );
+    case "sky-meteors":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#141a3a" />
+          {[
+            [36, 30, 22],
+            [70, 24, 30],
+            [44, 60, 18],
+            [84, 52, 20],
+          ].map(([x, y, l], i) => (
+            <path key={i} d={`M${x} ${y} l${l} ${l * 0.55}`} stroke={i === 1 ? YELLOW : "#cfe0ff"} strokeWidth={i === 1 ? 4 : 2.5} />
+          ))}
+          <circle cx={100} cy={40} r={5} fill={YELLOW} strokeWidth={1.5} />
+          <Word y={114} size={18} fill="#cfe0ff">WISH!</Word>
+        </>
+      );
+    case "sky-zoom":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#0d0f26" />
+          <ellipse cx={60} cy={54} rx={40} ry={14} transform="rotate(-25 60 54)" fill="#6b5aa8" opacity={0.85} strokeWidth={0} />
+          <ellipse cx={60} cy={54} rx={22} ry={7} transform="rotate(-25 60 54)" fill="#f3e2b8" strokeWidth={0} />
+          <circle cx={34} cy={80} r={10} fill={BLUE} strokeWidth={2} />
+          <path d="M28 78 q4 -4 8 0 q2 4 6 2" fill="none" stroke={GREEN} strokeWidth={2} />
+          {[
+            [86, 26],
+            [24, 32],
+            [94, 76],
+          ].map(([x, y], i) => (
+            <path key={i} d={sparkle(x!, y!, 3.5)} fill="#fff" strokeWidth={1} />
+          ))}
+          <Word y={114} size={16} fill="#e7dcff">WAY OUT</Word>
+        </>
+      );
+    case "sky-fireworks":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#1a1838" />
+          {[
+            [44, 44, RED],
+            [78, 38, YELLOW],
+            [64, 70, PINK],
+          ].map(([x, y, c], k) => (
+            <g key={k}>
+              {[...Array(10)].map((_, i) => {
+                const a = (i / 10) * Math.PI * 2;
+                return <path key={i} d={`M${Number(x) + 5 * Math.cos(a)} ${Number(y) + 5 * Math.sin(a)} L${Number(x) + 15 * Math.cos(a)} ${Number(y) + 15 * Math.sin(a)}`} stroke={String(c)} strokeWidth={2.5} />;
+              })}
+            </g>
+          ))}
+          <Word y={114} size={18} fill={YELLOW}>YAY!</Word>
+        </>
+      );
+    case "sky-aurora":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#0f1a33" />
+          <path d="M16 60 C34 28 52 62 68 32 S98 40 104 30 L104 46 C90 56 80 44 68 58 S36 50 16 76 Z" fill="#5be3a2" opacity={0.85} strokeWidth={0} />
+          <path d="M20 48 C38 22 58 50 74 24 S96 28 100 22 L100 32 C88 40 78 32 70 44 S40 40 20 60 Z" fill="#b47bf0" opacity={0.7} strokeWidth={0} />
+          <path d="M18 86 L36 70 L52 82 L70 66 L90 80 L102 72 L100 90 Q60 104 20 92 Z" fill="#14202e" strokeWidth={2} />
+          <Word y={114} size={18} fill="#bdf5d8">AURORA</Word>
+        </>
+      );
     default:
       return (
         <Word y={66} size={40}>
@@ -1341,7 +1446,16 @@ export function StickerArt({ id, icon = "", color = "", size = 120, play = 0, st
 export function ChatStickerView({ id, icon, color }: { id: string; icon: string; color: string }) {
   const [play, setPlay] = useState(0);
   return (
-    <button type="button" onClick={() => setPlay((n) => n + 1)} aria-label={stickerInfo(id)?.label ?? "Sticker"} className="block">
+    <button
+      type="button"
+      onClick={() => {
+        setPlay((n) => n + 1);
+        // A sky reaction plays across the chat again (friend-chat.tsx listens).
+        if (id.startsWith("sky-")) window.dispatchEvent(new CustomEvent("sky-reaction", { detail: id }));
+      }}
+      aria-label={stickerInfo(id)?.label ?? "Sticker"}
+      className="block"
+    >
       <StickerArt id={id} icon={icon} color={color} size={132} play={play} />
     </button>
   );
@@ -1358,7 +1472,7 @@ function savedUnlocks(): string[] {
 }
 
 export function StickerTray({ icon, color, onPick, onPickMine }: { icon: string; color: string; onPick: (sticker: StickerInfo) => void; /** One of your own stickers (my-stickers.tsx). */ onPickMine?: (image: string) => void }) {
-  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild" | "event" | "mine">("you");
+  const [tab, setTab] = useState<"you" | "road" | "talk" | "wild" | "event" | "sky" | "mine">("you");
   const [unlocked, setUnlocked] = useState<string[]>(savedUnlocks);
   useEffect(() => {
     void import("@/lib/hunt-events-api")
@@ -1387,7 +1501,7 @@ export function StickerTray({ icon, color, onPick, onPickMine }: { icon: string;
   };
   return (
     <div>
-      <div className={"grid rounded-xl bg-bg/60 p-1 " + (onPickMine ? "grid-cols-6" : "grid-cols-5")}>
+      <div className={"grid rounded-xl bg-bg/60 p-1 " + (onPickMine ? "grid-cols-7" : "grid-cols-6")}>
         {(
           [
             ...(onPickMine ? ([["mine", "Mine"]] as const) : []),
@@ -1395,10 +1509,11 @@ export function StickerTray({ icon, color, onPick, onPickMine }: { icon: string;
             ["road", "Road"],
             ["talk", "Say it"],
             ["wild", "Outside"],
+            ["sky", "Sky"],
             ["event", "Events"],
           ] as const
         ).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg leading-none " + (onPickMine ? "text-[12px] " : "text-[13px] ") + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={"h-9 rounded-lg leading-none " + "text-[12px] " + (tab === key ? "bg-elevated text-ink shadow-sm" : "text-muted")}>
             {label}
           </button>
         ))}
@@ -1408,6 +1523,7 @@ export function StickerTray({ icon, color, onPick, onPickMine }: { icon: string;
           <MyStickerGrid onSend={onPickMine} size={70} />
         </div>
       ) : null}
+      {tab === "sky" ? <p className="mt-2 px-1 text-xs text-muted">Plays across the chat's background for a few seconds, for everyone in the chat. Tap it later to play it again.</p> : null}
       {tab === "event" ? <p className="mt-2 px-1 text-xs text-muted">Earned in Cryptid Hunt's seasonal events. Yours for good once you have them.</p> : null}
       <div className="mt-3 grid max-h-[46dvh] grid-cols-4 gap-1 overflow-y-auto pb-1">
         {list.map((sticker, index) => {

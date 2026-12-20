@@ -22,6 +22,8 @@ import { nameHere } from "@/lib/here";
 import { FxPicker, FxText } from "@/components/chat-fx";
 import { ChatWeatherChip } from "@/components/chat-weather";
 import { ChatSky, logRidgeSighting, ridgeHit, type SkyStarShot } from "@/components/chat-sky";
+import { SkyReaction } from "@/components/sky-reaction";
+import { isSkyReaction } from "@/lib/stickers";
 import { chatWeather } from "@/lib/chat-weather";
 import type { SkyFx } from "@/lib/sky-fx";
 import { ChatInk, InkToolbar, inkBody, markUp, useInk, type InkTag } from "@/components/chat-ink";
@@ -1918,6 +1920,44 @@ export function ChatThread({
     for (const st of pulse?.stars ?? []) if (Date.now() - st.at < 15_000) shoot({ key: `${st.id}|${st.at}`, x: st.x });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [starKey, skyOn]);
+  // Sky reactions (stickers.ts, set "sky"): a new one sent in the chat plays across the background
+  // for everyone here; tapping one in the chat plays it again.
+  const [skyReact, setSkyReact] = useState<{ id: string; play: number } | null>(null);
+  const skyPlayed = useRef<Set<string> | null>(null);
+  const newSky = useMemo(() => {
+    const now = Date.now();
+    for (let i = (rows?.length ?? 0) - 1; i >= 0 && i >= (rows?.length ?? 0) - 12; i--) {
+      const m = rows![i]!;
+      if (m.kind === "sticker" && isSkyReaction(m.sticker?.id) && now - m.at < 45_000) return { msg: m.id, id: m.sticker!.id };
+    }
+    return null;
+  }, [rows]);
+  useEffect(() => {
+    if (!newSky) return;
+    if (!skyPlayed.current) {
+      try {
+        skyPlayed.current = new Set(JSON.parse(sessionStorage.getItem("sky-played") ?? "[]") as string[]);
+      } catch {
+        skyPlayed.current = new Set();
+      }
+    }
+    if (skyPlayed.current.has(newSky.msg)) return;
+    skyPlayed.current.add(newSky.msg);
+    try {
+      sessionStorage.setItem("sky-played", JSON.stringify([...skyPlayed.current].slice(-40)));
+    } catch {
+      /* fine */
+    }
+    setSkyReact((cur) => ({ id: newSky.id, play: (cur?.play ?? 0) + 1 }));
+  }, [newSky]);
+  useEffect(() => {
+    const again = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (isSkyReaction(id)) setSkyReact((cur) => ({ id, play: (cur?.play ?? 0) + 1 }));
+    };
+    window.addEventListener("sky-reaction", again);
+    return () => window.removeEventListener("sky-reaction", again);
+  }, []);
   // The same for everyone in the chat, so the thing on the ridge shows on all their skies at once.
   const skySeed = thread.kind === "group" ? `g:${thread.id}` : [meId, thread.id].sort().join("|");
   const skyTapAt = useRef<{ t: number; x: number; y: number } | null>(null);
@@ -1996,6 +2036,7 @@ export function ChatThread({
       }}
     >
       {skyOn ? <ChatSky me={skyMe} them={skyThem} fx={skyFx} mood={skyMood} beats={beats} meId={meId} shots={skyShots} seed={skySeed} /> : null}
+      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} onDone={() => setSkyReact(null)} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk

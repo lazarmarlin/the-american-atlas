@@ -481,6 +481,38 @@ export function stopRoomAmbience() {
   rainSrc = null;
 }
 
+/** A sky reaction's sound (sky-reaction.tsx): thunder, a sunrise, fireworks… */
+export function skySound(id: string) {
+  play(`sky-${id}`, (a) => {
+    if (id === "sky-storm") {
+      [1.15, 2.75].forEach((t) => {
+        noise(a, { t, dur: 0.12, vol: 0.25, freq: 3000, q: 0.5 });
+        noise(a, { t: t + 0.1, dur: 2.2, vol: 0.35, freq: 90, q: 0.7, type: "lowpass", attack: 0.08 });
+      });
+      noise(a, { dur: 5, vol: 0.05, freq: 2500, q: 0.3, attack: 0.6 });
+    } else if (id === "sky-morning") {
+      [392, 494, 587, 784].forEach((f, i) => tone(a, { f, t: 0.4 + i * 0.45, dur: 1.8, vol: 0.05, attack: 0.2 }));
+    } else if (id === "sky-night") {
+      [784, 659, 523, 392].forEach((f, i) => tone(a, { f, t: 0.3 + i * 0.6, dur: 2, vol: 0.045, attack: 0.15 }));
+    } else if (id === "sky-meteors") {
+      for (let i = 0; i < 7; i++) noise(a, { t: 0.3 + i * 0.55, dur: 0.5, vol: 0.05, freq: 3000 + i * 300, q: 2, attack: 0.1 });
+    } else if (id === "sky-zoom") {
+      tone(a, { f: 120, dur: 3.2, type: "sawtooth", vol: 0.03, to: 1400, attack: 0.3 });
+      tone(a, { f: 523, t: 3.2, dur: 2.2, vol: 0.04, attack: 0.4 });
+      tone(a, { f: 784, t: 3.3, dur: 2.2, vol: 0.03, attack: 0.4 });
+    } else if (id === "sky-fireworks") {
+      for (let k = 0; k < 7; k++) {
+        const t = 0.2 + k * 0.6;
+        noise(a, { t: t - 0.45, dur: 0.45, vol: 0.03, freq: 1800, q: 1, attack: 0.2 });
+        noise(a, { t, dur: 0.35, vol: 0.22, freq: 300, q: 0.6, type: "lowpass" });
+        for (let i = 0; i < 5; i++) noise(a, { t: t + 0.25 + Math.random() * 0.6, dur: 0.03, vol: 0.06, freq: 4000, q: 2 });
+      }
+    } else if (id === "sky-aurora") {
+      [330, 415, 494, 659].forEach((f, i) => tone(a, { f, t: i * 0.3, dur: 4, vol: 0.025, attack: 1.2 }));
+    }
+  }, 1, "sky-reaction");
+}
+
 // ---------------------------------------------------------------- Sightings, the card game
 type CardEvent = { e: string; side: 0 | 1; n?: number };
 
@@ -649,6 +681,7 @@ export const SOUND_LIST: { group: string; items: { id: string; label: string; te
     group: "Your station",
     items: [
       { id: "room", label: "Tapping your furniture", test: () => pieceSound("jukebox") },
+      { id: "sky-reaction", label: "Sky reactions in chat", test: () => skySound("sky-storm") },
       { id: "room-ambience", label: "The fire, the clock, rain on the roof", test: () => play("room-ambience", (a) => crackle(a, 6), 1, "room-ambience") },
     ],
   },
