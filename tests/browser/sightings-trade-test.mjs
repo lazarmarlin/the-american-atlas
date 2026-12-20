@@ -69,7 +69,7 @@ check("…and sends an offer from it", /Your offer/.test((await q.getByTestId("s
 await q.goto(BASE + "/"); await q.waitForTimeout(3000);
 await q.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await q.waitForTimeout(1500);
 await q.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await q.getByRole("button", { name: "Cryptid Hunt" }).click(); await q.waitForTimeout(4000);
-await q.getByRole("button", { name: "Sightings cards" }).click(); await q.getByTestId("sg-screen").waitFor({ timeout: 15000 }); await q.waitForTimeout(800);
+await q.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await q.getByRole("button", { name: "Sightings cards" }).click(); await q.getByTestId("sg-screen").waitFor({ timeout: 15000 }); await q.waitForTimeout(800);
 await q.getByRole("tab", { name: "Collection" }).click(); await q.waitForTimeout(2000);
 await q.getByTestId("sg-collection").getByRole("button", { name: /^Jersey Devil,/ }).click(); await q.waitForTimeout(800);
 await q.getByTestId("sg-trade-card").click(); await q.waitForTimeout(1500);

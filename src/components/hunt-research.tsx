@@ -74,7 +74,7 @@ export function ResearchTree() {
                       {have ? <Check className="size-4 shrink-0 text-[#4caf6e]" aria-label="Learned" /> : locked ? <Lock className="size-4 shrink-0 text-faint" aria-label="Locked" /> : null}
                       <span className="min-w-0 flex-1 truncate text-[14px] font-medium">
                         {n.name}
-                        {n.level ? <span className="ml-1 text-[11px] text-muted">· level {n.level}</span> : null}
+                        {n.level ? <span className="ml-1 text-[12px] text-muted">· level {n.level}</span> : null}
                       </span>
                       {!have ? (
                         <button type="button" disabled={Boolean(why) || busy === n.id} onClick={() => void learn(n.id)} className="h-8 shrink-0 rounded-full border border-ink px-3 text-[12px] font-semibold disabled:border-line disabled:text-faint">
@@ -83,8 +83,8 @@ export function ResearchTree() {
                       ) : null}
                     </div>
                     <p className="mt-0.5 text-[12px] leading-snug text-muted">{swapped(n.id) && n.swap ? <span className="text-[#c9a54a]">{n.swap}</span> : n.text}</p>
-                    {!have && n.swap && !swapped(n.id) ? <p className="mt-0.5 text-[11px] text-faint">{n.swap}</p> : null}
-                    {!have && why && locked ? <p className="mt-0.5 text-[11px] text-faint">{why}</p> : null}
+                    {!have && n.swap && !swapped(n.id) ? <p className="mt-0.5 text-[12px] text-faint">{n.swap}</p> : null}
+                    {!have && why && locked ? <p className="mt-0.5 text-[12px] text-faint">{why}</p> : null}
                   </li>
                 );
               })}

@@ -13,7 +13,7 @@ import type { Den } from "@/lib/pets";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackClose } from "@/lib/sheet-back";
-import { X } from "lucide-react";
+import { X, ArrowLeft } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { goToScreen, ScreenTabs, useScreens, type Screen } from "@/components/screen-tabs";
 import { StationView } from "@/components/hunt-money";
@@ -176,8 +176,8 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
     <div role="dialog" aria-label={`Customize ${pet.name}`} className="journal hollow-paper fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl">Customize</h2>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="grid justify-items-center px-4 py-5">
@@ -191,7 +191,7 @@ function PetEditor({ pet, onClose }: { pet: Pet; onClose: () => void }) {
             <button key={c.id} type="button" aria-pressed={coat === c.id} onClick={() => setCoat(c.id)} className={"grid justify-items-center rounded-lg border p-2 " + (coat === c.id ? "border-accent" : "border-line")}>
               <PetPortrait pet={{ species: pet.species, breed: pet.breed, coat: c.id, accessory: "none" }} size={56} />
               <span className="mt-1 text-xs">{c.name}</span>
-              <span className="text-[11px] text-muted">{tag("coat", c.id, c.price)}</span>
+              <span className="text-[12px] text-muted">{tag("coat", c.id, c.price)}</span>
             </button>
           ))}
         </div>
@@ -639,8 +639,8 @@ function TrophyCase({ owned, feathers = 0, peeked = 0 }: { owned: string[]; feat
               <span style={mine ? undefined : { filter: "grayscale(1) brightness(0.5)" }}>
                 <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={34} />
               </span>
-              <span className="text-[11px] leading-tight font-medium">{d.name}</span>
-              <span className="text-[10px] leading-tight text-muted">{mine && d.id === "feather-jar" ? `${feathers} feather${feathers === 1 ? "" : "s"}` : mine ? "Earned" : d.how === "station" ? `Comes with the ${STATIONS[d.earn as keyof typeof STATIONS]?.name ?? d.earn}` : d.earn}</span>
+              <span className="text-[12px] leading-tight font-medium">{d.name}</span>
+              <span className="text-[12px] leading-tight text-muted">{mine && d.id === "feather-jar" ? `${feathers} feather${feathers === 1 ? "" : "s"}` : mine ? "Earned" : d.how === "station" ? `Comes with the ${STATIONS[d.earn as keyof typeof STATIONS]?.name ?? d.earn}` : d.earn}</span>
             </li>
           );
         })}
@@ -729,7 +729,7 @@ function StorageCard({ den, setNote }: { den: Den; setNote: (s: string | null) =
           <p className="text-xs text-muted">
             ${den.bill.per} a piece every two weeks · ${fee} for {den.unit.length} · {den.bill.next ? `next bill ${new Date(den.bill.next).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}` : "billed in two weeks"}
           </p>
-          <p className="text-[10px] text-faint italic">Rates indexed to an undisclosed commodity.</p>
+          <p className="text-[12px] text-faint italic">Rates indexed to an undisclosed commodity.</p>
           {den.bill.overdue ? (
             <div className="mt-2 rounded-md border border-[#9b2a1e] p-2 text-xs">
               <b className="text-accent">Overdue.</b> Your unit's locked until the bill's paid.

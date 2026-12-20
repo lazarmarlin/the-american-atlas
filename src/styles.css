@@ -1104,9 +1104,21 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* The living sky behind chats (chat-sky.tsx): soft, so messages stay easy to read. */
 .chat-sky { opacity: 0.42; }
 :root[data-theme="dark"] .chat-sky { opacity: 0.62; }
-/* With the real sun and moon on, a little stronger: the colors are the point. */
-.chat-sky[data-vivid] { opacity: 0.56; }
-:root[data-theme="dark"] .chat-sky[data-vivid] { opacity: 0.74; }
+/* With the real sun and moon on, stronger: the colors are the point (the bubbles get paper, below). */
+.chat-sky[data-vivid] { opacity: 0.78; }
+:root[data-theme="dark"] .chat-sky[data-vivid] { opacity: 0.9; }
+/* Over the sky, bubbles you haven't colored yourself are paper, so the sky can show at strength. */
+[data-sky-on] [data-plain] {
+  background-color: rgb(251 247 238 / 0.93);
+  border-color: rgb(42 38 32 / 0.14);
+  color: #2a2620;
+  box-shadow: 0 1px 2px rgb(20 20 30 / 0.12);
+}
+[data-sky-on] [data-plain="mine"] { background-color: rgb(226 236 220 / 0.95); }
+:root[data-theme="dark"] [data-sky-on] [data-plain] { background-color: rgb(24 26 34 / 0.88); border-color: rgb(255 255 255 / 0.1); color: #eee7d6; }
+:root[data-theme="dark"] [data-sky-on] [data-plain="mine"] { background-color: rgb(34 46 40 / 0.92); }
+[data-sky-on] [data-sky-stamp] { display: inline-block; padding: 1px 8px; border-radius: 9999px; background: rgb(251 247 238 / 0.85); color: #5f574a; }
+:root[data-theme="dark"] [data-sky-on] [data-sky-stamp] { background: rgb(24 26 34 / 0.75); color: #cfc6b2; }
 @keyframes sky-twinkle { 50% { opacity: 0.25; } }
 .sky-twinkle { animation: sky-twinkle 3.4s ease-in-out infinite; }
 @keyframes sky-drift { from { transform: translateX(-8%); } to { transform: translateX(12%); } }
@@ -1123,6 +1135,38 @@ html.real-ar body > *:not(.real-ar-layer) {
 .sky-leaf { top: 0; animation: sky-leaf 11s linear infinite; }
 @keyframes sky-meteor { 0%, 88% { opacity: 0; transform: translate(0, 0) rotate(-25deg); } 90% { opacity: 1; } 100% { opacity: 0; transform: translate(-160px, 70px) rotate(-25deg); } }
 .sky-meteor { background: linear-gradient(90deg, rgba(255,255,255,0.95), transparent); animation: sky-meteor 7s linear infinite; }
+/* Opening the Hunt (atlas-app.tsx): a journal page swings over from the right and away to the left,
+   uncovering the Hunt. Paper and its leather edge; none at all with reduced motion. */
+@keyframes hunt-page-turn {
+  0% { transform: perspective(1400px) rotateY(-92deg); opacity: 1; }
+  45% { transform: perspective(1400px) rotateY(0deg); opacity: 1; }
+  100% { transform: perspective(1400px) rotateY(88deg); opacity: 0.6; visibility: hidden; }
+}
+.hunt-page-turn {
+  transform-origin: left center;
+  background: #f3ecdb url("/hunt-ui/paper-texture.webp") 0 0 / 320px 320px;
+  box-shadow: inset 10px 0 0 #6b4a2a, inset 14px 0 0 #4a3018, 0 0 40px rgba(42, 30, 18, 0.35);
+  animation: hunt-page-turn 0.75s cubic-bezier(0.45, 0.05, 0.35, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hunt-page-turn { display: none; }
+}
+/* Leaving a screen (sheet-grab.tsx): a full screen's back arrow, first in its header. */
+.screen-back {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  order: -1;
+  background: #2a2620;
+  color: #f5eede;
+}
+.screen-back.on-dark {
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+}
 /* Living sky extras (chat-sky.tsx). */
 @keyframes sky-cross { from { transform: translateX(-20vw); } to { transform: translateX(120vw); } }
 .sky-cross { left: 0; animation: sky-cross linear infinite; }

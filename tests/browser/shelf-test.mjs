@@ -64,7 +64,7 @@ check("search an empty spot: nothing to find", /nothing to find|already/.test(no
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
 await page.screenshot({ path: "tests/browser/.run/cam/hunt-icons.png" });
-await page.getByRole("button", { name: "Shelf" }).click(); await page.waitForTimeout(1500);
+await page.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await page.getByRole("button", { name: /^Journal/ }).first().click({ timeout: 2500 }).catch(() => {}); await page.getByRole("button", { name: "Shelf" }).click(); await page.waitForTimeout(1500);
 const shelfText = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="The Shelf"]')?.innerText);
 check("the Shelf: jars counted, charms listed with Wear/Take off", /2 of \d+ jars/.test(shelfText) && /wearing 1 of 1/i.test(shelfText) && /Take off/.test(shelfText) && /Wear\b/.test(shelfText), shelfText?.slice(0, 600));
 await page.screenshot({ path: "tests/browser/.run/cam/shelf.png" });

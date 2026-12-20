@@ -171,7 +171,7 @@ check("…and Ana is paid for it", Math.abs(t.cash - (cashT + Math.round(prices.
   await A.call(M, "unlistCard", { id: listed.mine.find((l) => l.card === S && !l.closed && !l.soldTo).id });
   const after = (await A.call(C, "myCollection")).ok;
   check("pulling your first Shimmer meets a goal: a pack", after.goals.find((g) => g.id === "variant:shimmer").done && after.packs.bonus.goals >= 1);
-  await p.getByTestId("sg-screen").getByRole("button", { name: "Back" }).first().click(); await p.waitForTimeout(800); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor(); await p.waitForTimeout(1000);
+  await p.getByTestId("sg-screen").getByRole("button", { name: "Back" }).first().click(); await p.waitForTimeout(800); await p.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor(); await p.waitForTimeout(1000);
   await p.getByRole("tab", { name: "Packs" }).click(); await p.waitForTimeout(800);
   check("the Packs tab shows the odds", /Card 5[\s\S]*Rare/.test(await p.getByTestId("sg-pack-odds").textContent()));
   check("…and the goals", (await p.getByTestId("sg-goal").count()) > 3);
@@ -183,7 +183,7 @@ check("…and Ana is paid for it", Math.abs(t.cash - (cashT + Math.round(prices.
   await p.screenshot({ path: "tests/browser/.run/sc/sg-shimmer.png" });
   await p.getByRole("dialog", { name: "Card", exact: true }).click({ position: { x: 10, y: 10 } }); await p.waitForTimeout(400);
   await A.call(M, "devGiveCard", { card: "mothman~nightvision" });
-  await p.getByTestId("sg-screen").getByRole("button", { name: "Back" }).first().click(); await p.waitForTimeout(800); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor(); await p.waitForTimeout(1000);
+  await p.getByTestId("sg-screen").getByRole("button", { name: "Back" }).first().click(); await p.waitForTimeout(800); await p.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor(); await p.waitForTimeout(1000);
   await p.getByRole("tab", { name: "Collection" }).click(); await p.waitForTimeout(1500);
   await p.getByTestId("sg-variants").getByRole("button", { name: /Night Vision Mothman/ }).click(); await p.waitForTimeout(1500);
   await p.screenshot({ path: "tests/browser/.run/sc/sg-nightvision.png" });

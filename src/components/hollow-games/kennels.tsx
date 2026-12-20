@@ -68,7 +68,7 @@ export function Kennels({ onBack }: { onBack: () => void }) {
                 <span className="block truncate font-serif text-[14px] leading-tight font-semibold" style={{ color: "#2a2016" }}>
                   {PETS[sp].name}
                 </span>
-                <span className="block text-[10.5px]" style={{ color: "#5a4128" }}>
+                <span className="block text-[12px]" style={{ color: "#5a4128" }}>
                   {money(petShopPrice(sp, b?.id, day))}
                 </span>
               </span>
@@ -85,7 +85,7 @@ export function Kennels({ onBack }: { onBack: () => void }) {
             <p className="font-serif text-[19px] leading-tight font-semibold">{label}</p>
             <p className="text-[12.5px] leading-snug">{kind.boost}</p>
             {breed && BREED_PERK[breed.id] ? (
-              <p className="mt-0.5 text-[11.5px]" style={{ color: "#3f5a3c" }}>
+              <p className="mt-0.5 text-[12px]" style={{ color: "#3f5a3c" }}>
                 {breed.name}: {BREED_PERK[breed.id]!.perk}
               </p>
             ) : null}

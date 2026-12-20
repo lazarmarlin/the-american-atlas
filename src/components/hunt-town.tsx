@@ -211,7 +211,7 @@ function Clipping({ story, ch, open: startOpen, found, onPerson, now, s, over }:
   return (
     <article className="overflow-hidden rounded-card border border-line" style={{ background: PAPER, color: INK }} aria-label={`Chapter ${n}: ${ch.title}`}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full px-4 pt-3 pb-3 text-left">
-        <p className="text-[11px] tracking-widest uppercase" style={{ color: `${INK}99` }}>
+        <p className="text-[12px] tracking-widest uppercase" style={{ color: `${INK}99` }}>
           Chapter {n} · {dayName(chapterAt(story, ch))}
         </p>
         <p className="mt-1 font-serif text-[22px] leading-tight font-bold">{ch.headline}</p>
@@ -319,8 +319,8 @@ function Theories({ story, now, s }: { story: Story; now: number; s: ReturnType<
                 >
                   <span className="flex items-center gap-2 font-semibold">
                     {t.label}
-                    {answer ? <span className="rounded bg-[#4caf6e]/15 px-1.5 text-[11px] text-[#4caf6e]">What happened</span> : null}
-                    {on ? <span className="ml-auto text-[11px] text-accent">Your pick</span> : null}
+                    {answer ? <span className="rounded bg-[#4caf6e]/15 px-1.5 text-[12px] text-[#4caf6e]">What happened</span> : null}
+                    {on ? <span className="ml-auto text-[12px] text-accent">Your pick</span> : null}
                   </span>
                   <span className="mt-0.5 block text-xs text-muted">{t.line}</span>
                 </button>
@@ -478,7 +478,7 @@ function PlaceCard({
                 <button type="button" onClick={() => onPerson(p.id)} className="flex w-full flex-col items-center text-center" aria-label={`${p.name}: ${r.where}`}>
                   <Portrait p={p} size={44} />
                   <span className="mt-1 text-xs font-semibold leading-tight">{first(p)}</span>
-                  <span className="text-[11px] leading-tight text-muted">{r.where}</span>
+                  <span className="text-[12px] leading-tight text-muted">{r.where}</span>
                 </button>
               </li>
             );

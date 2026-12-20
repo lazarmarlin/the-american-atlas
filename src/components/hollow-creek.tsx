@@ -4,6 +4,7 @@
  * The phone and the backpack are always at the bottom, and Head out goes back to the map.
  * The places, rooms and what each action opens live in lib/hollow-creek.ts.
  */
+import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Backpack, BookOpen, Cctv, ChefHat, ClipboardList, Handshake, IdCard, Map as MapIcon, Newspaper, Smartphone, Star, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
@@ -45,7 +46,7 @@ function whenNow(d = new Date()) {
 function Badge({ n, small = false }: { n: number; small?: boolean }) {
   if (!n) return null;
   return (
-    <span className={"inline-flex items-center justify-center rounded-full bg-[#e23d2b] px-1.5 font-semibold text-[#fff8f2] " + (small ? "h-[18px] min-w-[18px] text-[11px]" : "h-5 min-w-5 text-[11px]")}>
+    <span className={"inline-flex items-center justify-center rounded-full bg-[#e23d2b] px-1.5 font-semibold text-[#fff8f2] " + (small ? "h-[18px] min-w-[18px] text-[12px]" : "h-5 min-w-5 text-[12px]")}>
       {n > 99 ? "99+" : n}
     </span>
   );
@@ -199,9 +200,29 @@ export function HollowCreek({
           </span>
           Backpack
         </button>
-        <button type="button" onClick={onClose} className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-[#8a3b2e] text-base font-semibold text-[#fff8f2]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 3px 0 #3a2616" }}>
-          <MapIcon className="size-5" aria-hidden /> Head out hunting
-        </button>
+        {outThere.length && onGoTo ? (
+          <button
+            type="button"
+            onClick={() => onGoTo(outThere[0]!)}
+            aria-label={`Head out: something at ${outThere[0]!.name}, ${outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} miles`}${outThere.length > 1 ? `, ${outThere.length - 1} more nearby` : ""}`}
+            className="relative flex h-[52px] min-w-0 flex-1 items-center gap-2 rounded-full bg-[#8a3b2e] pr-4 pl-3 text-left text-[#fff8f2]"
+            style={{ boxShadow: "0 0 0 2px #c08a2c, 0 3px 0 #3a2616" }}>
+            <span className="relative grid size-3 shrink-0 place-items-center" aria-hidden>
+              <span className="absolute inline-flex size-3 rounded-full bg-[#ffd9c9] opacity-60 motion-safe:animate-ping" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-[#ffd9c9]" />
+            </span>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block text-[15px] font-semibold">Head out{outThere.length > 1 ? ` · ${outThere.length} nearby` : ""}</span>
+              <span className="block truncate text-[12px] opacity-85">
+                {outThere[0]!.name} · {outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} mi`}
+              </span>
+            </span>
+          </button>
+        ) : (
+                  <button type="button" onClick={onClose} className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-[#8a3b2e] text-base font-semibold text-[#fff8f2]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 3px 0 #3a2616" }}>
+            <MapIcon className="size-5" aria-hidden /> Head out hunting
+          </button>
+        )}
         <button type="button" onClick={() => (sfx.swoosh(), setSheet("phone"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
           <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
             <Smartphone className="size-6" aria-hidden />
@@ -297,14 +318,15 @@ function TownScreen({
           {now.dusk ? <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "#c77b3a", opacity: 0.16, mixBlendMode: "multiply" }} /> : null}
 
           <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] [&_button]:pointer-events-auto">
-            <div className="min-w-0">
-              <h1 className="font-serif text-[28px] leading-tight font-semibold">Hollow Creek</h1>
+            {/* On a paper label, so it reads over the painted sky (and the moon) at any hour. */}
+            <div className="min-w-0 rounded-[12px] px-3 pt-1 pb-1.5" style={{ background: "rgba(251,247,238,.9)", boxShadow: "0 0 0 1px rgba(42,38,32,.18), 0 2px 6px rgba(42,38,32,.18)", color: INK }}>
+              <h1 className="font-serif text-[24px] leading-tight font-semibold">Hollow Creek</h1>
               <p className="text-[13px]" style={{ color: MUTED }}>
-                {now.words}
+                {now.words} ·{" "}
+                <button type="button" onClick={onClassic} className="underline underline-offset-2">
+                  Classic Basecamp
+                </button>
               </p>
-              <button type="button" onClick={onClassic} className="mt-1 text-[12px] underline underline-offset-2" style={{ color: MUTED }}>
-                Classic Basecamp
-              </button>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1.5">
               {cash !== null ? (
@@ -313,8 +335,8 @@ function TownScreen({
                 </span>
               ) : null}
               <div className="flex items-center gap-1.5">
-                <SoundToggle className="grid size-8 place-items-center rounded-full border" style={{ borderColor: INK }} />
-                <button type="button" onClick={onLevel} className="flex h-8 items-center rounded-full border px-3 text-[13px] font-semibold" style={{ borderColor: INK }}>
+                <SoundToggle className="grid size-9 place-items-center rounded-full border" style={{ borderColor: INK, background: "rgba(251,247,238,.9)", color: INK }} />
+                <button type="button" onClick={onLevel} className="flex h-9 items-center rounded-full border px-3 text-[13px] font-semibold" style={{ borderColor: INK, background: "rgba(251,247,238,.9)", color: INK }}>
                   Lv {level.level}, {level.rank}
                 </button>
               </div>
@@ -327,8 +349,8 @@ function TownScreen({
             const chipOnly = p.w === 0;
             const chip = (
               <span
-                className={"inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold whitespace-nowrap shadow-[0_2px_6px_rgba(42,38,32,.3)] " + (chipOnly && !on ? "border border-dashed border-[#8a7f68]" : "")}
-                style={on ? { background: GOLD, color: INK } : chipOnly ? { background: "#fbf7ee", color: INK } : { background: "rgba(42,38,32,.88)", color: PAPER }}
+                className={"inline-flex h-[24px] items-center gap-1 rounded-[6px] border px-2 font-serif text-[13px] leading-none font-semibold whitespace-nowrap " + (chipOnly && !on ? "border-dashed" : "")}
+                style={{ background: on ? GOLD : "rgba(251,247,238,.94)", color: INK, borderColor: on ? "#8a6a22" : "rgba(42,38,32,.45)", boxShadow: "0 1px 0 rgba(42,38,32,.25), 0 2px 5px rgba(42,38,32,.18)" }}
               >
                 {p.name}
                 <Badge n={n} small />
@@ -356,7 +378,8 @@ function TownScreen({
                 className="absolute flex items-start justify-center rounded-xl border-2"
                 style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%`, borderColor: on ? GOLD : "transparent", background: on ? "rgba(226,177,90,.16)" : "transparent" }}
               >
-                <span className="mt-1">{chip}</span>
+                {/* The tag sits just above the roof, so the building shows. */}
+                <span className="-mt-[22px]">{chip}</span>
               </button>
             );
           })}
@@ -365,31 +388,8 @@ function TownScreen({
         <div className="h-24" />
       </div>
 
-      {!sel && outThere.length ? (
-        <button
-          type="button"
-          onClick={() => (onGoTo ? onGoTo(outThere[0]!) : onHeadOut())}
-          aria-label={`Out there now: something at ${outThere[0]!.name}, ${outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} miles`}, until ${new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Head out.`}
-          className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-[18px] px-4 py-3 text-left shadow-[0_6px_18px_rgba(42,38,32,.25)]"
-          style={{ background: "#fffaf0", color: INK, border: "1.5px solid #6b4a2a", boxShadow: "0 3px 0 #4a3018, 0 6px 14px rgba(74,48,24,.25)" }}
-        >
-          <span className="relative grid size-3 shrink-0 place-items-center" aria-hidden>
-            <span className="absolute inline-flex size-3 rounded-full bg-[#8a3b2e] opacity-50 motion-safe:animate-ping" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-[#8a3b2e]" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="font-hand block text-[15px] leading-none text-[#8a3b2e]">Out there now</span>
-            <span className="block truncate font-serif text-[17px] leading-tight font-semibold">Something at {outThere[0]!.name}</span>
-            <span className="block text-[12.5px] text-muted">
-              {outThere[0]!.kind} · {outThere[0]!.miles < 0.1 ? "right here" : `${outThere[0]!.miles.toFixed(1)} mi`} · until {new Date(outThere[0]!.until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
-              {outThere.length > 1 ? ` · ${outThere.length - 1} more nearby` : ""}
-            </span>
-          </span>
-          <span className="journal-button shrink-0 px-3.5 py-2 text-[13px] font-semibold">Go</span>
-        </button>
-      ) : null}
       {!sel && onForecast ? (
-        <button type="button" onClick={onForecast} className={"absolute right-3 rounded-full px-3 py-1.5 text-[12.5px] font-semibold shadow-[0_2px_6px_rgba(42,38,32,.3)] " + (outThere.length ? "bottom-[92px]" : "bottom-3")} style={{ background: PAPER, color: INK, border: `1.5px solid ${INK}` }}>
+        <button type="button" onClick={onForecast} className="absolute right-3 bottom-3 rounded-full px-3 py-1.5 text-[12.5px] font-semibold shadow-[0_2px_6px_rgba(42,38,32,.3)]" style={{ background: PAPER, color: INK, border: `1.5px solid ${INK}` }}>
           Tonight's forecast
         </button>
       ) : null}
@@ -411,7 +411,7 @@ function TownScreen({
 function RoomHeader({ name, sub, onBack }: { name: string; sub: string; onBack: () => void }) {
   return (
     <header className="flex items-center gap-2.5 px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5">
-      <button type="button" aria-label="Back to Main Street" onClick={onBack} className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: INK, color: PAPER }}>
+      <button type="button" aria-label="Back to Main Street" onClick={onBack} className="screen-back">
         <ArrowLeft className="size-5" aria-hidden />
       </button>
       <div className="min-w-0">
@@ -591,15 +591,13 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
   );
 }
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const swipe = useSwipeDown(onClose);
   return (
     <div className="absolute inset-0 z-10 flex flex-col justify-end bg-black/45" onClick={onClose}>
-      <section role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} className="journal hollow-paper journal-screen max-h-[85%] overflow-y-auto rounded-t-[26px] px-[18px] pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }}>
-        <div aria-hidden className="mx-auto h-[5px] w-10 rounded-full bg-[#cdbf9f]" />
-        <div className="mt-3 flex items-center justify-between">
+      <section role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} data-sheet-scroll {...swipe} className="journal hollow-paper journal-screen max-h-[85%] overflow-y-auto rounded-t-[26px] px-[18px] pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }}>
+        <SheetGrab onClose={onClose} />
+        <div className="mt-1 flex items-center justify-between">
           <h2 className="font-serif text-[26px] font-semibold">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="journal-tab grid size-11 place-items-center">
-            <X className="size-5" aria-hidden />
-          </button>
         </div>
         <div className="mt-4">{children}</div>
       </section>
@@ -650,7 +648,7 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold">
                       {f.creature}
-                      {f.tier !== "common" ? <span className="ml-1.5 text-[11px] font-semibold text-[#8f6414] uppercase">{f.tier}</span> : null}
+                      {f.tier !== "common" ? <span className="ml-1.5 text-[12px] font-semibold text-[#8f6414] uppercase">{f.tier}</span> : null}
                     </span>
                     <span className="block truncate text-[12.5px] text-muted">
                       {f.name} · {f.miles < 0.1 ? "right here" : `${f.miles.toFixed(1)} mi`}
@@ -688,7 +686,7 @@ function Tiles({ tiles, onGo }: { tiles: Tile[]; onGo: (g: Exclude<HollowGo, { t
             {t.icon}
           </span>
           <span className="font-serif text-[14px] font-semibold">{t.label}</span>
-          <span className="text-[11px] text-muted">{t.note}</span>
+          <span className="text-[12px] text-muted">{t.note}</span>
           {t.badge ? (
             <span className="absolute top-1.5 right-2">
               <Badge n={t.badge} small />

@@ -56,7 +56,7 @@ export function Catalog({ onBack }: { onBack: () => void }) {
             <span className="font-serif text-[19px] font-semibold" style={{ color: BLUE }}>
               {sec.name}
             </span>
-            <span className="text-[11px]" style={{ color: MUTED }}>
+            <span className="text-[12px]" style={{ color: MUTED }}>
               Winter · p. {12 + at * 6}
             </span>
           </div>
@@ -92,7 +92,7 @@ export function Catalog({ onBack }: { onBack: () => void }) {
                           {l.rare ? brandById.get(l.m as BrandId)!.tagline : kindWhat(l.k)}
                         </p>
                         <div className="mt-1 flex items-center justify-between">
-                          <span className="text-[11px]" style={{ color: MUTED }}>
+                          <span className="text-[12px]" style={{ color: MUTED }}>
                             No. {l.no} · <b className="text-[14px]" style={{ color: INK }}>${price}</b>
                           </span>
                           <button type="button" disabled={blocked} onClick={() => setPicked((p) => (on ? p.filter((x) => x !== key(l)) : [...p, key(l)]))} aria-pressed={on} aria-label={`${on ? "Untick" : "Tick"} ${itemName(l.k, l.m)}`} className="h-8 rounded-full border-[1.5px] px-3 text-[12px] font-semibold disabled:opacity-40" style={{ borderColor: BLUE, background: on ? BLUE : "transparent", color: on ? "#fff" : BLUE }}>
@@ -109,7 +109,7 @@ export function Catalog({ onBack }: { onBack: () => void }) {
         <div role="tablist" aria-label="Sections" className="flex w-[34px] shrink-0 flex-col gap-[3px] pt-2.5">
           {sections.map((s, i) => (
             <button key={s.name} type="button" role="tab" aria-selected={at === i} onClick={() => setAt(i)} className="flex flex-[1_0_auto] items-center justify-center rounded-r-lg py-2" style={{ background: at === i ? BLUE : TAB_TINTS[i % TAB_TINTS.length], color: at === i ? "#fff" : INK }}>
-              <span className="text-[11px] font-bold whitespace-nowrap [writing-mode:vertical-rl]">{s.name}</span>
+              <span className="text-[12px] font-bold whitespace-nowrap [writing-mode:vertical-rl]">{s.name}</span>
             </button>
           ))}
         </div>
@@ -164,7 +164,7 @@ function OrderCard({ lines, total, onClose, onMailed }: { lines: Line[]; total: 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ background: "rgba(42,38,32,.5)" }} onClick={onClose}>
       <div role="dialog" aria-label="Order card" onClick={(e) => e.stopPropagation()} className="relative w-full max-w-[360px] -rotate-1 border-2 border-dashed px-4 py-3.5" style={{ background: "#fffaf0", borderColor: "#8a7f68", boxShadow: "0 10px 30px rgba(0,0,0,.4)", color: INK }}>
-        <p className="text-[11px] font-bold tracking-[.1em]" style={{ color: BLUE }}>
+        <p className="text-[12px] font-bold tracking-[.1em]" style={{ color: BLUE }}>
           ABOMINABLE SUPPLY CO. · ORDER CARD
         </p>
         <p className="mt-1.5 text-[12px]" style={{ color: MUTED }}>

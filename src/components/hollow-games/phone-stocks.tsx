@@ -4,11 +4,12 @@
  * (the same trades as the ticker board at First Bank) or open its chart.
  */
 import { useEffect, useMemo, useState } from "react";
-import { X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { TickerSheet, TradePanel, useNow } from "@/components/hunt-exchange";
 import { fieldIndexAt, fieldIndexPrev, fieldIntraday, headlines, intraday, marketOpen, OPEN_MIN, quote, SECTOR_NAMES, TICKERS, type Quote } from "@/lib/exchange";
 import { loadPortfolio, useExchange } from "@/lib/exchange-store";
 import { useBackClose } from "@/lib/sheet-back";
+import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 
 const UP = "#2f8a4c";
 const DOWN = "#c4432f";
@@ -57,8 +58,8 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
           </p>
           <h2 className="text-[30px] leading-tight font-bold tracking-tight" style={{ fontFamily: "inherit" }}>Stocks</h2>
         </div>
-        <button type="button" aria-label="Close Stocks" onClick={onBack} className="mb-1 grid size-10 shrink-0 place-items-center rounded-full" style={{ background: "#ece5d6" }}>
-          <X className="size-5" aria-hidden />
+        <button type="button" aria-label="Close Stocks" onClick={onBack} className="screen-back mb-1">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </header>
 
@@ -117,8 +118,11 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
 
         <ul className="mt-1" aria-label="Stocks">
           {rows.length === 0 ? (
-            <li className="py-8 text-center text-[14px]" style={{ color: MUTED }}>
-              Nothing here yet. Look under All.
+            <li className="py-6 text-center text-[14px]" style={{ color: MUTED }}>
+              <p>You don't own any shares yet.</p>
+              <button type="button" onClick={() => setView("all")} className="mt-3 h-11 rounded-full px-5 text-[14px] font-semibold text-[#fbf8f1]" style={{ background: INK }}>
+                Browse every stock
+              </button>
             </li>
           ) : null}
           {rows.map((q) => {
@@ -176,17 +180,20 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
 /** One stock: its day, what you hold of it, and buy or sell. */
 function Detail({ q, now, holding, open, onChart, onClose }: { q: Quote; now: number; holding?: { shares: number; spent: number }; open: boolean; onChart: () => void; onClose: () => void }) {
   useBackClose(onClose);
+  const swipe = useSwipeDown(onClose);
   const worth = holding ? holding.shares * q.price : 0;
   return (
     <div className="fixed inset-0 z-[71] flex items-end" style={{ background: "rgba(31,29,26,.35)" }} onClick={onClose}>
       <div
         role="dialog"
         aria-label={q.t.name}
+        data-sheet-scroll
+        {...swipe}
         className="max-h-[90dvh] w-full overflow-y-auto rounded-t-[22px] font-sans px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)]"
         style={{ background: SCREEN, color: INK }}
         onClick={(e) => e.stopPropagation()}
       >
-        <span aria-hidden className="mx-auto mb-2 block h-1.5 w-10 rounded-full" style={{ background: "#d8d0bf" }} />
+        <SheetGrab onClose={onClose} />
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-[12.5px]" style={{ color: MUTED }}>
@@ -200,9 +207,6 @@ function Detail({ q, now, holding, open, onChart, onClose }: { q: Quote; now: nu
               </span>
             </p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-full" style={{ background: "#ece5d6" }}>
-            <X className="size-5" aria-hidden />
-          </button>
         </div>
         <div className="mt-2" style={{ color: "#bdb4a2" }}>
           <Spark values={intraday(q.t, now)} up={q.pct >= 0} base={q.prevClose} w={340} h={96} fluid />

@@ -72,7 +72,7 @@ export function TickerBoard({ onBack, onClassic }: { onBack: () => void; onClass
           })}
         </div>
         <div className="flex min-h-0 flex-1 flex-col rounded" style={{ background: "#15130f", boxShadow: "inset 0 2px 6px #000" }}>
-          <div className="flex shrink-0 items-center gap-1.5 border-b px-2 pt-1.5 pb-1 text-[10px]" style={{ borderColor: "#3a352a", color: "#a8916a" }}>
+          <div className="flex shrink-0 items-center gap-1.5 border-b px-2 pt-1.5 pb-1 text-[12px]" style={{ borderColor: "#3a352a", color: "#a8916a" }}>
             <button type="button" onClick={() => setSort("sector")} className={sort === "sector" ? "underline" : ""} style={{ color: sort === "sector" ? "#f6dc9a" : undefined }}>
               Stock
             </button>
@@ -90,7 +90,7 @@ export function TickerBoard({ onBack, onClassic }: { onBack: () => void; onClass
               return (
                 <li key={q.t.sym}>
                   {head ? (
-                    <p className="mx-1 mt-2 mb-1 flex items-center gap-2 text-[10.5px] font-bold tracking-wider uppercase" style={{ color: BRASS }}>
+                    <p className="mx-1 mt-2 mb-1 flex items-center gap-2 text-[12px] font-bold tracking-wider uppercase" style={{ color: BRASS }}>
                       {head}
                       <span className="h-px flex-1" style={{ background: "#4a3f2a" }} />
                     </p>
@@ -109,7 +109,7 @@ export function TickerBoard({ onBack, onClassic }: { onBack: () => void; onClass
                         </span>
                       ))}
                     </span>
-                    <span className="min-w-0 flex-1 truncate pl-2 text-left text-[11.5px]" style={{ color: "#c4b89c" }}>
+                    <span className="min-w-0 flex-1 truncate pl-2 text-left text-[12px]" style={{ color: "#c4b89c" }}>
                       {q.t.name}
                       {held.get(q.t.sym) ? <span style={{ color: BRASS }}> · {held.get(q.t.sym)}</span> : null}
                     </span>
@@ -126,7 +126,7 @@ export function TickerBoard({ onBack, onClassic }: { onBack: () => void; onClass
             })}
           </ul>
           <div aria-hidden className="shrink-0 overflow-hidden border-t py-1.5 whitespace-nowrap" style={{ borderColor: "#3a352a" }}>
-            <span className="inline-block pl-[100%] font-mono text-[11.5px] motion-safe:animate-[tape_60s_linear_infinite]" style={{ color: BRASS }}>
+            <span className="inline-block pl-[100%] font-mono text-[12px] motion-safe:animate-[tape_60s_linear_infinite]" style={{ color: BRASS }}>
               {tape}
             </span>
           </div>
@@ -148,7 +148,7 @@ function Passbook({ sym, name, sector, price, pct, open, onChart, onClose }: { s
     <div role="dialog" aria-label={`${name}: your passbook`} className="absolute inset-x-1 bottom-1 max-h-[88%] overflow-y-auto rounded-t-md rounded-b px-3.5 pt-3 pb-3.5" style={{ background: CARD, color: INK, boxShadow: "0 -6px 20px rgba(0,0,0,.5)" }}>
       <div className="flex items-start gap-2.5">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px]" style={{ color: MUTED }}>
+          <p className="text-[12px]" style={{ color: MUTED }}>
             Your passbook · {sym} · {sector}
           </p>
           <p className="font-serif text-[20px] leading-tight font-semibold">{name}</p>

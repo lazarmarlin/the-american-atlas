@@ -3,6 +3,7 @@
  * (a hair tuft, a feather, a scale…), and the charms you make from them and wear. A page of the journal,
  * the jars in a wooden specimen cabinet on it. Open from the backpack or your station.
  */
+import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, X } from "lucide-react";
@@ -132,7 +133,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div role="dialog" aria-label="The Shelf" className="journal hollow-paper journal-screen fixed inset-0 z-[66] flex flex-col text-ink">
       <header className="safe-top flex shrink-0 items-center gap-2.5 px-3.5 pt-3.5 pb-2">
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-[#2a2620] text-[#f5eede]">
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
           <ArrowLeft className="size-5" aria-hidden />
         </button>
         <div className="min-w-0 flex-1">
@@ -189,6 +190,16 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
           <p className="mt-2 text-xs text-muted">More charm slots at level 8 and 16.</p>
         </section>
         <h3 className="mt-6 font-serif text-[18px] font-semibold">Specimen jars</h3>
+        {!jars.length ? (
+          <div className="journal-note mt-2 flex items-center gap-3 p-3" aria-label="No jars yet">
+            <p className="min-w-0 flex-1 text-[13.5px] leading-snug">
+              <b className="font-serif text-[16px]">No jars yet.</b> Now and then a catch leaves something behind (a hair tuft, a feather, a scale), and it goes in a jar here.
+            </p>
+            <button type="button" onClick={onClose} className="journal-button h-11 shrink-0 px-4 text-[13.5px] font-semibold">
+              Head out
+            </button>
+          </div>
+        ) : null}
         <section className="mt-2 grid gap-7 rounded-[14px] px-2.5 pt-4 pb-4 text-[#f3e9d2]" style={{ background: CABINET, boxShadow: "inset 0 0 0 5px #6b4a2a, inset 0 0 0 6px #2a1d10, inset 0 10px 18px rgba(0,0,0,.35), 0 3px 8px rgba(74,48,24,.25)" }} aria-label="Specimen cabinet">
           {rows.map((row, i) => (
             <div key={i}>
@@ -209,7 +220,7 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
               <Plank />
               <div className="mt-4 grid grid-cols-4 gap-1 px-1">
                 {row.map((cell, j) => (
-                  <span key={j} className="line-clamp-2 text-center text-[10px] leading-3 opacity-80">
+                  <span key={j} className="line-clamp-2 text-center text-[12px] leading-[14px] opacity-80">
                     {cell ? `${cell.c.name}${cell.r.kind.startsWith("lab:") ? " (lab)" : ""}` : ""}
                   </span>
                 ))}
@@ -235,11 +246,13 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
 }
 
 function JarSheet({ creature, relic, lab, onClose, onMake }: { creature: Creature; relic: Shelf["relics"][number] | undefined; lab: boolean; onClose: () => void; onMake: () => void }) {
+  const swipe = useSwipeDown(onClose);
   useBackClose(onClose);
   const w = charmWords(creature);
   return createPortal(
     <div role="dialog" aria-label={partName(creature)} className="journal hollow-paper fixed inset-0 z-[67] grid place-items-end bg-black/60" onClick={onClose}>
-      <div className="journal-screen w-full rounded-t-[26px] px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }} onClick={(e) => e.stopPropagation()}>
+      <div {...swipe} className="journal-screen w-full rounded-t-[26px] px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+24px)] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }} onClick={(e) => e.stopPropagation()}>
+        <SheetGrab onClose={onClose} />
         <div className="flex items-start gap-4">
           <span className="shrink-0 rounded-[12px] p-1.5" style={{ background: CABINET, boxShadow: "inset 0 0 0 3px #6b4a2a" }}>
             <Jar creature={creature} size={84} empty={!relic?.n} />
@@ -253,9 +266,6 @@ function JarSheet({ creature, relic, lab, onClose, onMake }: { creature: Creatur
               {relic?.n ?? 0} in the jar · {relic?.found ?? 0} found in all
             </p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="journal-tab grid size-11 shrink-0 place-items-center">
-            <X className="size-5" />
-          </button>
         </div>
         <div className="journal-note mt-4 p-3">
           <p className="font-hand text-[16px] leading-none text-muted">A charm from it</p>

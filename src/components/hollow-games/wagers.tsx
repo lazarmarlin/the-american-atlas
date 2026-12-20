@@ -266,7 +266,7 @@ function Tally({ label, value }: { label: string; value: string }) {
   return (
     <span className="grid">
       <span className="font-hand text-[26px] leading-none">{value}</span>
-      <span className="text-[11px] opacity-75">{label}</span>
+      <span className="text-[12px] opacity-75">{label}</span>
     </span>
   );
 }

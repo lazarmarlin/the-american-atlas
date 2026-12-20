@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Send, X } from "lucide-react";
+import { Send, X, ArrowLeft } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { ago, type Post } from "@/lib/critter";
 import { useBackClose } from "@/lib/sheet-back";
@@ -98,8 +98,8 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
     <div className="journal hollow-paper fixed inset-0 z-[70] flex flex-col journal-screen bg-bg text-ink" role="dialog" aria-label="Comments">
       <div className="flex items-center gap-2 border-b border-line px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
         <p className="min-w-0 flex-1 font-serif text-xl">Comments</p>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-9 place-items-center rounded-full border border-line">
-          <X className="size-4" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3">
@@ -150,7 +150,7 @@ export function CritterThread({ post, onClose }: { post: Post; onClose: () => vo
               <Send className="size-4" />
             </button>
           </div>
-          <p className="mt-1 text-[11px] text-faint">
+          <p className="mt-1 text-[12px] text-faint">
             {busy ? "Sending…" : note ?? (thread.pending.length ? `${thread.pending.map((r) => `@${r.who}`).join(", ")} will get back to you. We'll let you know.` : `Only you see your comments. ${thread.left} replies left today.`)}
           </p>
         </div>

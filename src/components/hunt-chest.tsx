@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownToLine, ArrowUpFromLine, Loader2, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Loader2, X, ArrowLeft } from "lucide-react";
 import { useBackClose } from "@/lib/sheet-back";
 import { readExactLocation } from "@/lib/nearby";
 import { huntFix } from "@/lib/hunt-fix";
@@ -94,8 +94,8 @@ export function ChestSheet({ name, onBag, onClose }: { name: string; onBag?: (ba
           <h2 className="font-serif text-2xl leading-tight">{name}</h2>
           <p className="text-xs text-muted">{chest ? `${chest.used} of ${chest.space} spaces used · only you can open it` : "Only you can open it, and only at home."}</p>
         </div>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="mx-auto w-full max-w-md px-4 pb-10">

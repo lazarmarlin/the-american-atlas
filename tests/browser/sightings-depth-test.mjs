@@ -13,7 +13,7 @@ await p.goto(BASE + "/"); await p.waitForTimeout(3000);
 await p.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
-await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor({ timeout: 15000 }); await p.waitForTimeout(800);
+await p.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor({ timeout: 15000 }); await p.waitForTimeout(800);
 // Play tab
 await p.getByRole("tab", { name: "Play", exact: true }).click(); await p.waitForTimeout(2500);
 check("the field report is on the Play tab", /all week|Full Moon week/.test(await p.getByTestId("sg-report").textContent()));

@@ -149,8 +149,8 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
                   <span aria-hidden className="mx-auto my-1.5 grid h-11 w-[50px] place-items-center rounded-[14px]" style={{ background: "rgba(255,255,255,.55)", boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,.9), 0 2px 3px rgba(0,0,0,.15)" }}>
                     <Glyph name={k} emoji={kindGlyph(k)} size={28} paper />
                   </span>
-                  <span className="block px-1 pb-1.5 text-[10.5px] leading-tight font-semibold">{kindName(k)}</span>
-                  <span aria-hidden className="absolute top-[18px] right-0.5 z-[1] grid size-10 rotate-12 place-items-center text-[11px] font-extrabold" style={{ background: "#ffe03a", color: RED, clipPath: "polygon(50% 0,61% 30%,95% 25%,70% 50%,95% 75%,61% 70%,50% 100%,39% 70%,5% 75%,30% 50%,5% 25%,39% 30%)" }}>
+                  <span className="block px-1 pb-1.5 text-[12px] leading-tight font-semibold">{kindName(k)}</span>
+                  <span aria-hidden className="absolute top-[18px] right-0.5 z-[1] grid size-10 rotate-12 place-items-center text-[12px] font-extrabold" style={{ background: "#ffe03a", color: RED, clipPath: "polygon(50% 0,61% 30%,95% 25%,70% 50%,95% 75%,61% 70%,50% 100%,39% 70%,5% 75%,30% 50%,5% 25%,39% 30%)" }}>
                     ${price}
                   </span>
                 </button>
@@ -198,7 +198,7 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
                   </div>
                 );
               })}
-              <p className="pt-1 text-[11.5px]" style={{ color: "#3a4a52" }}>
+              <p className="pt-1 text-[12px]" style={{ color: "#3a4a52" }}>
                 Behind the glass, not on the pegs. Rhonda won't meet your eye.{" "}
                 {RHONDA.squatchmastr}
               </p>
@@ -216,7 +216,7 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
               {RHONDA[sm as BrandId] ?? ""} {isKit(sk) ? "Kit: goes to your station." : `In your bag: ${wallet!.gear[sk] ?? 0} of ${wallet!.gearCap}.`}
             </p>
             {cantBuy(wallet!, sk, sm) ? (
-              <p className="text-[11px]" style={{ color: RED }}>
+              <p className="text-[12px]" style={{ color: RED }}>
                 {cantBuy(wallet!, sk, sm)}
               </p>
             ) : null}
@@ -334,8 +334,8 @@ function BargainBin({
               <span className="grid h-10 place-items-center">
                 <Glyph name={k} emoji={kindGlyph(k)} size={34} paper />
               </span>
-              <span className="mt-0.5 block text-[11.5px] leading-tight font-semibold">{itemName(k, m)}</span>
-              <span className="mt-0.5 block text-[10.5px] leading-tight" style={{ color: why ? RED : MUTED }}>
+              <span className="mt-0.5 block text-[12px] leading-tight font-semibold">{itemName(k, m)}</span>
+              <span className="mt-0.5 block text-[12px] leading-tight" style={{ color: why ? RED : MUTED }}>
                 {why ?? "Tap to take it"}
               </span>
             </button>

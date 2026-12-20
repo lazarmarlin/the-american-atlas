@@ -75,12 +75,12 @@ if (first.kind === "stakeout") {
   await page.evaluate(async () => { const b = await import("/src/lib/bounty.ts"); await b.devCash({ data: { cash: 3000 } }); for (const g of ["binoculars", "night-vision", "thermal", "newspaper", "plaster-kit"]) await b.buyItem({ data: { item: `gear:${g}` } }).catch(() => {}); });
   const got = await page.evaluate(async (s) => { const { catchCryptid } = await import("/src/lib/hunt.ts"); return catchCryptid({ data: { tile: s.tile, spot: s.spot, lat: s.lat, lon: s.lon, accuracy: 5, county: "" } }).then((x) => x.kind, (e) => "error: " + e.message); }, first);
   check("the stakeout's cryptid can be caught", !/^error/.test(got), got);
-  await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(3000);
+  await openHunt(); await town.getByRole("button", { name: /^Head out/ }).click().catch(() => {}); await page.waitForTimeout(3000);
   const done = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
   check("the catch finishes the stakeout", !!done.stops[0].done, done.stops[0]);
   // Move on through the rest: the leg's done, and it counts toward your Hunt level.
   for (let i = 0; i < 6; i++) { const mv = page.getByRole("region", { name: "Your Long Road leg" }); const ok = await page.evaluate(() => { const l = JSON.parse(localStorage.getItem("road-outdoor-leg")); return !l.done; }); if (!ok) break; await page.evaluate(() => { const l = JSON.parse(localStorage.getItem("road-outdoor-leg")); const s = l.stops.find((x) => !x.done); s.done = Date.now(); if (l.stops.every((x) => x.done)) l.done = Date.now(); localStorage.setItem("road-outdoor-leg", JSON.stringify(l)); }); }
-  await openHunt(); await town.getByRole("button", { name: /Head out hunting/ }).click().catch(() => {}); await page.waitForTimeout(4000);
+  await openHunt(); await town.getByRole("button", { name: /^Head out/ }).click().catch(() => {}); await page.waitForTimeout(4000);
   const fin = await page.evaluate(() => JSON.parse(localStorage.getItem("road-outdoor-leg")));
   check("a finished leg counts toward your Hunt level", fin.log.some((l) => /^Hunt XP: \+\d+/.test(l)), fin.log.slice(0, 3));
   await page.screenshot({ path: "tests/browser/.run/sc/spot-memory.png" });

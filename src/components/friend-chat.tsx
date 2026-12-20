@@ -1969,6 +1969,7 @@ export function ChatThread({
     <div
       className={fill ? "relative isolate flex min-h-0 flex-1 flex-col" : "relative mt-4"}
       style={ground}
+      data-sky-on={skyOn ? "" : undefined}
       // A picture dragged in from the computer (a screenshot, a photo): drop it anywhere on the chat.
       onDragEnter={(event) => {
         if (!carriesFiles(event)) return;
@@ -2132,7 +2133,11 @@ export function ChatThread({
             : " rounded-bl-md" + (joinedAbove ? " rounded-tl-md" : "");
           return (
             <div key={row.id} id={`chat-${row.id}`} data-from={row.fromId} className={"relative flex flex-col rounded-2xl transition-colors duration-700 " + (flash === row.id ? "bg-accent/20 " : "") + (mine ? "items-end" : "items-start") + (!index ? "" : joinedAbove ? " mt-0.5" : " mt-3")} data-joined={joinedAbove ? (joinedBelow ? "both" : "above") : joinedBelow ? "below" : undefined}>
-              {stamp ? <p className="my-1 w-full text-center text-[11px] text-faint">{stampText(row.at)}</p> : null}
+              {stamp ? (
+                <p className="my-1 w-full text-center text-[12px] text-faint">
+                  <span data-sky-stamp>{stampText(row.at)}</span>
+                </p>
+              ) : null}
               {group && !mine && !joinedAbove ? <span className="mb-0.5 px-1 text-xs text-faint">{nickOf(meId, "friend", row.fromId, row.fromName)}</span> : null}
               {swipe?.id === row.id ? (
                 <span
@@ -2155,6 +2160,7 @@ export function ChatThread({
                   swipeEnd(false);
                 }}
                 data-bubble={row.id}
+                data-plain={!(mine ? look.mine : look.their) && !(row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && row.board && isGameKind(row.board.kind))) ? (mine ? "mine" : "theirs") : undefined}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   // Android sends this for a long press too: then a finger is still down.

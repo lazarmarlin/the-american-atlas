@@ -64,22 +64,22 @@ function PostRow({ p, now, onSym, onOpen, onShare }: { p: Post; now: number; onS
           <Badge kind={p.who.badge} />
           <span className="truncate text-muted">@{p.who.handle}{p.ad ? "" : ` · ${ago(p.at, now)}`}</span>
         </p>
-        {p.ad ? <p className="text-[11px] font-medium text-muted">Promoted</p> : null}
+        {p.ad ? <p className="text-[12px] font-medium text-muted">Promoted</p> : null}
         {p.ad && hasGlyph(p.adImage ?? `ad-${p.ad}`) ? <Glyph name={p.adImage ?? `ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
         <p className="mt-0.5 break-words text-[15px] leading-snug">
           <Text text={p.text} onSym={onSym} />
         </p>
         {p.debate ? (
-          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium " + (p.debate === "real" ? "bg-[#4caf6e]/15 text-[#4caf6e]" : "bg-[#e2553f]/15 text-[#e2553f]")}>{p.debate === "real" ? "Team real" : "Team fake"} · the photo you sold</p>
+          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-medium " + (p.debate === "real" ? "bg-[#4caf6e]/15 text-[#4caf6e]" : "bg-[#e2553f]/15 text-[#e2553f]")}>{p.debate === "real" ? "Team real" : "Team fake"} · the photo you sold</p>
         ) : null}
-        {p.story ? <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#a8852f]">📖 {p.story} · The story so far, at the Courier</p> : null}
+        {p.story ? <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[12px] font-medium text-[#a8852f]">📖 {p.story} · The story so far, at the Courier</p> : null}
         {p.near != null ? (
-          <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11px] font-medium text-accent">📍 {p.near < 0.1 ? "Right by you" : `${p.near} mi from you`} · unconfirmed</p>
+          <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[12px] font-medium text-accent">📍 {p.near < 0.1 ? "Right by you" : `${p.near} mi from you`} · unconfirmed</p>
         ) : p.roam ? (
-          <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#a8852f]">🧭 The Wanderer</p>
+          <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[12px] font-medium text-[#a8852f]">🧭 The Wanderer</p>
         ) : null}
         {result ? (
-          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium " + (result === "wrong" ? "bg-[#e2553f]/15 text-[#e2553f]" : "bg-[#4caf6e]/15 text-[#4caf6e]")}>
+          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-medium " + (result === "wrong" ? "bg-[#e2553f]/15 text-[#e2553f]" : "bg-[#4caf6e]/15 text-[#4caf6e]")}>
             {result === "wrong" ? `Readers added context: $${p.sym} went ${p.call === "up" ? "down" : "up"}.` : "Readers added context: he was right. Huh."}
           </p>
         ) : null}

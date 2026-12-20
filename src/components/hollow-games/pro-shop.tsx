@@ -79,7 +79,7 @@ export function ProShop({ onBack, start }: { onBack: () => void; start?: BrandId
           <section key={k} className="pt-3" aria-label={kindName(k)}>
             <h2 className="px-1 font-serif text-[15px] leading-tight font-semibold">
               {kindName(k)}
-              <span className="ml-1.5 font-sans text-[11.5px] font-normal" style={{ color: MUTED }}>
+              <span className="ml-1.5 font-sans text-[12px] font-normal" style={{ color: MUTED }}>
                 {isKit(k) ? "kit, kept at your station" : `bag gear · ${wallet!.gear[k] ?? 0} of ${wallet!.gearCap} in your bag`}
               </span>
             </h2>
@@ -110,7 +110,7 @@ export function ProShop({ onBack, start }: { onBack: () => void; start?: BrandId
                       </span>
                     </span>
                     <span className="block rounded-b-[4px] px-1 py-1" style={{ background: "linear-gradient(#3a3226, #231d14)", color: "#f5eede" }}>
-                      <span className="block truncate text-[9.5px] leading-tight font-semibold tracking-wide" style={{ color: bb.color === "#1a1a1a" ? GILT : bb.color }}>
+                      <span className="block truncate text-[11px] leading-tight font-semibold tracking-wide" style={{ color: bb.color === "#1a1a1a" ? GILT : bb.color }}>
                         {shortName(b)}
                       </span>
                       <span className="block text-[12.5px] leading-tight font-bold" style={{ color: GILT }}>

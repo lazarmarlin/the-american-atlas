@@ -65,12 +65,12 @@ export function ContractsBoard() {
             <li key={c.key} className={"min-w-0 rounded-lg border px-3 py-2.5 " + (active ? "border-[#c9a54a] bg-[#c9a54a]/8" : "border-line") + (c.state === "paid" || c.state === "expired" ? " opacity-60" : "")}>
               <div className="flex min-w-0 items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-medium tracking-wide text-muted uppercase">{c.client}</p>
+                  <p className="truncate text-[12px] font-medium tracking-wide text-muted uppercase">{c.client}</p>
                   <p className="font-serif text-lg leading-tight">{c.title}</p>
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="font-serif text-lg leading-tight">{c.state === "paid" ? "✓" : money(c.pay)}</p>
-                  <p className="flex items-center justify-end gap-1 text-[11px] text-muted">
+                  <p className="flex items-center justify-end gap-1 text-[12px] text-muted">
                     <Glyph name={`decor-${c.trophy}`} emoji={trophy?.emoji ?? "🏆"} size={18} /> + trophy
                   </p>
                 </div>

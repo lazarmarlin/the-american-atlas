@@ -763,7 +763,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
     <button key={s.id} type="button" onClick={() => setAt(s.id)} className="flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left" style={border}>
       <Glyph name={s.glyph} emoji={s.emoji} size={34} paper />
       <span className="min-w-0 flex-1">
-        <span className="block text-[11px] tracking-widest uppercase opacity-55">Chapter {i + 1}</span>
+        <span className="block text-[12px] tracking-widest uppercase opacity-55">Chapter {i + 1}</span>
         <span className="block font-serif text-lg leading-tight font-bold">{s.title}</span>
         <span className="mt-0.5 block text-[13px] leading-snug opacity-70">{sub}</span>
       </span>
@@ -776,7 +776,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
           <button type="button" aria-label={ch ? "Back to the contents" : "Back"} onClick={() => (ch ? setAt(null) : onClose())} className="grid size-10 place-items-center rounded-full border" style={{ borderColor: `${INK}33` }}>
             <ArrowLeft className="size-5" />
           </button>
-          <span className="text-[11px] tracking-[0.25em] uppercase opacity-60">{ch ? `Field manual · ${idx + 1} of ${SECTIONS.length}` : "Cryptid Hunt"}</span>
+          <span className="text-[12px] tracking-[0.25em] uppercase opacity-60">{ch ? `Field manual · ${idx + 1} of ${SECTIONS.length}` : "Cryptid Hunt"}</span>
         </div>
         {ch ? (
           <article aria-label={ch.title}>
@@ -791,7 +791,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
             <div className="mt-8 grid grid-cols-2 gap-2">
               {idx > 0 ? (
                 <button type="button" onClick={() => setAt(SECTIONS[idx - 1]!.id)} className="rounded-xl border px-3 py-2 text-left text-sm" style={border}>
-                  <span className="block text-[11px] uppercase opacity-55">Back</span>
+                  <span className="block text-[12px] uppercase opacity-55">Back</span>
                   {SECTIONS[idx - 1]!.title}
                 </button>
               ) : (
@@ -799,7 +799,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
               )}
               {idx < SECTIONS.length - 1 ? (
                 <button type="button" onClick={() => setAt(SECTIONS[idx + 1]!.id)} className="rounded-xl border px-3 py-2 text-right text-sm" style={border}>
-                  <span className="block text-[11px] uppercase opacity-55">Next</span>
+                  <span className="block text-[12px] uppercase opacity-55">Next</span>
                   {SECTIONS[idx + 1]!.title}
                 </button>
               ) : null}
@@ -828,7 +828,7 @@ export function HuntManual({ onClose }: { onClose: () => void }) {
                 {unread.length ? (
                   <section aria-label="What's new" className="mt-4 rounded-xl border p-3" style={{ ...border, background: "#fffaf0" }}>
                     <div className="flex items-center gap-2">
-                      <p className="flex-1 text-[11px] font-semibold tracking-widest uppercase opacity-60">What's new</p>
+                      <p className="flex-1 text-[12px] font-semibold tracking-widest uppercase opacity-60">What's new</p>
                       <button type="button" onClick={() => markRead(unread.map((w) => w.text))} className="text-xs underline underline-offset-2 opacity-70">
                         Mark all read
                       </button>

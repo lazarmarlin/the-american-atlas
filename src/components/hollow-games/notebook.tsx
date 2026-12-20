@@ -99,7 +99,7 @@ export function Notebook({ onBack }: { onBack: () => void }) {
                 <span className="font-hand mt-1 block text-[19px] leading-[.95]" style={{ color: "#1f2a44" }}>
                   {n.name}
                 </span>
-                <span className="block text-[10.5px]" style={{ color: "#6b6455" }}>
+                <span className="block text-[12px]" style={{ color: "#6b6455" }}>
                   {got ? "learned" : `${n.cost} pts${n.level ? ` · lvl ${n.level}` : ""}`}
                 </span>
               </button>

@@ -53,7 +53,7 @@ export function Hardware({ onBack }: { onBack: () => void }) {
             className="shrink-0 rounded border-2 px-3 py-1 text-left text-[13px] leading-tight font-bold"
             style={{ borderColor: INK, background: aisle === i ? "#2f5a3a" : "transparent", color: aisle === i ? "#f5eede" : INK }}
           >
-            <span className="block text-[10px] opacity-80">Aisle {i + 1}</span>
+            <span className="block text-[12px] opacity-80">Aisle {i + 1}</span>
             {a.name}
           </button>
         ))}
@@ -83,7 +83,7 @@ export function Hardware({ onBack }: { onBack: () => void }) {
                     <span className="grid h-10 place-items-center">
                       <Glyph name={k} emoji={kindGlyph(k)} size={30} paper />
                     </span>
-                    <span aria-hidden className="absolute top-[22px] -right-2.5 rotate-[10deg] rounded-[2px_6px_6px_2px] border px-1.5 text-[11.5px] font-bold" style={{ background: "#e7c98f", borderColor: "#a8864a", color: "#3a2a1a", boxShadow: "0 1px 2px rgba(0,0,0,.4)" }}>
+                    <span aria-hidden className="absolute top-[22px] -right-2.5 rotate-[10deg] rounded-[2px_6px_6px_2px] border px-1.5 text-[12px] font-bold" style={{ background: "#e7c98f", borderColor: "#a8864a", color: "#3a2a1a", boxShadow: "0 1px 2px rgba(0,0,0,.4)" }}>
                       ${price}
                     </span>
                     <span className="font-hand block px-1 pt-0.5 pb-1 text-[15px] leading-none" style={{ background: CARD, color: "#1f2a44" }}>
@@ -94,7 +94,7 @@ export function Hardware({ onBack }: { onBack: () => void }) {
               })}
             </div>
             <div className="h-2.5" style={{ background: "#8a6438", boxShadow: "0 4px 0 #5a4128" }} />
-            <p className="mt-1.5 mb-1 text-[11.5px] font-semibold" style={{ color: "#f3e6cc" }}>
+            <p className="mt-1.5 mb-1 text-[12px] font-semibold" style={{ color: "#f3e6cc" }}>
               {kindName(k)}{" "}
               <span className="font-normal" style={{ color: "#c9b48a" }}>
                 · {isKit(k) ? "kit, kept at your station" : `bag gear · ${wallet!.gear[k] ?? 0} of ${wallet!.gearCap} in your bag`}
@@ -132,7 +132,7 @@ export function Hardware({ onBack }: { onBack: () => void }) {
                 <p className="mt-0.5 text-[12px] leading-snug" style={{ color: "#4a4438" }}>
                   {kindWhat(c[0]!.k)}
                 </p>
-                <p className="mt-0.5 text-[11px]" style={{ color: MUTED }}>
+                <p className="mt-0.5 text-[12px]" style={{ color: MUTED }}>
                   {c[0]!.why ?? "Tap another box to compare."}
                 </p>
               </div>
@@ -226,10 +226,10 @@ function Receipt({ lines, holdings, onClose, onRemove, onPaid }: { lines: Line[]
         style={{ background: "#fffdf6", color: INK, boxShadow: "0 10px 30px rgba(0,0,0,.4)", mask: "conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%", WebkitMask: "conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%" }}
       >
         <p className="text-center font-bold">BRANDT HARDWARE</p>
-        <p className="mb-2 text-center text-[11px]">Ridgeway Outfitters dealer</p>
+        <p className="mb-2 text-center text-[12px]">Ridgeway Outfitters dealer</p>
         {lines.map((l, i) => (
           <p key={i} className="my-0.5 flex items-center justify-between gap-2">
-            <button type="button" onClick={() => onRemove(i)} aria-label={`Take ${l.name} out`} className="shrink-0 text-[11px]" style={{ color: MUTED }}>
+            <button type="button" onClick={() => onRemove(i)} aria-label={`Take ${l.name} out`} className="shrink-0 text-[12px]" style={{ color: MUTED }}>
               ✕
             </button>
             <span className="min-w-0 flex-1 truncate">{l.name}</span>
@@ -241,7 +241,7 @@ function Receipt({ lines, holdings, onClose, onRemove, onPaid }: { lines: Line[]
           <span>${total}</span>
         </p>
         {stamps.length ? (
-          <span aria-label="Shareholder prices included" className="absolute top-10 right-3.5 -rotate-12 rounded border-[2.5px] px-1.5 py-0.5 text-center font-sans text-[10.5px] leading-tight font-bold" style={{ borderColor: "rgba(176,48,42,.85)", color: "rgba(176,48,42,.85)" }}>
+          <span aria-label="Shareholder prices included" className="absolute top-10 right-3.5 -rotate-12 rounded border-[2.5px] px-1.5 py-0.5 text-center font-sans text-[12px] leading-tight font-bold" style={{ borderColor: "rgba(176,48,42,.85)", color: "rgba(176,48,42,.85)" }}>
             SHAREHOLDER
             {stamps.map((s) => (
               <span key={s.m} className="block">
@@ -259,7 +259,7 @@ function Receipt({ lines, holdings, onClose, onRemove, onPaid }: { lines: Line[]
               const cap = wallet.gearCap;
               return (
                 <div key={k} className="mb-1.5" aria-label={`${kindName(k)}: ${Math.min(cap, have + adding)} of ${cap}`}>
-                  <p className="text-[11px]" style={{ color: MUTED }}>
+                  <p className="text-[12px]" style={{ color: MUTED }}>
                     {kindName(k)}: {Math.min(cap, have + adding)} of {cap}
                     {have + adding > cap ? " (no room for the rest)" : ""}
                   </p>
@@ -274,7 +274,7 @@ function Receipt({ lines, holdings, onClose, onRemove, onPaid }: { lines: Line[]
           </div>
         ) : null}
         {lines.some((l) => isKit(l.k)) ? (
-          <p className="mt-1 font-sans text-[11.5px]" style={{ color: MUTED }}>
+          <p className="mt-1 font-sans text-[12px]" style={{ color: MUTED }}>
             Kit goes home to your station. One you already have in another brand goes in your spares.
           </p>
         ) : null}

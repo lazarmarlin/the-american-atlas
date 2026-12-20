@@ -47,7 +47,7 @@ export function Reports({ onBack }: { onBack: () => void }) {
       <main className="mx-2 mb-2 flex min-h-0 flex-1 flex-col" style={{ background: "#fffef9", boxShadow: "0 3px 10px rgba(0,0,0,.25)" }}>
         <div className="shrink-0 px-3 py-2.5 text-white" style={{ background: RED }}>
           <p className="font-serif text-[23px] leading-none font-semibold">Consumer Squatch Reports</p>
-          <p className="mt-1 text-[11.5px] opacity-90">This month · We buy every one ourselves. Then we break them.</p>
+          <p className="mt-1 text-[12px] opacity-90">This month · We buy every one ourselves. Then we break them.</p>
         </div>
         <div role="tablist" aria-label="What's rated" className="flex shrink-0 gap-1.5 overflow-x-auto border-b px-2.5 py-2 [scrollbar-width:none]" style={{ borderColor: "#e3d8c2" }}>
           {allKinds.map((k) => (
@@ -57,7 +57,7 @@ export function Reports({ onBack }: { onBack: () => void }) {
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-          <div className="grid grid-cols-[1fr_52px_52px_52px] items-center border-b-2 pb-1 text-[11px]" style={{ borderColor: INK, color: MUTED }}>
+          <div className="grid grid-cols-[1fr_52px_52px_52px] items-center border-b-2 pb-1 text-[12px]" style={{ borderColor: INK, color: MUTED }}>
             <span>Brand</span>
             <span className="text-center">Photos</span>
             <span className="text-center">Holds up</span>
@@ -72,7 +72,7 @@ export function Reports({ onBack }: { onBack: () => void }) {
               <div key={x.m} className="grid grid-cols-[1fr_52px_52px_52px] items-center border-b py-1.5" style={{ borderColor: "#e3d8c2" }}>
                 <span className="text-[13.5px] leading-tight font-semibold">
                   {shortName(x.m)}
-                  <span className="block text-[11px] font-normal" style={{ color: MUTED }}>
+                  <span className="block text-[12px] font-normal" style={{ color: MUTED }}>
                     ${priceOf(wallet!, at, x.m)}
                     {badge ? (
                       <>
@@ -88,7 +88,7 @@ export function Reports({ onBack }: { onBack: () => void }) {
               </div>
             );
           })}
-          <p className="mt-2 text-[11px]" style={{ color: MUTED }}>
+          <p className="mt-2 text-[12px]" style={{ color: MUTED }}>
             A full circle is best. Prices are today's.{NOTES[at] ? ` Our tester's note: ${NOTES[at]}` : ""}
           </p>
         </div>

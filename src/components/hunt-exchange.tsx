@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { bureauNotice, loadDemand, loadPortfolio, loadSales, loadTax, useExchange } from "@/lib/exchange-store";
 import { askCents, bidCents, MAX_SHARES, TAX_OFFICIAL, TAX_TERM_DAYS } from "@/lib/stocks";
 import { createPortal } from "react-dom";
-import { Minus, Plus, X } from "lucide-react";
+import { Minus, Plus, X, ArrowLeft } from "lucide-react";
 import {
   fieldIndexAt,
   fieldIndexPrev,
@@ -291,7 +291,7 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
                     </span>
                     <span className="shrink-0 text-right text-[13px] tabular-nums">
                       {usd(value)}
-                      <span className="block text-[11px]" style={{ color: gain >= 0 ? UP : DOWN }}>
+                      <span className="block text-[12px]" style={{ color: gain >= 0 ? UP : DOWN }}>
                         {gain >= 0 ? "+" : "−"}${Math.abs(gain).toFixed(2)}
                       </span>
                     </span>
@@ -336,7 +336,7 @@ export function Exchange({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hu
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[11px] leading-snug text-faint">Prices move all day and are the same for everyone. Goods sell at the bid, a little under the price. Film here is the film counter's price.</p>
+      <p className="mt-2 text-[12px] leading-snug text-faint">Prices move all day and are the same for everyone. Goods sell at the bid, a little under the price. Film here is the film counter's price.</p>
       {open ? <TickerSheet sym={open} holdings={holdings} onSold={onSold} onClose={() => setOpen(null)} /> : null}
       <BureauNotice />
     </div>
@@ -539,8 +539,8 @@ export function TickerSheet({ sym, holdings, onSold, onClose }: { sym: string; h
           <h2 className="font-mono text-xl font-semibold">{t.sym}</h2>
           <p className="truncate text-sm text-muted">{t.name}</p>
         </div>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="mx-auto w-full max-w-md px-4 pb-10">
@@ -731,7 +731,7 @@ export function TradePanel({ sym, price, open }: { sym: string; price: number; o
         </p>
       ) : null}
       {frozen ? <p className="mt-2 text-xs text-accent">{frozen}</p> : null}
-      <p className="mt-2 text-[11px] text-faint">{open ? "Buys pay a hair over the price and sells a hair under, to the nearest dollar. What players buy and sell today nudges tomorrow's price." : "The market's closed. Trading opens at 6 AM Eastern."}</p>
+      <p className="mt-2 text-[12px] text-faint">{open ? "Buys pay a hair over the price and sells a hair under, to the nearest dollar. What players buy and sell today nudges tomorrow's price." : "The market's closed. Trading opens at 6 AM Eastern."}</p>
       {note ? <p className="mt-1 text-xs">{note}</p> : null}
     </section>
   );
