@@ -6,7 +6,7 @@
  */
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Armchair, Inbox as InboxIcon, Lock, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
+import { ArrowLeft, Armchair, Inbox as InboxIcon, Lock, ShoppingBag, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
@@ -865,6 +865,7 @@ function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: Hollow
   const tiles: Tile[] = [
     { label: "Inbox", note: waiting(counts) ? `${waiting(counts)} waiting` : "All caught up", icon: <InboxIcon className="size-6" />, tint: "#e8a08a", badge: waiting(counts), go: () => setInbox(true) },
     { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} Bounty Bucks`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },
+    { label: "Murkari", note: "Sell what you make", icon: <ShoppingBag className="size-6" />, tint: "#9fd0a8", go: { to: "game", game: "murkari" } },
     { label: "Stocks", note: "Your shares", icon: <TrendingUp className="size-6" />, tint: "#9cc7b0", go: { to: "game", game: "stocks" } },
     { label: "Critter", note: "The feed", icon: <Glyph name="critter-logo" emoji="🦗" size={26} />, tint: "#7fb26a", go: m("critter") },
     { label: "Trail cams", note: "What they saw", icon: <Cctv className="size-6" />, tint: "#b9a3c9", badge: counts.cams, go: { to: "cams" } },

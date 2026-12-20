@@ -12,7 +12,7 @@ import { saveHuntPhoto } from "@/lib/hunt-photos";
 import { PetPortrait } from "@/components/hunt-station";
 import { ROLL } from "@/lib/photo-market";
 import type { Species } from "@/lib/station";
-import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, madeOrFound, itemName, money, sectionById, spareKind, textProblem, type Section } from "@/lib/squatch";
+import { BODY_MAX, BUY_SECTIONS, MAX_PRICE, MAX_QTY, SECTIONS, TITLE_MAX, TRADE_ITEMS, itemEmoji, itemName, money, sectionById, spareKind, textProblem, type Section } from "@/lib/squatch";
 import type { SqBoard, SqPost } from "@/lib/squatch-desk";
 import { petLook, recipeGlyph, sellerGlyph, sqPetById } from "@/lib/squatch-shops";
 import { hasGlyph, useLiveGlyphs } from "@/lib/live-glyphs";
@@ -462,9 +462,7 @@ function NewPost({ section: start, bag, busy, onBack, onPost }: { section: Secti
   const withItem = sectionById.get(section)!.item;
   // Selling: what you've got. Wanted: anything.
   const film = useWallet((w) => w.wallet?.film ?? 0);
-  // What you made or found (cooked bait, local specialties) sells too.
-  const made = section === "wanted" ? [] : [...Object.keys(bag?.bait ?? {}).map((f) => `bait:${f}`), ...Object.keys(bag?.specials ?? {}).map((f) => `spec:${f}`)].filter((i) => madeOrFound(i) && bagCount(bag, i) > 0);
-  const items = [...TRADE_ITEMS.filter((i) => section === "wanted" || bagCount(bag, i) > 0), ...made, ...(section === "sale" && film >= ROLL ? ["film"] : [])];
+  const items = [...TRADE_ITEMS.filter((i) => section === "wanted" || bagCount(bag, i) > 0), ...(section === "sale" && film >= ROLL ? ["film"] : [])];
   const problem = textProblem(`${title}\n${body}`);
   const field = "w-full rounded border bg-white px-2 py-1.5 text-[15px]";
   const ready = title.trim().length >= 3 && !problem && (!withItem || (item && (section === "free" || Number(price) >= 1)));

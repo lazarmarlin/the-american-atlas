@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers" | "darkroom" | "stocks";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers" | "darkroom" | "stocks" | "murkari";
 
 /** Where an action goes. */
 export type HollowGo =
@@ -329,7 +329,6 @@ export const PLACES: HollowPlace[] = [
     id: "bank",
     name: "First Bank",
     who: "Ponzi Pines is upstairs",
-    opensAt: 3,
     x: 69.4, y: 47.3, w: 25.7, h: 12.9,
     room: {
       art: "/hollow-creek/bank.webp",
@@ -341,6 +340,7 @@ export const PLACES: HollowPlace[] = [
         { id: "ticker", name: "Ticker board", x: 44.9, y: 18.7, who: "The ticker board", mark: "T", tint: "#5d646b",
           says: "Brass letters click over all day. The Cryptid Index jumps on every rumor in town.",
           actions: [
+            { label: "Teller’s window", note: "Sell what you make or find, at today’s price (or list it on Murkari, on your phone)", go: money("markets", "stocks") },
             { label: "The Exchange", note: "Every stock on the board", go: game("exchange") },
             { label: "Cryptid Index", note: "How the whole market is doing", go: money("markets", "index") },
           ] },

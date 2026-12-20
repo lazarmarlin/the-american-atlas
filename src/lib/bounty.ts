@@ -1316,8 +1316,9 @@ export type Listing = {
   what: "photo" | "film" | "item" | "pet";
   /** A pet for sale: what it is, its name and level. */
   pet?: { id: string; species: string; breed: string | null; name: string; level: number; variant?: string | null } | null;
-  /** A market good (a pet coat or accessory): which. */
+  /** A market good (a pet coat or accessory, or a Murkari listing: food, gear, ingredients): which, and how many. */
   item?: string | null;
+  qty?: number;
   price: number;
   at: number;
   /** A photo: which creature, and what a buyer can see about it. */
@@ -1451,6 +1452,7 @@ export function toListing(row: Record<string, unknown>, seller: string): Listing
     seller,
     what: row.what === "film" ? "film" : row.what === "item" ? "item" : row.what === "pet" ? "pet" : "photo",
     item: row.what === "item" && info ? String(info.item ?? "") : null,
+    qty: row.what === "item" && info ? Math.max(1, Number(info.qty ?? 1)) : 1,
     pet: row.what === "pet" && info ? { id: String(info.petId ?? ""), species: String(info.species ?? ""), breed: info.breed ? String(info.breed) : null, name: String(info.name ?? "A pet"), level: petLevel(Number(info.xp ?? 0)), variant: info.variant ? String(info.variant) : null } : null,
     price: Number(row.price),
     at: ms(row.created_at) ?? 0,
@@ -1527,8 +1529,8 @@ export const buyMarket = createServerOnlyFn(async (sql: Sql, me: string, id: str
       update cryptid_photos set user_id = ${me}, listed = false, shown = false
       from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
     ), it as (
-      insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', 1 from l where l.what = 'item'
-      on conflict (user_id, item) do update set n = cryptid_bag.n + 1
+      insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', coalesce((l.info->>'qty')::int, 1) from l where l.what = 'item'
+      on conflict (user_id, item) do update set n = cryptid_bag.n + excluded.n
     ), pt as (
       update hunt_pets set user_id = ${me}, listed = false, bond = 50, played_at = null,
         active = not exists (select 1 from hunt_pets h where h.user_id = ${me} and h.active)
@@ -1594,8 +1596,8 @@ export const closeMarket = createServerOnlyFn(async (sql: Sql, me: string, id: s
     ), ph as (
       update cryptid_photos set listed = false from l where l.what = 'photo' and cryptid_photos.specimen_id = l.specimen_id
     ), it as (
-      insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', 1 from l where l.what = 'item'
-      on conflict (user_id, item) do update set n = cryptid_bag.n + 1
+      insert into cryptid_bag (user_id, item, n) select ${me}, l.info->>'item', coalesce((l.info->>'qty')::int, 1) from l where l.what = 'item'
+      on conflict (user_id, item) do update set n = cryptid_bag.n + excluded.n
     ), pt as (
       update hunt_pets set listed = false from l where l.what = 'pet' and hunt_pets.id = l.info->>'petId' and hunt_pets.user_id = ${me}
     ), off as (
@@ -2199,6 +2201,65 @@ export const sellCrafted = createServerFn({ method: "POST" })
     return { kind };
   })
   .handler(async ({ context, data }): Promise<GoodsSale> => sellAt(await openSql(), context.userId, `craft:${data.kind}`, 1, false));
+
+// --- Murkari (hollow-games/murkari.tsx): list what you make or find at your price; townsfolk buy
+// it or make offers within hours (squatch-market.ts). Selling now at today's price is sellGoods.
+
+/** What Murkari lists: bag food and gear (GOOD_RE), and pet coats and accessories. */
+const murkariItem = (item: string) => GOOD_RE.test(item) || (STYLE_RE.test(item) && styleByItem.has(item));
+
+export const listGoods = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const item = String(row.item ?? "");
+    if (!murkariItem(item)) throw new Error("Murkari doesn't list that.");
+    const n = Math.floor(Number(row.n ?? 1));
+    if (!(n >= 1 && n <= 50)) throw new Error("List 1 to 50 at a time.");
+    const price = Math.round(Number(row.price));
+    if (!(price >= 1 && price <= 100_000)) throw new Error("Pick a price from $1.");
+    return { item, n, price };
+  })
+  .handler(async ({ context, data }): Promise<Wallet> => {
+    const sql = await openSql();
+    await guard(sql, context.userId, "list");
+    if (STYLE_RE.test(data.item) && (await spare(sql, context.userId, data.item)) < data.n) throw new Error("A pet's wearing it: take it off first.");
+    await walletRow(sql, context.userId);
+    const rows = await sql<{ id: string }>`
+      with held as (
+        update cryptid_bag set n = n - ${data.n} where user_id = ${context.userId} and item = ${data.item} and n >= ${data.n} returning n
+      )
+      insert into market_listings (id, seller_id, what, price, info)
+      select ${`ml-${crypto.randomUUID()}`}, ${context.userId}, 'item', ${data.price}, ${JSON.stringify({ item: data.item, qty: data.n, murkari: true })}::jsonb from held
+      returning id
+    `;
+    if (!rows[0]) throw new Error(data.n > 1 ? `You don't have ${data.n} of those.` : "You don't have one.");
+    await sql`delete from cryptid_bag where user_id = ${context.userId} and item = ${data.item} and n <= 0`;
+    return walletFor(sql, context.userId);
+  });
+
+export type MurkariListing = Listing & { offers: { id: string; name: string; emoji: string; price: number; expires: number }[]; fair: number };
+
+/** Your Murkari listings (open ones with the town's offers, and what sold this week), after the town's had a look. */
+export const murkariBoard = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ open: MurkariListing[]; sold: Listing[] }> => {
+    const sql = await openSql();
+    const { stirMarket, offersOn, fairValue } = await import("@/lib/squatch-market");
+    await stirMarket(sql);
+    const rows = await sql<Record<string, unknown>>`
+      select * from market_listings where seller_id = ${context.userId} and what = 'item' and closed_at is null
+        and (sold_at is null or sold_at > now() - interval '7 days')
+      order by created_at desc limit 80
+    `;
+    const open = rows.filter((r) => !r.sold_at);
+    const offers = await offersOn(sql, open.map((r) => String(r.id)));
+    const sold = rows.filter((r) => r.sold_at).map((r) => ({ ...toListing(r, "You"), soldTo: r.buyer_npc ? npcName(String(r.buyer_npc)) : "a hunter", soldAt: ms(r.sold_at) ?? 0 }));
+    return {
+      open: await Promise.all(open.map(async (r) => { const l = toListing(r, "You"); return { ...l, offers: offers.get(l.id) ?? [], fair: await fairValue(l) }; })),
+      sold,
+    };
+  });
 
 /** The speed limit for stock trades (stocks.ts). */
 export async function guardTrade(sql: Sql, userId: string) {

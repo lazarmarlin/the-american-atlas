@@ -77,7 +77,7 @@ const MONEY_VIEWS: Screen<MoneyView>[] = [
 ];
 const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
   markets: [
-    { id: "stocks", label: "Exchange" },
+    { id: "stocks", label: "Sell & trade" },
     { id: "funds", label: "Hedge funds" },
     { id: "brokers", label: "Brokers" },
     { id: "index", label: "Cryptid Index" },
