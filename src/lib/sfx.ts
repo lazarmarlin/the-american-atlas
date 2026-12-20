@@ -121,11 +121,15 @@ function buffer(a: AudioContext, name: string): Promise<AudioBuffer | null> {
   }
   return job;
 }
-/** Load the manifest early, so the first sound isn't the made-up one by accident. */
-export function preloadSounds() {
+/**
+ * Load the sound list early, and the recordings a screen is about to need (names starting with
+ * these), so the first one plays on time. Everything else loads the first time it plays: all 116
+ * at once would be megabytes to download and far more to hold in memory on a phone.
+ */
+export function preloadSounds(prefixes: string[] = []) {
   const a = ac();
   if (!a) return;
-  void files().then((have) => have.forEach((n) => void buffer(a, n)));
+  void files().then((have) => have.forEach((n) => prefixes.some((p) => n.startsWith(p)) && void buffer(a, n)));
 }
 /** Play the custom file for `name` if there is one, else the made-up sound. */
 function play(name: string, made: (a: AudioContext) => void, vol = 1, level = name) {
@@ -440,8 +444,13 @@ let roomLoops: AudioBufferSourceNode[] = [];
 /** Your room's own sounds while you're in it: the fire, the clock, the aquarium, rain on the roof.
  * Recorded loops (fireplace.mp3 and friends in public/sounds) play when present; the made-up
  * crackles and ticks cover for any that aren't. */
+let roomGen = 0;
 export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: boolean; rain: boolean }) {
   stopRoomAmbience();
+  // The recordings load in the background: if the room's been left (or its sounds changed) by the
+  // time one's ready, it doesn't start.
+  const gen = roomGen;
+  const live = () => gen === roomGen;
   if (!soundOn()) return;
   const a0 = ac();
   if (!a0) return;
@@ -451,6 +460,7 @@ export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: b
     if (!have.has(name)) return false;
     const b = await buffer(a0, name);
     if (!b) return false;
+    if (!live()) return true;
     const src = a0.createBufferSource();
     const g = a0.createGain();
     g.gain.value = gain * lv;
@@ -461,7 +471,7 @@ export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: b
     roomLoops.push(src);
     return true;
   };
-  const every = (ms: number, f: (a: AudioContext) => void) => roomTimers.push(window.setInterval(() => play("room-ambience", f, 1, "room-ambience"), ms));
+  const every = (ms: number, f: (a: AudioContext) => void) => live() && roomTimers.push(window.setInterval(() => play("room-ambience", f, 1, "room-ambience"), ms));
   if (o.fire)
     void loopFile("fireplace", 0.5).then((ok) => {
       if (!ok) every(1400, (a) => crackle(a, 3));
@@ -481,7 +491,7 @@ export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: b
     });
   if (o.rain && lv > 0)
     void loopFile("rain-roof", 0.5).then((ok) => {
-      if (ok) return;
+      if (ok || !live()) return;
       // A soft, steady patter: noise through a low filter, looped.
       const buf = a0.createBuffer(1, a0.sampleRate * 2, a0.sampleRate);
       const d = buf.getChannelData(0);
@@ -500,6 +510,7 @@ export function startRoomAmbience(o: { fire: boolean; clock: boolean; bubbles: b
     });
 }
 export function stopRoomAmbience() {
+  roomGen++;
   roomTimers.forEach((t) => window.clearInterval(t));
   roomTimers = [];
   roomLoops.forEach((s) => {

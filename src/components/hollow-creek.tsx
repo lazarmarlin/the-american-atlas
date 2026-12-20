@@ -140,7 +140,7 @@ export function HollowCreek({
 
   // The town's sounds: birds by day, crickets at night, while it's open.
   useEffect(() => {
-    sfx.preloadSounds();
+    sfx.preloadSounds(["ambience-", "door-bell", "drive", "cash", "voice"]);
     const h = new Date().getHours();
     sfx.startAmbience(h >= 20 || h < 6);
     return () => sfx.stopAmbience();
