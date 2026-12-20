@@ -51,7 +51,7 @@ await A.page.screenshot({ path: "tests/browser/.run/fun/peek-typing.png" });
 await B.page.locator("textarea").fill("");
 await A.page.getByRole("button", { name: "Stickers", exact: true }).click(); await A.page.waitForTimeout(800);
 await A.page.getByRole("button", { name: "Sky", exact: true }).click(); await A.page.waitForTimeout(500);
-check("the Sky tab has all 20 reactions", (await A.page.getByRole("button", { name: /^Send (Storm|Good morning|Good night|Meteor shower|To the Milky Way|Fireworks|Northern lights|Rainbow|Snow day|Whirlwind|Saturn|Eclipse|UFO|Love|Confetti|Fuming|Rain on me|Heat wave|Bigfoot|Bats)$/ }).count()) === 20);
+check("the Sky tab has all 35 reactions", (await A.page.getByRole("button", { name: /^Send (Storm|Good morning|Good night|Meteor shower|To the Milky Way|Fireworks|Northern lights|Rainbow|Snow day|Whirlwind|Saturn|Eclipse|UFO|Love|Confetti|Fuming|Rain on me|Heat wave|Bigfoot|Bats|Tumbleweed|Mind blown|Make a wish|Thinking of you|High five|Laughing|Sigh|Birthday|Cherry blossoms|Lanterns|On my way|Hot air balloons|Mothman|Jackalope|Thunderbird)$/ }).count()) === 35);
 await A.page.screenshot({ path: "tests/browser/.run/fun/sky-tray.png" });
 await A.page.getByRole("button", { name: "Send Storm" }).click();
 await A.page.waitForTimeout(1300);

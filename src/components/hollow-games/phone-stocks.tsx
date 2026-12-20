@@ -1,5 +1,6 @@
 /**
- * Stocks, the app on your phone: the Hollow Creek Exchange in your pocket. What your shares are worth and
+ * Robbin' Hood, the stocks app on your phone (a parody of the zero-commission trading apps): black
+ * screen, neon gains, one big number. The Hollow Creek Exchange in your pocket. What your shares are worth and
  * how they did today, every ticker with its day so far, the movers and the news. Tap a stock to buy or sell
  * (the same trades as the ticker board at First Bank) or open its chart.
  */
@@ -11,12 +12,25 @@ import { loadPortfolio, useExchange } from "@/lib/exchange-store";
 import { useBackClose } from "@/lib/sheet-back";
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 
-const UP = "#2f8a4c";
-const DOWN = "#c4432f";
-const INK = "#1f1d1a";
-const MUTED = "#6f685c";
-const SCREEN = "#fbf8f1";
-const RULE = "#e7e0d2";
+const UP = "#3ddc5c";
+const DOWN = "#ff5a36";
+const INK = "#f2f5ef";
+const MUTED = "#8d968b";
+const SCREEN = "#0b0d0a";
+const RULE = "#1f2520";
+/** A raised dark card. */
+const CARD = "#161a16";
+
+/** Robbin' Hood's mark: a raccoon's bandit mask (the woods' own robber). */
+function Mask({ size = 30 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 40 40" width={size} height={size} aria-hidden className="shrink-0">
+      <path d="M4 17c5-6 11-6 16-2 5-4 11-4 16 2-1 6-5 9-10 8-3 0-4-2-6-2s-3 2-6 2C9 26 5 23 4 17z" fill={UP} />
+      <circle cx="13" cy="18" r="3" fill={SCREEN} />
+      <circle cx="27" cy="18" r="3" fill={SCREEN} />
+    </svg>
+  );
+}
 
 const money = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = (v: number) => `${v >= 0 ? "+" : "−"}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -44,51 +58,71 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
   const today = mine.reduce((s, q) => s + q.change * held.get(q.t.sym)!.shares, 0);
   const spent = mine.reduce((s, q) => s + held.get(q.t.sym)!.spent, 0);
   const isOpen = marketOpen(now);
+  // Your shares' day, point by point (the big line under the big number).
+  const yourDay = useMemo(() => {
+    const lines = mine.map((q) => ({ v: intraday(q.t, now), n: held.get(q.t.sym)!.shares }));
+    const len = Math.min(...lines.map((l) => l.v.length), Infinity);
+    return Number.isFinite(len) ? Array.from({ length: len }, (_, i) => lines.reduce((sum, l) => sum + l.v[i]! * l.n, 0)) : [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now, portfolio]);
   const idx = fieldIndexAt(now);
   const idxPct = (idx / fieldIndexPrev(now) - 1) * 100;
   const news = headlines(now).slice(0, 3);
   const sel = open ? quotes.find((q) => q.t.sym === open) : null;
 
   return (
-    <div role="dialog" aria-label="Stocks" className="fixed inset-0 z-[70] flex flex-col font-sans" style={{ background: SCREEN, color: INK }}>
-      <header className="safe-top flex shrink-0 items-end gap-3 px-4 pt-4 pb-2">
+    <div role="dialog" aria-label="Robbin' Hood" className="fixed inset-0 z-[70] flex flex-col font-sans" style={{ background: SCREEN, color: INK }}>
+      <header className="safe-top flex shrink-0 items-center gap-2.5 px-4 pt-4 pb-2">
+        <Mask />
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-semibold" style={{ color: isOpen ? UP : MUTED }}>
-            {isOpen ? "Market open" : `Market closed · opens ${OPEN_MIN / 60} AM`}
+          <h2 className="text-[19px] leading-tight font-extrabold tracking-tight" style={{ fontFamily: "inherit" }}>
+            Robbin’ Hood
+          </h2>
+          <p className="text-[12px] font-semibold" style={{ color: isOpen ? UP : MUTED }}>
+            {isOpen ? "Market open · trade from the woods" : `Market closed · opens ${OPEN_MIN / 60} AM`}
           </p>
-          <h2 className="text-[30px] leading-tight font-bold tracking-tight" style={{ fontFamily: "inherit" }}>Stocks</h2>
         </div>
-        <button type="button" aria-label="Close Stocks" onClick={onBack} className="screen-back mb-1">
+        <button type="button" aria-label="Close Robbin' Hood" onClick={onBack} className="grid size-10 shrink-0 place-items-center rounded-full" style={{ background: CARD, color: INK }}>
           <ArrowLeft className="size-5" aria-hidden />
         </button>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-width:none]">
         {/* Your shares. */}
-        <section aria-label="Your shares" className="rounded-[18px] p-4 text-[#fbf8f1]" style={{ background: "linear-gradient(150deg, #2d3a2f, #1f2721)" }}>
-          <p className="text-[12.5px] opacity-75">Your shares</p>
-          <p className="text-[30px] leading-tight font-bold tabular-nums">{money(worth)}</p>
+        <section aria-label="Your shares" className="pt-2 pb-1">
+          <p className="text-[13px]" style={{ color: MUTED }}>Investing</p>
+          <p className="text-[40px] leading-tight font-extrabold tracking-tight tabular-nums">{money(worth)}</p>
           {mine.length ? (
             <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] tabular-nums">
               <span>
                 <span className="opacity-70">Today </span>
-                <b style={{ color: today >= 0 ? "#8fdca6" : "#ff9a86" }}>
+                <b style={{ color: today >= 0 ? UP : DOWN }}>
                   {signed(today)} ({pctOf(worth - today > 0 ? (today / (worth - today)) * 100 : 0)})
                 </b>
               </span>
               <span>
                 <span className="opacity-70">All time </span>
-                <b style={{ color: worth - spent >= 0 ? "#8fdca6" : "#ff9a86" }}>{signed(worth - spent)}</b>
+                <b style={{ color: worth - spent >= 0 ? UP : DOWN }}>{signed(worth - spent)}</b>
               </span>
             </div>
           ) : (
-            <p className="mt-1 text-[13px] opacity-80">You don't own any shares yet. Tap a stock to buy some.</p>
+            <p className="mt-1 text-[13px]" style={{ color: MUTED }}>
+              No shares yet. Tap a stock to buy your first. It’s free!*
+            </p>
           )}
-          <p className="mt-2 text-[12px] tabular-nums opacity-70">Cash to trade {money(portfolio?.cash ?? 0)}</p>
+          {mine.length ? (
+            <div className="mt-2" aria-hidden>
+              <Spark values={yourDay} up={today >= 0} w={340} h={110} fluid />
+            </div>
+          ) : null}
+          <div className="mt-2 flex items-center justify-between rounded-[14px] px-3.5 py-2.5 text-[14px]" style={{ background: CARD }}>
+            <span style={{ color: MUTED }}>Buying power</span>
+            <b className="tabular-nums">{money(portfolio?.cash ?? 0)}</b>
+          </div>
         </section>
 
         {/* The index. */}
-        <div className="mt-3 flex items-center gap-3 rounded-[14px] px-3.5 py-2.5" style={{ background: "#f1ebdd" }}>
+        <div className="mt-3 flex items-center gap-3 rounded-[14px] px-3.5 py-2.5" style={{ background: CARD }}>
           <div className="min-w-0 flex-1">
             <p className="text-[14px] font-semibold">Hollow Creek Index</p>
             <p className="text-[12px] tabular-nums" style={{ color: MUTED }}>
@@ -100,7 +134,7 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
         </div>
 
         {/* Yours, all, movers. */}
-        <div role="tablist" aria-label="Which stocks" className="mt-4 flex rounded-full p-1" style={{ background: "#ece5d6" }}>
+        <div role="tablist" aria-label="Which stocks" className="mt-4 flex rounded-full p-1" style={{ background: CARD }}>
           {(["yours", "all", "movers"] as const).map((v) => (
             <button
               key={v}
@@ -109,7 +143,7 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
               aria-selected={shown === v}
               onClick={() => setView(v)}
               className="h-9 flex-1 rounded-full text-[13.5px] font-semibold"
-              style={shown === v ? { background: SCREEN, boxShadow: "0 1px 3px rgba(31,29,26,.15)" } : { color: MUTED }}
+              style={shown === v ? { background: UP, color: SCREEN } : { color: MUTED }}
             >
               {v === "yours" ? `Yours${mine.length ? ` · ${mine.length}` : ""}` : v === "all" ? "All" : "Movers"}
             </button>
@@ -120,7 +154,7 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
           {rows.length === 0 ? (
             <li className="py-6 text-center text-[14px]" style={{ color: MUTED }}>
               <p>You don't own any shares yet.</p>
-              <button type="button" onClick={() => setView("all")} className="mt-3 h-11 rounded-full px-5 text-[14px] font-semibold text-[#fbf8f1]" style={{ background: INK }}>
+              <button type="button" onClick={() => setView("all")} className="mt-3 h-11 rounded-full px-5 text-[14px] font-bold" style={{ background: UP, color: SCREEN }}>
                 Browse every stock
               </button>
             </li>
@@ -169,6 +203,9 @@ export function PhoneStocks({ onBack }: { onBack: () => void }) {
             </ul>
           </section>
         ) : null}
+        <p className="mt-8 text-[11px] leading-snug" style={{ color: MUTED }}>
+          *Trades are commission-free. Robbin’ Hood is paid in other ways, mostly by Bernard Pines. Past performance is no guarantee of anything, and neither is Bernard. Not a bank. Not FDIC anything. Raccoons are not licensed brokers.
+        </p>
       </div>
 
       {sel ? <Detail q={sel} now={now} holding={held.get(sel.t.sym)} open={isOpen} onChart={() => setChart(sel.t.sym)} onClose={() => setOpen(null)} /> : null}
@@ -183,7 +220,7 @@ function Detail({ q, now, holding, open, onChart, onClose }: { q: Quote; now: nu
   const swipe = useSwipeDown(onClose);
   const worth = holding ? holding.shares * q.price : 0;
   return (
-    <div className="fixed inset-0 z-[71] flex items-end" style={{ background: "rgba(31,29,26,.35)" }} onClick={onClose}>
+    <div className="fixed inset-0 z-[71] flex items-end" style={{ background: "rgba(0,0,0,.55)" }} onClick={onClose}>
       <div
         role="dialog"
         aria-label={q.t.name}
@@ -208,7 +245,7 @@ function Detail({ q, now, holding, open, onChart, onClose }: { q: Quote; now: nu
             </p>
           </div>
         </div>
-        <div className="mt-2" style={{ color: "#bdb4a2" }}>
+        <div className="mt-2" style={{ color: "#3a423b" }}>
           <Spark values={intraday(q.t, now)} up={q.pct >= 0} base={q.prevClose} w={340} h={96} fluid />
         </div>
         <dl className="mt-1 grid grid-cols-3 gap-2 text-[12.5px]">
@@ -217,14 +254,14 @@ function Detail({ q, now, holding, open, onChart, onClose }: { q: Quote; now: nu
             ["High", q.high.toFixed(2)],
             ["Low", q.low.toFixed(2)],
           ].map(([k, v]) => (
-            <div key={k} className="rounded-[10px] px-2.5 py-1.5" style={{ background: "#f1ebdd" }}>
+            <div key={k} className="rounded-[10px] px-2.5 py-1.5" style={{ background: CARD }}>
               <dt style={{ color: MUTED }}>{k}</dt>
               <dd className="font-semibold tabular-nums">{v}</dd>
             </div>
           ))}
         </dl>
         {holding ? (
-          <div className="mt-3 rounded-[14px] px-3.5 py-2.5" style={{ background: "#f1ebdd" }} aria-label="What you own">
+          <div className="mt-3 rounded-[14px] px-3.5 py-2.5" style={{ background: CARD }} aria-label="What you own">
             <p className="text-[13px]" style={{ color: MUTED }}>
               You own {holding.shares} share{holding.shares === 1 ? "" : "s"}
             </p>
@@ -236,8 +273,11 @@ function Detail({ q, now, holding, open, onChart, onClose }: { q: Quote; now: nu
             </p>
           </div>
         ) : null}
-        <TradePanel sym={q.t.sym} price={q.price} open={open} />
-        <button type="button" onClick={onChart} className="mt-2 h-11 w-full rounded-full text-[14px] font-semibold" style={{ background: "#ece5d6" }}>
+        {/* The order ticket: a paper slip on the dark screen, in dark ink. */}
+        <div style={{ color: "#1f1d1a" }}>
+          <TradePanel sym={q.t.sym} price={q.price} open={open} />
+        </div>
+        <button type="button" onClick={onChart} className="mt-2 h-11 w-full rounded-full text-[14px] font-semibold" style={{ background: CARD, color: INK }}>
           Chart and news
         </button>
       </div>
@@ -266,7 +306,7 @@ function Spark({ values, up, base, w = 64, h = 28, fluid }: { values: number[]; 
   const color = up ? UP : DOWN;
   return (
     <svg width={fluid ? "100%" : w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden className="shrink-0">
-      {base != null ? <line x1="0" x2={w} y1={y(base)} y2={y(base)} stroke="currentColor" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" style={{ color: "#bdb4a2" }} /> : null}
+      {base != null ? <line x1="0" x2={w} y1={y(base)} y2={y(base)} stroke="currentColor" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" style={{ color: "#3a423b" }} /> : null}
       {fluid ? <polygon points={`0,${h} ${pts} ${w},${h}`} fill={color} opacity=".1" /> : null}
       <polyline points={pts} fill="none" stroke={color} strokeWidth={fluid ? 2 : 1.6} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>

@@ -50,6 +50,7 @@ import { startChatChecks, useChat } from "@/lib/chat-store";
 import { onMessagePush, onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
 import type { HuntMark } from "@/components/cryptid-hunt";
+import { DOOR_COVER_MS, HuntDoor, doorMotion, type Door } from "@/components/hunt-door";
 const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
 import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
 import { FriendFaces } from "@/components/friend-faces";
@@ -473,6 +474,29 @@ function AtlasShell() {
   const [gameMap, setGameMap] = useState(false);
   // Cryptid Hunt: open (watching your location closely) and its tracks on the map.
   const [hunting, setHunting] = useState(false);
+  // The door between the Atlas and the Hunt, opening from the Hunt badge (or the middle of the screen).
+  const [door, setDoor] = useState<Door | null>(null);
+  const huntBadge = useRef<HTMLButtonElement>(null);
+  const doorAt = (): { x: number; y: number } => {
+    const r = huntBadge.current?.getBoundingClientRect();
+    return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  };
+  const huntDoor = (dir: Door["dir"]) => {
+    if (!doorMotion()) return;
+    setDoor({ dir, ...doorAt(), n: Date.now() });
+  };
+  const leaving = useRef(false);
+  // Leaving the Hunt: the Atlas closes over it first, then the Hunt goes.
+  const leaveHunt = (then: () => void) => {
+    if (leaving.current) return;
+    if (!doorMotion()) return then();
+    leaving.current = true;
+    huntDoor("out");
+    window.setTimeout(() => {
+      leaving.current = false;
+      then();
+    }, DOOR_COVER_MS);
+  };
   /** While hunting: where the hunt last put you (the dot itself moves with every fix, live-dot.ts). */
   const [huntDot, setHuntDot] = useState<Fix | null>(null);
   const huntDotAt = useRef(0);
@@ -555,7 +579,10 @@ function AtlasShell() {
           return;
         }
         setGameMap(false);
-        setHunting(true);
+        setHunting((on) => {
+          if (!on) huntDoor("in");
+          return true;
+        });
       }),
     );
   }, []);
@@ -3605,8 +3632,8 @@ function AtlasShell() {
             </div>
           </>
         ) : null}
-        {/* Opening the Hunt turns a page of the field journal over the Atlas. */}
-        {hunting ? <span key="hunt-page" aria-hidden className="hunt-page-turn pointer-events-none fixed inset-0 z-[90]" /> : null}
+        {/* Going between the Atlas and the Hunt: a door of the other world opens from the badge. */}
+        {door ? <HuntDoor door={door} onDone={() => setDoor(null)} /> : null}
         {hunting ? (
           <Suspense fallback={null}>
             <CryptidHunt
@@ -3618,12 +3645,14 @@ function AtlasShell() {
                 setHuntTarget(t);
                 if (t) huntShow([[t.lon, t.lat]]);
               }}
-              onClose={() => {
-                setHuntTarget(null);
-                setHunting(false);
-                setHuntDot(null);
-                huntDotAt.current = 0;
-              }}
+              onClose={() =>
+                leaveHunt(() => {
+                  setHuntTarget(null);
+                  setHunting(false);
+                  setHuntDot(null);
+                  huntDotAt.current = 0;
+                })
+              }
             />
           </Suspense>
         ) : null}
@@ -3853,9 +3882,13 @@ function AtlasShell() {
                       setMailOpen(false);
                       setSheet(8);
                       // One game on the map at a time: the hunt takes over from City squares.
-                      if (!hunting) setGameMap(false);
-                      setHunting((on) => !on);
+                      if (!hunting) {
+                        setGameMap(false);
+                        huntDoor("in");
+                        setHunting(true);
+                      } else leaveHunt(() => setHunting(false));
                     }}
+                    ref={huntBadge}
                     className="relative flex w-14 shrink-0 flex-col items-center select-none"
                   >
                     {/* The way into the field journal: a little leather-bound badge, whatever the app's theme. */}

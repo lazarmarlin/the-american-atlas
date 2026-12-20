@@ -11,7 +11,7 @@ import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Backpack, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
+import { ArrowLeft, Backpack, MapPin, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -74,8 +74,8 @@ import type { TownView } from "@/components/hunt-town";
 import type { StationView_ } from "@/components/hunt-station";
 
 /** A Hunt screen opened from town: which one (Basecamp's tab, view and sub-screen), and its name and line on the paper. */
-type TownScreen = { tab: "bag" | "craft" | "money" | "station" | "town"; view?: string; panelSub?: string; title: string; sub: string };
-import { hollowCreekOn, townFirst, type HollowCounts, type HollowGo } from "@/lib/hollow-creek";
+type TownScreen = { tab: "bag" | "craft" | "money" | "station" | "town"; view?: string; panelSub?: string; title: string; sub: string; /** The building it's in ("The Bureau"), said over the title. */ where?: string };
+import { hollowCreekOn, homeOf, townFirst, type GameId, type HollowCounts, type HollowGo } from "@/lib/hollow-creek";
 import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
@@ -140,6 +140,7 @@ const SUPPLY_MILES = 0.5;
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
 const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
+const HollowGame = lazy(() => import("@/components/hollow-games"));
 const SoloMatch = lazy(() => import("@/components/sightings/sightings-solo").then((m) => ({ default: m.SoloMatch })));
 
 export function CryptidHunt({
@@ -854,7 +855,7 @@ export function CryptidHunt({
   const townGo = (go: Exclude<HollowGo, { to: "reveal" }>) => {
     if (go.to === "basecamp") {
       // From town: that one screen, on the town's paper, back to town (not Basecamp's tabs).
-      setBagTown({ tab: go.tab, view: go.view, panelSub: go.sub, ...townScreen(go) });
+      setBagTown({ tab: go.tab, view: go.view, panelSub: go.sub, ...townScreen(go), where: homeOf(go)?.name });
       setBagTab(go.tab);
       setBagOpen(true);
     } else if (go.to === "cards") setCardsOpen(true);
@@ -863,7 +864,11 @@ export function CryptidHunt({
     else if (go.to === "level") setLevelOpen(true);
     else if (go.to === "shelf") setShelfOpen(true);
     else if (go.to === "guide") setGuide(true);
+    // A town screen from the phone outside (Murkari, Robbin' Hood, the computer…): over the map.
+    else if (go.to === "game") setOutsideGame(go.game);
+    else if (go.to === "road") setTownOpen(true);
   };
+  const [outsideGame, setOutsideGame] = useState<GameId | null>(null);
   townGoRef.current = townGo;
   /** A Hunt screen opened from town: one screen, drawn as the town (BagSheet's town mode). */
   const [bagTown, setBagTown] = useState<TownScreen | null>(null);
@@ -1964,6 +1969,11 @@ export function CryptidHunt({
           }}
         />
       ) : null}
+      {outsideGame && !townOpen ? (
+        <Suspense fallback={null}>
+          <HollowGame id={outsideGame} onClose={() => setOutsideGame(null)} onGo={townGo} />
+        </Suspense>
+      ) : null}
       {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onManual={() => setManualOpen(true)} onClose={() => setGuide(false)} /> : null}
     </>
   );
@@ -2292,13 +2302,18 @@ function BagSheet({
     .sort((a, b) => a.short - b.short || Number(Boolean(b.r.special)) - Number(Boolean(a.r.special)) || a.food.localeCompare(b.food))];
   const baits = Object.entries(bag?.bait ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   return createPortal(
-    <div role="dialog" aria-label={town ? town.title : "Basecamp"} className="journal hollow-paper journal-screen fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg text-ink">
+    <div role="dialog" aria-label={town ? town.title : "Basecamp"} className={"journal hollow-paper journal-screen fixed inset-0 flex flex-col overflow-x-hidden bg-bg text-ink " + (town ? "z-[67]" : "z-[65]")}>
       {town ? (
         <div className="safe-top flex items-center gap-3 px-4 pt-3 pb-2">
           <button type="button" aria-label="Back to town" onClick={onClose} className="screen-back">
             <ArrowLeft className="size-5" aria-hidden />
           </button>
           <div className="min-w-0 flex-1">
+            {town.where ? (
+              <p className="flex items-center gap-1 truncate text-[12.5px] font-semibold" style={{ color: "#8a3b2e" }}>
+                <MapPin className="size-3.5 shrink-0" aria-hidden /> {town.where === "Your station" ? "At your station" : `At ${town.where}`}
+              </p>
+            ) : null}
             <h2 className="truncate font-serif text-[26px] leading-tight font-semibold">{town.title}</h2>
             {town.sub ? <p className="truncate text-[13px] text-muted">{town.sub}</p> : null}
           </div>

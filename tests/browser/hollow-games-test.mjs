@@ -105,6 +105,8 @@ for (const width of [390, 320]) {
   await town.getByRole("button", { name: /^Pro shop/ }).first().click(); await page.waitForTimeout(1500);
   const ps = page.getByRole("dialog", { name: "The Pro Shop" });
   check(`${width}px the Pro Shop opens`, await ps.isVisible());
+  check(`${width}px nothing picked until you tap a case`, (await ps.getByRole("button", { name: "Put it back" }).count()) === 0);
+  await ps.getByRole("button", { name: /^Night Owl Thermal/i }).first().click(); await page.waitForTimeout(500);
   check(`${width}px Brock steers you to the Squatchmaster`, (await ps.getByText(/Or you could get serious/).count()) === 1);
   check(`${width}px no demo booth`, (await ps.getByRole("button", { name: /booth/i }).count()) === 0);
   check(`${width}px it says how it stacks up against plain gear`, await ps.getByLabel("Next to plain gear").isVisible());

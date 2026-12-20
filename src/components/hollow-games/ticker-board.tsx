@@ -132,7 +132,7 @@ export function TickerBoard({ onBack, onClassic }: { onBack: () => void; onClass
           </div>
         </div>
         <button type="button" onClick={onClassic} className="mt-1.5 h-9 shrink-0 rounded-full text-[12.5px] font-semibold" style={{ background: "#4a3219", color: "#e8cf8e", border: "1px solid #8a6a30" }}>
-          Sell goods, brokers and funds at the teller's window
+          The teller's window: sell what you make, the index, funds and brokers
         </button>
         {sel ? <Passbook sym={sel.t.sym} name={sel.t.name} sector={SECTOR_NAMES[sel.t.sector]} price={sel.price} pct={sel.pct} open={isOpen} onChart={() => setChart(sel.t.sym)} onClose={() => setOpen(null)} /> : null}
       </main>

@@ -620,6 +620,55 @@ export function skySound(id: string) {
     } else if (id === "sky-bats") {
       for (let i = 0; i < 24; i++) tone(a, { f: 5200 + Math.random() * 2000, t: Math.random() * 3.6, dur: 0.04, vol: 0.012 });
       noise(a, { dur: 3.6, vol: 0.05, freq: 900, q: 0.8, attack: 0.3 });
+    } else if (id === "sky-tumbleweed") {
+      noise(a, { dur: 5, vol: 0.07, freq: 500, q: 0.6, attack: 0.8 });
+      tone(a, { f: 1200, t: 0.4, dur: 1.6, vol: 0.02, to: 900, attack: 0.3 });
+      for (let i = 0; i < 5; i++) noise(a, { t: 0.6 + i * 1.1, dur: 0.12, vol: 0.05, freq: 2400, q: 1 });
+    } else if (id === "sky-mindblown") {
+      tone(a, { f: 80, dur: 2.2, type: "sawtooth", vol: 0.03, to: 900, attack: 0.5 });
+      noise(a, { t: 2.2, dur: 1.8, vol: 0.3, freq: 160, q: 0.6, type: "lowpass" });
+      noise(a, { t: 2.2, dur: 0.4, vol: 0.12, freq: 3000, q: 0.5 });
+    } else if (id === "sky-wish") {
+      noise(a, { t: 0.6, dur: 2.4, vol: 0.04, freq: 4200, q: 2, attack: 0.6 });
+      [1047, 1319, 1568, 2093].forEach((f, i) => tone(a, { f, t: 2.9 + i * 0.12, dur: 1.4, vol: 0.03 }));
+    } else if (id === "sky-thinking") {
+      for (let i = 0; i < 14; i++) tone(a, { f: 1300 + i * 60, t: 0.25 + i * 0.09, dur: 0.4, vol: 0.015 });
+      [523, 659, 784].forEach((f, i) => tone(a, { f, t: 1.8 + i * 0.25, dur: 2.2, vol: 0.035, attack: 0.3 }));
+    } else if (id === "sky-highfive") {
+      noise(a, { t: 0.2, dur: 1.1, vol: 0.05, freq: 2500, q: 1.5, attack: 0.6 });
+      noise(a, { t: 1.35, dur: 0.12, vol: 0.4, freq: 1500, q: 0.6 });
+      [784, 1047].forEach((f, i) => tone(a, { f, t: 1.4 + i * 0.1, dur: 0.6, vol: 0.04 }));
+    } else if (id === "sky-laugh") {
+      for (let i = 0; i < 12; i++) tone(a, { f: 520 + (i % 2) * 90, t: 0.8 + i * 0.22, dur: 0.14, vol: 0.04, to: 440 });
+    } else if (id === "sky-sigh") {
+      noise(a, { dur: 3.2, vol: 0.09, freq: 600, q: 0.5, attack: 1.2 });
+      tone(a, { f: 392, t: 0.5, dur: 2.6, vol: 0.03, to: 262, attack: 0.4 });
+    } else if (id === "sky-birthday") {
+      [262, 262, 294, 262, 349, 330].forEach((f, i) => tone(a, { f: f * 2, t: 0.2 + i * 0.36, dur: 0.34, vol: 0.04 }));
+      noise(a, { t: 3, dur: 0.1, vol: 0.35, freq: 2000, q: 0.6 });
+    } else if (id === "sky-blossoms") {
+      noise(a, { dur: 5, vol: 0.04, freq: 1800, q: 0.4, attack: 1 });
+      [659, 784, 880, 1047, 1175].forEach((f, i) => tone(a, { f, t: 0.5 + i * 0.6, dur: 1.4, vol: 0.025, attack: 0.1 }));
+    } else if (id === "sky-lanterns") {
+      [294, 370, 440, 587].forEach((f, i) => tone(a, { f, t: i * 0.5, dur: 3, vol: 0.03, attack: 0.8 }));
+    } else if (id === "sky-onmyway") {
+      tone(a, { f: 70, dur: 4.6, type: "sawtooth", vol: 0.025, to: 110, attack: 0.4 });
+      [0.9, 1.2].forEach((t) => tone(a, { f: 440, t, dur: 0.18, type: "square", vol: 0.02 }));
+    } else if (id === "sky-balloons") {
+      [0.6, 2, 3.4].forEach((t) => noise(a, { t, dur: 0.7, vol: 0.12, freq: 260, q: 0.7, type: "lowpass", attack: 0.05 }));
+    } else if (id === "sky-mothman") {
+      tone(a, { f: 55, dur: 5, vol: 0.05, attack: 1 });
+      [0.8, 1.5].forEach((t) => tone(a, { f: 1900, t, dur: 0.5, vol: 0.015, to: 2100 }));
+      for (let i = 0; i < 9; i++) noise(a, { t: 2.6 + i * 0.32, dur: 0.12, vol: 0.06, freq: 300, q: 0.8, type: "lowpass" });
+    } else if (id === "sky-jackalope") {
+      for (let i = 0; i < 5; i++) noise(a, { t: 0.2 + i * 0.45, dur: 0.06, vol: 0.08, freq: 400, q: 1, type: "lowpass" });
+      tone(a, { f: 1600, t: 2.4, dur: 0.3, vol: 0.03, to: 2200 });
+      for (let i = 0; i < 8; i++) noise(a, { t: 3.5 + i * 0.25, dur: 0.05, vol: 0.08, freq: 400, q: 1, type: "lowpass" });
+    } else if (id === "sky-thunderbird") {
+      noise(a, { t: 1, dur: 3.2, vol: 0.12, freq: 220, q: 0.6, type: "lowpass", attack: 0.8 });
+      for (let i = 0; i < 5; i++) noise(a, { t: 1.1 + i * 0.7, dur: 0.35, vol: 0.1, freq: 140, q: 0.7, type: "lowpass" });
+      noise(a, { t: 2.1, dur: 2, vol: 0.25, freq: 90, q: 0.7, type: "lowpass", attack: 0.05 });
+      tone(a, { f: 900, t: 1.6, dur: 1.2, type: "sawtooth", vol: 0.02, to: 500, attack: 0.2 });
     }
   }, 1, "sky-reaction");
 }

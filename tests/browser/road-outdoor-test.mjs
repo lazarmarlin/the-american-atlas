@@ -35,7 +35,7 @@ check("it ends at a landmark", /Landmark/.test(items[items.length - 1] ?? ""), i
 check("it has a stakeout with something out", items.some((t) => /Stakeout · .+ is out/.test(t)), items);
 await page.screenshot({ path: "tests/browser/.run/sc/road-plan.png" });
 await planner.getByRole("radio", { name: /By car/ }).click();
-check("by car starts with no free gas", /0 gallons in the tank/.test(await planner.getByRole("button", { name: /^Start the leg/ }).innerText()));
+check("by car starts with 2 gallons", /2 gallons in the tank/.test(await planner.getByRole("button", { name: /^Start the leg/ }).innerText()));
 await planner.getByRole("radio", { name: /On foot/ }).click();
 await planner.getByRole("button", { name: /^Start the leg/ }).click(); await page.waitForTimeout(2500);
 check("starting heads out to the map", !(await town.isVisible()));

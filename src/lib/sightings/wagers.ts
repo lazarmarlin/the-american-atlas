@@ -7,8 +7,8 @@
  * takes your stake, and when the game's over replays every move (yours must be legal, the regular's
  * must be the ones it would have made) before paying out. A game left unfinished for a day is lost.
  *
- * Limits, so it stays a side game: one wager game for each Hunt catch in the last day, three at
- * most; at most $100 lost in a day; never below $50 cash; your day's tally on screen.
+ * Limits, so it stays a side game: three wager games a day; at most $100 lost in a day; never
+ * below $10 cash; your day's tally on screen.
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
@@ -28,7 +28,7 @@ export const REGULARS: Regular[] = [
 export const STAKES = [5, 20, 50] as const;
 export const WAGERS_A_DAY = 3;
 export const LOSS_CAP = 100;
-export const CASH_FLOOR = 50;
+export const CASH_FLOOR = 10;
 /** The house keeps a tenth of what you win. */
 export const HOUSE_CUT = 0.1;
 
@@ -91,7 +91,7 @@ async function dayOf(sql: Sql, userId: string): Promise<WagerDay> {
   const lost = rows[0]?.lost ?? 0;
   const won = rows[0]?.won ?? 0;
   const catches = caught[0]?.n ?? 0;
-  return { games, left: Math.max(0, Math.min(WAGERS_A_DAY, catches) - games), lost, won, net: won - lost, lossRoom: Math.max(0, LOSS_CAP - Math.max(0, lost - won)), catches, cash: Number(cash[0]?.cash ?? 0) };
+  return { games, left: Math.max(0, WAGERS_A_DAY - games), lost, won, net: won - lost, lossRoom: Math.max(0, LOSS_CAP - Math.max(0, lost - won)), catches, cash: Number(cash[0]?.cash ?? 0) };
 }
 
 /** Today's tally, and a game you haven't finished. */
@@ -132,9 +132,7 @@ export const startWager = createServerFn({ method: "POST" })
     const me = context.userId;
     const day = await dayOf(sql, me);
     if (await openOf(sql, me)) throw new Error("Finish the game you’ve got going first.");
-    if (day.catches === 0) throw new Error("The regulars only play people who’ve been out. Catch something first.");
     if (day.games >= WAGERS_A_DAY) throw new Error(`That’s ${WAGERS_A_DAY} games for stakes today. Come back tomorrow.`);
-    if (day.left <= 0) throw new Error("One game for stakes per catch today. Go catch another.");
     if (data.stake > day.lossRoom) throw new Error(day.lossRoom < STAKES[0] ? `You’ve lost $${LOSS_CAP} today. Luann’s cutting you off till tomorrow.` : `You can lose $${day.lossRoom} more today: pick a smaller stake.`);
     if (day.cash - data.stake < CASH_FLOOR) throw new Error(`The table won’t take you under $${CASH_FLOOR}. Keep it for gear.`);
     // Your deck: a starter, or one you've saved (and still own the cards for).
@@ -218,8 +216,7 @@ export const foldWager = createServerFn({ method: "POST" })
 async function friendWhy(sql: Sql, userId: string, amount: number, name: string): Promise<string | null> {
   const day = await dayOf(sql, userId);
   const who = name ? `${name} can’t` : "You can’t";
-  if (day.catches === 0) return `${who} play for stakes without a catch today.`;
-  if (day.games >= WAGERS_A_DAY || day.left <= 0) return `${who} play another game for stakes today (one per catch, ${WAGERS_A_DAY} at most).`;
+  if (day.games >= WAGERS_A_DAY) return `${who} play another game for stakes today (${WAGERS_A_DAY} a day at most).`;
   if (amount > day.lossRoom) return `${who} lose $${amount} more today.`;
   if (day.cash - amount < CASH_FLOOR) return `${who} go under $${CASH_FLOOR} cash.`;
   return null;

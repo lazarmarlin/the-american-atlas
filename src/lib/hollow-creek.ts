@@ -222,7 +222,6 @@ export const PLACES: HollowPlace[] = [
     name: "Terry’s shack",
     who: "Up the hill: trail cams",
     x: 37, y: 15.8, w: 20, h: 11.4,
-    tagBelow: true,
     room: {
       art: "/hollow-creek/terry.webp",
       aspect: 16 / 9,
@@ -340,9 +339,7 @@ export const PLACES: HollowPlace[] = [
         { id: "ticker", name: "Ticker board", x: 44.9, y: 18.7, who: "The ticker board", mark: "T", tint: "#5d646b",
           says: "Brass letters click over all day. The Cryptid Index jumps on every rumor in town.",
           actions: [
-            { label: "Teller’s window", note: "Sell what you make or find, at today’s price (or list it on Murkari, on your phone)", go: money("markets", "stocks") },
-            { label: "The Exchange", note: "Every stock on the board", go: game("exchange") },
-            { label: "Cryptid Index", note: "How the whole market is doing", go: money("markets", "index") },
+            { label: "The Exchange", note: "Stocks on the board; the teller sells what you make, at today’s price", go: game("exchange") },
           ] },
         { id: "kettle", name: "Kettle’s desk", x: 23.6, y: 63.8, who: "Vance Kettle, broker", mark: "V", tint: "#2b3946",
           says: "Sit, sit. I’ve got a feeling about Mothman futures. A strong feeling. Sign here.",
@@ -488,4 +485,33 @@ export function placeOpen(p: HollowPlace, level: number) {
   } catch {
     return false;
   }
+}
+
+/** Screens that live at your station (its room and menu open them). */
+const STATION_GAMES: GameId[] = ["darkroom", "computer", "catalog"];
+const STATION_TABS = new Set(["craft", "bag", "station"]);
+
+/**
+ * Which building a screen is in (the room whose door opens it), or null for one that isn't anywhere
+ * in particular (your phone's apps, the field guide). Going there from somewhere else in town shows
+ * you walking over (hollow-creek.tsx Arrival).
+ */
+export function homeOf(go: Exclude<HollowGo, { to: "reveal" }>): HollowPlace | null {
+  const station = PLACES.find((p) => p.id === "station") ?? null;
+  if (go.to === "game" && STATION_GAMES.includes(go.game)) return station;
+  if (go.to === "shelf") return station;
+  if (go.to === "basecamp" && STATION_TABS.has(go.tab)) return station;
+  if (go.to === "game" && (go.game === "stocks" || go.game === "murkari")) return null;
+  for (const p of PLACES)
+    for (const sp of p.room?.spots ?? [])
+      for (const a of sp.actions) {
+        const g = a.go;
+        if (g.to !== go.to) continue;
+        if (g.to === "game" && go.to === "game" && g.game === go.game) return p;
+        if (g.to === "basecamp" && go.to === "basecamp" && g.tab === go.tab && (g.view ?? "") === (go.view ?? "") && (g.sub ?? "") === (go.sub ?? "")) return p;
+        if (g.to !== "game" && g.to !== "basecamp") return p;
+      }
+  // The bank's tabs (index, funds, brokers) all live at First Bank.
+  if (go.to === "basecamp" && go.tab === "money" && go.view === "markets") return PLACES.find((p) => p.id === "bank") ?? null;
+  return null;
 }

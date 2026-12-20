@@ -116,6 +116,21 @@ export const STICKERS: StickerInfo[] = [
   { id: "sky-heat", label: "Heat wave", emoji: "🥵", motion: "wobble", set: "sky" },
   { id: "sky-bigfoot", label: "Bigfoot", emoji: "👣", motion: "bounce", set: "sky" },
   { id: "sky-bats", label: "Bats", emoji: "🦇", motion: "wobble", set: "sky" },
+  { id: "sky-tumbleweed", label: "Tumbleweed", emoji: "🌵", motion: "wobble", set: "sky" },
+  { id: "sky-mindblown", label: "Mind blown", emoji: "🤯", motion: "pop", set: "sky" },
+  { id: "sky-wish", label: "Make a wish", emoji: "🌠", motion: "float", set: "sky" },
+  { id: "sky-thinking", label: "Thinking of you", emoji: "💫", motion: "float", set: "sky" },
+  { id: "sky-highfive", label: "High five", emoji: "✋", motion: "pop", set: "sky" },
+  { id: "sky-laugh", label: "Laughing", emoji: "😂", motion: "shake", set: "sky" },
+  { id: "sky-sigh", label: "Sigh", emoji: "🌫️", motion: "float", set: "sky" },
+  { id: "sky-birthday", label: "Birthday", emoji: "🎂", motion: "bounce", set: "sky" },
+  { id: "sky-blossoms", label: "Cherry blossoms", emoji: "🌸", motion: "float", set: "sky" },
+  { id: "sky-lanterns", label: "Lanterns", emoji: "🏮", motion: "float", set: "sky" },
+  { id: "sky-onmyway", label: "On my way", emoji: "🚗", motion: "bounce", set: "sky" },
+  { id: "sky-balloons", label: "Hot air balloons", emoji: "🎈", motion: "float", set: "sky" },
+  { id: "sky-mothman", label: "Mothman", emoji: "👀", motion: "wobble", set: "sky" },
+  { id: "sky-jackalope", label: "Jackalope", emoji: "🐇", motion: "bounce", set: "sky" },
+  { id: "sky-thunderbird", label: "Thunderbird", emoji: "🦅", motion: "shake", set: "sky" },
 ];
 
 /** A sky reaction (plays across the chat's background), not an ordinary sticker. */

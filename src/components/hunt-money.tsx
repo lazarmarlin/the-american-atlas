@@ -134,10 +134,15 @@ export function MoneyPanel({ bag = null, onBag, only, onlySub }: { bag?: HuntBag
       ) : at === "reviews" ? (
         <BrandDesk part="reviews" />
       ) : at === "pets" ? (
-        <>
-          <PetShop />
+        // In town, pets are adopted at the rescue's kennels: Bev's shelf is just food, toys and gear.
+        only ? (
           <PetSupplies />
-        </>
+        ) : (
+          <>
+            <PetShop />
+            <PetSupplies />
+          </>
+        )
       ) : at === "insurance" ? (
         <>
           <InsuranceCard />
@@ -830,13 +835,16 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
 }
 
 /**
- * The photo desk (the Bureau): the one place photos are sold, graded and listed. Your own photos from
- * outside first (develop them in your station's darkroom before you bring them), then the ones you
- * bought or staged.
+ * The photo desk (the Bureau): the one place photos are sold, graded and listed. Your prints laid
+ * out on the clerk's green blotter, big enough to see: your own photos from outside first (develop
+ * them in your station's darkroom before you bring them), then the ones you bought, staged or kept
+ * from a trail cam. Tap a print to sell, grade or list it.
  */
+type DeskPhoto = OwnedPhoto & { where?: string; at?: number; developed?: boolean };
+
 function FriendsMarket() {
   const [owned, setOwned] = useState<OwnedPhoto[] | null>(null);
-  const [mine, setMine] = useState<OwnedPhoto[] | null>(null);
+  const [mine, setMine] = useState<DeskPhoto[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState<OwnedPhoto | null>(null);
   async function refresh() {
@@ -845,13 +853,15 @@ function FriendsMarket() {
   }
   async function refreshMine() {
     const { mySpecimens } = await import("@/lib/hunt");
+    const { developedSet } = await import("@/lib/developed");
+    const done = developedSet();
     const specs = await mySpecimens({ data: {} }).catch(() => []);
-    const out: OwnedPhoto[] = [];
+    const out: DeskPhoto[] = [];
     for (const sp of specs.slice(0, 80)) {
       if (creatureById.get(sp.kind)?.sacred) continue;
       const photo = await getHuntPhoto(sp.id);
       if (!photo?.url || photo.sold || photo.bought) continue;
-      out.push({ specimenId: sp.id, kind: sp.kind, clear: photo.clear, grade: null, label: null, listed: false, size: sp.traits.size, notable: sp.notable?.nickname ?? null, exposed: false, staged: false });
+      out.push({ specimenId: sp.id, kind: sp.kind, clear: photo.clear, grade: null, label: null, listed: false, size: sp.traits.size, notable: sp.notable?.nickname ?? null, exposed: false, staged: false, where: sp.spotName, at: sp.caughtAt, developed: done.has(sp.id) });
     }
     setMine(out);
   }
@@ -859,34 +869,85 @@ function FriendsMarket() {
     void refresh().catch(() => setNote("No connection: your collection needs one."));
     void refreshMine();
   }, []);
-  const grid = (list: OwnedPhoto[]) => (
-    <ul className="grid grid-cols-4 gap-2 px-3 py-3">
-      {list.map((o) => (
-        <li key={o.specimenId}>
-          <CollectionThumb owned={o} onOpen={() => setOpen(o)} />
+  const developedN = mine?.filter((m) => m.developed).length ?? 0;
+  const prints = (list: DeskPhoto[]) => (
+    <ul className="grid grid-cols-2 gap-x-3 gap-y-4 px-3 pt-3 pb-4">
+      {list.map((o, i) => (
+        <li key={o.specimenId} style={{ transform: `rotate(${i % 3 === 0 ? -1.2 : i % 3 === 1 ? 0.9 : -0.4}deg)` }}>
+          <DeskPrint owned={o} onOpen={() => setOpen(o)} />
         </li>
       ))}
     </ul>
   );
   return (
-    <div className="grid gap-3">
-      <div className="rounded-card border border-line bg-surface">
-        <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your photos</p>
-        <p className="px-3 pt-1 text-xs text-muted">Sell one to the Bureau or the paper, send it to be graded, or list it on Squatchslist at your price. Develop it in your station’s darkroom first: a good develop is worth more.</p>
-        {!mine ? <p className="px-3 py-3 text-sm text-muted">Finding your photos…</p> : mine.length ? grid(mine) : <p className="px-3 py-3 text-sm text-muted">No photos yet. Get out there and shoot some.</p>}
-      </div>
-      <div className="rounded-card border border-line bg-surface">
-        <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Bought, staged and trail cam photos</p>
-        {!owned ? (
-          <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening your collection…"}</p>
-        ) : owned.length ? (
-          grid(owned)
+    <div className="grid gap-4">
+      {/* The clerk's desk: a green blotter under a brass lamp, the Bureau's stamp in the corner. */}
+      <section aria-label="Your photos" className="overflow-hidden rounded-[18px]" style={{ background: "radial-gradient(120% 70% at 50% 0%, #3f6a4f 0%, #2c4d3a 55%, #213a2c 100%)", boxShadow: "inset 0 0 0 6px #6b4a2a, inset 0 0 0 8px #3a2616, 0 6px 16px rgba(42,38,32,.25)" }}>
+        <div className="flex items-start gap-3 px-4 pt-4">
+          <div className="min-w-0 flex-1 text-[#f3ecd8]">
+            <p className="font-serif text-[22px] leading-tight font-semibold">Your photos</p>
+            <p className="mt-0.5 text-[12.5px] opacity-80">
+              {mine ? `${mine.length} on the desk · ${developedN} developed` : "Laying them out…"}
+            </p>
+          </div>
+          <span aria-hidden className="grid size-14 shrink-0 -rotate-12 place-items-center rounded-full border-2 text-center font-serif text-[9px] leading-tight font-bold tracking-wide" style={{ borderColor: "#e2b15a", color: "#e2b15a" }}>
+            THE
+            <br />
+            BUREAU
+            <br />
+            PHOTO
+          </span>
+        </div>
+        <p className="px-4 pt-2 text-[12.5px] leading-snug text-[#e7dfc8]/85">Sell to the Bureau or the paper, send it to be graded, or list it at your price. A good develop at home is worth more.</p>
+        {!mine ? null : mine.length ? (
+          prints(mine)
         ) : (
-          <p className="px-3 py-3 text-sm text-muted">Nothing yet. Photos you buy on Squatchslist and trail cam shots you keep land here.</p>
+          <p className="px-4 py-6 text-center text-[14px] text-[#f3ecd8]/80">No photos yet. Get out there and shoot some.</p>
         )}
-      </div>
+      </section>
+      <section aria-label="Bought, staged and trail cam photos" className="rounded-[18px] border border-line bg-surface">
+        <p className="px-4 pt-3 font-serif text-[18px] font-semibold">Bought, staged and trail cam</p>
+        {!owned ? (
+          <p className="px-4 py-3 text-sm text-muted">{note ?? "Opening your collection…"}</p>
+        ) : owned.length ? (
+          prints(owned)
+        ) : (
+          <p className="px-4 py-3 text-sm text-muted">Nothing yet. Photos you buy on Squatchslist and trail cam shots you keep land here.</p>
+        )}
+      </section>
       {open ? <CollectionViewer owned={open} onClose={() => (setOpen(null), void refresh(), void refreshMine())} /> : null}
     </div>
+  );
+}
+
+/** One print on the desk: the photo in a white mat, its caption in pencil, and its stamps. */
+function DeskPrint({ owned, onOpen }: { owned: DeskPhoto; onOpen: () => void }) {
+  const photo = useCollectionPicture(owned);
+  const name = nameOfKind(owned.kind);
+  const when = owned.at ? new Date(owned.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
+  return (
+    <button type="button" aria-label={`${name} photo`} onClick={onOpen} className="relative block w-full text-left" style={{ background: "#fbf8f0", padding: 7, paddingBottom: 9, boxShadow: "0 1px 0 rgba(0,0,0,.25), 0 6px 14px rgba(0,0,0,.35)" }}>
+      <span className="block overflow-hidden bg-[#141210]" style={{ aspectRatio: "4 / 3" }}>
+        {photo?.url ? <img src={photo.url} alt="" className="size-full object-contain" /> : <span className="grid size-full place-items-center text-2xl">📷</span>}
+      </span>
+      <span className="font-hand mt-1.5 block truncate text-[17px] leading-tight text-[#2a2620]">{name}</span>
+      <span className="block truncate text-[11.5px] text-[#6b6455]">
+        {[owned.clear ? "Clear" : "Blurry", owned.where, when].filter(Boolean).join(" · ")}
+      </span>
+      {owned.developed === false ? (
+        <span className="absolute top-2.5 left-2.5 rounded-sm bg-[#2a1412]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#f1d9c9]">Undeveloped</span>
+      ) : null}
+      {owned.grade != null ? (
+        <span className="absolute -top-2 -right-2 grid size-9 place-items-center rounded-full font-serif text-[15px] font-bold text-white" style={{ background: "#b3261e", boxShadow: "0 2px 4px rgba(0,0,0,.3)" }}>
+          {owned.grade}
+        </span>
+      ) : null}
+      {owned.listed || owned.exposed || owned.staged ? (
+        <span className="absolute top-2.5 right-2.5 -rotate-6 rounded-sm border-2 px-1 text-[10px] font-bold tracking-wider" style={{ borderColor: owned.exposed ? "#b3261e" : "#2a2620", color: owned.exposed ? "#b3261e" : "#2a2620", background: "rgba(251,248,240,.85)" }}>
+          {owned.exposed ? "HOAX" : owned.listed ? "LISTED" : "STAGED"}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -906,18 +967,6 @@ function useCollectionPicture(o: OwnedPhoto) {
     };
   }, [o.specimenId, o.clear, o.kind]);
   return photo;
-}
-
-function CollectionThumb({ owned, onOpen }: { owned: OwnedPhoto; onOpen: () => void }) {
-  const photo = useCollectionPicture(owned);
-  return (
-    <button type="button" aria-label={`${nameOfKind(owned.kind)} photo`} onClick={onOpen} className="relative block w-full">
-      {photo?.url ? <img src={photo.url} alt="" className="aspect-square w-full rounded-lg object-cover" /> : <span className="grid aspect-square w-full place-items-center rounded-lg bg-elevated text-xl">📷</span>}
-      {owned.grade != null ? <span className="absolute -right-1 -bottom-1 rounded-full bg-[#b3261e] px-1 text-[9px] font-bold text-white">{owned.grade}</span> : null}
-      {owned.listed ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">LISTED</span> : null}
-      {owned.exposed ? <span className="absolute top-1 left-1 rounded bg-[#b3261e] px-1 text-[9px] font-bold text-white">HOAX</span> : owned.staged ? <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">STAGED</span> : null}
-    </button>
-  );
 }
 
 /** A bought photo, big: grade it, sell it, or list it again. */

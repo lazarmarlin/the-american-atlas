@@ -121,25 +121,33 @@ export function Wagers({ onBack }: { onBack: () => void }) {
     setSaid("You fold. The stake stays on the table.");
   };
 
+  // A stake you can afford today: not past the day's losses, and leaving you $CASH_FLOOR.
+  const canStake = (s: number) => Boolean(day) && s <= day!.lossRoom && day!.cash - s >= CASH_FLOOR;
+  const allowed = STAKES.filter(canStake);
+  const best = allowed.at(-1);
+  useEffect(() => {
+    if (best != null && !allowed.includes(stake as (typeof STAKES)[number])) setStake(best);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [best]);
   const why = !day
     ? "Counting the pot…"
-    : day.catches === 0
-      ? "The regulars only play people who’ve been out. Catch something first."
-      : day.games >= WAGERS_A_DAY
-        ? `That’s ${WAGERS_A_DAY} games for stakes today.`
-        : day.left <= 0
-          ? "One game for stakes per catch today. Go catch another."
-          : stake > day.lossRoom
-            ? `You can lose $${day.lossRoom} more today.`
-            : day.cash - stake < CASH_FLOOR
-              ? `The table won’t take you under $${CASH_FLOOR}.`
-              : null;
+    : day.games >= WAGERS_A_DAY
+      ? `That’s ${WAGERS_A_DAY} games for stakes today.`
+      : !STAKES.some(canStake)
+        ? day.lossRoom < STAKES[0]
+          ? `You’ve lost $${LOSS_CAP} today. Luann’s cutting you off till tomorrow.`
+          : `You need $${STAKES[0] + CASH_FLOOR} to sit down: Luann won’t let you bet your last $${CASH_FLOOR}.`
+        : !canStake(stake)
+          ? stake > day.lossRoom
+            ? `You can lose $${day.lossRoom} more today: pick a smaller stake.`
+            : `That would leave you under $${CASH_FLOOR}: pick a smaller stake.`
+          : null;
 
   return (
     <GameFrame
       title="The card table"
       sub="Sightings for stakes, with the regulars"
-      keeper={{ who: "Luann", says: said ?? "House rules: three games a day, a catch for each, and I cut you off at a hundred. Nobody leaves my diner broke.", mark: "L", tint: "#8a3b2e" }}
+      keeper={{ who: "Luann", says: said ?? "House rules: three games a day, and I cut you off at a hundred. Nobody leaves my diner broke.", mark: "L", tint: "#8a3b2e" }}
       onBack={onBack}
     >
       <main className="mx-2.5 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto pb-4 [scrollbar-width:none]">
@@ -214,8 +222,9 @@ export function Wagers({ onBack }: { onBack: () => void }) {
                     key={s}
                     type="button"
                     aria-pressed={s === stake}
+                    disabled={!canStake(s)}
                     onClick={() => setStake(s)}
-                    className="grid h-14 place-items-center rounded-full border-2 font-serif text-[20px] font-bold"
+                    className="grid h-14 place-items-center rounded-full border-2 font-serif text-[20px] font-bold disabled:opacity-35"
                     style={{ background: s === stake ? INK : CARD, color: s === stake ? "#f5eede" : INK, borderColor: INK }}
                   >
                     ${s}
@@ -247,7 +256,7 @@ export function Wagers({ onBack }: { onBack: () => void }) {
               </p>
             ) : null}
             <p className="text-center text-[12px]" style={{ color: MUTED }}>
-              Up to {WAGERS_A_DAY} games a day, one per catch. You can’t lose more than ${LOSS_CAP} a day or go under ${CASH_FLOOR}.
+              Up to {WAGERS_A_DAY} games a day. You can’t lose more than ${LOSS_CAP} a day or bet your last ${CASH_FLOOR}.
             </p>
           </>
         )}
