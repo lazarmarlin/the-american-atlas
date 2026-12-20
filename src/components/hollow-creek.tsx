@@ -55,8 +55,8 @@ function Badge({ n, small = false }: { n: number; small?: boolean }) {
 /** The wooden bar along the bottom (in town, and under the hunt card outside). */
 const WOOD = { background: "linear-gradient(#6b4a2a, #543820)", boxShadow: "inset 0 2px 0 #8a6a44, inset 0 4px 0 rgba(0,0,0,.18), 0 -3px 10px rgba(74,48,24,.25)" };
 
-/** What the phone's badge counts: everything waiting for you (its Inbox app). */
-const waiting = (c: HollowCounts) => (c.papers ?? 0) + (c.cams ?? 0) + (c.cards ?? 0) + (c.dish ?? 0) + (c.repairs ?? 0);
+/** What the phone's badge counts: the kinds of thing waiting for you (its Inbox's lines), not every card pack. */
+const waiting = (c: HollowCounts) => [c.papers, c.cams, c.cards, c.dish, c.repairs].filter((n) => (n ?? 0) > 0).length;
 
 /** The backpack or the phone, on the bar. */
 function PocketButton({ which, counts, onClick }: { which: "pack" | "phone"; counts: HollowCounts; onClick: () => void }) {
@@ -866,7 +866,7 @@ function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: Hollow
     { label: "Inbox", note: waiting(counts) ? `${waiting(counts)} waiting` : "All caught up", icon: <InboxIcon className="size-6" />, tint: "#e8a08a", badge: waiting(counts), go: () => setInbox(true) },
     { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} Bounty Bucks`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },
     { label: "Murkari", note: "Sell what you make", icon: <ShoppingBag className="size-6" />, tint: "#9fd0a8", go: { to: "game", game: "murkari" } },
-    { label: "Stocks", note: "Your shares", icon: <TrendingUp className="size-6" />, tint: "#9cc7b0", go: { to: "game", game: "stocks" } },
+    { label: "Robbin’ Hood", note: "Stocks, commission-free*", icon: <TrendingUp className="size-6" />, tint: "#9cc7b0", go: { to: "game", game: "stocks" } },
     { label: "Critter", note: "The feed", icon: <Glyph name="critter-logo" emoji="🦗" size={26} />, tint: "#7fb26a", go: m("critter") },
     { label: "Trail cams", note: "What they saw", icon: <Cctv className="size-6" />, tint: "#b9a3c9", badge: counts.cams, go: { to: "cams" } },
     { label: "Papers", note: "The latest", icon: <Newspaper className="size-6" />, tint: "#cfc8b8", badge: counts.papers, go: { to: "papers" } },

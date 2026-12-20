@@ -3,6 +3,7 @@
  * leg built from the real places around you, the landmark's cryptid held for you, then out the door.
  * Or the slow way, from home.
  */
+import { useBackClose } from "@/lib/sheet-back";
 import { useMemo, useState } from "react";
 import { Bike, Car, Footprints } from "lucide-react";
 import { nearbyNow } from "@/lib/hunt-local";
@@ -15,6 +16,8 @@ import { creatureById } from "@/lib/cryptids";
 const ICON = { foot: Footprints, bike: Bike, car: Car } as const;
 
 export function RoadPlanner({ onStart, onHome, onClose }: { onStart: () => void; onHome: () => void; onClose: () => void }) {
+  // Back (the phone's back swipe) closes the planner, not the room or the town under it.
+  useBackClose(onClose);
   const [mode, setMode] = useState<Mode>("foot");
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");

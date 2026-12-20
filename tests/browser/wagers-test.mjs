@@ -1,4 +1,4 @@
-// Wagers at the card table: the limits (a catch first, the cash floor), a full game against a regular
+// Wagers at the card table: the limits (the cash floor, no catch needed), a full game against a regular
 // settled by the server's replay (win pays the regular's rate, a loss keeps the stake), a forged move
 // refused, and the card table screen in town.
 
@@ -15,7 +15,7 @@ const starters = await page.evaluate(async () => (await import("/src/lib/sightin
 console.log("starters:", starters);
 const deck = starters[0];
 const start = (stake = 5, regular = "nancy") => page.evaluate(async ([W, stake, regular, deck]) => (await import(W)).startWager({ data: { regular, stake, deck } }).then((r) => r, (e) => "error: " + e.message), [W, stake, regular, deck]);
-check("no catch today: no wagers", /Catch something first/.test(await start()));
+check("no catch needed: only the cash floor stops a new player", /under \$10/.test(await start()), await start());
 // A real catch: try the seeded spots until one has something.
 const caught = await page.evaluate(async () => {
   const H = { lat: 45.6366, lon: -89.4121 }; const ft = (f, lat = true) => (lat ? f / 364000 : f / (364000 * Math.cos((H.lat * Math.PI) / 180)));
@@ -28,7 +28,7 @@ const caught = await page.evaluate(async () => {
   return n;
 });
 check("caught something to play on", caught >= 1, caught);
-check("under the cash floor: refused", /under \$50/.test(await start()));
+check("under the cash floor: refused", /under \$10/.test(await start()));
 await page.evaluate(() => import("/src/lib/bounty.ts").then((m) => m.devCash({ data: { cash: 500 } })));
 const cashOf = () => page.evaluate(async () => (await import("/src/lib/bounty.ts")).myWallet().then((w) => w.cash));
 const before = await cashOf();

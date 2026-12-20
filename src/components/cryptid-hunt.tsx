@@ -75,7 +75,7 @@ import type { StationView_ } from "@/components/hunt-station";
 
 /** A Hunt screen opened from town: which one (Basecamp's tab, view and sub-screen), and its name and line on the paper. */
 type TownScreen = { tab: "bag" | "craft" | "money" | "station" | "town"; view?: string; panelSub?: string; title: string; sub: string };
-import { hollowCreekOn, townFirst, type HollowCounts, type HollowGo } from "@/lib/hollow-creek";
+import { hollowCreekOn, townFirst, type GameId, type HollowCounts, type HollowGo } from "@/lib/hollow-creek";
 import { conditionOf } from "@/lib/kit-life";
 import { kitQ, knows, petAlong } from "@/lib/hunt-kit";
 import { EMF_X } from "@/lib/photo-market";
@@ -140,6 +140,7 @@ const SUPPLY_MILES = 0.5;
 
 /** The hunt: watches your location closely (only while it's open), and works out what's near. */
 const SightingsScreen = lazy(() => import("@/components/sightings/sightings-screen"));
+const HollowGame = lazy(() => import("@/components/hollow-games"));
 const SoloMatch = lazy(() => import("@/components/sightings/sightings-solo").then((m) => ({ default: m.SoloMatch })));
 
 export function CryptidHunt({
@@ -863,7 +864,11 @@ export function CryptidHunt({
     else if (go.to === "level") setLevelOpen(true);
     else if (go.to === "shelf") setShelfOpen(true);
     else if (go.to === "guide") setGuide(true);
+    // A town screen from the phone outside (Murkari, Robbin' Hood, the computer…): over the map.
+    else if (go.to === "game") setOutsideGame(go.game);
+    else if (go.to === "road") setTownOpen(true);
   };
+  const [outsideGame, setOutsideGame] = useState<GameId | null>(null);
   townGoRef.current = townGo;
   /** A Hunt screen opened from town: one screen, drawn as the town (BagSheet's town mode). */
   const [bagTown, setBagTown] = useState<TownScreen | null>(null);
@@ -1963,6 +1968,11 @@ export function CryptidHunt({
             setBagTown(null);
           }}
         />
+      ) : null}
+      {outsideGame && !townOpen ? (
+        <Suspense fallback={null}>
+          <HollowGame id={outsideGame} onClose={() => setOutsideGame(null)} onGo={townGo} />
+        </Suspense>
       ) : null}
       {guide ? <FieldGuide specimens={mine ?? []} clippings={strange?.clippings ?? []} onManual={() => setManualOpen(true)} onClose={() => setGuide(false)} /> : null}
     </>

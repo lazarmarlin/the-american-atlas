@@ -340,9 +340,7 @@ export const PLACES: HollowPlace[] = [
         { id: "ticker", name: "Ticker board", x: 44.9, y: 18.7, who: "The ticker board", mark: "T", tint: "#5d646b",
           says: "Brass letters click over all day. The Cryptid Index jumps on every rumor in town.",
           actions: [
-            { label: "Teller’s window", note: "Sell what you make or find, at today’s price (or list it on Murkari, on your phone)", go: money("markets", "stocks") },
-            { label: "The Exchange", note: "Every stock on the board", go: game("exchange") },
-            { label: "Cryptid Index", note: "How the whole market is doing", go: money("markets", "index") },
+            { label: "The Exchange", note: "Stocks on the board; the teller sells what you make, at today’s price", go: game("exchange") },
           ] },
         { id: "kettle", name: "Kettle’s desk", x: 23.6, y: 63.8, who: "Vance Kettle, broker", mark: "V", tint: "#2b3946",
           says: "Sit, sit. I’ve got a feeling about Mothman futures. A strong feeling. Sign here.",

@@ -18,7 +18,7 @@ export type Mode = "foot" | "bike" | "car";
 export const MODES: Record<Mode, { name: string; free: number; miles: number; perGas: number; note: string }> = {
   foot: { name: "On foot", free: 2, miles: 1.25, perGas: 0.5, note: "Short and close: 2 gallons to start, one more every half mile you walk." },
   bike: { name: "By bike", free: 1, miles: 2, perGas: 1.5, note: "1 gallon to start, one more every mile and a half." },
-  car: { name: "By car", free: 0, miles: 2, perGas: 5, note: "Drive between stops, then walk the last 100 feet. Nothing works above 15 mph." },
+  car: { name: "By car", free: 2, miles: 2, perGas: 2, note: "2 gallons to start, one more every 2 miles you drive. Park and walk the last 100 feet: nothing works above 15 mph." },
 };
 /** Close enough to count as there (a little slack for a fuzzy fix). */
 export const ARRIVE_FEET = 150;
