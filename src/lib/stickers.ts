@@ -12,7 +12,7 @@ export type StickerInfo = {
   /** Drawn with the sender's own map avatar in it. */
   you?: boolean;
   /** Which tab of the drawer: the "you" ones, the road, things to say, out in nature. */
-  set?: "road" | "talk" | "wild" | "event";
+  set?: "road" | "talk" | "wild" | "event" | "sky";
 };
 
 export const STICKERS: StickerInfo[] = [
@@ -95,7 +95,32 @@ export const STICKERS: StickerInfo[] = [
   { id: "ev-long-nights", label: "Long Nights", emoji: "☄️", motion: "float", set: "event" },
   { id: "ev-latkes", label: "Latkes", emoji: "🥔", motion: "bounce", set: "event" },
   { id: "ev-menorah", label: "Happy Hanukkah", emoji: "🕎", motion: "float", set: "event" },
+  // Sky reactions: sent like a sticker, they play across the chat's background for everyone (sky-reaction.tsx).
+  { id: "sky-storm", label: "Storm", emoji: "⚡", motion: "shake", set: "sky" },
+  { id: "sky-morning", label: "Good morning", emoji: "🌅", motion: "float", set: "sky" },
+  { id: "sky-night", label: "Good night", emoji: "🌙", motion: "float", set: "sky" },
+  { id: "sky-meteors", label: "Meteor shower", emoji: "☄️", motion: "pop", set: "sky" },
+  { id: "sky-zoom", label: "To the Milky Way", emoji: "🌌", motion: "spin", set: "sky" },
+  { id: "sky-fireworks", label: "Fireworks", emoji: "🎆", motion: "pop", set: "sky" },
+  { id: "sky-aurora", label: "Northern lights", emoji: "✨", motion: "float", set: "sky" },
+  { id: "sky-rainbow", label: "Rainbow", emoji: "🌈", motion: "float", set: "sky" },
+  { id: "sky-snow", label: "Snow day", emoji: "❄️", motion: "float", set: "sky" },
+  { id: "sky-whirlwind", label: "Whirlwind", emoji: "🌪️", motion: "spin", set: "sky" },
+  { id: "sky-saturn", label: "Saturn", emoji: "🪐", motion: "float", set: "sky" },
+  { id: "sky-eclipse", label: "Eclipse", emoji: "🌑", motion: "pop", set: "sky" },
+  { id: "sky-ufo", label: "UFO", emoji: "🛸", motion: "wobble", set: "sky" },
+  { id: "sky-love", label: "Love", emoji: "💖", motion: "bounce", set: "sky" },
+  { id: "sky-confetti", label: "Confetti", emoji: "🎉", motion: "pop", set: "sky" },
+  { id: "sky-fuming", label: "Fuming", emoji: "🌋", motion: "shake", set: "sky" },
+  { id: "sky-drizzle", label: "Rain on me", emoji: "🌧️", motion: "float", set: "sky" },
+  { id: "sky-heat", label: "Heat wave", emoji: "🥵", motion: "wobble", set: "sky" },
+  { id: "sky-bigfoot", label: "Bigfoot", emoji: "👣", motion: "bounce", set: "sky" },
+  { id: "sky-bats", label: "Bats", emoji: "🦇", motion: "wobble", set: "sky" },
 ];
+
+/** A sky reaction (plays across the chat's background), not an ordinary sticker. */
+export const isSkyReaction = (id: string | null | undefined) => Boolean(id && id.startsWith("sky-") && BY_ID_SKY.has(id));
+const BY_ID_SKY = new Set(STICKERS.filter((s) => s.set === "sky").map((s) => s.id));
 
 const BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
 

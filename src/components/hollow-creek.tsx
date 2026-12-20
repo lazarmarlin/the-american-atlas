@@ -375,11 +375,11 @@ function TownScreen({
                 aria-pressed={on}
                 aria-label={`${p.name}. ${p.who}`}
                 onClick={() => onPick(on ? null : p.id)}
-                className="absolute flex items-start justify-center rounded-xl border-2"
+                className={"absolute flex justify-center rounded-xl border-2 " + (p.tagBelow ? "items-end" : "items-start")}
                 style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%`, borderColor: on ? GOLD : "transparent", background: on ? "rgba(226,177,90,.16)" : "transparent" }}
               >
                 {/* The tag sits just above the roof, so the building shows. */}
-                <span className="-mt-[22px]">{chip}</span>
+                <span className={p.tagBelow ? "-mb-[18px]" : "-mt-[22px]"}>{chip}</span>
               </button>
             );
           })}

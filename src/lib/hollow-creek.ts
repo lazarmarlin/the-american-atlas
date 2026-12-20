@@ -62,6 +62,8 @@ export type HollowPlace = {
   name: string;
   /** The line under the name on the street. */
   who: string;
+  /** Its name tag under the building, not over the roof (up the hill, where the town's header sits). */
+  tagBelow?: boolean;
   /** Tap area on Main Street, in % of the drawing. A place with no building drawn yet has w = 0: a label alone. */
   x: number;
   y: number;
@@ -221,6 +223,7 @@ export const PLACES: HollowPlace[] = [
     name: "Terry’s shack",
     who: "Up the hill: trail cams",
     x: 37, y: 15.8, w: 20, h: 11.4,
+    tagBelow: true,
     room: {
       art: "/hollow-creek/terry.webp",
       aspect: 16 / 9,

@@ -481,6 +481,76 @@ export function stopRoomAmbience() {
   rainSrc = null;
 }
 
+/** A sky reaction's sound (sky-reaction.tsx): thunder, a sunrise, fireworks… */
+export function skySound(id: string) {
+  play(`sky-${id}`, (a) => {
+    if (id === "sky-storm") {
+      [1.15, 2.75].forEach((t) => {
+        noise(a, { t, dur: 0.12, vol: 0.25, freq: 3000, q: 0.5 });
+        noise(a, { t: t + 0.1, dur: 2.2, vol: 0.35, freq: 90, q: 0.7, type: "lowpass", attack: 0.08 });
+      });
+      noise(a, { dur: 5, vol: 0.05, freq: 2500, q: 0.3, attack: 0.6 });
+    } else if (id === "sky-morning") {
+      [392, 494, 587, 784].forEach((f, i) => tone(a, { f, t: 0.4 + i * 0.45, dur: 1.8, vol: 0.05, attack: 0.2 }));
+    } else if (id === "sky-night") {
+      [784, 659, 523, 392].forEach((f, i) => tone(a, { f, t: 0.3 + i * 0.6, dur: 2, vol: 0.045, attack: 0.15 }));
+    } else if (id === "sky-meteors") {
+      for (let i = 0; i < 7; i++) noise(a, { t: 0.3 + i * 0.55, dur: 0.5, vol: 0.05, freq: 3000 + i * 300, q: 2, attack: 0.1 });
+    } else if (id === "sky-zoom") {
+      tone(a, { f: 120, dur: 3.2, type: "sawtooth", vol: 0.03, to: 1400, attack: 0.3 });
+      tone(a, { f: 523, t: 3.2, dur: 2.2, vol: 0.04, attack: 0.4 });
+      tone(a, { f: 784, t: 3.3, dur: 2.2, vol: 0.03, attack: 0.4 });
+    } else if (id === "sky-fireworks") {
+      for (let k = 0; k < 7; k++) {
+        const t = 0.2 + k * 0.6;
+        noise(a, { t: t - 0.45, dur: 0.45, vol: 0.03, freq: 1800, q: 1, attack: 0.2 });
+        noise(a, { t, dur: 0.35, vol: 0.22, freq: 300, q: 0.6, type: "lowpass" });
+        for (let i = 0; i < 5; i++) noise(a, { t: t + 0.25 + Math.random() * 0.6, dur: 0.03, vol: 0.06, freq: 4000, q: 2 });
+      }
+    } else if (id === "sky-aurora") {
+      [330, 415, 494, 659].forEach((f, i) => tone(a, { f, t: i * 0.3, dur: 4, vol: 0.025, attack: 1.2 }));
+    } else if (id === "sky-rainbow") {
+      noise(a, { dur: 2, vol: 0.05, freq: 2500, q: 0.3, attack: 0.4 });
+      [523, 659, 784, 988, 1175].forEach((f, i) => tone(a, { f, t: 2.3 + i * 0.12, dur: 1.4, vol: 0.035 }));
+    } else if (id === "sky-snow") {
+      for (let i = 0; i < 10; i++) tone(a, { f: 1800 + Math.random() * 1600, t: Math.random() * 4.5, dur: 0.6, vol: 0.015 });
+      noise(a, { dur: 5, vol: 0.02, freq: 500, q: 0.4, attack: 1 });
+    } else if (id === "sky-whirlwind") {
+      noise(a, { dur: 4.5, vol: 0.09, freq: 700, q: 1.5, attack: 0.8 });
+      noise(a, { t: 1, dur: 3, vol: 0.05, freq: 1400, q: 2, attack: 0.6 });
+    } else if (id === "sky-saturn") {
+      [196, 247, 294].forEach((f, i) => tone(a, { f, t: i * 0.2, dur: 5, vol: 0.03, attack: 1.5 }));
+    } else if (id === "sky-eclipse") {
+      tone(a, { f: 110, dur: 3, vol: 0.05, to: 80, attack: 1 });
+      tone(a, { f: 880, t: 3.4, dur: 1.4, vol: 0.04 });
+    } else if (id === "sky-ufo") {
+      tone(a, { f: 400, dur: 4.4, type: "sine", vol: 0.03, to: 900, attack: 0.3 });
+      [0.3, 0.6, 0.9, 1.2].forEach((t) => tone(a, { f: 1200, t: 1.8 + t, dur: 0.2, type: "square", vol: 0.012, to: 600 }));
+      tone(a, { f: 300, t: 4.2, dur: 0.6, vol: 0.04, to: 2400 });
+    } else if (id === "sky-love") {
+      [523, 659, 784, 659, 1047].forEach((f, i) => tone(a, { f, t: 0.3 + i * 0.35, dur: 0.9, vol: 0.05 }));
+    } else if (id === "sky-confetti") {
+      [0, 0.6, 1.2].forEach((t) => noise(a, { t, dur: 0.18, vol: 0.2, freq: 1800, q: 0.7 }));
+      [784, 988, 1175, 1568].forEach((f, i) => tone(a, { f, t: 0.1 + i * 0.1, dur: 0.4, vol: 0.04 }));
+    } else if (id === "sky-fuming") {
+      noise(a, { dur: 5, vol: 0.18, freq: 70, q: 0.8, type: "lowpass", attack: 0.6 });
+      for (let i = 0; i < 6; i++) noise(a, { t: 0.4 + i * 0.6, dur: 0.25, vol: 0.12, freq: 160, q: 0.6, type: "lowpass" });
+    } else if (id === "sky-drizzle") {
+      noise(a, { dur: 5, vol: 0.06, freq: 3500, q: 0.4, attack: 0.5 });
+      [392, 349, 330, 294].forEach((f, i) => tone(a, { f, t: 0.5 + i * 0.7, dur: 1, vol: 0.03 }));
+    } else if (id === "sky-heat") {
+      tone(a, { f: 3800, dur: 4.5, type: "sine", vol: 0.008, attack: 1 });
+      noise(a, { dur: 4.5, vol: 0.04, freq: 6000, q: 6, attack: 1 });
+    } else if (id === "sky-bigfoot") {
+      [0.2, 0.9, 1.6, 2.3, 3, 3.7].forEach((t) => noise(a, { t, dur: 0.18, vol: 0.14, freq: 120, q: 0.8, type: "lowpass" }));
+      tone(a, { f: 330, t: 3.2, dur: 1.4, type: "sawtooth", vol: 0.03, to: 220, attack: 0.2 });
+    } else if (id === "sky-bats") {
+      for (let i = 0; i < 24; i++) tone(a, { f: 5200 + Math.random() * 2000, t: Math.random() * 3.6, dur: 0.04, vol: 0.012 });
+      noise(a, { dur: 3.6, vol: 0.05, freq: 900, q: 0.8, attack: 0.3 });
+    }
+  }, 1, "sky-reaction");
+}
+
 // ---------------------------------------------------------------- Sightings, the card game
 type CardEvent = { e: string; side: 0 | 1; n?: number };
 
@@ -649,6 +719,7 @@ export const SOUND_LIST: { group: string; items: { id: string; label: string; te
     group: "Your station",
     items: [
       { id: "room", label: "Tapping your furniture", test: () => pieceSound("jukebox") },
+      { id: "sky-reaction", label: "Sky reactions in chat", test: () => skySound("sky-storm") },
       { id: "room-ambience", label: "The fire, the clock, rain on the roof", test: () => play("room-ambience", (a) => crackle(a, 6), 1, "room-ambience") },
     ],
   },
