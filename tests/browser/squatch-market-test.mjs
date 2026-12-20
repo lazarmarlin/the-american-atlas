@@ -157,12 +157,12 @@ if (another) {
     check("…change it: \"Now $17.\", and it shows at $17 in your posts", /Now \$17\./.test(sq) && /\$17/.test(sq), sq.slice(0, 500));
   }
 }
-// Money › Collection.
+// Money › Photo desk.
 await C.page.getByRole("tab", { name: "Money" }).click().catch(() => {}); await C.page.waitForTimeout(600);
-await C.page.getByRole("tab", { name: /Collection/ }).click().catch((e) => console.log(String(e).slice(0, 200))); await C.page.waitForTimeout(2500);
+await C.page.getByRole("tab", { name: /Photo desk/ }).click().catch((e) => console.log(String(e).slice(0, 200))); await C.page.waitForTimeout(2500);
 await C.page.screenshot({ path: "tests/browser/.run/sc/sqm-collection.png" });
 const body = await C.page.evaluate(() => document.body.innerText);
-check("Money › Collection: your bought photos, and where the market went", /Your collection/i.test(body) && /Squatchslist now/.test(body) && (await C.page.getByRole("button", { name: /Mothman photo/ }).count()) >= 1, body.slice(0, 300));
+check("Money › Photo desk: your photos and the bought ones", /Your photos/i.test(body) && /Bought, staged/i.test(body) && (await C.page.getByRole("button", { name: /Mothman photo/ }).count()) >= 1, body.slice(0, 300));
 
 // The clear-photo streak: each clear one halves the next one's chance today.
 const st = await A.page.evaluate(async () => {

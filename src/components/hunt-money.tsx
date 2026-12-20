@@ -72,7 +72,7 @@ const MONEY_VIEWS: Screen<MoneyView>[] = [
   { id: "markets", label: "Markets", emoji: "📈" },
   { id: "shops", label: "Shops", emoji: "🛒" },
   { id: "jobs", label: "Jobs", emoji: "📋" },
-  { id: "friends", label: "Collection", emoji: "📷" },
+  { id: "friends", label: "Photo desk", emoji: "📷" },
   { id: "critter", label: "Critter", emoji: "🦗", glyph: "critter-logo" },
 ];
 const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
@@ -250,7 +250,7 @@ function WalletPanel() {
       <AlertsButton />
       <EconomyAdmin />
       <LiveContentAdmin />
-      <p className="text-xs text-muted">Earn {CASH} by selling your catch photos: open one in Your catches and tap Sell. The creature stays in your guide.</p>
+      <p className="text-xs text-muted">Earn {CASH} by selling your catch photos at the photo desk in the Bureau. The creature stays in your guide.</p>
     </>
   );
 }
@@ -814,36 +814,63 @@ export function ListPhoto({ specimenId, clear }: { specimenId: string; clear: bo
   );
 }
 
-/** Your collection (photos you bought), in the Money tab. Buying and selling is on Squatchslist now. */
+/**
+ * The photo desk (the Bureau): the one place photos are sold, graded and listed. Your own photos from
+ * outside first (develop them in your station's darkroom before you bring them), then the ones you
+ * bought or staged.
+ */
 function FriendsMarket() {
   const [owned, setOwned] = useState<OwnedPhoto[] | null>(null);
+  const [mine, setMine] = useState<OwnedPhoto[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState<OwnedPhoto | null>(null);
   async function refresh() {
     const b = await import("@/lib/bounty");
     setOwned(await b.myCollection());
   }
+  async function refreshMine() {
+    const { mySpecimens } = await import("@/lib/hunt");
+    const specs = await mySpecimens({ data: {} }).catch(() => []);
+    const out: OwnedPhoto[] = [];
+    for (const sp of specs.slice(0, 80)) {
+      if (creatureById.get(sp.kind)?.sacred) continue;
+      const photo = await getHuntPhoto(sp.id);
+      if (!photo?.url || photo.sold || photo.bought) continue;
+      out.push({ specimenId: sp.id, kind: sp.kind, clear: photo.clear, grade: null, label: null, listed: false, size: sp.traits.size, notable: sp.notable?.nickname ?? null, exposed: false, staged: false });
+    }
+    setMine(out);
+  }
   useEffect(() => {
     void refresh().catch(() => setNote("No connection: your collection needs one."));
+    void refreshMine();
   }, []);
+  const grid = (list: OwnedPhoto[]) => (
+    <ul className="grid grid-cols-4 gap-2 px-3 py-3">
+      {list.map((o) => (
+        <li key={o.specimenId}>
+          <CollectionThumb owned={o} onOpen={() => setOpen(o)} />
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <div className="rounded-card border border-line bg-surface">
-      <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your collection · bought photos</p>
-      <p className="px-3 pt-1 text-xs text-muted">Photos, film, pet goods, used kit and pets are bought and sold on Squatchslist now (the corkboard at Luann’s Diner). Anyone can buy, and townsfolk make offers.</p>
-      {!owned ? (
-        <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening your collection…"}</p>
-      ) : owned.length ? (
-        <ul className="grid grid-cols-4 gap-2 px-3 py-3">
-          {owned.map((o) => (
-            <li key={o.specimenId}>
-              <CollectionThumb owned={o} onOpen={() => setOpen(o)} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="px-3 py-3 text-sm text-muted">Nothing yet. Photos you buy on Squatchslist land here.</p>
-      )}
-      {open ? <CollectionViewer owned={open} onClose={() => (setOpen(null), void refresh())} /> : null}
+    <div className="grid gap-3">
+      <div className="rounded-card border border-line bg-surface">
+        <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Your photos</p>
+        <p className="px-3 pt-1 text-xs text-muted">Sell one to the Bureau or the paper, send it to be graded, or list it on Squatchslist at your price. Develop it in your station’s darkroom first: a good develop is worth more.</p>
+        {!mine ? <p className="px-3 py-3 text-sm text-muted">Finding your photos…</p> : mine.length ? grid(mine) : <p className="px-3 py-3 text-sm text-muted">No photos yet. Get out there and shoot some.</p>}
+      </div>
+      <div className="rounded-card border border-line bg-surface">
+        <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-muted uppercase">Bought, staged and trail cam photos</p>
+        {!owned ? (
+          <p className="px-3 py-3 text-sm text-muted">{note ?? "Opening your collection…"}</p>
+        ) : owned.length ? (
+          grid(owned)
+        ) : (
+          <p className="px-3 py-3 text-sm text-muted">Nothing yet. Photos you buy on Squatchslist and trail cam shots you keep land here.</p>
+        )}
+      </div>
+      {open ? <CollectionViewer owned={open} onClose={() => (setOpen(null), void refresh(), void refreshMine())} /> : null}
     </div>
   );
 }
@@ -885,7 +912,7 @@ function CollectionViewer({ owned, onClose }: { owned: OwnedPhoto; onClose: () =
   const [panel, setPanel] = useState<"grade" | "sell" | "list" | null>(null);
   const name = nameOfKind(owned.kind);
   return createPortal(
-    <div role="dialog" aria-label={`${name} photo (bought)`} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-black text-white">
+    <div role="dialog" aria-label={photo?.bought ? `${name} photo (bought)` : `${name} photo`} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-black text-white">
       <div className="safe-top flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-sm text-white/70">{photo?.bought ? `Bought from ${photo.bought.from}${photo.bought.price ? ` for ${money(photo.bought.price)}` : ""}` : "Your collection"}</p>
         <button type="button" aria-label="Close" onClick={onClose} className="screen-back on-dark">

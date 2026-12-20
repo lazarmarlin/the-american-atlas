@@ -18,7 +18,7 @@ for (const width of [390, 320]) {
   await page.getByRole("button", { name: "Basecamp" }).waitFor({ timeout: 30000 }).catch(() => {});
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1200);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
-  await town.getByRole("button", { name: /^Truck stop\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(600);
+  await town.getByRole("button", { name: /^Truck stop\./ }).click(); await page.waitForTimeout(600);
   await town.getByRole("button", { name: /^The Long Road/ }).click(); await page.waitForTimeout(900);
   await page.getByRole("button", { name: /Play from home instead/ }).click(); await page.waitForTimeout(1200);
   const road = page.getByRole("dialog", { name: "The Long Road" });

@@ -68,7 +68,7 @@ await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => 
 await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(4000);
 const town = page.getByRole("dialog", { name: "Hollow Creek" });
 await town.getByRole("button", { name: /^Luann’s Diner\./ }).click(); await page.waitForTimeout(300);
-await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(900);
+await page.waitForTimeout(900);
 await town.getByRole("button", { name: /^Card table/ }).click(); await page.waitForTimeout(800);
 await page.getByRole("button", { name: /Play for stakes/ }).click(); await page.waitForTimeout(2500);
 const tally = page.getByRole("region", { name: "Today’s tally" });

@@ -20,7 +20,7 @@ for (const width of [390, 320]) {
   await page.getByRole("button", { name: "Basecamp" }).waitFor({ timeout: 30000 }).catch(() => {});
   await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1500);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
-  const enter = async (place) => { await town.getByRole("button", { name: new RegExp(`^${place}\\.`) }).click(); await page.waitForTimeout(300); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(800); };
+  const enter = async (place) => { await town.getByRole("button", { name: new RegExp(`^${place}\\.`) }).click(); await page.waitForTimeout(300); await page.waitForTimeout(800); };
   const back = async () => { await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(500); };
 
   // --- The ticker board
@@ -57,7 +57,7 @@ for (const width of [390, 320]) {
 
   // --- Hal's aisles
   await enter("Brandt Hardware");
-  await town.getByRole("button", { name: /^Browse the aisles/ }).click(); await page.waitForTimeout(1500);
+  await town.getByRole("button", { name: /^Hardware shop/ }).click(); await page.waitForTimeout(1500);
   const hw = page.getByRole("dialog", { name: "Brandt Hardware" });
   check(`${width}px Hal's aisles open`, await hw.isVisible());
   await page.waitForFunction(() => document.querySelectorAll('[aria-label^="Plain Binoculars"]').length > 0, null, { timeout: 15000 }).catch(() => {});
@@ -102,7 +102,7 @@ for (const width of [390, 320]) {
 
   // --- The Pro Shop, on Main Street: its own building and room, then the glass cases
   await enter("Squatchmaster Pro Shop");
-  await town.getByRole("button", { name: /^Look in the cases/ }).first().click(); await page.waitForTimeout(1500);
+  await town.getByRole("button", { name: /^Pro shop/ }).first().click(); await page.waitForTimeout(1500);
   const ps = page.getByRole("dialog", { name: "The Pro Shop" });
   check(`${width}px the Pro Shop opens`, await ps.isVisible());
   check(`${width}px Brock steers you to the Squatchmaster`, (await ps.getByText(/Or you could get serious/).count()) === 1);
@@ -146,7 +146,7 @@ for (const width of [390, 320]) {
   // --- Dr. Halvorsen's notebook
   await enter("The Bureau");
   await town.getByRole("button", { name: /^The lab/ }).first().click(); await page.waitForTimeout(300);
-  await town.getByRole("button", { name: /^Research/ }).first().click(); await page.waitForTimeout(2000);
+  await town.getByRole("button", { name: /^Halvorsen/ }).first().click(); await page.waitForTimeout(2000);
   const nb = page.getByRole("dialog", { name: "Research" });
   check(`${width}px the notebook opens`, await nb.isVisible());
   check(`${width}px a chapter per branch, four on each page`, (await nb.getByRole("tab").count()) === 3 && (await nb.locator("main button").count()) === 5, [await nb.getByRole("tab").count(), await nb.locator("main button").count()]);
@@ -192,9 +192,9 @@ for (const width of [390, 320]) {
   // --- The computer at your station: order by mail
   const home = async () => {
     const st = town.getByRole("button", { name: /^Your station\./ }).first();
-    if ((await st.getAttribute("aria-pressed")) !== "true") await st.click();
+    await st.click();
     await page.waitForTimeout(300);
-    await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await page.waitForTimeout(2500);
+    await page.waitForTimeout(2500);
   };
   await home();
   await town.getByRole("button", { name: /^The computer/ }).click(); await page.waitForTimeout(2000);
@@ -218,10 +218,9 @@ for (const width of [390, 320]) {
   await page.screenshot({ path: `${SHOTS}/hg-${width}-porch.png` });
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
-  // --- The Big Book, at the Courier
-  await enter("Creek Courier");
-  await town.getByRole("button", { name: /^Back issues/ }).first().click(); await page.waitForTimeout(300);
-  await town.getByRole("button", { name: /^The Big Book/ }).click(); await page.waitForTimeout(1500);
+  // --- The Big Book, on the coffee table at your station
+  await enter("Your station"); await page.waitForTimeout(2000);
+  await town.getByRole("group", { name: "In your station" }).getByRole("button", { name: /^Big Book/ }).click(); await page.waitForTimeout(1500);
   const bk = page.getByRole("dialog", { name: "The Big Book" });
   check(`${width}px the catalog opens`, await bk.isVisible());
   await bk.getByRole("tab", { name: "Hard to find" }).click(); await page.waitForTimeout(200);

@@ -63,7 +63,7 @@ import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_
 import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { setTileWeather, skyEvents, SNOW_GRACE_MIN, SNOW_TRACKS_X, snowOnGround, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
-import { CaseFile, GradePhoto, ListPhoto, MoneyPanel, SellPhoto } from "@/components/hunt-money";
+import { CaseFile, MoneyPanel } from "@/components/hunt-money";
 import { GroupHunt } from "@/components/hunt-group";
 import { NightRecorder } from "@/components/hunt-night";
 import { PetPortrait, StationTab } from "@/components/hunt-station";
@@ -3102,10 +3102,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
   useBackClose(onClose);
   const photo = useHuntPhoto(specimen.id);
   const [note, setNote] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"sell" | "grade" | "list" | null>(null);
   const [sending, setSending] = useState(false);
-  useEffect(() => setPanel(null), [specimen.id]);
-  const sellFrom = useWallet((s) => s.where);
   const slabLook = useWallet((s) => s.wallet?.slabLook ?? "red");
   const swipe = useRef<number | null>(null);
   const what = creature.sacred ? "Encounter" : specimen.notable ? `“${specimen.notable.nickname}” · ${specimen.notable.kind}` : [specimen.traits.size, specimen.traits.markings, specimen.traits.temperament].filter(Boolean).join(" · ");
@@ -3196,24 +3193,12 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
           <button type="button" onClick={() => setSending(true)} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
             Send to a chat
           </button>
-          {!creature.sacred ? (
-            <>
-              <button type="button" aria-expanded={panel === "grade"} onClick={() => setPanel((v) => (v === "grade" ? null : "grade"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
-                Grade
-              </button>
-              <button type="button" aria-expanded={panel === "sell"} onClick={() => setPanel((v) => (v === "sell" ? null : "sell"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
-                {panel === "sell" ? "Keep it" : "Sell"}
-              </button>
-              <button type="button" aria-expanded={panel === "list"} onClick={() => setPanel((v) => (v === "list" ? null : "list"))} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold">
-                List
-              </button>
-            </>
-          ) : null}
           </div>
         ) : null}
-        {panel === "sell" && photo && !photo.sold ? <SellPhoto specimenId={specimen.id} clear={photo.clear} state={sellFrom.state} paper={sellFrom.paper} /> : null}
-        {panel === "grade" && photo && !photo.sold ? <GradePhoto specimenId={specimen.id} clear={photo.clear} /> : null}
-        {panel === "list" && photo && !photo.sold ? <ListPhoto specimenId={specimen.id} clear={photo.clear} /> : null}
+        {photo && !photo.sold && !creature.sacred ? (
+          // One road for a photo: the darkroom at your station, then the photo desk at the Bureau.
+          <p className="mt-3 text-xs text-white/70">Develop it in the darkroom at your station, then sell, grade or list it at the photo desk in the Bureau.</p>
+        ) : null}
         {note ? <p className="mt-2 text-xs text-white/70">{note}</p> : null}
       </div>
       {sending && photo && !photo.sold ? (

@@ -38,9 +38,9 @@ await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => 
 await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(6000);
 const town = page.getByRole("dialog", { name: "Hollow Creek" });
 const st = town.getByRole("button", { name: /^Your station\./ }).first();
-if ((await st.getAttribute("aria-pressed")) !== "true") await st.click();
+await st.click();
 await page.waitForTimeout(300);
-await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await page.waitForTimeout(2500);
+await page.waitForTimeout(2500);
 await town.getByRole("button", { name: /^The darkroom/ }).first().click(); await page.waitForTimeout(3000);
 await page.getByRole("list", { name: "Your rolls" }).locator("button").first().click(); await page.waitForTimeout(600);
 await page.getByRole("group", { name: "How to develop it" }).getByRole("button", { name: /The full process/ }).click(); await page.waitForTimeout(400);

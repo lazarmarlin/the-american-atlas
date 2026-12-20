@@ -15,6 +15,15 @@ await ctx.route(/_serverFn\//, (route) => {
   const payload = '{"t":{"t":10,"i":0,"p":{"k":["data","context"],"v":[{"t":10,"i":1,"p":{"k":["lab"],"v":[{"t":2,"s":2}]},"o":0},{"t":11,"i":2,"p":{"k":["bearerToken"],"v":[{"t":2,"s":1}]},"o":0}]},"o":0},"f":127,"m":[]}';
   return route.continue({ url: base + "?payload=" + encodeURIComponent(payload) });
 });
+// Lab catches (the test's) show up as your photos.
+await ctx.route(/_serverFn\//, (route) => {
+  const u = route.request().url();
+  const fn = Buffer.from((u.split("/_serverFn/")[1] || "").split("?")[0], "base64").toString();
+  if (!/mySpecimens/.test(fn) || !u.includes("?")) return route.continue();
+  const [base] = u.split("?");
+  const payload = '{"t":{"t":10,"i":0,"p":{"k":["data","context"],"v":[{"t":10,"i":1,"p":{"k":["lab"],"v":[{"t":2,"s":2}]},"o":0},{"t":11,"i":2,"p":{"k":["bearerToken"],"v":[{"t":2,"s":1}]},"o":0}]},"o":0},"f":127,"m":[]}';
+  return route.continue({ url: base + "?payload=" + encodeURIComponent(payload) });
+});
 const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto(BASE + "/"); await page.waitForTimeout(3000);
 await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Seller" }) }), `mo-${Date.now()}@test.dev`);
@@ -75,23 +84,24 @@ e = await call("sellFilm", { rolls: 20 });
 check("can't sell film you don't have", /whole rolls/.test(e.err), e);
 // UI: viewer of the clear unsold photo (ids[1])
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
-await page.getByRole("button", { name: "Field guide" }).click(); await page.waitForTimeout(800);
-await page.locator(`[role="dialog"][aria-label="Field guide"] li button[aria-label^="Bigfoot"]`).first().click(); await page.waitForTimeout(1000);
+await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
+await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);
+await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("friends")); await page.waitForTimeout(2500);
 // Sold on the server (not through the phone's viewer): opening Sell keeps the receipt.
-await page.getByRole("button", { name: "See the photo" }).first().click(); await page.waitForTimeout(600);
 for (let k = 0; k < 3; k++) {
+  await page.getByRole("button", { name: "Bigfoot photo", exact: true }).first().click(); await page.waitForTimeout(800);
   const t = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Bigfoot photo"]')?.innerText ?? "");
-  if (/Sell\n|Sell$/m.test(t) && !/SOLD/.test(t)) { await page.getByRole("button", { name: "Sell" }).click(); await page.waitForTimeout(1500); }
+  if (/Sell\n|Sell$/m.test(t) && !/SOLD|Sold to/.test(t)) { await page.getByRole("button", { name: "Sell" }).click(); await page.waitForTimeout(1500); }
   const t2 = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Bigfoot photo"]')?.innerText ?? "");
-  if (/The Bureau/.test(t2) && !/SOLD/.test(t2)) break;
-  await page.getByRole("button", { name: "Next catch" }).click(); await page.waitForTimeout(600);
+  if (/The Bureau/.test(t2) && !/SOLD|Sold to/.test(t2)) break;
+  await page.getByRole("button", { name: "Close" }).last().click(); await page.waitForTimeout(600);
 }
 await page.screenshot({ path: "tests/browser/.run/sc/sell-offers.png" });
 const vt = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Bigfoot photo"]')?.innerText ?? "");
 check("offer panel: Bureau price, paper note", /The Bureau/.test(vt) && /already bought/.test(vt), vt);
 await page.getByRole("button", { name: /The Bureau/ }).click(); await page.waitForTimeout(1500);
 const vt2 = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Bigfoot photo"]')?.innerText ?? "");
-check("after selling: SOLD receipt", /SOLD/.test(vt2) && /Photo sold to The Bureau/.test(vt2), vt2);
+check("after selling: the receipt", /Sold to The Bureau/.test(vt2), vt2);
 await page.screenshot({ path: "tests/browser/.run/sc/sold.png" });
 await page.getByRole("button", { name: "Close" }).last().click(); await page.waitForTimeout(500);
 await page.keyboard.press("Escape").catch(() => {});
@@ -100,6 +110,7 @@ await page.goto(BASE + "/"); await page.waitForTimeout(3500);
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(800);
 await page.getByRole("tab", { name: "Money" }).click(); await page.waitForTimeout(1200);
+await page.evaluate(async () => (await import("/src/components/hunt-money.tsx")).openMoney("wallet")); await page.waitForTimeout(1500);
 await page.screenshot({ path: "tests/browser/.run/sc/money-tab.png" });
 const mt = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Basecamp"]')?.innerText ?? "");
 check("money tab: cash, film, market", /Bounty Bucks/i.test(mt) && /Film market/i.test(mt) && /Buy a roll/.test(mt), mt);

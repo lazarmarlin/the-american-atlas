@@ -24,10 +24,10 @@ for (const width of [390, 320]) {
   await page.screenshot({ path: `${SHOTS}/hc-${width}-town.png` });
   check(`${width}px town: nothing off the side`, !(await offSide(page, width)).length, await offSide(page, width));
 
-  const rooms = [["Creek Courier", "Today’s papers", "Newspapers"], ["The Bureau", "Contracts", "Job board"], ["Terry’s shack", "Your trail cams", "Trail cams"], ["Luann’s Diner", "What’s going on in town", "The story so far"], ["Brandt Hardware", "Browse the aisles", "Brandt Hardware"], ["Sasquatch Mutual", "Insurance", "Sasquatch Mutual"], ["First Bank", "The Exchange", "The Exchange"], ["Animal rescue", "Adopt a pet", "The kennels"], ["Truck stop", null, null]];
+  const rooms = [["Creek Courier", "Today’s papers", "Newspapers"], ["The Bureau", "Contracts", "Job board"], ["Terry’s shack", "Trail cams", "Trail cams"], ["Luann’s Diner", "Who’s around", "Who’s around"], ["Brandt Hardware", "Hardware shop", "Brandt Hardware"], ["Sasquatch Mutual", "Insurance", "Sasquatch Mutual"], ["First Bank", "The Exchange", "The Exchange"], ["Animal rescue", "Adopt a pet", "The kennels"], ["Truck stop", null, null]];
   for (const [name, action, opens] of rooms) {
     await town.getByRole("button", { name: new RegExp(`^${name}\\.`) }).click(); await page.waitForTimeout(300);
-    await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(900);
+    await page.waitForTimeout(900);
     const h = await town.locator("h1").first().textContent();
     check(`${width}px ${name}: room opens`, h === name, h);
     const art = await town.locator("img").first().evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => null);
@@ -45,7 +45,7 @@ for (const width of [390, 320]) {
     await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(500);
   }
   // Talking: the line types out; a tap shows all of it; the speaker's face is at the side.
-  await town.getByRole("button", { name: /^The Bureau\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(250);
+  await town.getByRole("button", { name: /^The Bureau\./ }).click(); await page.waitForTimeout(250);
   const talking = town.getByRole("button", { name: /is talking\. Tap to show the whole line/ });
   check(`${width}px the line types out`, await talking.count() === 1);
   await talking.click(); await page.waitForTimeout(150);
@@ -69,20 +69,20 @@ for (const width of [390, 320]) {
   const bad = await page.evaluate(async () => { const s = await import("/src/lib/sfx.ts"); const out = []; for (const k of ["tap", "doorBell", "swoosh", "drive", "shutter", "cash", "lost", "bigfoot", "eerie", "legend", "cardDraw", "cardPlace", "cardFaceDown", "cardFlip", "clash", "ambush", "hoax", "bluff", "scared", "proof", "wound", "yourTurn", "won", "shuffle"]) { try { s[k](); } catch (e) { out.push(k + ": " + e.message); } } try { s.voice(1, "a", "luann"); s.cardEvents([{ e: "draw", side: 0 }, { e: "proof", side: 0 }], 0, 2); } catch (e) { out.push(e.message); } await new Promise((r) => setTimeout(r, 1500)); return out; });
   check(`${width}px every sound plays`, !bad.length, bad);
   // The vault gag.
-  await town.getByRole("button", { name: /^First Bank\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(700);
+  await town.getByRole("button", { name: /^First Bank\./ }).click(); await page.waitForTimeout(700);
   await town.getByRole("button", { name: /^The vault/ }).click(); await town.getByRole("button", { name: /^Look closer/ }).click(); await page.waitForTimeout(200);
   await town.getByRole("button", { name: /is talking\. Tap/ }).click(); await page.waitForTimeout(150);
   check(`${width}px the vault's IOU`, await town.getByRole("button", { name: /IOU everything/ }).count() === 1);
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
   // Your station: the Hunt's room, portrait.
-  await town.getByRole("button", { name: /^Your station\./ }).click(); await town.getByRole("button", { name: "Go inside" }).click(); await page.waitForTimeout(3000);
+  await town.getByRole("button", { name: /^Your station\./ }).click(); await page.waitForTimeout(3000);
   const room = await town.locator("svg").evaluateAll((ss) => ss.map((s) => s.getBoundingClientRect()).filter((r) => r.width > 200).map((r) => Math.round(r.height)));
   check(`${width}px station room drawn tall`, room.some((h) => h > width * 0.85), room);
   await page.screenshot({ path: `${SHOTS}/hc-${width}-station.png` });
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
-  for (const [btn, sheet, tile, opens] of [["Phone", "Your phone", "Wallet", "Your wallet"], ["Backpack", "Your backpack", "Field journal", "Field guide"]]) {
+  for (const [btn, sheet, tile, opens] of [["Phone", "Your phone", "Wallet", "Your wallet"], ["Backpack", "Your backpack", "Field guide", "Field guide"]]) {
     await town.locator("nav").getByRole("button", { name: new RegExp(btn) }).click(); await page.waitForTimeout(500);
     check(`${width}px ${sheet} opens`, await page.getByRole("dialog", { name: sheet }).isVisible());
     await page.screenshot({ path: `${SHOTS}/hc-${width}-${btn}.png` });
@@ -90,7 +90,15 @@ for (const width of [390, 320]) {
     check(`${width}px ${sheet} › ${tile} opens ${opens}`, await page.getByRole("dialog", { name: opens }).first().isVisible());
     await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(500);
   }
-  await town.getByRole("button", { name: "Classic Basecamp" }).click(); await page.waitForTimeout(1000);
+  // The town directory: every place and screen, and the old Basecamp at its foot.
+  await town.getByRole("button", { name: "Town directory" }).click(); await page.waitForTimeout(500);
+  const dir = page.getByRole("dialog", { name: "Town directory" });
+  check(`${width}px the directory lists every place`, (await dir.locator("section").count()) === 11, await dir.locator("section").count());
+  await dir.getByRole("textbox").fill("insur"); await page.waitForTimeout(200);
+  check(`${width}px the directory finds a screen`, (await dir.locator("section").count()) === 1 && (await dir.getByRole("button", { name: /^Insurance/ }).count()) === 1);
+  await page.screenshot({ path: `${SHOTS}/hc-${width}-directory.png` });
+  await dir.getByRole("textbox").fill("");
+  await dir.getByRole("button", { name: "The old Basecamp menus" }).click(); await page.waitForTimeout(1000);
   check(`${width}px Classic Basecamp still there`, await page.getByRole("dialog", { name: "Basecamp" }).isVisible());
   await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(400);
   await town.getByRole("button", { name: /^Head out/ }).click(); await page.waitForTimeout(500);
