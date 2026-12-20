@@ -1104,6 +1104,9 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* The living sky behind chats (chat-sky.tsx): soft, so messages stay easy to read. */
 .chat-sky { opacity: 0.42; }
 :root[data-theme="dark"] .chat-sky { opacity: 0.62; }
+/* With the real sun and moon on, a little stronger: the colors are the point. */
+.chat-sky[data-vivid] { opacity: 0.56; }
+:root[data-theme="dark"] .chat-sky[data-vivid] { opacity: 0.74; }
 @keyframes sky-twinkle { 50% { opacity: 0.25; } }
 .sky-twinkle { animation: sky-twinkle 3.4s ease-in-out infinite; }
 @keyframes sky-drift { from { transform: translateX(-8%); } to { transform: translateX(12%); } }
@@ -1120,6 +1123,32 @@ html.real-ar body > *:not(.real-ar-layer) {
 .sky-leaf { top: 0; animation: sky-leaf 11s linear infinite; }
 @keyframes sky-meteor { 0%, 88% { opacity: 0; transform: translate(0, 0) rotate(-25deg); } 90% { opacity: 1; } 100% { opacity: 0; transform: translate(-160px, 70px) rotate(-25deg); } }
 .sky-meteor { background: linear-gradient(90deg, rgba(255,255,255,0.95), transparent); animation: sky-meteor 7s linear infinite; }
+/* Living sky extras (chat-sky.tsx). */
+@keyframes sky-cross { from { transform: translateX(-20vw); } to { transform: translateX(120vw); } }
+.sky-cross { left: 0; animation: sky-cross linear infinite; }
+@keyframes sky-cross-back { from { transform: translateX(120vw); } to { transform: translateX(-20vw); } }
+.sky-cross-back { left: 0; animation: sky-cross-back linear infinite; }
+@keyframes sky-flap { 50% { transform: scaleY(0.45); } }
+.sky-flap { transform-origin: center; animation: sky-flap 0.5s ease-in-out infinite; }
+@keyframes sky-bat { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(14px, -10px); } 50% { transform: translate(-6px, 6px); } 75% { transform: translate(10px, 12px); } }
+.sky-bat { animation: sky-bat 1.3s ease-in-out infinite; }
+@keyframes sky-blink { 0%, 100% { opacity: 0; } 40%, 60% { opacity: 1; } }
+.sky-blink { animation: sky-blink 3.2s ease-in-out infinite; }
+@keyframes sky-wander { 0%, 100% { transform: translate(0, 0); } 33% { transform: translate(10px, -8px); } 66% { transform: translate(-8px, -14px); } }
+.sky-wander { animation: sky-wander 6s ease-in-out infinite; }
+@keyframes sky-rise { 0% { transform: translate(0, 0) scale(0.6); opacity: 0; } 10% { opacity: 1; } 80% { opacity: 0.85; } 100% { transform: translate(var(--sway, 20px), -70vh) scale(1); opacity: 0; } }
+.sky-rise { animation: sky-rise 10s ease-out forwards; }
+@keyframes sky-shoot { 0% { opacity: 0; transform: translate(0, 0) rotate(-28deg) scaleX(0.3); } 12% { opacity: 1; } 100% { opacity: 0; transform: translate(-46vw, 26vh) rotate(-28deg) scaleX(1); } }
+.sky-shoot { background: linear-gradient(90deg, #fffbe8, rgba(255,251,232,0)); transform-origin: left center; animation: sky-shoot 1.4s ease-out forwards; }
+@keyframes sky-shimmer { 0%, 100% { transform: scaleY(1) translateY(0); opacity: 0.35; } 50% { transform: scaleY(1.25) translateY(-2px); opacity: 0.6; } }
+.sky-shimmer { transform-origin: bottom; animation: sky-shimmer 2.6s ease-in-out infinite; }
+@keyframes sky-aurora { 0%, 100% { transform: translateX(-4%) skewX(-6deg); opacity: 0.55; } 50% { transform: translateX(5%) skewX(8deg); opacity: 0.85; } }
+.sky-aurora { animation: sky-aurora 14s ease-in-out infinite; }
+@keyframes sky-walk { from { transform: translateX(0); } to { transform: translateX(var(--walk, 120px)); } }
+.sky-walk { animation: sky-walk 38s linear forwards; }
+@keyframes sky-flash { 0%, 90%, 100% { opacity: 0; } 92%, 95% { opacity: 0.35; } }
+.sky-flash { animation: sky-flash 11s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sky-cross, .sky-cross-back, .sky-flap, .sky-bat, .sky-blink, .sky-wander, .sky-rise, .sky-shoot, .sky-shimmer, .sky-aurora, .sky-walk, .sky-flash { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .sky-twinkle, .sky-drift, .sky-drift-fast, .sky-rain, .sky-lightning, .sky-flake, .sky-leaf, .sky-meteor { animation: none; } }
 
 /* Someone drawing on the chat right now: the tip of their pen (chat-ink.tsx). */

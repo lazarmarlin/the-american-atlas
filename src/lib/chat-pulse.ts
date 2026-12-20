@@ -11,6 +11,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { namesFor, openThread, parseThread, readKey } from "@/lib/messages";
 import { DEFAULT_MARKER_COLOR, DEFAULT_MARKER_ICON, isMarkerColor, isMarkerIcon } from "@/lib/you-marker";
+import { cleanFx, keepFx, othersFx, type SkyFx } from "@/lib/sky-share";
 
 export type ChatPresent = { id: string; name: string; icon: string; color: string; typing: boolean; /** What they're drawing on the chat right now (sealed in a friend chat). */ pointer?: string };
 
@@ -26,7 +27,18 @@ export type Streak = {
 /** What a friend's listening to (if they share it): the song, who it's by, and the app. */
 export type Listening = { title: string; artist: string; app: string };
 /** `kept`: the streak wasn't worked out this time (keep the one you have). */
-export type ChatPulse = { here: ChatPresent[]; streak: Streak | null; listening?: Listening | null; kept?: boolean };
+/** A shooting star someone sent across the chat's sky: who, when, and where across (0 to 1). */
+export type SkyStar = { id: string; at: number; x: number };
+export type ChatPulse = {
+  here: ChatPresent[];
+  streak: Streak | null;
+  listening?: Listening | null;
+  kept?: boolean;
+  /** Living sky extras anyone else in the chat has on (sky-share.ts). */
+  sky?: SkyFx[];
+  /** Shooting stars sent in the last few seconds. */
+  stars?: SkyStar[];
+};
 /** A song shown this long after the phone last said it was playing (a song's a few minutes; this covers a long one). */
 const LISTENING_FRESH_MIN = 20;
 
@@ -40,6 +52,8 @@ const HERE_SECONDS = 12;
 const TYPING_SECONDS = 6;
 /** A live pointer shows this long after its last beat. */
 const POINTER_SECONDS = 4;
+/** A shooting star rides the heartbeat this long. */
+const STAR_SECONDS = 8;
 
 function cleanZone(value: unknown) {
   const zone = String(value ?? "");
@@ -133,7 +147,9 @@ export const chatPulse = createServerFn({ method: "POST" })
     // changes once a day at most, so the phone asks for it only now and then).
     // `pointer`: what you're drawing on the chat right now (live, a few seconds), sealed in a friend chat.
     const pointer = typeof row.pointer === "string" && row.pointer.length <= 12000 ? row.pointer : null;
-    return { thread: parseThread(row.thread), typing: row.typing === true, gone: row.gone === true, zone: cleanZone(row.zone), streak: row.streak !== false, pointer };
+    // `sky`: your Living sky extras; `star`: you just sent a shooting star (at `starX` across).
+    const starX = typeof row.starX === "number" && row.starX >= 0 && row.starX <= 1 ? row.starX : 0.5;
+    return { thread: parseThread(row.thread), typing: row.typing === true, gone: row.gone === true, zone: cleanZone(row.zone), streak: row.streak !== false, pointer, sky: cleanFx(row.sky), star: row.star === true, starX };
   })
   .handler(async ({ context, data }): Promise<ChatPulse> => {
     const me = context.userId;
@@ -148,17 +164,21 @@ export const chatPulse = createServerFn({ method: "POST" })
       values (${me}, ${key}, now(), case when ${data.typing} then now() else null end, ${data.pointer}, case when ${data.pointer}::text is null then null else now() end)
       on conflict (user_id, thread) do update set seen_at = now(), typing_at = excluded.typing_at, pointer = excluded.pointer, pointer_at = excluded.pointer_at
     `;
+    if (data.star) await sql`update chat_presence set star_at = now(), star_x = ${data.starX} where user_id = ${me} and thread = ${key}`.catch(() => {});
+    if (data.sky) await keepFx(sql, me, data.sky).catch(() => {});
     const present =
       data.thread.kind === "friend"
-        ? await sql<{ user_id: string; typing: boolean; pointer: string | null }>`
+        ? await sql<{ user_id: string; typing: boolean; pointer: string | null; star_at: unknown; star_x: number | null }>`
             select user_id, coalesce(typing_at > now() - make_interval(secs => ${TYPING_SECONDS}), false) as typing,
-              case when pointer_at > now() - make_interval(secs => ${POINTER_SECONDS}) then pointer end as pointer
+              case when pointer_at > now() - make_interval(secs => ${POINTER_SECONDS}) then pointer end as pointer,
+              case when star_at > now() - make_interval(secs => ${STAR_SECONDS}) then star_at end as star_at, star_x
             from chat_presence
             where user_id = ${data.thread.id} and thread = ${me} and seen_at > now() - make_interval(secs => ${HERE_SECONDS})
           `
-        : await sql<{ user_id: string; typing: boolean; pointer: string | null }>`
+        : await sql<{ user_id: string; typing: boolean; pointer: string | null; star_at: unknown; star_x: number | null }>`
             select p.user_id, coalesce(p.typing_at > now() - make_interval(secs => ${TYPING_SECONDS}), false) as typing,
-              case when p.pointer_at > now() - make_interval(secs => ${POINTER_SECONDS}) then p.pointer end as pointer
+              case when p.pointer_at > now() - make_interval(secs => ${POINTER_SECONDS}) then p.pointer end as pointer,
+              case when p.star_at > now() - make_interval(secs => ${STAR_SECONDS}) then p.star_at end as star_at, p.star_x
             from chat_presence p
             join chat_group_members m on m.group_id = ${data.thread.id} and m.user_id = p.user_id
             where p.thread = ${key} and p.user_id <> ${me} and p.seen_at > now() - make_interval(secs => ${HERE_SECONDS})
@@ -192,7 +212,16 @@ export const chatPulse = createServerFn({ method: "POST" })
             where user_id = ${data.thread.id} and updated_at > now() - make_interval(mins => ${LISTENING_FRESH_MIN})
           `.catch(() => [])
         : [];
-    return { here, streak, listening: playing[0] ?? null, ...(data.thread.kind === "friend" && !data.streak ? { kept: true } : {}) };
+    // Everyone else in the chat, here or not, for their sky extras.
+    const others =
+      data.thread.kind === "friend"
+        ? [data.thread.id]
+        : (await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${data.thread.id} and user_id <> ${me}`.catch(() => [])).map((r) => r.user_id);
+    const sky = await othersFx(sql, others);
+    const stars = present
+      .filter((row) => row.star_at)
+      .map((row) => ({ id: row.user_id, at: new Date(String(row.star_at instanceof Date ? row.star_at.toISOString() : row.star_at)).getTime(), x: Number(row.star_x ?? 0.5) }));
+    return { here, streak, listening: playing[0] ?? null, ...(data.thread.kind === "friend" && !data.streak ? { kept: true } : {}), sky, ...(stars.length ? { stars } : {}) };
   });
 
 /** Streaks with every friend, for the list of chats. Only the ones that show. */

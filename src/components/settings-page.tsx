@@ -1,3 +1,4 @@
+import { SKY_FX } from "@/lib/sky-fx";
 import { useEffect, useState } from "react";
 import { PALETTES, useTheme, type ThemePref } from "@/lib/theme";
 import { Picker } from "@/components/picker";
@@ -242,6 +243,7 @@ export function SettingsPage({
             on={livingSky}
             onToggle={() => setLivingSky(!livingSky)}
           />
+          <SkyExtras />
           <ReactionRow />
           <ChatLooks meId={meId} />
           <ChatBackups meId={meId} meName={profile.name} />
@@ -1201,6 +1203,36 @@ function ListeningSetting() {
  * An on/off setting: its name, and a switch (ink when on). `bare`: no box of
  * its own (it sits in a card with others). `tight`: a smaller gap above.
  */
+/** The Living sky's extras. Shared: in a chat, each shows for everyone if anyone in it has it on. */
+function SkyExtras() {
+  const fx = useSettings((s) => s.skyFx);
+  const setSkyFx = useSettings((s) => s.setSkyFx);
+  return (
+    <div className="mt-2 rounded-lg border border-line px-3 pt-2 pb-2" aria-label="Living sky extras" role="group">
+      <p className="text-sm">Living sky extras</p>
+      <p className="text-xs text-faint">Shared: if anyone in a chat turns one on, everyone in it sees it.</p>
+      <div className="mt-1 divide-y divide-line">
+        {SKY_FX.map((f) => (
+          <SwitchRow
+            key={f.id}
+            bare
+            label={f.label}
+            hint={f.hint}
+            on={fx.includes(f.id)}
+            onToggle={() => {
+              const on = !fx.includes(f.id);
+              // iPhones ask before an app can feel the tilt; the switch's tap is the moment to ask.
+              const ask = (globalThis.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission;
+              if (on && f.id === "tilt" && ask) void ask().catch(() => {});
+              setSkyFx(f.id, on);
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SwitchRow({ label, hint, on, onToggle, bare = false, tight = false }: { label: string; hint?: string; on: boolean; onToggle: () => void; bare?: boolean; tight?: boolean }) {
   return (
     <button
