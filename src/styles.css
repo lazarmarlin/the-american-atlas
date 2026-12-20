@@ -1362,3 +1362,80 @@ html.real-ar body > *:not(.real-ar-layer) {
     transform: rotate(3deg);
   }
 }
+
+/* ---- The station's room coming to life (hunt-room.tsx, room-fx.ts) */
+.rfx { position: absolute; pointer-events: none; transform: translate(-50%, -50%); }
+.rfx-fire { border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 214, 120, 0.95), rgba(255, 140, 50, 0.55) 45%, rgba(255, 90, 30, 0)); mix-blend-mode: screen; animation: rfx-flicker 1.3s infinite; }
+.rfx-flame { border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 230, 160, 0.85), rgba(255, 180, 80, 0)); mix-blend-mode: screen; animation: rfx-flicker 2.2s infinite; }
+@keyframes rfx-flicker {
+  0%, 100% { opacity: 0.85; transform: translate(-50%, -50%) scale(1); }
+  12% { opacity: 1; transform: translate(-50%, -52%) scale(1.06); }
+  27% { opacity: 0.7; transform: translate(-50%, -49%) scale(0.95); }
+  41% { opacity: 0.95; transform: translate(-50%, -51%) scale(1.03); }
+  63% { opacity: 0.75; transform: translate(-50%, -50%) scale(0.97); }
+  80% { opacity: 1; transform: translate(-50%, -53%) scale(1.05); }
+}
+.rfx-ember { width: 3px; height: 3px; border-radius: 50%; background: #ffbe5c; box-shadow: 0 0 3px #ff8a2a; animation: rfx-rise 1.8s ease-out infinite; opacity: 0; }
+@keyframes rfx-rise {
+  0% { opacity: 0; transform: translate(-50%, 0); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + 6px), -34px); }
+}
+.rfx-steam { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, 0.75); filter: blur(3px); animation: rfx-steam 2.6s ease-out infinite; opacity: 0; }
+@keyframes rfx-steam {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.5); }
+  20% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(calc(-50% + 8px), -40px) scale(1.8); }
+}
+.rfx-bubble { width: 4px; height: 4px; border-radius: 50%; border: 1px solid rgba(230, 255, 250, 0.9); animation: rfx-bubble 2.4s ease-in infinite; opacity: 0; }
+@keyframes rfx-bubble {
+  0% { opacity: 0; transform: translate(-50%, 12px); }
+  15% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + 3px), -18px); }
+}
+.rfx-screen { border-radius: 30%; background: radial-gradient(closest-side, rgba(180, 220, 255, 0.7), rgba(140, 200, 255, 0)); mix-blend-mode: screen; animation: rfx-screen 3.5s infinite; }
+@keyframes rfx-screen {
+  0%, 100% { opacity: 0.55; }
+  47% { opacity: 0.75; }
+  50% { opacity: 0.4; }
+  53% { opacity: 0.7; }
+}
+.rfx-juke { border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 150, 90, 0.7), rgba(255, 90, 160, 0)); mix-blend-mode: screen; animation: rfx-juke 4s linear infinite; }
+@keyframes rfx-juke {
+  0% { filter: hue-rotate(0deg); opacity: 0.6; }
+  50% { filter: hue-rotate(160deg); opacity: 0.85; }
+  100% { filter: hue-rotate(360deg); opacity: 0.6; }
+}
+.rfx-pendulum { width: 2px; transform-origin: 50% 0; animation: rfx-swing 2s ease-in-out infinite alternate; }
+.rfx-pendulum::after { content: ""; position: absolute; bottom: -3px; left: 50%; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff6c8, #d8a838 60%, #8a6418); box-shadow: 0 0 6px rgba(255, 220, 120, 0.8); }
+@keyframes rfx-swing {
+  from { transform: translate(-50%, 0) rotate(14deg); }
+  to { transform: translate(-50%, 0) rotate(-14deg); }
+}
+.rfx-sweep { border-radius: 50%; background: conic-gradient(from 0deg, rgba(255, 245, 200, 0) 0deg, rgba(255, 245, 200, 0.75) 25deg, rgba(255, 245, 200, 0) 50deg, rgba(255, 245, 200, 0) 360deg); mix-blend-mode: screen; animation: rfx-spin 5s linear infinite; }
+@keyframes rfx-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.rfx-blink { width: 4px; height: 4px; border-radius: 50%; background: #ff5a3a; box-shadow: 0 0 4px #ff5a3a; animation: rfx-blink 1.6s steps(1) infinite; }
+@keyframes rfx-blink {
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: 0.15; }
+}
+.rfx-rock { transform-origin: 50% 96%; animation: rfx-rock 3.2s ease-in-out infinite; }
+@keyframes rfx-rock {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(2.5deg); }
+}
+.room-glow { animation: room-glow 2.6s ease-in-out infinite; }
+@keyframes room-glow {
+  0%, 100% { opacity: 1; }
+  33% { opacity: 0.88; }
+  60% { opacity: 0.97; }
+  78% { opacity: 0.9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rfx, .rfx-rock, .room-glow, .rfx-pendulum { animation: none !important; }
+  .rfx-ember, .rfx-steam, .rfx-bubble { display: none; }
+}
