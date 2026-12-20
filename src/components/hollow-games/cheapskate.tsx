@@ -68,6 +68,16 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
     return [0, 1, 2].map(() => stock[Math.floor(r() * stock.length)]!).filter(Boolean);
   };
   const binFinds = dug > 0 ? finds(dug) : [];
+  // What you can see in the bin before you dig: a jumble of today's stock, the same all day.
+  const heap: Kind[] = (() => {
+    const r = seeded(`heap|${day}`);
+    const kinds = [...new Set(stock.map(([k]) => k))];
+    for (let i = kinds.length - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [kinds[i], kinds[j]] = [kinds[j]!, kinds[i]!];
+    }
+    return kinds.slice(0, 9);
+  })();
 
   const buy = async (k: Kind, m: Make) => {
     if (busy) return;
@@ -149,39 +159,15 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
           </div>
         ) : null}
         {wallet && tab === "bin" ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-3" style={{ background: "#cfc3a8" }}>
-            <p className="font-hand -rotate-3 text-[28px] leading-none" style={{ color: RED }}>
-              Whatever's in the bin, it's in the bin!!
-            </p>
-            <div aria-hidden className={"relative h-[120px] w-[240px] rounded-[4px_4px_20px_20px] border-4 " + (shake ? "motion-safe:animate-[dig_.35s_ease_2]" : "")} style={{ borderColor: "#5a5a52", background: "repeating-linear-gradient(90deg, transparent 0 14px, #5a5a52 14px 16px), repeating-linear-gradient(0deg, transparent 0 14px, #5a5a52 14px 16px), #9a8e74", boxShadow: "0 6px 0 #3a3a34" }}>
-              <span className="absolute inset-x-2.5 top-3 flex flex-wrap justify-center gap-0.5 text-[28px] leading-none">{dug ? "🧤🔋🥾🪢" : "🧤🔭🔋🥾🎥🦍🪢🧱📷"}</span>
-            </div>
-            {binFinds.length ? (
-              <div className="flex gap-2">
-                {binFinds.map(([k, m], i) => {
-                  const price = priceOf(wallet, k, m)!;
-                  const why = cantBuy(wallet, k, m);
-                  return (
-                    <button key={i} type="button" disabled={busy || Boolean(why)} onClick={() => void buy(k, m)} aria-label={`${makeName(m)} ${kindName(k)}, $${price}${why ? `: ${why}` : ""}`} className="w-[98px] rounded-md border-2 px-1 py-2 disabled:opacity-60" style={{ borderColor: INK, background: CARD }}>
-                      <Glyph name={k} emoji={kindGlyph(k)} size={26} paper />
-                      <span className="block text-[11.5px] leading-tight font-semibold">
-                        {itemName(k, m)}
-                      </span>
-                      <span className="block font-extrabold" style={{ color: RED }}>
-                        ${price}
-                      </span>
-                      <span className="block text-[10.5px]" style={{ color: MUTED }}>
-                        {why ?? "Grab it"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-            <button type="button" disabled={dug >= 2} onClick={dig} className="h-[46px] rounded-full px-5 font-bold disabled:opacity-60" style={{ background: dug >= 2 ? "#b9ad92" : INK, color: dug >= 2 ? "#5a5446" : "#f5eede" }}>
-              {dug >= 2 ? "That's it till tomorrow" : `Dig in · ${2 - dug} dig${2 - dug === 1 ? "" : "s"} left today`}
-            </button>
-          </div>
+          <BargainBin
+            heap={heap}
+            finds={binFinds.map(([k, m]) => ({ k, m, price: priceOf(wallet, k, m)!, why: cantBuy(wallet, k, m) }))}
+            dug={dug}
+            shake={shake}
+            busy={busy}
+            onDig={dig}
+            onBuy={(k, m) => void buy(k, m)}
+          />
         ) : null}
         {wallet && tab === "reg" ? (
           <div className="flex h-full flex-col justify-end" style={{ background: "linear-gradient(#e8e2d0 0 40%, #b9ad92 40%)" }}>
@@ -244,5 +230,134 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
       ) : null}
       <Toast text={toast} />
     </GameFrame>
+  );
+}
+
+/**
+ * The bargain bin: a wire basket by the door, today's jumble of stock showing through the mesh, a
+ * cardboard sign in marker, and what you pulled out laid on top with masking-tape prices.
+ */
+function BargainBin({
+  heap,
+  finds,
+  dug,
+  shake,
+  busy,
+  onDig,
+  onBuy,
+}: {
+  heap: Kind[];
+  finds: { k: Kind; m: Make; price: number; why: string | null }[];
+  dug: number;
+  shake: boolean;
+  busy: boolean;
+  onDig: () => void;
+  onBuy: (k: Kind, m: Make) => void;
+}) {
+  const WIRE = "#4a4a42";
+  // Where each thing sits in the heap (left %, bottom px, turn, size), so it reads as a jumble.
+  const spots = [
+    [8, 46, -24, 40], [24, 58, 12, 44], [41, 50, -8, 42], [58, 60, 20, 46], [74, 48, -16, 40],
+    [16, 30, 30, 36], [34, 36, -30, 38], [52, 34, 8, 38], [68, 30, -4, 36],
+  ] as const;
+  const left = 2 - dug;
+  return (
+    <div className="flex h-full flex-col overflow-y-auto [scrollbar-width:none]" style={{ background: "linear-gradient(#e6dcc6 0 62%, #cfc2a4 62%)" }}>
+      <div className="relative mx-auto mt-4 w-[290px] shrink-0">
+        {/* The sign, taped to a stick in the bin. */}
+        <div className="relative z-[3] mx-auto w-[210px] -rotate-[4deg]">
+          <div
+            className="px-4 pt-2.5 pb-3 text-center"
+            style={{ background: "#c9a877", color: RED, clipPath: "polygon(1% 3%, 22% 0, 48% 2%, 74% 0, 99% 4%, 100% 52%, 98% 97%, 70% 100%, 41% 98%, 14% 100%, 0 96%, 2% 50%)", boxShadow: "inset 0 0 0 1px rgba(90,64,30,.25)" }}
+          >
+            <p className="font-hand text-[25px] leading-[.95]">Whatever's in the bin,</p>
+            <p className="font-hand text-[25px] leading-[.95]">it's in the bin!</p>
+          </div>
+          <span aria-hidden className="absolute -top-1.5 left-6 h-4 w-11 rotate-[-8deg]" style={{ background: "rgba(240,228,190,.85)" }} />
+          <span aria-hidden className="absolute -top-1.5 right-6 h-4 w-11 rotate-[10deg]" style={{ background: "rgba(240,228,190,.85)" }} />
+          <span aria-hidden className="mx-auto block h-5 w-1.5" style={{ background: "#8a6438" }} />
+        </div>
+
+        {/* The basket: the back rim, the heap inside, then the front mesh over it. */}
+        <div aria-hidden className={"relative -mt-1 h-[150px] " + (shake ? "motion-safe:animate-[dig_.35s_ease_2]" : "")}>
+          <svg viewBox="0 0 290 150" className="absolute inset-0 size-full">
+            <path d="M18 28 L272 28 L252 18 L38 18 Z" fill="#6b6858" opacity=".35" />
+            <path d="M38 18 L252 18 L272 28 L18 28 Z" fill="none" stroke={WIRE} strokeWidth="2.5" strokeLinejoin="round" />
+          </svg>
+          <div className="absolute inset-x-[22px] top-[12px] bottom-[14px] overflow-hidden">
+            {heap.map((k, i) => {
+              const [x, y, turn, size] = spots[i % spots.length]!;
+              return (
+                <span key={`${k}${i}`} className="absolute" style={{ left: `${x}%`, bottom: y - 26, transform: `rotate(${turn}deg)`, filter: "drop-shadow(0 2px 1px rgba(42,38,32,.25))" }}>
+                  <Glyph name={k} emoji={kindGlyph(k)} size={size} paper />
+                </span>
+              );
+            })}
+          </div>
+          <svg viewBox="0 0 290 150" className="absolute inset-0 size-full">
+            <defs>
+              <clipPath id="bin-front">
+                <path d="M18 28 L272 28 L256 136 Q256 142 250 142 L40 142 Q34 142 34 136 Z" />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#bin-front)" stroke={WIRE} strokeWidth="1.4" opacity=".85">
+              {Array.from({ length: 15 }, (_, i) => (
+                <line key={`v${i}`} x1={18 + i * 18.2} y1="28" x2={34 + i * 15.8} y2="142" />
+              ))}
+              {Array.from({ length: 7 }, (_, i) => (
+                <line key={`h${i}`} x1="0" y1={44 + i * 16} x2="290" y2={44 + i * 16} />
+              ))}
+            </g>
+            <path d="M18 28 L272 28 L256 136 Q256 142 250 142 L40 142 Q34 142 34 136 Z" fill="none" stroke={WIRE} strokeWidth="3" strokeLinejoin="round" />
+            <path d="M16 28 L274 28" stroke="#2f2f29" strokeWidth="4" strokeLinecap="round" />
+            <ellipse cx="145" cy="146" rx="118" ry="4" fill="rgba(42,38,32,.18)" />
+          </svg>
+        </div>
+      </div>
+
+      {/* What you pulled out, laid on the rim with masking-tape prices. */}
+      {finds.length ? (
+        <div className="mt-3 flex shrink-0 justify-center gap-2.5 px-2">
+          {finds.map(({ k, m, price, why }, i) => (
+            <button
+              key={i}
+              type="button"
+              disabled={busy || Boolean(why)}
+              onClick={() => onBuy(k, m)}
+              aria-label={`${makeName(m)} ${kindName(k)}, $${price}${why ? `: ${why}` : ""}`}
+              className="relative w-[104px] rounded-[6px] px-1.5 pt-2.5 pb-2 text-center disabled:opacity-60"
+              style={{ background: CARD, boxShadow: "0 2px 0 rgba(42,38,32,.12), 0 3px 8px rgba(42,38,32,.15)", transform: `rotate(${(i - 1) * 2}deg)` }}
+            >
+              <span aria-hidden className="absolute -top-2 left-1/2 -translate-x-1/2 rotate-[-3deg] px-2 py-0.5 font-hand text-[17px] leading-none font-bold" style={{ background: "rgba(240,228,190,.95)", color: RED, boxShadow: "0 1px 1px rgba(42,38,32,.15)" }}>
+                ${price}
+              </span>
+              <span className="grid h-10 place-items-center">
+                <Glyph name={k} emoji={kindGlyph(k)} size={34} paper />
+              </span>
+              <span className="mt-0.5 block text-[11.5px] leading-tight font-semibold">{itemName(k, m)}</span>
+              <span className="mt-0.5 block text-[10.5px] leading-tight" style={{ color: why ? RED : MUTED }}>
+                {why ?? "Tap to take it"}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-3 px-6 text-center text-[13px]" style={{ color: MUTED }}>
+          Rhonda tips a new box in every morning. Reach in and see what turns up.
+        </p>
+      )}
+
+      <div className="mt-auto flex shrink-0 justify-center px-3 pt-4 pb-4">
+        <button
+          type="button"
+          disabled={left <= 0}
+          onClick={onDig}
+          className="h-[46px] rounded-full px-6 font-bold disabled:opacity-60"
+          style={{ background: left <= 0 ? "#b9ad92" : INK, color: left <= 0 ? "#5a5446" : "#f5eede" }}
+        >
+          {left <= 0 ? "That's it till tomorrow" : `Dig in · ${left} dig${left === 1 ? "" : "s"} left today`}
+        </button>
+      </div>
+    </div>
   );
 }

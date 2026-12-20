@@ -145,6 +145,7 @@ export function CryptidHunt({
   onFirstFix,
   onFix,
   onShow,
+  onTarget,
   onClose,
 }: {
   onMarks: (marks: HuntMark[]) => void;
@@ -153,6 +154,8 @@ export function CryptidHunt({
   onFix?: (fix: { lat: number; lon: number; t: number }) => void;
   /** Fit the map to these places ([lon, lat]). */
   onShow?: (points: [number, number][]) => void;
+  /** Mark a spot on the map to head for (null: take the mark away), and fly there. */
+  onTarget?: (target: { lat: number; lon: number; name: string } | null) => void;
   onClose: () => void;
 }) {
   const [fix, setFix] = useState<Fix | null>(null);
@@ -782,7 +785,7 @@ export function CryptidHunt({
         .filter((s) => s.spawn && !s.caught)
         .sort((a, b) => a.miles - b.miles)
         .slice(0, 5)
-        .map((s) => ({ name: s.spot[2] || HUNT_KIND_NAMES[s.spot[1]], kind: HUNT_KIND_NAMES[s.spot[1]], miles: s.miles, until: (win + 1) * WINDOW_MS })),
+        .map((s) => ({ name: s.spot[2] || HUNT_KIND_NAMES[s.spot[1]], kind: HUNT_KIND_NAMES[s.spot[1]], miles: s.miles, until: (win + 1) * WINDOW_MS, lat: s.spot[3], lon: s.spot[4] })),
     );
   }, [spawns, tiles, fix, caughtHere, win, level.level]);
 
@@ -797,6 +800,15 @@ export function CryptidHunt({
   const [townOpen, setTownOpen] = useState(() => hollowOn && townFirst());
   /** What's out near you right now, for the town's "Out there now" strip. */
   const [outThere, setOutThere] = useState<OutThere[]>([]);
+  // A spot you tapped Go on: marked on the map until its window ends or you get there.
+  const [target, setTarget] = useState<{ lat: number; lon: number; name: string; until: number } | null>(null);
+  useEffect(() => {
+    onTarget?.(target ? { lat: target.lat, lon: target.lon, name: target.name } : null);
+    if (!target) return;
+    const t = window.setTimeout(() => setTarget(null), Math.max(0, target.until - Date.now()));
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
   const townCash = useWallet((st) => st.wallet?.cash ?? null);
   /** Gear nearly worn out (under a fifth left): Hal's repair bench shows how many. */
   const townRepairs = useWallet((st) => Object.values(st.wallet?.kitLife ?? {}).filter((l) => conditionOf(l) < 0.2).length);
@@ -1461,7 +1473,7 @@ export function CryptidHunt({
       <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
         {/* The hunt card: a page of the field journal, leather-bound, laid on the map. */}
         <div ref={cardRef} role="status" className="journal hollow-paper journal-page journal-card pointer-events-auto w-full max-w-md">
-          <div className="max-h-[52dvh] overflow-y-auto overscroll-contain p-3.5 [scrollbar-width:none]">
+          <div className="max-h-[52dvh] overflow-y-auto overscroll-contain py-3.5 pr-3.5 pl-[26px] [scrollbar-width:none]">
           <div className="flex items-center gap-2.5">
             <CompassRose size={40} />
             <div className="min-w-0 flex-1">
@@ -1532,12 +1544,12 @@ export function CryptidHunt({
             </div>
           ) : null}
           {farOne && !tooFast ? (
-            <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2" aria-label="Spot it from here">
-              <span className="grid size-14 shrink-0 place-items-center">
-                <Glyph name="binoculars" emoji="🔭" size={44} />
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-elevated p-2.5" aria-label="Spot it from here">
+              <span className="grid size-12 shrink-0 place-items-center">
+                <Glyph name="binoculars" emoji="🔭" size={40} />
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium">Can't get there?</p>
+              <div className="min-w-0 flex-1 basis-[60%]">
+                <p className="font-serif text-[16px] leading-tight font-semibold">Can't get there?</p>
                 <p className="text-xs text-muted">Fenced off, over water or private: look at it through binoculars from here ({distanceText(farOne.feet)} away).</p>
               </div>
               <CatchButton busy={busy} need={farNeed} missing={farMissing} label="Use binoculars" onCatch={() => startCatch({ spawn: farOne, far: true }, farOne.creature)} />
@@ -1801,6 +1813,10 @@ export function CryptidHunt({
           }}
           onClose={() => setTownOpen(false)}
           outThere={outThere}
+          onGoTo={(o) => {
+            setTownOpen(false);
+            setTarget({ lat: o.lat, lon: o.lon, name: o.name, until: o.until });
+          }}
           forecast={forecast}
           holdsLeft={holdsLeft}
           onHold={holdHere}
@@ -2015,7 +2031,7 @@ function BadgeButton({ label, count, onClick, children }: { label: string; count
 function CatchButton({ busy, need, missing, onCatch, label = "Catch it" }: { busy: boolean; need: GearKind[]; missing: GearKind[]; onCatch: () => void; label?: string }) {
   if (missing.length) {
     return (
-      <span className="max-w-[8.5rem] shrink-0 text-right text-xs leading-snug text-muted">
+      <span className="ml-auto max-w-[8.5rem] shrink-0 text-right text-xs leading-snug text-muted">
         Needs {gearWords(missing)}{" "}
         {missing.map((k) => (
           <Glyph key={k} name={k} emoji={GEAR_GLYPHS[k]} size={18} />
@@ -2024,7 +2040,7 @@ function CatchButton({ busy, need, missing, onCatch, label = "Catch it" }: { bus
     );
   }
   return (
-    <span className="flex shrink-0 flex-col items-end gap-0.5">
+    <span className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
       <button type="button" disabled={busy} onClick={onCatch} className="flex h-11 items-center gap-2 rounded-full bg-accent px-4 text-[15px] font-semibold text-accent-ink disabled:opacity-60">
         {busy ? <Loader2 className="size-4 animate-spin" /> : null}
         {label}

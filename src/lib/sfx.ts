@@ -56,8 +56,32 @@ export function onSoundChange(f: () => void) {
   return () => void subs.delete(f);
 }
 
+// Out of sight, out of earshot: when the app goes to the background (or the phone locks), every sound
+// stops, including the town's birds and crickets, and nothing starts again until it's back on screen.
+let away = false;
+function goAway(on: boolean) {
+  away = on;
+  if (!ctx) return;
+  if (on) void ctx.suspend().catch(() => {});
+  else if (soundOn()) void ctx.resume().catch(() => {});
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => goAway(document.hidden));
+  window.addEventListener("pagehide", () => goAway(true));
+  window.addEventListener("pageshow", () => goAway(document.hidden));
+  // In the Android app, the app's own pause and resume (the WebView doesn't always say it's hidden).
+  void import("@capacitor/core")
+    .then(({ Capacitor }) => (Capacitor.isNativePlatform() ? import("@capacitor/app") : null))
+    .then((m) => {
+      if (!m) return;
+      void m.App.addListener("pause", () => goAway(true));
+      void m.App.addListener("resume", () => goAway(false));
+    })
+    .catch(() => {});
+}
+
 function ac(): AudioContext | null {
-  if (typeof window === "undefined" || !soundOn()) return null;
+  if (typeof window === "undefined" || !soundOn() || away) return null;
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     ctx ??= new AC();

@@ -79,13 +79,14 @@ export const MAIN_STREET = { art: "/hollow-creek/main-street.webp", night: "/hol
 /** Buildings drawn separately and set on Main Street (centre and width in % of the drawing). */
 export const ADDED_BUILDINGS = [
   { id: "terry", art: "/hollow-creek/terry-outside.webp", x: 47, y: 21.5, w: 20, alt: "Terry's shack up the hill, with an antenna and a satellite dish" },
+  { id: "proshop", art: "/hollow-creek/proshop-outside.webp", x: 19, y: 85, w: 31, alt: "The Squatchmaster Pro Shop: a brand-new white store with gold-framed windows full of lit glass cases, a spotlight on a blank black sign, and a red carpet up the steps" },
   { id: "truck", art: "/hollow-creek/truck-stop-outside.webp", x: 60, y: 80, w: 30, alt: "The truck stop where the road leaves town: a diner, two gas pumps and a parked semi" },
 ];
 
 /** The townsfolk's portraits, by the name a spot's speaker starts with. */
 const PORTRAITS: [string, string][] = [
   ["Luann", "luann"], ["Dr. Eleanor Halvorsen", "halvorsen"], ["Hal Brandt", "hal"], ["Bev Calloway", "bev"], ["Bernard Pines", "bernard"],
-  ["Vance Kettle", "vance"], ["Sue Marsh", "sue"], ["Gordon Pike", "gordon"], ["Walt Embry", "walt"], ["Terry Vasquez", "terry"], ["Nancy", "nancy"],
+  ["Vance Kettle", "vance"], ["Sue Marsh", "sue"], ["Gordon Pike", "gordon"], ["Walt Embry", "walt"], ["Terry Vasquez", "terry"], ["Nancy", "nancy"], ["Brock", "brock"],
 ];
 export const portraitOf = (who: string) => {
   const hit = PORTRAITS.find(([name]) => who.startsWith(name));
@@ -144,6 +145,7 @@ const station = (view: string, sub?: string): HollowGo => ({ to: "basecamp", tab
 const LUANN = { who: "Luann", mark: "L", tint: "#8a3b2e" };
 const HALVORSEN = { who: "Dr. Eleanor Halvorsen", mark: "H", tint: "#2f4a5a" };
 const HAL = { who: "Hal Brandt", mark: "H", tint: "#7d6c4a" };
+const BROCK = { who: "Brock, Senior Gear Consultant", mark: "B", tint: "#1f2328" };
 const BEV = { who: "Bev Calloway", mark: "B", tint: "#5a3a22" };
 const PINES = { who: "Bernard Pines, Ponzi Pines Capital", mark: "B", tint: "#6e1426" };
 const PIKE = { who: "Gordon Pike, claims adjuster", mark: "G", tint: "#6b5a3a" };
@@ -378,8 +380,25 @@ export const PLACES: HollowPlace[] = [
     id: "proshop",
     name: "Squatchmaster Pro Shop",
     who: "Brock: the serious gear",
-    x: 27, y: 87.5, w: 0, h: 0,
-    go: game("proshop"),
+    x: 5, y: 77, w: 28, h: 15,
+    room: {
+      art: "/hollow-creek/proshop.webp",
+      aspect: 1.5,
+      focus: 0.62,
+      alt: "The Squatchmaster Pro Shop inside: glass cases of binoculars, thermal and night-vision cameras on wooden plinths under spotlights, a red rug, two big posters of a tall hairy figure in a spotlight, and Brock's counter with a register",
+      sub: "Squatchmaster · the new place on Main",
+      spots: [
+        { id: "cases", name: "Glass cases", x: 36, y: 56, ...BROCK,
+          says: "Every case is lit from above, chief. That's not for you. That's for the gear.",
+          actions: [{ label: "Look in the cases", note: "Squatchmaster, Night Owl, Spooky Signals, Pete's", go: game("proshop") }] },
+        { id: "counter", name: "Brock's counter", x: 81, y: 47, ...BROCK,
+          says: "Squatchmaster's on the Exchange, you know. Buy the gear, buy the stock. That's called synergy.",
+          actions: [
+            { label: "The Exchange", note: "Squatchmaster and the other brands' stock", go: game("exchange") },
+            { label: "Brand deals", note: "Sponsors who want your photos", go: money("shops", "brands") },
+          ] },
+      ],
+    },
   },
   {
     id: "station",

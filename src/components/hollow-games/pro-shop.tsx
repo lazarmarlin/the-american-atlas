@@ -1,27 +1,40 @@
 /**
- * The Squatchmaster Pro Shop, the new place on Main: one piece at a time under a spotlight in a glass
- * case, the rest in small cases along the bottom, Brock steering you up to the dearer model, and a demo
- * booth that shows what the piece does for your photos against plain gear.
+ * The Squatchmaster Pro Shop's glass cases: the dear brands (Squatchmaster, Night Owl, Spooky Signals,
+ * Pete's), one lit case each, a row of cases for each kind of gear. Tap a case and its card says what it
+ * does and, in one line each, how it stacks up against plain gear: clear photos, what a clear photo costs
+ * you, how often it breaks. Brock steers you up to the Squatchmaster when there is one.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Glyph } from "@/components/glyph";
 import { useWallet } from "@/lib/hunt-wallet";
 import { brandById, gearClearX, gearValue, SHOPS, type BrandId } from "@/lib/brands";
 import { CLEAR_CHANCE } from "@/lib/cryptid-photo";
-import { useBackClose } from "@/lib/sheet-back";
-import { GameFrame, INK, Toast } from "@/components/hollow-games/frame";
-import { allKinds, buyOne, cantBuy, isKit, kindGlyph, kindName, kindWhat, makeName, priceOf, itemName, shortName, type Kind } from "@/components/hollow-games/shop-data";
+import { GameFrame, INK, MUTED, CARD, Toast } from "@/components/hollow-games/frame";
+import { AISLES, buyOne, cantBuy, isKit, kindGlyph, kindName, kindWhat, priceOf, itemName, shortName, type Kind } from "@/components/hollow-games/shop-data";
 import * as sfx from "@/lib/sfx";
 
-const CHROME = "#b9bec6";
-const GILT = "#e2c06a";
+const GILT = "#c9a54a";
+const GLASS = "linear-gradient(160deg, rgba(255,255,255,.75), rgba(214,226,230,.55) 45%, rgba(190,205,210,.6))";
+const key = (k: Kind, b: BrandId) => `${k}|${b}`;
+const BROCK_FACE = "/hollow-creek/portrait-brock.webp";
 
-export function ProShop({ onBack }: { onBack: () => void }) {
+/** How often a brand's gear breaks, in words. */
+const breaks = (wear: number) => (wear < 0.8 ? "rarely" : wear > 1.1 ? "often" : "sometimes");
+
+export function ProShop({ onBack, start }: { onBack: () => void; start?: BrandId }) {
   const wallet = useWallet((s) => s.wallet);
   const shop = SHOPS.find((s) => s.id === "pro")!;
-  const cases: [Kind, BrandId][] = allKinds.flatMap((k) => shop.brands.filter((b): b is BrandId => b !== "plain" && brandById.get(b as BrandId)!.makes.includes(k)).map((b) => [k, b] as [Kind, BrandId])).filter(([k, b]) => wallet && priceOf(wallet, k, b));
+  const brands = shop.brands.filter((b): b is BrandId => b !== "plain");
+  // A row of cases for each kind the shop has today, in the order of Hal's aisles.
+  const rows = useMemo(
+    () =>
+      AISLES.flatMap((a) => a.kinds)
+        .map((k) => ({ k, makes: brands.filter((b) => brandById.get(b)!.makes.includes(k) && wallet && priceOf(wallet, k, b)) }))
+        .filter((r) => r.makes.length),
+    [brands, wallet],
+  );
+  const first = rows.find((r) => r.k === "thermal" && r.makes.includes(start ?? "nightowl")) ?? rows.find((r) => start && r.makes.includes(start)) ?? rows[0];
   const [at, setAt] = useState<string | null>(null);
-  const [booth, setBooth] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
@@ -29,14 +42,18 @@ export function ProShop({ onBack }: { onBack: () => void }) {
     const t = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(t);
   }, [toast]);
-  const cur = cases.find(([k, b]) => `${k}|${b}` === at) ?? cases.find(([k, b]) => k === "thermal" && b === "nightowl") ?? cases[0];
-  const [fk, fb] = cur ?? (["thermal", "nightowl"] as [Kind, BrandId]);
-  const brand = brandById.get(fb)!;
-  const price = wallet ? priceOf(wallet, fk, fb) : null;
-  const why = wallet ? cantBuy(wallet, fk, fb) : "…";
-  const better = fb !== "squatchmaster" && cases.some(([k, b]) => k === fk && b === "squatchmaster");
+
+  const fallback = first ? key(first.k, first.makes.includes(start ?? "nightowl") ? (start ?? "nightowl") : first.makes[0]!) : null;
+  const sel = at ?? fallback;
+  const [fk, fb] = (sel?.split("|") ?? []) as [Kind | undefined, BrandId | undefined];
+  const brand = fb ? brandById.get(fb) : undefined;
+  const price = wallet && fk && fb ? priceOf(wallet, fk, fb) : null;
+  const plain = wallet && fk ? priceOf(wallet, fk, "plain") : null;
+  const why = wallet && fk && fb ? cantBuy(wallet, fk, fb) : "…";
+  const upsell = fk && fb && fb !== "squatchmaster" && rows.find((r) => r.k === fk)?.makes.includes("squatchmaster") ? priceOf(wallet!, fk, "squatchmaster") : null;
+
   const buy = async () => {
-    if (busy) return;
+    if (busy || !fk || !fb) return;
     setBusy(true);
     try {
       await buyOne("pro", fk, fb);
@@ -50,114 +67,141 @@ export function ProShop({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <GameFrame title="The Pro Shop" sub="Squatchmaster · the new place on Main" keeper={{ who: "Brock, Senior Gear Consultant", says: "Hey, chief. You look like someone who's tired of blurry photos. Let's fix that.", mark: "B", tint: "#1a1d22" }} onBack={onBack}>
-      <main className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px]" style={{ background: "radial-gradient(120% 60% at 50% 0%, #2c3038 0%, #121418 70%)", color: "#eef0f2" }}>
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-end pb-3.5">
-          <span aria-hidden className="absolute top-0 left-1/2 h-full w-[220px] -translate-x-1/2" style={{ background: "linear-gradient(rgba(255,244,214,.22), rgba(255,244,214,0) 85%)", clipPath: "polygon(42% 0, 58% 0, 100% 100%, 0 100%)" }} />
-          <span className="relative" style={{ filter: "drop-shadow(0 10px 12px rgba(0,0,0,.6))" }}>
-            <Glyph name={fk} emoji={kindGlyph(fk)} size={84} />
-          </span>
-          <span aria-hidden className="relative mt-1.5 h-[18px] w-[150px] rounded-[50%]" style={{ background: "radial-gradient(#3a1018, #1a060a)", boxShadow: `0 0 0 2px #8a8f98` }} />
-          <span aria-hidden className="relative h-[54px] w-[130px]" style={{ background: "linear-gradient(90deg, #6a6f78, #c9ced6 30%, #8a8f98 60%, #5a5f68)" }} />
-          <div className="relative mt-2.5 px-4 text-center">
-            <p className="text-[11px] tracking-[.14em] uppercase" style={{ color: brand.color }}>
-              {brand.name}
-            </p>
-            <p className="font-serif text-[22px] font-semibold">{kindName(fk)}</p>
-            <p className="text-[13px] italic" style={{ color: CHROME }}>
-              {brand.tagline}
-            </p>
+    <GameFrame
+      title="The Pro Shop"
+      sub="Squatchmaster · the glass cases"
+      keeper={{ who: "Brock, Senior Gear Consultant", says: "Hey, chief. You look like someone who's tired of blurry photos. Let's fix that.", mark: "B", tint: "#1f2328" }}
+      onBack={onBack}
+    >
+      <main className="mx-2.5 min-h-0 flex-1 overflow-y-auto rounded-t-[12px] px-2 pb-3 [scrollbar-width:none]" style={{ background: "#e9e4d8", boxShadow: "inset 0 0 0 2px #cfc6b2" }}>
+        {!wallet ? <p className="p-6 text-center text-sm" style={{ color: MUTED }}>Brock's polishing the glass…</p> : null}
+        {rows.map(({ k, makes }) => (
+          <section key={k} className="pt-3" aria-label={kindName(k)}>
+            <h2 className="px-1 font-serif text-[15px] leading-tight font-semibold">
+              {kindName(k)}
+              <span className="ml-1.5 font-sans text-[11.5px] font-normal" style={{ color: MUTED }}>
+                {isKit(k) ? "kit, kept at your station" : `bag gear · ${wallet!.gear[k] ?? 0} of ${wallet!.gearCap} in your bag`}
+              </span>
+            </h2>
+            <div className="mt-1.5 flex gap-2.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+              {makes.map((b) => {
+                const id = key(k, b);
+                const on = id === sel;
+                const p = priceOf(wallet!, k, b)!;
+                const bb = brandById.get(b)!;
+                return (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setAt(id)}
+                    aria-pressed={on}
+                    aria-label={`${shortName(b)} ${kindName(k)}, $${p}`}
+                    className="relative w-[88px] shrink-0 text-center"
+                  >
+                    {/* The case: a lit glass box on a gilt plinth. */}
+                    <span
+                      className="relative block h-[74px] overflow-hidden rounded-t-[6px] border"
+                      style={{ background: GLASS, borderColor: on ? GILT : "#b9c2c6", boxShadow: on ? `0 0 0 2px ${GILT}, 0 6px 14px rgba(201,165,74,.35)` : "0 2px 4px rgba(42,38,32,.12)" }}
+                    >
+                      <span aria-hidden className="absolute inset-x-3 top-0 h-full" style={{ background: "linear-gradient(rgba(255,244,214,.7), rgba(255,244,214,0) 80%)", clipPath: "polygon(35% 0, 65% 0, 100% 100%, 0 100%)" }} />
+                      <span aria-hidden className="absolute top-1 left-1.5 h-[60px] w-1.5 -skew-x-12 rounded-full bg-white/60" />
+                      <span className="relative grid h-full place-items-center">
+                        <Glyph name={k} emoji={kindGlyph(k)} size={40} paper />
+                      </span>
+                    </span>
+                    <span className="block rounded-b-[4px] px-1 py-1" style={{ background: "linear-gradient(#3a3226, #231d14)", color: "#f5eede" }}>
+                      <span className="block truncate text-[9.5px] leading-tight font-semibold tracking-wide" style={{ color: bb.color === "#1a1a1a" ? GILT : bb.color }}>
+                        {shortName(b)}
+                      </span>
+                      <span className="block text-[12.5px] leading-tight font-bold" style={{ color: GILT }}>
+                        ${p}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </main>
+
+      {/* The card for the case you're looking at. */}
+      {fk && fb && brand ? (
+        <div className="mx-2.5 shrink-0 rounded-b-[12px] p-1.5" style={{ background: "#3a3226" }}>
+          <div className="rounded-[8px] p-3" style={{ background: CARD }}>
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-serif text-[18px] leading-tight font-semibold">{itemName(fk, fb)}</p>
+                <p className="text-[12.5px] italic" style={{ color: MUTED }}>
+                  {brand.tagline}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy || Boolean(why)}
+                onClick={() => void buy()}
+                className="h-11 shrink-0 rounded-full px-4 text-[15px] font-bold disabled:opacity-50"
+                style={{ background: "linear-gradient(#e2c06a, #b08a32)", color: "#1a1408", boxShadow: "0 2px 0 #8a6a22" }}
+              >
+                {busy ? "Wrapping…" : `Buy · $${price ?? "—"}`}
+              </button>
+            </div>
+            <p className="mt-1 text-[12.5px] leading-snug">{kindWhat(fk)}</p>
+            <Compare kind={fk} brand={fb} price={price} plain={plain} />
+            {why && why !== "…" ? (
+              <p className="mt-1.5 text-[12px] font-semibold" style={{ color: "#8a3b2e" }}>
+                {why}
+              </p>
+            ) : null}
+            {upsell ? (
+              <button type="button" onClick={() => setAt(key(fk, "squatchmaster"))} className="mt-2 flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-left text-[12.5px]" style={{ borderColor: GILT, background: "#fbf3dc" }}>
+                <img src={BROCK_FACE} alt="" aria-hidden width={28} height={28} className="size-7 shrink-0 rounded-full object-cover" style={{ boxShadow: `0 0 0 1.5px ${GILT}` }} />
+                <span className="flex-1">
+                  You could get the {shortName(fb)}. Or you could get serious: the Squatchmaster, ${upsell}.
+                </span>
+                <b className="shrink-0" style={{ color: INK }}>
+                  See it
+                </b>
+              </button>
+            ) : null}
           </div>
         </div>
-        <div className="flex shrink-0 gap-2 overflow-x-auto border-t p-2.5 [scrollbar-width:none]" style={{ background: "#0c0d10", borderColor: "#2a2e36" }}>
-          {cases.map(([k, b]) => {
-            const on = k === fk && b === fb;
-            const p = priceOf(wallet!, k, b);
-            return (
-              <button key={`${k}|${b}`} type="button" onClick={() => setAt(`${k}|${b}`)} aria-pressed={on} aria-label={`${makeName(b)} ${kindName(k)}, $${p}`} className="w-[70px] shrink-0 rounded-md px-0.5 pt-1 pb-1.5" style={{ background: "linear-gradient(rgba(220,235,245,.08), rgba(220,235,245,.02))", border: `1px solid ${on ? GILT : "#3a3f48"}`, boxShadow: on ? "0 0 0 2px rgba(226,192,106,.35)" : undefined }}>
-                <span className="grid h-[34px] place-items-center">
-                  <Glyph name={k} emoji={kindGlyph(k)} size={26} />
-                </span>
-                <span className="block truncate text-[10px]" style={{ color: CHROME }}>
-                  {shortName(b)}
-                </span>
-                <span className="block text-[11.5px] font-bold">${p}</span>
-              </button>
-            );
-          })}
-        </div>
-        {better && !booth && wallet ? (
-          <button type="button" onClick={() => setAt(`${fk}|squatchmaster`)} className="absolute inset-x-2.5 top-2.5 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[12px]" style={{ borderColor: "#c9a54a", background: "rgba(20,18,12,.92)", color: "#f3e2b0" }}>
-            <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full font-serif font-bold" style={{ background: "#c9a54a", color: "#1a1408" }}>
-              B
-            </span>
-            <span className="flex-1">
-              You could get the {shortName(fb)}. Or you could get serious: the Squatchmaster, ${priceOf(wallet, fk, "squatchmaster")}.
-            </span>
-            <b className="shrink-0">See it</b>
-          </button>
-        ) : null}
-        {booth ? <Booth kind={fk} brand={fb} price={price ?? 0} plain={wallet ? (priceOf(wallet, fk, "plain") ?? null) : null} onClose={() => setBooth(false)} /> : null}
-      </main>
-      <p className="mx-3 mb-1.5 shrink-0 text-center text-[12px]" style={{ color: "#4a4438" }}>
-        {why && why !== "…" ? why : kindWhat(fk)}
-      </p>
-      <div className="flex shrink-0 gap-2 px-2.5">
-        <button type="button" onClick={() => setBooth(true)} className="h-[50px] flex-1 rounded-full border-2 font-semibold" style={{ borderColor: INK }}>
-          Try it in the booth
-        </button>
-        <button type="button" disabled={busy || Boolean(why)} onClick={() => void buy()} className="h-[50px] flex-[1.2] rounded-full font-bold disabled:opacity-50" style={{ background: "linear-gradient(#e2c06a, #b08a32)", color: "#1a1408" }}>
-          {busy ? "Wrapping…" : `Buy · $${price ?? "—"}`}
-        </button>
-      </div>
+      ) : null}
       <Toast text={toast} />
     </GameFrame>
   );
 }
 
-/** The demo booth: look through it, and the numbers next to plain gear. */
-function Booth({ kind, brand, price, plain, onClose }: { kind: Kind; brand: BrandId; price: number; plain: number | null; onClose: () => void }) {
-  useBackClose(onClose);
+/** How it stacks up against plain gear: one line each. */
+function Compare({ kind, brand, price, plain }: { kind: Kind; brand: BrandId; price: number | null; plain: number | null }) {
   const b = brandById.get(brand)!;
-  const x = gearClearX(b.quality);
   const bag = !isKit(kind);
-  const mine = bag ? gearValue(price, b.quality, CLEAR_CHANCE.common) : null;
+  const x = bag ? gearClearX(b.quality) : b.quality;
+  const mine = bag && price ? gearValue(price, b.quality, CLEAR_CHANCE.common) : null;
   const base = bag && plain ? gearValue(plain, 1, CLEAR_CHANCE.common) : null;
+  const row = "flex items-baseline justify-between gap-3 py-0.5";
   return (
-    <div role="dialog" aria-label="The demo booth" className="absolute inset-0 flex flex-col gap-3 p-3.5" style={{ background: "#07080a" }}>
-      <p className="text-[11px] tracking-[.14em] uppercase" style={{ color: "#8a8f98" }}>
-        Demo booth · {b.name} {kindName(kind)}
-      </p>
-      <div aria-hidden className="relative min-h-0 flex-1 overflow-hidden rounded-[50%/38%]" style={{ background: "radial-gradient(circle at 60% 55%, #3a4a32 0 8%, #1c2618 30%, #0c120a 70%)", boxShadow: "inset 0 0 40px 20px #000" }}>
-        <span className="absolute inset-y-0 left-1/2 w-px" style={{ background: "rgba(200,255,200,.35)" }} />
-        <span className="absolute inset-x-0 top-1/2 h-px" style={{ background: "rgba(200,255,200,.35)" }} />
-        <span className="absolute top-[40%] left-[58%] h-[60px] w-[34px] rounded-[16px_16px_6px_6px]" style={{ background: "rgba(20,14,8,.9)", filter: `blur(${Math.max(0, 6 - x * 3).toFixed(1)}px)` }} />
+    <dl className="mt-2 border-t pt-1.5 text-[12.5px]" style={{ borderColor: "#e2d9c4" }} aria-label="Next to plain gear">
+      <div className={row}>
+        <dt style={{ color: MUTED }}>{bag ? "Clear photos" : "How well it works"}</dt>
+        <dd>
+          <b>{x.toFixed(1)}×</b> <span style={{ color: MUTED }}>plain gear</span>
+        </dd>
       </div>
-      <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3.5 gap-y-1.5 text-[13px]">
-        <span />
-        <b className="text-[11px]" style={{ color: "#8a8f98" }}>
-          THIS
-        </b>
-        <b className="text-[11px]" style={{ color: "#8a8f98" }}>
-          PLAIN
-        </b>
-        <span style={{ color: CHROME }}>{isKit(kind) ? "How well it works" : "Clear photo odds"}</span>
-        <b>{(isKit(kind) ? b.quality : x).toFixed(1)}×</b>
-        <span style={{ color: "#8a8f98" }}>1×</span>
-        {mine && base ? (
-          <>
-            <span style={{ color: CHROME }}>Cost per clear photo</span>
-            <b>≈ ${Math.round(mine.perClear)}</b>
-            <span style={{ color: "#8a8f98" }}>≈ ${Math.round(base.perClear)}</span>
-          </>
-        ) : null}
-        <span style={{ color: CHROME }}>Breaks in bad luck</span>
-        <b>{b.wear < 0.8 ? "Rarely" : b.wear > 1.1 ? "Often" : "Sometimes"}</b>
-        <span style={{ color: "#8a8f98" }}>Sometimes</span>
+      {mine && base ? (
+        <div className={row}>
+          <dt style={{ color: MUTED }}>Per clear photo</dt>
+          <dd>
+            <b>≈ ${Math.round(mine.perClear)}</b> <span style={{ color: MUTED }}>(plain ≈ ${Math.round(base.perClear)})</span>
+          </dd>
+        </div>
+      ) : null}
+      <div className={row}>
+        <dt style={{ color: MUTED }}>Breaks</dt>
+        <dd>
+          <b>{breaks(b.wear)}</b> <span style={{ color: MUTED }}>(plain: sometimes)</span>
+        </dd>
       </div>
-      <button type="button" onClick={onClose} className="h-11 rounded-full border font-semibold" style={{ borderColor: "#8a8f98", color: "#eef0f2" }}>
-        Step out of the booth
-      </button>
-    </div>
+    </dl>
   );
 }
