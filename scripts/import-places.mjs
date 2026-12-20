@@ -478,8 +478,8 @@ count("observatory", fromWd("observatory", "wd-planetarium", { pts: () => 15 }))
 count("ghost", fromWd("ghost", "wd-ghost", { pts: () => 15 }));
 // Roadside attractions: Wikidata's, then OpenStreetMap's giants and oddities (a "Big ___" only if it's
 // a statue or artwork, not a creek or a trail).
-const NOT_ROADSIDE = /\b(trail|trailhead|creek|lake|park|river|spring|falls|canyon|mountain|basin|bend|island|cave|church|school|marsh|pond|meadow|valley|beach|tree|rock|swamp|grove|ridge|hollow|overlook|lodge|campground)\b/i;
-const WORLDS = /world'?s|muffler man|paul bunyan|mystery|gravity hill|dinosaur|corn palace|carhenge|cadillac ranch/i;
+const NOT_ROADSIDE = /\b(tracks?|bus|station|tram|sanctuary|league|hoodoo|trail|trailhead|creek|lake|park|river|spring|falls|canyon|mountain|basin|bend|island|cave|church|school|marsh|pond|meadow|valley|beach|tree|rock|swamp|grove|ridge|hollow|overlook|lodge|campground)\b/i;
+const WORLDS = /world.?s|muffler man|paul bunyan|mystery|gravity hill|dinosaur(?!.*track)|corn palace|carhenge|cadillac ranch/i;
 count("roadside", fromWd("roadside", "wd-roadside", { pts: () => 15 }));
 count("roadside", fromWd("roadside", "wd-roadsidebig", { pts: () => 15, filter: (r) => WORLDS.test(r.itemLabel ?? "") || !NOT_ROADSIDE.test(r.itemLabel ?? "") }));
 count("roadside", fromOsm("roadside", "osm-roadside", { pts: () => 15, filter: (t) => WORLDS.test(t.name ?? "") || (t.tourism === "artwork" && !NOT_ROADSIDE.test(t.name ?? "")) }));
