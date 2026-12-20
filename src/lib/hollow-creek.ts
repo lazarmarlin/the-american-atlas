@@ -11,7 +11,7 @@
 export type BasecampTab = "bag" | "craft" | "money" | "station" | "town";
 
 /** Hollow Creek's own game screens (components/hollow-games). */
-export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers" | "darkroom";
+export type GameId = "exchange" | "hardware" | "cheapskate" | "proshop" | "jobs" | "corkboard" | "kennels" | "notebook" | "computer" | "catalog" | "reports" | "wagers" | "darkroom" | "stocks";
 
 /** Where an action goes. */
 export type HollowGo =
@@ -79,8 +79,8 @@ export const MAIN_STREET = { art: "/hollow-creek/main-street.webp", night: "/hol
 /** Buildings drawn separately and set on Main Street (centre and width in % of the drawing). */
 export const ADDED_BUILDINGS = [
   { id: "terry", art: "/hollow-creek/terry-outside.webp", x: 47, y: 21.5, w: 20, alt: "Terry's shack up the hill, with an antenna and a satellite dish" },
-  { id: "proshop", art: "/hollow-creek/proshop-outside.webp", x: 19, y: 85, w: 31, alt: "The Squatchmaster Pro Shop: a brand-new white store with gold-framed windows full of lit glass cases, a spotlight on a blank black sign, and a red carpet up the steps" },
-  { id: "truck", art: "/hollow-creek/truck-stop-outside.webp", x: 60, y: 80, w: 30, alt: "The truck stop where the road leaves town: a diner, two gas pumps and a parked semi" },
+  { id: "proshop", art: "/hollow-creek/proshop-outside.webp", x: 72, y: 84, w: 30, alt: "The Squatchmaster Pro Shop: a brand-new white store with gold-framed windows full of lit glass cases, a spotlight on a blank black sign, and a red carpet up the steps" },
+  { id: "truck", art: "/hollow-creek/truck-stop-outside.webp", x: 20, y: 84, w: 30, alt: "The truck stop where the road leaves town: a diner, two gas pumps and a parked semi" },
 ];
 
 /** The townsfolk's portraits, by the name a spot's speaker starts with. */
@@ -380,7 +380,7 @@ export const PLACES: HollowPlace[] = [
     id: "proshop",
     name: "Squatchmaster Pro Shop",
     who: "Brock: the serious gear",
-    x: 5, y: 77, w: 28, h: 15,
+    x: 58, y: 76.5, w: 28, h: 15,
     room: {
       art: "/hollow-creek/proshop.webp",
       aspect: 1.5,
@@ -411,7 +411,7 @@ export const PLACES: HollowPlace[] = [
     id: "truck",
     name: "Truck stop",
     who: "Nancy: the Long Road starts here",
-    x: 45, y: 72.5, w: 30, h: 15,
+    x: 5, y: 76.5, w: 30, h: 15,
     room: {
       art: "/hollow-creek/truck-stop.webp",
       aspect: 16 / 9,

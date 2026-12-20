@@ -5,7 +5,7 @@
  * The places, rooms and what each action opens live in lib/hollow-creek.ts.
  */
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Backpack, BookOpen, Cctv, ChefHat, ClipboardList, Handshake, IdCard, Map as MapIcon, Newspaper, Smartphone, Star, Trophy, Wallet as WalletIcon, X } from "lucide-react";
+import { ArrowLeft, Backpack, BookOpen, Cctv, ChefHat, ClipboardList, Handshake, IdCard, Map as MapIcon, Newspaper, Smartphone, Star, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
@@ -704,6 +704,7 @@ function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: Hollow
   const m = (view: string, sub?: string) => ({ to: "basecamp" as const, tab: "money" as const, key: "money" as const, view, sub });
   const tiles: Tile[] = [
     { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} BB`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },
+    { label: "Stocks", note: "Your shares", icon: <TrendingUp className="size-6" />, tint: "#9cc7b0", go: { to: "game", game: "stocks" } },
     { label: "Critter", note: "The feed", icon: <Glyph name="critter-logo" emoji="🦗" size={26} />, tint: "#7fb26a", go: m("critter") },
     { label: "Squatchslist", note: "Leads and trades", icon: <ClipboardList className="size-6" />, tint: "#d9a07a", go: { to: "basecamp", tab: "town", key: "town", view: "list" } },
     { label: "Sponsors", note: "Brand deals", icon: <Handshake className="size-6" />, tint: "#8fb3d1", go: m("shops", "brands") },

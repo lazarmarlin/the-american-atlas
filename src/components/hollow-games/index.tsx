@@ -5,6 +5,7 @@
  */
 import type { GameId, HollowGo } from "@/lib/hollow-creek";
 import { TickerBoard } from "@/components/hollow-games/ticker-board";
+import { PhoneStocks } from "@/components/hollow-games/phone-stocks";
 import { Hardware } from "@/components/hollow-games/hardware";
 import { Cheapskate } from "@/components/hollow-games/cheapskate";
 import { ProShop } from "@/components/hollow-games/pro-shop";
@@ -22,6 +23,8 @@ export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose:
   switch (id) {
     case "exchange":
       return <TickerBoard onBack={onClose} onClassic={() => (onClose(), onGo({ to: "basecamp", tab: "money", key: "money", view: "markets", sub: "stocks" }))} />;
+    case "stocks":
+      return <PhoneStocks onBack={onClose} />;
     case "hardware":
       return <Hardware onBack={onClose} />;
     case "cheapskate":
