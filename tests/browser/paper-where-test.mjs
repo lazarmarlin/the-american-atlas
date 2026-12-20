@@ -18,7 +18,7 @@ const tile = await page.evaluate(async ([lat, lon]) => (await import("/src/lib/c
 const spots = []; for (let i = 0; i < 80; i++) spots.push([`osm:n${500000 + i}`, ["woods", "park", "water", "high"][i % 4], "", +(HOME.lat + ft(3000 + (i % 8) * 600)).toFixed(5), +(HOME.lon + ft((i % 10) * 700 - 3000, false)).toFixed(5)]);
 await page.evaluate(async ([tile, spots]) => (await import("/src/lib/hunt.ts")).devHuntSpots({ data: { tile, spots, supplies: [] } }), [tile, spots]);
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(7000);
-await page.getByRole("button", { name: /Newspapers/ }).click(); await page.waitForTimeout(800);
+await page.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await page.getByRole("button", { name: /^Journal/ }).first().click({ timeout: 2500 }).catch(() => {}); await page.getByRole("button", { name: /Newspapers/ }).click(); await page.waitForTimeout(800);
 await page.locator('[role="dialog"][aria-label="Newspapers"] li button').first().click(); await page.waitForTimeout(1500);
 const art = await page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].at(-1).innerText);
 check("unnamed spot: described (a park on the … side of town), not 'the edge of town'", /(a trailhead|a park|the water|an overlook) on the \w+ side of town/.test(art) && !/edge of town/.test(art), art.slice(0, 600));

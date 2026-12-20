@@ -471,16 +471,16 @@ export function IsoRoom({
             {flier ? <Glyph name={squawkOn ? "pet-parrot-hoax" : "pet-parrot-fly"} emoji="🦜" size={w} /> : <PetPortrait pet={p} size={w} />}
           </span>
           {flier && squawkOn ? (
-            <span role="status" className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-xl bg-white px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-black shadow">
+            <span role="status" className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-xl bg-white px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap text-black shadow">
               {squawk ? `Real ${squawk}! Real ${squawk}! Squawk!` : "Squawk! Pretty bird!"}
             </span>
           ) : null}
-          {resting ? <span className="absolute -top-1 right-0 text-[11px] text-white/80">z</span> : null}
+          {resting ? <span className="absolute -top-1 right-0 text-[12px] text-white/80">z</span> : null}
           {/* Its mood, at a glance: hearts when devoted, a scowl when sulking. */}
-          {!flier && moodOf(p.bond).id === "devoted" ? <span className="absolute -top-1 left-0 text-[11px]" aria-hidden>❤️</span> : null}
-          {!flier && moodOf(p.bond).id === "sulking" ? <span className="absolute -top-1 left-0 text-[11px]" aria-hidden>💢</span> : null}
+          {!flier && moodOf(p.bond).id === "devoted" ? <span className="absolute -top-1 left-0 text-[12px]" aria-hidden>❤️</span> : null}
+          {!flier && moodOf(p.bond).id === "sulking" ? <span className="absolute -top-1 left-0 text-[12px]" aria-hidden>💢</span> : null}
           {petTap === p.id ? (
-            <span className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-full bg-ink px-2 py-0.5 text-[11px] whitespace-nowrap text-bg">
+            <span className="absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-full bg-ink px-2 py-0.5 text-[12px] whitespace-nowrap text-bg">
               {p.name} · Lv {petLevel(p.xp)}
               {p.active ? " · comes hunting" : ""}
             </span>
@@ -662,7 +662,7 @@ export function IsoRoom({
                         }
                         setDraftFinish((d) => ({ ...d, [finishTab]: f.id }));
                       }}
-                      className={"flex w-20 shrink-0 flex-col items-center gap-1 rounded-lg border p-1 text-[11px] leading-tight " + (on ? "border-[#e2b15a]" : "border-line")}
+                      className={"flex w-20 shrink-0 flex-col items-center gap-1 rounded-lg border p-1 text-[12px] leading-tight " + (on ? "border-[#e2b15a]" : "border-line")}
                     >
                       {tex ? <img src={tex} alt="" className="block size-12 rounded object-cover" /> : <span className="block size-12 rounded" style={{ background: (LOOKS[f.id] ?? look).floor[0] }} />}
                       <span>{f.name}</span>
@@ -672,7 +672,7 @@ export function IsoRoom({
                   );
                 })}
               </div>
-              <p className="mt-1 text-[11px] text-faint">Tint</p>
+              <p className="mt-1 text-[12px] text-faint">Tint</p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {TINTS.map((t) => {
                   const on = (finishTab === "floor" ? draftFinish.floorTint : draftFinish.wallTint) === t.id;
@@ -712,7 +712,7 @@ export function IsoRoom({
                         setNote(null);
                       } else setNote("No room on the floor. Put something away first.");
                     }}
-                    className="journal-slot flex w-[84px] shrink-0 flex-col items-center gap-0.5 px-1.5 py-1.5 text-[11px]"
+                    className="journal-slot flex w-[84px] shrink-0 flex-col items-center gap-0.5 px-1.5 py-1.5 text-[12px]"
                     style={sel?.id === d.id ? { borderColor: "#8a3b2e", borderStyle: "solid" } : undefined}
                   >
                     <Glyph name={`decor-${d.id}`} emoji={d.emoji} size={38} />

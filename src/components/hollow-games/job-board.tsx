@@ -96,7 +96,7 @@ export function JobBoard({ onBack, onWanted }: { onBack: () => void; onWanted: (
               >
                 <span aria-hidden className="absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rounded-full" style={{ background: PINS[i % PINS.length], boxShadow: "0 2px 2px rgba(0,0,0,.4)" }} />
                 <span className="block font-serif text-[17px] leading-tight font-semibold">{c.title}</span>
-                <span className="block text-[11px]" style={{ color: MUTED }}>
+                <span className="block text-[12px]" style={{ color: MUTED }}>
                   for {c.client}
                 </span>
                 <span className="font-hand mt-1 block text-[16px] leading-none" style={{ color: "#1f2a44" }}>
@@ -107,7 +107,7 @@ export function JobBoard({ onBack, onWanted }: { onBack: () => void; onWanted: (
                   <Glyph name={`decor-${c.trophy}`} emoji={decorById.get(c.trophy)?.emoji ?? "🏆"} size={18} paper />
                 </span>
                 {stamp ? (
-                  <span className="absolute right-2 bottom-8 -rotate-[8deg] rounded-[3px] border-2 px-1 text-[10.5px] font-bold uppercase" style={{ borderColor: c.state === "done" ? "#3f7a3a" : "#b0302a", color: c.state === "done" ? "#3f7a3a" : "#b0302a" }}>
+                  <span className="absolute right-2 bottom-8 -rotate-[8deg] rounded-[3px] border-2 px-1 text-[12px] font-bold uppercase" style={{ borderColor: c.state === "done" ? "#3f7a3a" : "#b0302a", color: c.state === "done" ? "#3f7a3a" : "#b0302a" }}>
                     {stamp}
                   </span>
                 ) : null}
@@ -132,7 +132,7 @@ function Contract({ c, busy, taken, onClose, onAct }: { c: ContractView; busy: b
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-5" style={{ background: "rgba(42,38,32,.5)" }} onClick={onClose}>
       <div role="dialog" aria-label={c.title} onClick={(e) => e.stopPropagation()} className="relative max-h-full w-full max-w-[360px] overflow-y-auto px-4.5 py-4" style={{ background: CARD, color: INK, boxShadow: "0 10px 30px rgba(0,0,0,.4)", transform: "rotate(-.6deg)" }}>
-        <p className="text-[10.5px] font-bold tracking-[.1em]" style={{ color: MUTED }}>
+        <p className="text-[12px] font-bold tracking-[.1em]" style={{ color: MUTED }}>
           BUREAU OF CRYPTOZOOLOGY · CONTRACT
         </p>
         <p className="mt-1 font-serif text-[24px] leading-tight font-semibold">{c.title}</p>

@@ -105,7 +105,7 @@ export function Corkboard({ onBack }: { onBack: () => void }) {
               <span className="font-hand line-clamp-3 block text-[18px] leading-[1.05]" style={{ color: "#1f2a44" }}>
                 {p.title}
               </span>
-              <span className="mt-1 flex items-center justify-between gap-1 text-[11px]" style={{ color: MUTED }}>
+              <span className="mt-1 flex items-center justify-between gap-1 text-[12px]" style={{ color: MUTED }}>
                 <span className="truncate">— {p.mine ? "you" : p.name}</span>
                 {showsPrice(p) ? (
                   <b className="font-hand shrink-0 text-[18px]" style={{ color: "#b0302a" }}>
@@ -134,7 +134,7 @@ function Card({ post, busy, have, onClose, onBuy, onFill, onMore }: { post: SqPo
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-5" style={{ background: "rgba(42,38,32,.5)" }} onClick={onClose}>
       <div role="dialog" aria-label={post.title} onClick={(e) => e.stopPropagation()} className="relative max-h-full w-full max-w-[360px] overflow-y-auto px-4 pt-4 pb-3.5" style={{ background: CARD, color: INK, boxShadow: "0 10px 30px rgba(0,0,0,.4)", transform: "rotate(1deg)", backgroundImage: "repeating-linear-gradient(transparent 0 25px, #c8d6e6 25px 26px)", backgroundPosition: "0 44px" }}>
-        <p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: MUTED }}>
+        <p className="text-[12px] font-semibold tracking-wide uppercase" style={{ color: MUTED }}>
           {sectionById.get(post.section)!.name}
         </p>
         <p className="font-hand mt-1 text-[27px] leading-[1.05]" style={{ color: "#1f2a44" }}>
@@ -172,7 +172,7 @@ function Card({ post, busy, have, onClose, onBuy, onFill, onMore }: { post: SqPo
             Not that kind of post. But they'll know you read it.
           </p>
         ) : sale && !post.mine && !post.market ? (
-          <p className="mt-2 text-[11.5px]" style={{ color: MUTED }}>
+          <p className="mt-2 text-[12px]" style={{ color: MUTED }}>
             Pickup's at a post office near you, or it's mailed to your station after a day.
           </p>
         ) : null}

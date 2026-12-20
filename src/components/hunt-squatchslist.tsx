@@ -239,7 +239,7 @@ export function Squatchslist() {
           />
         )}
       </div>
-      <footer className="border-t px-3 py-2 text-center text-[11px] italic" style={{ borderColor: RULE }}>
+      <footer className="border-t px-3 py-2 text-center text-[12px] italic" style={{ borderColor: RULE }}>
         Squatchslist is not responsible for items that are, or become, haunted. Pickup is at the post office. Nobody meets anybody.
       </footer>
     </div>
@@ -535,7 +535,7 @@ function NewPost({ section: start, bag, busy, onBack, onPost }: { section: Secti
       <button type="submit" disabled={!ready || busy} className="h-11 rounded border text-sm font-bold disabled:opacity-50" style={{ borderColor: "#7a1fa2", color: "#7a1fa2", background: "#fff" }}>
         {busy ? "posting…" : "publish"}
       </button>
-      <p className="text-[11px] italic">No links, phone numbers, addresses or meetups. Posts are checked before they go up, can be reported, and come down after a week.</p>
+      <p className="text-[12px] italic">No links, phone numbers, addresses or meetups. Posts are checked before they go up, can be reported, and come down after a week.</p>
     </form>
   );
 }

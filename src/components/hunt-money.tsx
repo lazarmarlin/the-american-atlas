@@ -24,7 +24,7 @@ import { NightRecordings } from "@/components/hunt-night";
 import { FriendDen, PetPortrait } from "@/components/hunt-station";
 import * as caseFilesSync from "@/lib/case-files";
 import { LUXURY_LEVEL, BREED_PERK, BREEDS, PETS, petShopPrice, SPECIES, STYLE_ITEMS, type Species } from "@/lib/station";
-import { X } from "lucide-react";
+import { X, ArrowLeft } from "lucide-react";
 import type { PhotoCard } from "@/lib/bounty";
 import { analystLine, credName, credX, STATIONS, STATION_KINDS, CASH, COUNTER_FEE, COUNTER_MAX, cryptidIndex, filmText, indexHistory, KIT, KIT_KINDS, marketDay, money, movers, ROLL, SLAB_KINDS, SLAB_LOOKS, slabStyle, type Price } from "@/lib/photo-market";
 import type { CaseSlab, EconomyReport, LedgerLine, Station } from "@/lib/bounty";
@@ -257,7 +257,7 @@ function WalletPanel() {
 
 function Why({ price }: { price: Price }) {
   // Wraps: the Bureau's reasons can be a long line.
-  return <span className="block text-[11px] break-words text-white/55">{price.parts.join(" · ")}</span>;
+  return <span className="block text-[12px] break-words text-white/55">{price.parts.join(" · ")}</span>;
 }
 
 /** Selling a catch's photo, from the photo viewer. */
@@ -310,7 +310,7 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
             <span className="min-w-0 truncate">WANTED · {b.title}</span>
             <span className="shrink-0">{money(b.reward)}</span>
           </span>
-          <span className="block text-[11px] text-white/55">{b.from === "paper" ? `${paper || "Your local paper"}'s poster` : "The Bureau's poster"} · pays once</span>
+          <span className="block text-[12px] text-white/55">{b.from === "paper" ? `${paper || "Your local paper"}'s poster` : "The Bureau's poster"} · pays once</span>
         </button>
       ))}
       {offers.paper ? (
@@ -319,10 +319,10 @@ export function SellPhoto({ specimenId, clear, state, paper, onSold }: { specime
             <span className="min-w-0 truncate">{paper || "Your local paper"} · front page</span>
             <span className="shrink-0">{money(offers.paper.amount)}</span>
           </span>
-          <span className="block text-[11px] text-black/55">One photo a day, clear ones only</span>
+          <span className="block text-[12px] text-black/55">One photo a day, clear ones only</span>
         </button>
       ) : offers.paperNote ? (
-        <p className="text-center text-[11px] text-white/55">{offers.paperNote}</p>
+        <p className="text-center text-[12px] text-white/55">{offers.paperNote}</p>
       ) : null}
       {offers.bureau ? (
         <button type="button" disabled={busy} onClick={() => void sell("bureau")} className="min-w-0 rounded-xl border border-white/40 px-4 py-2.5 disabled:opacity-60">
@@ -650,13 +650,13 @@ function PhotoCounter({ specimenId, clear, enhanced, onDone }: { specimenId: str
       setBusy(false);
     }
   }
-  const done = enhanced > 0 ? <p className="text-center text-[11px] text-white/55">Touched up at a photo counter{enhanced >= COUNTER_MAX ? " (all it can take)" : ""}. Graded, it'll say Enhanced.</p> : null;
+  const done = enhanced > 0 ? <p className="text-center text-[12px] text-white/55">Touched up at a photo counter{enhanced >= COUNTER_MAX ? " (all it can take)" : ""}. Graded, it'll say Enhanced.</p> : null;
   if (counter === undefined) return done;
   if (!counter)
     return (
       <>
         {done}
-        <p className="text-center text-[11px] text-white/55">Photo counters at drugstores, big-box stores and camera shops (Walmart, CVS, Walgreens, Target…) can touch a photo up before it's graded.</p>
+        <p className="text-center text-[12px] text-white/55">Photo counters at drugstores, big-box stores and camera shops (Walmart, CVS, Walgreens, Target…) can touch a photo up before it's graded.</p>
       </>
     );
   return (
@@ -888,8 +888,8 @@ function CollectionViewer({ owned, onClose }: { owned: OwnedPhoto; onClose: () =
     <div role="dialog" aria-label={`${name} photo (bought)`} className="fixed inset-0 z-[80] flex flex-col overflow-x-hidden overflow-y-auto bg-black text-white">
       <div className="safe-top flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-sm text-white/70">{photo?.bought ? `Bought from ${photo.bought.from}${photo.bought.price ? ` for ${money(photo.bought.price)}` : ""}` : "Your collection"}</p>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back on-dark">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center px-3">
@@ -1017,7 +1017,7 @@ export function DisplayCase({ friendId, name }: { friendId: string; name: string
                 {s.label.replace(/^CAB /, "")}
               </p>
               {s.thumb ? <img src={s.thumb} alt="" className="mt-1 aspect-[3/4] w-full rounded-sm object-cover" /> : null}
-              <p className="mt-0.5 truncate text-center text-[11px]">{nameOfKind(s.kind)}</p>
+              <p className="mt-0.5 truncate text-center text-[12px]">{nameOfKind(s.kind)}</p>
             </li>
           ))}
         </ul>
@@ -1502,7 +1502,7 @@ export function StationView({ friendId }: { friendId: string }) {
               ).map(([label, n]) => (
                 <li key={label} className="journal-slot px-2 py-2">
                   <p className="font-serif text-2xl">{n}</p>
-                  <p className="text-[11px] text-muted">{label}</p>
+                  <p className="text-[12px] text-muted">{label}</p>
                 </li>
               ))}
             </ul>
@@ -1543,8 +1543,8 @@ export function FieldStation({ friendId, name, onClose }: { friendId: string; na
     <div role="dialog" aria-label="Field station" className="fixed inset-0 z-[78] flex flex-col overflow-x-hidden overflow-y-auto bg-[#141814] text-white">
       <div className="safe-top flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-sm text-white/70">Visiting</p>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back on-dark">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">

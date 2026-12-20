@@ -93,7 +93,7 @@ for (const width of [390, 320]) {
   await town.getByRole("button", { name: "Classic Basecamp" }).click(); await page.waitForTimeout(1000);
   check(`${width}px Classic Basecamp still there`, await page.getByRole("dialog", { name: "Basecamp" }).isVisible());
   await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(400);
-  await town.getByRole("button", { name: "Head out hunting" }).click(); await page.waitForTimeout(500);
+  await town.getByRole("button", { name: /^Head out/ }).click(); await page.waitForTimeout(500);
   check(`${width}px Head out closes the town`, !(await town.isVisible()));
   check(`${width}px no page errors`, !errs.length, errs);
   await ctx.close();

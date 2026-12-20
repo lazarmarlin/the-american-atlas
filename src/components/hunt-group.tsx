@@ -176,7 +176,7 @@ export function GroupHunt({
           {team && creature && !g?.caught && !team.done ? (
             <ul className="mt-1 flex flex-wrap gap-1" aria-label="Team shot">
               {team.members.map((m) => (
-                <li key={m.id} className={"rounded-full px-2 py-0.5 text-[11px] " + (m.shot ? "bg-accent/15 text-accent" : "bg-elevated text-muted")}>
+                <li key={m.id} className={"rounded-full px-2 py-0.5 text-[12px] " + (m.shot ? "bg-accent/15 text-accent" : "bg-elevated text-muted")}>
                   {m.shot ? "✓ " : ""}
                   {m.me ? "You" : m.name}
                 </li>

@@ -12,7 +12,7 @@ const n = await page.evaluate(async () => {
   const H = { lat: 45.6366, lon: -89.4121 }; const ft = (f, lat = true) => (lat ? f / 364000 : f / (364000 * Math.cos((H.lat * Math.PI) / 180)));
   const { huntTile } = await import("/src/lib/cryptids.ts"); const tile = huntTile(H.lat, H.lon);
   const hunt = await import("/src/lib/hunt.ts");
-  const spots = []; for (let i = 0; i < 40; i++) spots.push([`osm:n${340000 + i}`, i % 2 ? "woods" : "park", `Spot ${i}`, +(H.lat + ft(400 + (i % 5) * 300)).toFixed(5), +(H.lon + ft((i % 7) * 200, false)).toFixed(5)]);
+  const spots = []; for (let i = 0; i < 80; i++) spots.push([`osm:n${340000 + i}`, i % 2 ? "woods" : "park", `Spot ${i}`, +(H.lat + ft(400 + (i % 5) * 300)).toFixed(5), +(H.lon + ft((i % 7) * 200, false)).toFixed(5)]);
   await hunt.devHuntSpots({ data: { tile, spots } });
   let n = 0;
   for (const s of spots) { if (n >= 3) break; if (await hunt.catchCryptid({ data: { tile, spot: s[0], lat: s[3], lon: s[4], accuracy: 5, county: "" } }).then(() => true, () => false)) n++; }

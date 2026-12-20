@@ -50,7 +50,7 @@ export function GameFrame({
       style={{ background: PAPER, color: INK }}
     >
       <header className="safe-top flex shrink-0 items-center gap-2.5 px-3.5 pt-3.5 pb-2">
-        <button type="button" onClick={onBack} aria-label="Back" className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: INK, color: PAPER }}>
+        <button type="button" onClick={onBack} aria-label="Back" className="screen-back">
           <ArrowLeft className="size-5" aria-hidden />
         </button>
         <div className="min-w-0 flex-1">

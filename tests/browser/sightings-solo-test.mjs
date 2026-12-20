@@ -20,7 +20,7 @@ const A = await person("ana");
 const p = A.page;
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
-await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-play").waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(800);
+await p.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-play").waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(800);
 check("the Cards screen opens on Play", (await p.getByTestId("sg-play").count()) === 1);
 check("Your first game says Start here", /Start here/.test(await p.getByTestId("sg-first-game").textContent()));
 await p.screenshot({ path: "tests/browser/.run/sc/sg-play.png" });

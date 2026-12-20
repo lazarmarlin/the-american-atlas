@@ -3605,6 +3605,8 @@ function AtlasShell() {
             </div>
           </>
         ) : null}
+        {/* Opening the Hunt turns a page of the field journal over the Atlas. */}
+        {hunting ? <span key="hunt-page" aria-hidden className="hunt-page-turn pointer-events-none fixed inset-0 z-[90]" /> : null}
         {hunting ? (
           <Suspense fallback={null}>
             <CryptidHunt

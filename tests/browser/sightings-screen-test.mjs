@@ -19,7 +19,7 @@ const A = await person("ana");
 const p = A.page;
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Map/ }).click().catch(() => {}); await p.waitForTimeout(1500);
 await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await p.getByRole("button", { name: "Cryptid Hunt" }).click(); await p.waitForTimeout(4000);
-await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(1000);
+await p.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await p.getByRole("button", { name: "Sightings cards" }).click(); await p.getByTestId("sg-screen").waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(1000);
 check("Cards opens the Sightings screen", (await p.getByTestId("sg-screen").count()) === 1);
 check("…on the Play tab", (await p.getByTestId("sg-play").count()) === 1);
 await p.getByRole("tab", { name: "Collection" }).click();

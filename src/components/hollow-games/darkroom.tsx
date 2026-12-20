@@ -128,7 +128,7 @@ export function Darkroom({ onBack }: { onBack: () => void }) {
                     {done.has(r.sp.id) ? <img src={r.photo.url} alt="" className="size-full object-cover" /> : <span className="font-hand text-[22px] opacity-70">undeveloped</span>}
                   </span>
                   <span className="truncate text-[13px] font-semibold">{done.has(r.sp.id) ? name(r.sp) : "A roll of film"}</span>
-                  <span className="truncate text-[11.5px]" style={{ color: "#c9a99a" }}>
+                  <span className="truncate text-[12px]" style={{ color: "#c9a99a" }}>
                     {r.sp.spotName}
                   </span>
                 </button>

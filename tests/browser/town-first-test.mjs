@@ -24,7 +24,7 @@ await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(2500);
 const town = page.getByRole("dialog", { name: "Hollow Creek" });
 check("opening the Hunt lands in town", await town.isVisible());
 await page.screenshot({ path: "tests/browser/.run/sc/town-first.png" });
-await town.getByRole("button", { name: /Head out hunting/ }).click(); await page.waitForTimeout(1200);
+await town.getByRole("button", { name: /^Head out/ }).click(); await page.waitForTimeout(1200);
 check("Head out hunting goes to the map", !(await town.isVisible()) && (await page.getByRole("button", { name: "Basecamp" }).count()) === 1);
 await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1200);
 check("the map's Basecamp button comes back to town", await town.isVisible());
@@ -46,9 +46,9 @@ if (await fc.isVisible().catch(() => false)) {
   await sheet.getByRole("button", { name: "Close" }).click(); await page.waitForTimeout(400);
 }
 
-const strip = town.getByRole("button", { name: /^Out there now/ });
+const strip = town.getByRole("button", { name: /^Head out: something at/ });
 if (await strip.count()) {
-  check("Out there now names a spot near you", /Out there now: something at .+, (right here|[\d.]+ miles), until/.test(await strip.getAttribute("aria-label")));
+  check("Head out names a spot near you", /Head out: something at .+, (right here|[\d.]+ miles)/.test(await strip.getAttribute("aria-label")));
   await page.screenshot({ path: "tests/browser/.run/sc/town-out-there.png" });
   await strip.click(); await page.waitForTimeout(1000);
   check("…and Go heads out to the map", !(await town.isVisible()));

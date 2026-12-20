@@ -58,7 +58,7 @@ check("Your pets opens on its own", await page.getByRole("dialog", { name: "Your
 await page.getByRole("button", { name: "Back to town" }).click(); await page.waitForTimeout(600);
 check("back returns to the station", await town.getByRole("group", { name: "In your station" }).isVisible());
 // Heading out: your own theme again.
-await town.getByRole("button", { name: /Head out hunting/ }).click(); await page.waitForTimeout(1500);
+await town.getByRole("button", { name: /^Head out/ }).click(); await page.waitForTimeout(1500);
 check("heading out brings your theme back", (await page.evaluate(() => document.documentElement.dataset.palette ?? null)) === before, { before });
 check("no page errors", !errs.length, errs);
 await browser.close();

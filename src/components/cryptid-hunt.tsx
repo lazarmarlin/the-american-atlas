@@ -2,6 +2,8 @@
  * Cryptid Hunt: tracks on the map, a sighting when you're within 100 feet,
  * the specimen card, and the field guide.
  */
+import { useTip } from "@/lib/tips";
+import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { brandById, gearClearX } from "@/lib/brands";
 import { nativeApp } from "@/lib/native";
 import { TownTab } from "@/components/hunt-town";
@@ -247,6 +249,30 @@ export function CryptidHunt({
   const [serverLevel, setServerLevel] = useState<LevelInfo | null>(null);
   const level = useMemo(() => serverLevel ?? levelInfo(xpOf(mine ?? [])), [serverLevel, mine]);
   const [levelOpen, setLevelOpen] = useState(false);
+  // The hunt card starts folded to one line, so the map gets the screen; it opens by itself when
+  // there's something to do. `cardOpen` null: follow that; true/false: you chose.
+  // Left open last time: open again (kept on this phone).
+  const [cardOpen, setCardOpenRaw] = useState<boolean | null>(() => {
+    try {
+      return localStorage.getItem("hunt-card-open") === "1" ? true : null;
+    } catch {
+      return null;
+    }
+  });
+  const setCardOpen = (v: boolean | null) => {
+    setCardOpenRaw(v);
+    try {
+      if (v === true) localStorage.setItem("hunt-card-open", "1");
+      else if (v === false) localStorage.removeItem("hunt-card-open");
+    } catch {
+      // Not kept.
+    }
+  };
+  const [moreOpen, setMoreOpen] = useState(false);
+  const swipeFrom = useRef<number | null>(null);
+  const busyWas = useRef(false);
+  // A townsfolk tip waiting to be read opens the card too.
+  const tipShowing = useTip((t) => t.tip) !== null;
   const [levelUp, setLevelUp] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
@@ -1449,6 +1475,14 @@ export function CryptidHunt({
   else if (closest) status = `${warmth(closest.feet)} · tracks ${tracksAway(fix, closest)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
   // Hot, warm or cold, big and colored, with how far and which way.
+  // The card opens by itself when there's something to do right here.
+  const busyHere = Boolean(here || farOne || supplyHere || leg || roadStrange || mishaps.length || tipShowing);
+  // Something new to do opens it again, even if you folded it.
+  if (busyHere !== busyWas.current) {
+    busyWas.current = busyHere;
+    if (busyHere && cardOpen === false) setCardOpen(null);
+  }
+  const open = cardOpen ?? busyHere;
   const closestWarmth =
     closest && fix && status.startsWith(warmth(closest.feet))
       ? { word: warmth(closest.feet), rest: `Tracks ${tracksAway(fix, closest)}` }
@@ -1472,8 +1506,51 @@ export function CryptidHunt({
       ) : null}
       <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex justify-center">
         {/* The hunt card: a page of the field journal, leather-bound, laid on the map. */}
-        <div ref={cardRef} role="status" className="journal hollow-paper journal-page journal-card pointer-events-auto w-full max-w-md">
-          <div className="max-h-[52dvh] overflow-y-auto overscroll-contain py-3.5 pr-3.5 pl-[26px] [scrollbar-width:none]">
+        <div
+          ref={cardRef}
+          role="status"
+          className="journal hollow-paper journal-page journal-card pointer-events-auto w-full max-w-md"
+          onPointerDown={(e) => (swipeFrom.current = e.clientY)}
+          onPointerUp={(e) => {
+            const from = swipeFrom.current;
+            swipeFrom.current = null;
+            if (from === null) return;
+            if (e.clientY - from > 40 && open) setCardOpen(false);
+            else if (from - e.clientY > 40 && !open) setCardOpen(true);
+          }}
+        >
+          <button type="button" aria-label={open ? "Fold the hunt card" : "Open the hunt card"} aria-expanded={open} onClick={() => setCardOpen(!open)} className="absolute top-0 left-1/2 z-[1] grid h-5 w-16 -translate-x-1/2 place-items-center">
+            <span aria-hidden className="block h-1.5 w-10 rounded-full bg-[#6b4a2a]/40" />
+          </button>
+          {!open ? (
+            <div className="flex items-center gap-2.5 py-2.5 pr-3 pl-[26px]">
+              <button type="button" onClick={() => setCardOpen(true)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-label={`How close: ${closestWarmth ? `${closestWarmth.word}, ${closestWarmth.rest}` : status}. Tap for more`}>
+                {closestWarmth ? <WarmthBadge word={closestWarmth.word} size={36} /> : <CompassRose size={34} />}
+                <span className="min-w-0 flex-1 leading-tight">
+                  {closestWarmth ? (
+                    <>
+                      <span className="block font-serif text-[18px] font-semibold" style={{ color: WARMTH_INK[closestWarmth.word] }}>
+                        {closestWarmth.word}
+                      </span>
+                      <span className="block truncate text-[13.5px] text-ink">{closestWarmth.rest}</span>
+                    </>
+                  ) : (
+                    <span className="line-clamp-2 block text-[13.5px] text-muted">{status}</span>
+                  )}
+                </span>
+              </button>
+              <button type="button" aria-label="Basecamp" onClick={() => (hollowOn ? setTownOpen(true) : setBagOpen(true))} className="journal-tab grid size-11 shrink-0 place-items-center">
+                <Tent className="size-5" />
+              </button>
+              <button type="button" aria-label="Field guide" onClick={() => setGuide(true)} className="journal-tab grid size-11 shrink-0 place-items-center">
+                <InkIcon name="journal" size={24} />
+              </button>
+              <button type="button" aria-label="Stop hunting" onClick={onClose} className="journal-tab grid size-11 shrink-0 place-items-center">
+                <X className="size-5" />
+              </button>
+            </div>
+          ) : (
+          <div className="max-h-[52dvh] overflow-y-auto overscroll-contain pt-4 pr-3.5 pb-3.5 pl-[26px] [scrollbar-width:none]">
           <div className="flex items-center gap-2.5">
             <CompassRose size={40} />
             <div className="min-w-0 flex-1">
@@ -1515,23 +1592,31 @@ export function CryptidHunt({
           {roadStrange && leg ? <StrangeCard event={roadStrange} leg={leg} onDone={() => setRoadStrange(null)} /> : null}
           {haunt && !tooFast ? <HauntedMeter town={haunt.town} ghostFeet={haunt.ghostFeet} ghost={haunt.ghost} range={hauntRange} /> : null}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="journal-tab flex h-10 items-center px-3 text-sm font-bold whitespace-nowrap text-accent" style={{ borderColor: "#8a3b2e" }}>
-              Lv {level.level}
-            </button>
-            <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
-              <FlaskRound className="size-4" /> Shelf
-            </BadgeButton>
             <BadgeButton label="Sightings cards" count={cardPacks} onClick={() => setCardsOpen(true)}>
               <GalleryHorizontalEnd className="size-4" /> Cards
             </BadgeButton>
-            <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
-              <Newspaper className="size-4" /> Papers
-            </BadgeButton>
-            <EventChip status={huntEvent} onOpen={() => setEventOpen(true)} />
             <BadgeButton label="Trail cams" count={unseenShots(cams)} onClick={() => setCamsOpen({ id: null })}>
               <Cctv className="size-4" /> Cams{cams && cams.ready + cams.builds.length ? ` · ${cams.ready} ready${cams.builds.length ? `, ${cams.builds.length} building` : ""}` : ""}
             </BadgeButton>
+            <EventChip status={huntEvent} onOpen={() => setEventOpen(true)} />
+            {/* The rest of the journal: level, the Shelf, the papers. */}
+            <BadgeButton label={moreOpen ? "Close the journal" : "Journal: level, Shelf, papers"} count={moreOpen ? 0 : unreadIssues(issues)} onClick={() => setMoreOpen(!moreOpen)}>
+              <InkIcon name="journal" size={18} /> {moreOpen ? "Less" : "Journal"}
+            </BadgeButton>
           </div>
+          {moreOpen ? (
+            <div className="mt-2 flex flex-wrap gap-2" aria-label="Journal">
+              <button type="button" onClick={() => setLevelOpen(true)} aria-label={`Level ${level.level}, ${level.rank}`} className="journal-tab flex h-10 items-center px-3 text-sm font-bold whitespace-nowrap text-accent" style={{ borderColor: "#8a3b2e" }}>
+              Lv {level.level}
+            </button>
+              <BadgeButton label="Shelf" count={0} onClick={() => setShelfOpen(true)}>
+              <FlaskRound className="size-4" /> Shelf
+            </BadgeButton>
+              <BadgeButton label="Newspapers" count={unreadIssues(issues)} onClick={() => setPapersOpen({ id: null })}>
+              <Newspaper className="size-4" /> Papers
+            </BadgeButton>
+            </div>
+          ) : null}
           {here && !tooFast ? (
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-elevated p-2">
               <CreatureArt creature={here.creature} size={56} hidden />
@@ -1726,6 +1811,7 @@ export function CryptidHunt({
             </div>
           ) : null}
           </div>
+          )}
         </div>
       </div>
       {drift ? <StrangeDrift glyph={drift} /> : null}
@@ -1891,6 +1977,7 @@ function CraftRow({ glyph, emoji, name, what, where, have, building, action, ext
 
 /** Your level: rank, progress to the next, what it gives, what's coming, how to earn more, and your friends. */
 function LevelSheet({ info, onManual, onClose }: { info: LevelInfo; onManual: () => void; onClose: () => void }) {
+  const swipe = useSwipeDown(onClose);
   useBackClose(onClose);
   const [board, setBoard] = useState(false);
   const into = info.xp - info.floor;
@@ -1905,15 +1992,13 @@ function LevelSheet({ info, onManual, onClose }: { info: LevelInfo; onManual: ()
   const p = info.parts;
   return createPortal(
     <div role="dialog" aria-label="Your level" className="journal hollow-paper fixed inset-0 z-[66] grid place-items-end bg-black/50" onClick={onClose}>
-      <div className="max-h-[88dvh] w-full overflow-x-hidden overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
+      <div data-sheet-scroll {...swipe} className="max-h-[88dvh] w-full overflow-x-hidden overflow-y-auto rounded-t-[22px] border-t border-line bg-bg px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+24px)]" onClick={(e) => e.stopPropagation()}>
+        <SheetGrab onClose={onClose} />
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-serif text-2xl leading-tight">Level {info.level}</h2>
             <p className="text-sm font-semibold text-accent">{info.rank}</p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-            <X className="size-5" />
-          </button>
         </div>
         <div className="mt-3 h-3 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-valuemin={0} aria-valuemax={span} aria-valuenow={into}>
           <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (into / span) * 100)}%` }} />
@@ -1979,8 +2064,8 @@ function HuntBoard({ onClose }: { onClose: () => void }) {
     <div role="dialog" aria-label="Friends leaderboard" className="journal hollow-paper fixed inset-0 z-[67] flex flex-col journal-screen bg-bg text-ink" onClick={(e) => e.stopPropagation()}>
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Leaderboard</h2>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
@@ -2045,7 +2130,7 @@ function CatchButton({ busy, need, missing, onCatch, label = "Catch it" }: { bus
         {busy ? <Loader2 className="size-4 animate-spin" /> : null}
         {label}
       </button>
-      {need.length ? <span className="text-[11px] text-muted">Uses {need.map((k) => `1 ${GEAR_NAMES[k].toLowerCase()}`).join(", ")}</span> : null}
+      {need.length ? <span className="text-[12px] text-muted">Uses {need.map((k) => `1 ${GEAR_NAMES[k].toLowerCase()}`).join(", ")}</span> : null}
     </span>
   );
 }
@@ -2177,8 +2262,8 @@ function BagSheet({
     <div role="dialog" aria-label={town ? town.title : "Basecamp"} className="journal hollow-paper journal-screen fixed inset-0 z-[65] flex flex-col overflow-x-hidden bg-bg text-ink">
       {town ? (
         <div className="safe-top flex items-center gap-3 px-4 pt-3 pb-2">
-          <button type="button" aria-label="Back to town" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-bg">
-            <ArrowLeft className="size-5" />
+          <button type="button" aria-label="Back to town" onClick={onClose} className="screen-back">
+            <ArrowLeft className="size-5" aria-hidden />
           </button>
           <div className="min-w-0 flex-1">
             <h2 className="truncate font-serif text-[26px] leading-tight font-semibold">{town.title}</h2>
@@ -2188,8 +2273,8 @@ function BagSheet({
       ) : (
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 font-serif text-2xl leading-tight">Basecamp</h2>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       )}
@@ -2280,7 +2365,7 @@ function BagSheet({
                 <li key={k} data-empty={!n} className="journal-slot relative flex flex-col items-center px-1.5 pt-2.5 pb-2 text-center" title={GEAR_WHERE[k]}>
                   <GearPlate kind={k} size={58} dim={!n} />
                   <span className="mt-1 line-clamp-1 font-serif text-[13px] leading-tight font-semibold">{GEAR_NAMES[k]}</span>
-                  <span className="line-clamp-2 min-h-[26px] text-[10.5px] leading-[13px] text-muted">{GEAR_WHERE[k]}</span>
+                  <span className="line-clamp-2 min-h-[26px] text-[12px] leading-[13px] text-muted">{GEAR_WHERE[k]}</span>
                   <span aria-label={`${n} in your bag`} className={"absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full border text-[13px] font-semibold tabular-nums " + (n ? "border-[#5f271e] bg-accent text-accent-ink" : "border-line bg-bg text-faint")}>
                     {n}
                   </span>
@@ -2301,7 +2386,7 @@ function BagSheet({
             {INGREDIENTS.map((k) => (
               <li key={k} data-empty={!have(k)} className="journal-slot flex flex-col items-center px-1 py-2 text-center" title={INGREDIENT_WHERE[k]}>
                 <Glyph name={k} emoji={INGREDIENT_GLYPHS[k]} size={30} />
-                <span className="mt-0.5 text-[11px] text-muted">{INGREDIENT_NAMES[k]}</span>
+                <span className="mt-0.5 text-[12px] text-muted">{INGREDIENT_NAMES[k]}</span>
                 <span className={"text-base font-semibold tabular-nums " + (have(k) ? "" : "text-faint")}>{have(k)}</span>
               </li>
             ))}
@@ -2362,7 +2447,7 @@ function BagSheet({
             ).map(([g, e, label, n]) => (
               <li key={label} className="rounded-xl border border-line bg-surface px-1 py-2">
                 <Glyph name={g} emoji={e} size={30} />
-                <span className="block text-[11px] text-muted">{label}</span>
+                <span className="block text-[12px] text-muted">{label}</span>
                 <span className={"text-base font-semibold tabular-nums " + (n ? "" : "text-faint")}>{n}</span>
               </li>
             ))}
@@ -2388,7 +2473,7 @@ function BagSheet({
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-medium">
                     {food}
-                    {secret ? <span className="ml-1.5 rounded-full bg-elevated px-1.5 py-0.5 align-middle text-[10px] font-semibold text-muted">🦶 secret recipe</span> : null}
+                    {secret ? <span className="ml-1.5 rounded-full bg-elevated px-1.5 py-0.5 align-middle text-[12px] font-semibold text-muted">🦶 secret recipe</span> : null}
                   </p>
                   <p className="text-xs text-muted">
                     {[
@@ -2633,8 +2718,8 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
             📖 Manual
           </button>
         ) : null}
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-line px-4 py-2">
@@ -2671,6 +2756,16 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
       </div>
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
         {filtering && !groups.length ? <p className="mt-6 text-center text-sm text-muted">Nothing matches. Unknown creatures only show their name once you've caught one.</p> : null}
+        {!specimens.length && !filtering ? (
+          <div className="journal-note mt-3 flex items-center gap-3 p-3" aria-label="Nothing caught yet">
+            <p className="min-w-0 flex-1 text-[13.5px] leading-snug">
+              <b className="font-serif text-[16px]">Nothing caught yet.</b> Follow the tracks on the map until you&rsquo;re close, then catch it with your trail cam. Each one gets its page here.
+            </p>
+            <button type="button" onClick={onClose} className="journal-button h-11 shrink-0 px-4 text-[13.5px] font-semibold">
+              To the map
+            </button>
+          </div>
+        ) : null}
         {areaStates ? <p className="mt-3 text-xs text-muted">Creatures from &ldquo;Everywhere&rdquo; turn up in every state.</p> : null}
         {groups.map(([title, list]) => (
           <section key={title} className="mt-4">
@@ -2691,7 +2786,7 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
                       ) : null}
                       <CreatureArt creature={c} size={64} hidden={!have} />
                       <span className={"mt-1 line-clamp-2 min-h-8 text-center leading-4 " + (have ? "font-serif text-[13px] font-semibold" : "text-xs text-faint")}>{have ? c.name : "???"}</span>
-                      <span className="text-[11px] text-faint">{have ? (c.states ? c.states.join(", ") : c.tier === "legendary" ? "One spot" : "Anywhere") : c.states ? c.states.join(", ") : c.tier === "legendary" ? "One spot" : "Anywhere"}</span>
+                      <span className="text-[12px] text-faint">{have ? (c.states ? c.states.join(", ") : c.tier === "legendary" ? "One spot" : "Anywhere") : c.states ? c.states.join(", ") : c.tier === "legendary" ? "One spot" : "Anywhere"}</span>
                     </button>
                   </li>
                 );
@@ -2722,7 +2817,7 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
                       {have ? <Glyph name={strangeGlyph(e.id)} emoji={e.glyph} size={30} paper /> : <Glyph name="newspaper" emoji="📰" size={26} className="opacity-40" />}
                     </span>
                     <span className={"font-serif text-sm leading-tight " + (have ? "font-semibold" : "text-faint")}>{have ? e.title : "???"}</span>
-                    <span className={"text-[11px] " + (have ? "opacity-70" : "text-faint")}>{have ? `${e.place}${have.count > 1 ? ` · ×${have.count}` : ""}` : e.month ? "Has a day of its own" : "Any day"}</span>
+                    <span className={"text-[12px] " + (have ? "opacity-70" : "text-faint")}>{have ? `${e.place}${have.count > 1 ? ` · ×${have.count}` : ""}` : e.month ? "Has a day of its own" : "Any day"}</span>
                   </button>
                 </li>
               );
@@ -2893,8 +2988,8 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
     <div role="dialog" aria-label={seen ? creature.name : "Unknown creature"} className="journal hollow-paper fixed inset-0 z-[66] flex flex-col journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate font-serif text-2xl leading-tight">{seen ? creature.name : "???"}</h2>
-        <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Back" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-10">
@@ -2956,7 +3051,7 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
                     </p>
                     <p className="truncate text-xs text-faint">{(s.spotName || HUNT_KIND_NAMES[s.spotKind]) + (s.county ? ` · ${s.county}` : "") + (s.state ? `, ${s.state}` : "")} · {shortDate(s.caughtAt)}</p>
                   </div>
-                  {i === 0 ? <span className="text-[11px] font-semibold text-accent">Best</span> : null}
+                  {i === 0 ? <span className="text-[12px] font-semibold text-accent">Best</span> : null}
                 </li>
               ))}
             </ul>
@@ -3031,8 +3126,8 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
     >
       <div className="safe-top flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-sm text-white/70">{count > 1 ? `${at + 1} of ${count}` : ""}</p>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back on-dark">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-3">
@@ -3077,7 +3172,7 @@ function CatchPhotoViewer({ specimen, creature, at, count, onStep, onClose }: { 
       <div className="px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+20px)] text-center">
         <p className="font-serif text-2xl">
           {creature.name}
-          {photo?.clear ? <span className="ml-2 rounded-full bg-accent px-2 py-0.5 align-middle text-[11px] font-bold text-accent-ink">CLEAR</span> : null}
+          {photo?.clear ? <span className="ml-2 rounded-full bg-accent px-2 py-0.5 align-middle text-[12px] font-bold text-accent-ink">CLEAR</span> : null}
         </p>
         {what ? <p className="mt-1 text-sm text-white/80">{what}</p> : null}
         <p className="mt-1 text-xs text-white/60">
@@ -3219,7 +3314,7 @@ function ClippingCard({ event, count, onClose }: { event: StrangeDay; count: num
         style={{ background: PAPER, color: INK, transform: "rotate(-0.6deg)" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="border-b-2 border-double pb-1 text-center font-serif text-[11px] font-semibold tracking-[0.25em] uppercase" style={{ borderColor: INK }}>
+        <p className="border-b-2 border-double pb-1 text-center font-serif text-[12px] font-semibold tracking-[0.25em] uppercase" style={{ borderColor: INK }}>
           The Field Gazette
         </p>
         <div className="mt-3 flex justify-center" aria-hidden>

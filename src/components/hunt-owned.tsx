@@ -5,7 +5,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Armchair, Gift, Package, Shirt, X, type LucideIcon } from "lucide-react";
+import { Armchair, Gift, Package, Shirt, X, type LucideIcon, ArrowLeft } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { PetPortrait } from "@/components/hunt-station";
 import { hasGlyph } from "@/lib/live-glyphs";
@@ -160,8 +160,8 @@ export function EverythingOwned({ bag, onGo, onClose }: { bag: HuntBag | null; o
           <p className="font-serif text-2xl leading-none">Everything I own</p>
           <p className="mt-1 text-xs text-muted">Worth about {money(worth)} today (what has a price: cash, shares, funds, film and goods at the Exchange's bid).</p>
         </div>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">

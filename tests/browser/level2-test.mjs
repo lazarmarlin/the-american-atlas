@@ -52,13 +52,14 @@ check("leaderboard: you, with level, rank and catches", board.ok?.length === 1 &
 // 3. UI: badge with rank, level sheet, leaderboard.
 await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+await page.getByRole("button", { name: "Open the hunt card" }).click({ timeout: 2500 }).catch(() => {}); await page.getByRole("button", { name: /^Journal/ }).first().click({ timeout: 2500 }).catch(() => {});
 const badge = page.getByRole("button", { name: /^Level \d+, Greenhorn$/ });
 check("hunt card badge: level and rank", (await badge.count()) === 1);
 await badge.click(); await page.waitForTimeout(600);
 const sheet = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Your level"]')?.innerText);
 check("level sheet: rank, capacity, gates, coming up, XP breakdown", /Greenhorn/.test(sheet) && /5 trail cams out/.test(sheet) && /Legendaries turn up from level 5/.test(sheet) && /COMING UP/i.test(sheet) && /Level 3:.*passing through/i.test(sheet) && /\(50\)/.test(sheet), sheet);
 await page.screenshot({ path: "tests/browser/.run/cam/level-sheet.png" });
-await page.getByRole("button", { name: /Friends leaderboard/ }).click(); await page.waitForTimeout(1500);
+await page.getByRole("button", { name: /Leaderboard/ }).click(); await page.waitForTimeout(1500);
 const lb = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Friends leaderboard"]')?.innerText);
 check("leaderboard screen", /Lazar Tester \(you\)/.test(lb) && /Greenhorn · 1 catch/.test(lb), lb);
 await page.screenshot({ path: "tests/browser/.run/cam/leaderboard.png" });

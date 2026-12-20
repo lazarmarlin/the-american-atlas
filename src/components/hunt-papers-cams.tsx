@@ -25,14 +25,14 @@ function Screen({ title, onClose, back, children }: { title: string; onClose: ()
     <div role="dialog" aria-label={title} className="journal hollow-paper fixed inset-0 z-[66] flex flex-col journal-screen bg-bg text-ink">
       <div className="safe-top flex items-center gap-3 border-b border-line px-4 py-3">
         {back ? (
-          <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-            <ArrowLeft className="size-5" />
+          <button type="button" aria-label="Back" onClick={onClose} className="screen-back">
+            <ArrowLeft className="size-5" aria-hidden />
           </button>
         ) : null}
         <h2 className="min-w-0 flex-1 truncate font-serif text-2xl leading-tight">{title}</h2>
         {back ? null : (
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full border border-line">
-            <X className="size-5" />
+          <button type="button" aria-label="Close" onClick={onClose} className="screen-back">
+            <ArrowLeft className="size-5" aria-hidden />
           </button>
         )}
       </div>
@@ -102,15 +102,15 @@ function Article({ issue, onShowPlace, onClose }: { issue: Issue; onShowPlace?: 
     <div role="dialog" aria-label={issue.headline} className="fixed inset-0 z-[67] overflow-y-auto" style={{ background: PAPER, color: INK }}>
       <div className="safe-top mx-auto max-w-md px-5 pb-12">
         <div className="flex items-center justify-between pt-3">
-          <button type="button" aria-label="Back" onClick={onClose} className="grid size-10 place-items-center rounded-full border" style={{ borderColor: `${INK}33` }}>
-            <ArrowLeft className="size-5" />
+          <button type="button" aria-label="Back" onClick={onClose} className="screen-back" style={{ borderColor: `${INK}33` }}>
+            <ArrowLeft className="size-5" aria-hidden />
           </button>
           <span className="text-xs tracking-wide uppercase opacity-70">{new Date(issue.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
         </div>
         <p className="mt-3 border-y-2 py-2 text-center font-serif text-3xl leading-none font-bold tracking-tight" style={{ borderColor: INK }}>
           {issue.paper}
         </p>
-        <p className="mt-1 text-center text-[11px] tracking-widest uppercase opacity-70">{longDate(issue.at)} · Five cents</p>
+        <p className="mt-1 text-center text-[12px] tracking-widest uppercase opacity-70">{longDate(issue.at)} · Five cents</p>
         <h1 className="mt-5 font-serif text-[28px] leading-[1.1] font-bold">{issue.headline}</h1>
         {photo ? <img src={photo} alt={`A grainy photo, supposedly of a ${creature?.name ?? "creature"}`} className="mt-4 w-full" /> : <div className="mt-4 aspect-[3/2] w-full animate-pulse" style={{ background: `${INK}22` }} />}
         <p className="mt-1 text-xs italic opacity-70">Photo submitted by a reader.</p>
@@ -249,7 +249,7 @@ function CamPage({ cam, onClose }: { cam: TrailCam; onClose: () => void }) {
             <li key={s.at}>
               <button type="button" onClick={() => setView(s)} className="relative block w-full overflow-hidden rounded-xl border border-line text-left">
                 {s.shot ? <img src={s.shot} alt="" className="aspect-[3/4] w-full object-cover" /> : <span className="grid aspect-[3/4] w-full place-items-center bg-black text-2xl">{nightAt(s.at, cam.lon) ? "🌙" : "📷"}</span>}
-                <span className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 font-mono text-[11px] text-white">{shortWhen(s.at)}</span>
+                <span className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 font-mono text-[12px] text-white">{shortWhen(s.at)}</span>
                 {!s.seen ? <span className="absolute top-1.5 right-1.5 rounded-full bg-accent px-1.5 text-[10px] font-bold text-accent-ink">NEW</span> : null}
               </button>
             </li>
@@ -299,8 +299,8 @@ function ShotView({ cam, sighting, onClose }: { cam: TrailCam; sighting: Sightin
   return createPortal(
     <div role="dialog" aria-label="Trail cam photo" className="fixed inset-0 z-[68] flex flex-col overflow-y-auto bg-black text-white" onClick={onClose}>
       <div className="safe-top flex justify-end p-3">
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back on-dark">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="grid flex-1 place-items-center px-3">
@@ -453,8 +453,8 @@ export function PlaceCam({ onPlace, onClose }: { onPlace: (photo: string) => Pro
     <div role="dialog" aria-label="Place a trail cam" className="fixed inset-0 z-[72] flex flex-col bg-black text-white">
       <div className="safe-top flex items-center justify-between p-4">
         <p className="font-serif text-xl">{photo ? "Put it here?" : "Take a photo of the spot"}</p>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white/10">
-          <X className="size-5" />
+        <button type="button" aria-label="Close" onClick={onClose} className="screen-back on-dark">
+          <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
       <div className="relative flex-1 overflow-hidden">

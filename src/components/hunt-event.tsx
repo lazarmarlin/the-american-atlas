@@ -3,6 +3,7 @@
  * and a sheet with what it's about, what counts, and what it gives. Hanukkah shows a menorah with a
  * candle lit for each night you caught something after dark.
  */
+import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -99,6 +100,7 @@ export function Menorah({ nights, tonight, ink }: { nights: number[]; tonight: n
 }
 
 export function EventSheet({ status, onClose }: { status: EventStatus; onClose: () => void }) {
+  const swipe = useSwipeDown(onClose);
   useBackClose(onClose);
   const ev = status.now;
   const icon = useSettings((s) => s.markerIcon);
@@ -107,18 +109,16 @@ export function EventSheet({ status, onClose }: { status: EventStatus; onClose: 
   const candles = ev.id === "hanukkah";
   return createPortal(
     <div role="dialog" aria-label={ev.name} className="journal hollow-paper fixed inset-0 z-[70] flex items-end justify-center bg-black/50 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={onClose}>
-      <div className="w-full max-w-md overflow-hidden rounded-card shadow-xl" style={{ background: ev.tint, color: ev.ink }} onClick={(e) => e.stopPropagation()}>
+      <div {...swipe} className="w-full max-w-md overflow-hidden rounded-card pt-1.5 shadow-xl" style={{ background: ev.tint, color: ev.ink }} onClick={(e) => e.stopPropagation()}>
+        <SheetGrab onClose={onClose} />
         <div className="flex items-start gap-3 p-4 pb-2">
           <span className="text-3xl" aria-hidden>
             {ev.emoji}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold tracking-[0.18em] uppercase opacity-70">Event · {daysLeft(ev.end)}</p>
+            <p className="text-[12px] font-semibold tracking-[0.18em] uppercase opacity-70">Event · {daysLeft(ev.end)}</p>
             <h2 className="font-serif text-2xl leading-tight">{ev.name}</h2>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid size-9 place-items-center rounded-full" style={{ background: `${ev.ink}18` }}>
-            <X className="size-4" />
-          </button>
         </div>
         <p className="px-4 text-[15px] leading-snug">{ev.line}</p>
         {candles ? (
@@ -143,7 +143,7 @@ export function EventSheet({ status, onClose }: { status: EventStatus; onClose: 
           </div>
         )}
         <div className="mt-4 grid gap-2 px-4 pb-5">
-          <p className="text-[11px] font-semibold tracking-[0.18em] uppercase opacity-70">Only during {ev.name}</p>
+          <p className="text-[12px] font-semibold tracking-[0.18em] uppercase opacity-70">Only during {ev.name}</p>
           {ev.rewards.map((r) => (
             <div key={r.at} className="flex items-center gap-3 rounded-xl p-2" style={{ background: `${ev.ink}12` }}>
               <span className={r.got ? "" : "opacity-50 grayscale"}>{r.sticker ? <StickerArt id={r.sticker} size={56} still icon={icon} color={color} /> : null}</span>
