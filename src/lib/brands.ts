@@ -43,7 +43,7 @@ export type Brand = {
 };
 
 export const BRANDS: Brand[] = [
-  { id: "squatchmaster", name: "Squatchmaster", sym: "SQCH", tagline: "For when you absolutely, positively have to photograph a legend.", quality: 1.3, wear: 0.6, price: 1.6, color: "#c9a54a", emoji: "🦶", makes: ["binoculars", "night-vision", "thermal", "tripod", "telephoto", "spotlight", "emf-meter"] },
+  { id: "squatchmaster", name: "Squatchmaster", sym: "SQCH", tagline: "For when you absolutely, positively have to photograph a legend.", quality: 1.3, wear: 0.6, price: 1.6, color: "#c9a54a", emoji: "🦶", makes: ["binoculars", "night-vision", "thermal", "tripod", "telephoto", "spotlight", "emf-meter", "trail-cam", "mic", "plaster-kit", "bait-cooler", "rain-cover", "cam-housing", "ghillie-suit"] },
   { id: "blurrytech", name: "Blurrytech", sym: "BLUR", tagline: "Every photo is evidence of something.", quality: 0.8, wear: 1.15, price: 0.6, color: "#7a8ea8", emoji: "🌫️", makes: ["binoculars", "trail-cam", "telephoto", "night-vision"] },
   { id: "wobbleton", name: "Wobbleton Tripod Co.", sym: "WOBL", tagline: "Steady-ish since 1974.", quality: 0.9, wear: 1, price: 0.75, color: "#8a6a4a", emoji: "🫨", makes: ["tripod", "ghillie-suit"] },
   { id: "probably", name: "Probably Waterproof Co.", sym: "DAMP", tagline: "Tested in light drizzle. Mostly.", quality: 1, wear: 0.5, price: 0.9, color: "#3d7ab5", emoji: "💧", makes: ["rain-cover", "cam-housing", "trail-cam", "bait-cooler"] },
