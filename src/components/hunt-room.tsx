@@ -32,7 +32,15 @@ const glyphUrl = (name: string) => glyphSrc(name);
 const texture = (kind: "floor" | "wall", station: string) => glyphUrl(`${kind}-${station}`);
 /** A thing's picture: its slanted room art when there is some (iso-rocker), else its icon. */
 /** Small things (a lamp, a radio) draw smaller than furniture. */
-const scaleOf = (id: string) => (decorById.get(id)?.slot === "desk" ? 0.6 : id === "jackalope-mount" ? 0.8 : 1);
+/** How big a piece stands in its tile(s), next to the rest: a hay bale is small, Bigfoot is tall. */
+const SCALE: Record<string, number> = {
+  "jackalope-mount": 0.8, "hay-bale": 0.7, "scratching-post": 0.65, perch: 0.7, "mile-marker": 0.75, "survey-buoy": 0.8,
+  "fox-in-hat": 0.7, "legend-cast": 0.75, "gilded-cast": 0.75, driftwood: 0.8, terrarium: 0.8, "coffee-table": 0.85,
+  "chest-wood": 0.75, "chest-strongbox": 0.7, "chest-trunk": 0.85, "camp-stove": 0.75, "fire-finder": 0.85, "dog-house": 0.9,
+  icebox: 0.9, "spirit-table": 0.9, "specimen-shelf": 1.05, "antler-throne": 1.1, "lake-aquarium": 1.1,
+  "grandfather-clock": 1.2, "grand-piano": 1.25, "bigfoot-statue": 1.35,
+};
+const scaleOf = (id: string) => (decorById.get(id)?.slot === "desk" ? 0.6 : (SCALE[id] ?? 1));
 /** How much of its tiles' width a piece of furniture is drawn across: inside its footprint, with floor showing around it. */
 const FURNITURE_FILL = 0.74;
 /** Pets, against a floor tile's width: a cat is a good deal smaller than a stove. */
@@ -56,6 +64,8 @@ export function IsoRoom({
   squawk,
   onPeek,
   tall = false,
+  uses,
+  onUse,
 }: {
   layout: Layout;
   station: string;
@@ -78,6 +88,9 @@ export function IsoRoom({
   onPeek?: (slot: number, kind: string) => void;
   /** Portrait (Hollow Creek's station): walls nearly twice as tall, hangings kept their size and lifted to mid-wall. */
   tall?: boolean;
+  /** Pieces that do something when tapped (your own room): id → what it opens ("Squatchslist and the shops"). */
+  uses?: Record<string, string>;
+  onUse?: (id: string) => void;
 }) {
   const size = roomSize(station);
   const look = LOOKS[station] ?? LOOKS.tent!;
@@ -107,6 +120,7 @@ export function IsoRoom({
     if (!editing) setDraftFinish(JSON.parse(finishKey) as Finish);
   }, [finishKey, editing]);
   const shown = editing ? draft : layout;
+  const purposeOf = (id: string) => (onUse && uses?.[id]) || null;
   const shownFinish = editing ? draftFinish : baseFinish;
 
   // Geometry: tiles twice as wide as tall, the back corner at the top.
@@ -428,14 +442,18 @@ export function IsoRoom({
       el: (
         <button
           type="button"
-          aria-label={d.name}
-          disabled={!editing && !(onChest && isChest(f.id))}
-          onClick={() => !editing && onChest && isChest(f.id) && onChest(f.id)}
+          aria-label={purposeOf(f.id) ? `${d.name}: ${purposeOf(f.id)}` : d.name}
+          disabled={!editing && !(onChest && isChest(f.id)) && !purposeOf(f.id)}
+          onClick={() => {
+            if (editing) return;
+            if (purposeOf(f.id)) onUse!(f.id);
+            else if (onChest && isChest(f.id)) onChest(f.id);
+          }}
           onPointerDown={(e) => onItemDown(e, f.id)}
           onPointerMove={onItemMove}
           onPointerUp={onItemUp}
           onPointerCancel={onItemUp}
-          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : onChest && isChest(f.id) ? "cursor-pointer" : "pointer-events-none")}
+          className={"absolute touch-none select-none " + (editing ? "cursor-grab" : (onChest && isChest(f.id)) || purposeOf(f.id) ? "cursor-pointer" : "pointer-events-none")}
           style={{ left: cx - w / 2, top: feetY - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.8 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 3px #e2b15a) drop-shadow(0 0 1px #e2b15a)" : "drop-shadow(0 2px 1px rgba(42,30,18,0.35))" }}
         >
           {/* Where it stands: a soft shadow on the floor under it. */}
@@ -501,7 +519,7 @@ export function IsoRoom({
         </p>
       </div>
       <div ref={host} className="relative mt-2 w-full overflow-hidden" style={{ height }} aria-label={`Your room: ${placedIds(shown).length} things out${home.length ? `, ${home.length} pet${home.length > 1 ? "s" : ""}` : ""}`}>
-        <svg width={width} height={height} className="absolute inset-0" aria-hidden={!editing}>
+        <svg width={width} height={height} className="absolute inset-0" aria-hidden={!editing && !onUse}>
           <defs>
             {/* Textures laid on the slant: one floor texture per 2×2 tiles, one wall texture per tile across. */}
             {floorTex ? (
@@ -539,11 +557,16 @@ export function IsoRoom({
             return (
               <g
                 key={w.id}
+                role={!editing && purposeOf(w.id) ? "button" : undefined}
+                aria-label={!editing && purposeOf(w.id) ? `${d.name}: ${purposeOf(w.id)}` : undefined}
+                tabIndex={!editing && purposeOf(w.id) ? 0 : undefined}
+                onClick={() => !editing && purposeOf(w.id) && onUse!(w.id)}
+                onKeyDown={(e) => !editing && purposeOf(w.id) && (e.key === "Enter" || e.key === " ") && onUse!(w.id)}
                 onPointerDown={(e) => {
                   if (!editing) return;
                   e.stopPropagation();
                   setSel({ id: w.id });
-                }} style={editing ? { cursor: "pointer" } : undefined}>
+                }} style={editing || purposeOf(w.id) ? { cursor: "pointer", pointerEvents: "auto" } : undefined}>
                 {art ? (
                   <image href={art} width="1" height="1" preserveAspectRatio="xMidYMid meet" transform={wallMatrix(w)} style={{ filter: "brightness(1.35)" }} />
                 ) : (

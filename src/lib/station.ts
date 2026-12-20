@@ -22,7 +22,8 @@ export type Decor = {
   price: number;
   comfort: number;
   /** Not for sale: a trophy you earn, or the piece that comes with a station look. */
-  how?: "trophy" | "station";
+  /** Earned (a trophy), part of a station look, or a fixture every station has (tap it to use it). */
+  how?: "trophy" | "station" | "fixture";
   /** How to earn it (trophies), or the look it comes with (station pieces). */
   earn?: string;
   /** Part of a set: all of it out in the room gives the set's bonus. */
@@ -111,6 +112,12 @@ export const DECOR: Decor[] = [
   { id: "bureau-seal", name: "Bureau seal", emoji: "🏛️", slot: "wall", price: 0, comfort: 2, how: "trophy", earn: "Finish the Regional Report contract." },
   { id: "gilded-cast", name: "Gilded legend cast", emoji: "🏆", slot: "floor", price: 0, comfort: 3, how: "trophy", earn: "Finish the Big One contract." },
   // One with each station look.
+  // Fixtures: every station has them, and tapping one opens what it's for.
+  { id: "computer-desk", name: "The computer", emoji: "💻", slot: "floor", price: 0, comfort: 0, how: "fixture", earn: "Squatchslist and the shops" },
+  { id: "coffee-table", name: "Coffee table (the Big Book)", emoji: "📖", slot: "floor", price: 0, comfort: 0, how: "fixture", earn: "The catalog" },
+  { id: "specimen-shelf", name: "The Shelf", emoji: "🫙", slot: "floor", price: 0, comfort: 0, how: "fixture", earn: "Specimen jars and charms" },
+  { id: "trophy-shelf", name: "Trophy shelf", emoji: "🏆", slot: "wall", price: 0, comfort: 0, how: "fixture", earn: "What you've earned" },
+  { id: "pack-hook", name: "Your pack", emoji: "🎒", slot: "wall", price: 0, comfort: 0, how: "fixture", earn: "What you're carrying" },
   { id: "camp-stove", name: "Camp stove", emoji: "🏕️", slot: "floor", price: 0, comfort: 1, how: "station", earn: "tent" },
   { id: "fireplace", name: "Stone fireplace", emoji: "🔥", slot: "floor", price: 0, comfort: 3, how: "station", earn: "cabin" },
   { id: "dinette", name: "Chrome dinette", emoji: "🍽️", slot: "floor", price: 0, comfort: 2, how: "station", earn: "airstream" },

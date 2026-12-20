@@ -165,7 +165,9 @@ async function grantEarned(sql: Sql, userId: string) {
   for (const d of DECOR) {
     if (!d.how || items.has(`decor:${d.id}`)) continue;
     const ok =
-      d.how === "station"
+      d.how === "fixture"
+        ? true
+        : d.how === "station"
         ? looks.has(d.earn ?? "")
         : d.id === "legend-cast"
           ? Boolean(legend[0])
@@ -443,6 +445,7 @@ export const buyDecor = createServerFn({ method: "POST" })
     if (!d) throw new Error("They don't sell that.");
     if (d.how === "trophy") throw new Error(`That one's earned, not bought: ${d.earn}`);
     if (d.how === "station") throw new Error("That one comes with its station look.");
+    if (d.how === "fixture") throw new Error("Every station has one already.");
     if (d.only === "squatch") throw new Error("That one's only on Squatchslist.");
     return id;
   })

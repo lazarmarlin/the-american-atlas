@@ -53,7 +53,7 @@ await town.getByRole("button", { name: /^(Go inside|Open)$/ }).click(); await pa
 check("the station has no Basecamp tabs", (await page.getByRole("tablist", { name: "Station screens" }).count()) === 0);
 const things = await page.getByRole("group", { name: "In your station" }).getByRole("button").allInnerTexts();
 check("the station's things", things.length >= 8, things);
-await page.getByRole("button", { name: /^Your pets/ }).click(); await page.waitForTimeout(1500);
+await page.getByRole("group", { name: "In your station" }).getByRole("button", { name: "Pets", exact: true }).click(); await page.waitForTimeout(1500);
 check("Your pets opens on its own", await page.getByRole("dialog", { name: "Your pets" }).isVisible());
 await page.getByRole("button", { name: "Back to town" }).click(); await page.waitForTimeout(600);
 check("back returns to the station", await town.getByRole("group", { name: "In your station" }).isVisible());
