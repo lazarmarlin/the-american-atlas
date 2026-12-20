@@ -1605,7 +1605,7 @@ export function StickerArt({ id, icon = "", color = "", size = 120, play = 0, st
 }
 
 /** A sticker in a chat: tap it to see it move again. */
-export function ChatStickerView({ id, icon, color }: { id: string; icon: string; color: string }) {
+export function ChatStickerView({ id, icon, color, size = 132 }: { id: string; icon: string; color: string; size?: number }) {
   const [play, setPlay] = useState(0);
   return (
     <button
@@ -1618,7 +1618,7 @@ export function ChatStickerView({ id, icon, color }: { id: string; icon: string;
       aria-label={stickerInfo(id)?.label ?? "Sticker"}
       className="block"
     >
-      <StickerArt id={id} icon={icon} color={color} size={132} play={play} />
+      <StickerArt id={id} icon={icon} color={color} size={size} play={play} />
     </button>
   );
 }

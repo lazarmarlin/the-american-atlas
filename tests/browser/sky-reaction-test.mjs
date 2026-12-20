@@ -75,6 +75,7 @@ for (const [name, id] of ALL) {
 // Tapping one in the chat plays it again.
 await A.page.getByRole("button", { name: "Storm", exact: true }).last().click(); await A.page.waitForTimeout(800);
 check("tapping it plays it again", (await A.page.locator('[data-testid="sky-reaction"][data-kind="sky-storm"]').count()) === 1);
+await A.page.waitForTimeout(6000); await A.page.screenshot({ path: "tests/browser/.run/fun/sky-row.png" }); await B.page.screenshot({ path: "tests/browser/.run/fun/sky-row-b.png" });
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 await browser.close();

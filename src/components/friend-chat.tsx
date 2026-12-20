@@ -24,6 +24,19 @@ import { ChatWeatherChip } from "@/components/chat-weather";
 import { ChatSky, logRidgeSighting, ridgeHit, type SkyStarShot } from "@/components/chat-sky";
 import { SkyReaction } from "@/components/sky-reaction";
 import { isSkyReaction } from "@/lib/stickers";
+
+/** Sky reactions sent one after another by the same person: shown side by side, in a row. */
+function skyRun<T extends { id: string; kind: string; fromId: string; at: number; sticker?: { id: string } | null }>(list: T[], index: number) {
+  const isSky = (r: T | undefined) => Boolean(r && r.kind === "sticker" && isSkyReaction(r.sticker?.id));
+  const row = list[index];
+  if (!isSky(row)) return null;
+  const linked = (a: T, b: T) => isSky(a) && isSky(b) && a.fromId === b.fromId && Math.abs(b.at - a.at) < 30 * 60 * 1000;
+  let start = index;
+  while (start > 0 && linked(list[start - 1]!, list[start]!)) start--;
+  let end = index;
+  while (end + 1 < list.length && linked(list[end]!, list[end + 1]!)) end++;
+  return { first: start === index, rows: list.slice(start, end + 1) };
+}
 import { chatWeather } from "@/lib/chat-weather";
 import type { SkyFx } from "@/lib/sky-fx";
 import { ChatInk, InkToolbar, inkBody, markUp, useInk, type InkTag } from "@/components/chat-ink";
@@ -2138,13 +2151,15 @@ export function ChatThread({
           // check for new messages or heartbeat): see MemoRow.
           const albumOf = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
           if (albumOf && albumOf.length > 1 && albumOf[0]!.id !== row.id) return null;
+          const skyOf = skyRun(shownRows, index);
+          if (skyOf && !skyOf.first) return null;
           return (
             <MemoRow
               key={row.id}
               row={row}
               prev={index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1]}
               next={shownRows[index + 1]}
-              album={albumOf}
+              album={albumOf ?? (skyOf && skyOf.rows.length > 1 ? skyOf.rows : null)}
               lastMine={row.id === lastMineId}
               waiting={waitingHere.get(row.id)}
               pending={sending.current.has(row.id)}
@@ -2442,6 +2457,11 @@ export function ChatThread({
                   ) : (
                     <span className="block text-sm text-muted">{row.locked ? "Sticker (locked)" : "Sticker"}</span>
                   )
+                ) : row.kind === "sticker" && row.sticker && isSkyReaction(row.sticker.id) ? (
+                  // Sky reactions: small, and the ones sent together side by side.
+                  <div className={"flex max-w-[78vw] flex-wrap gap-1 " + (mine ? "justify-end" : "")}>
+                    {(skyRun(shownRows, index)?.rows ?? [row]).map((r) => (r.sticker ? <ChatStickerView key={r.id} id={r.sticker.id} icon={r.sticker.icon} color={r.sticker.color} size={84} /> : null))}
+                  </div>
                 ) : row.kind === "sticker" && row.sticker ? (
                   <ChatStickerView id={row.sticker.id} icon={row.sticker.icon} color={row.sticker.color} />
                 ) : null}
