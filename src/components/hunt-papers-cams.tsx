@@ -347,10 +347,10 @@ function SellShot({ cam, sighting, shot }: { cam: TrailCam; sighting: Sighting; 
     // Taps in here don't close the photo.
     <div className="mt-4" onClick={(e) => e.stopPropagation()}>
       {id ? (
-        <p className="text-sm text-white/85">Kept. It’s at the photo desk in the Bureau: sell it, grade it or list it there.</p>
+        <p className="text-sm text-white/85">Kept. Develop it in your station’s darkroom, then sell, grade or list it at the photo desk in the Bureau.</p>
       ) : (
         <button type="button" disabled={busy} onClick={() => void keep()} className="rounded-full border border-white/60 px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
-          Keep it for the photo desk
+          Keep it
         </button>
       )}
       {!id ? <p className="mt-2 text-xs text-white/55">Trail cam footage sells for less than a camera photo.</p> : null}

@@ -77,7 +77,7 @@ const MONEY_VIEWS: Screen<MoneyView>[] = [
 ];
 const SUB: Partial<Record<MoneyView, { id: string; label: string }[]>> = {
   markets: [
-    { id: "stocks", label: "Exchange" },
+    { id: "stocks", label: "Sell & trade" },
     { id: "funds", label: "Hedge funds" },
     { id: "brokers", label: "Brokers" },
     { id: "index", label: "Cryptid Index" },
@@ -106,7 +106,10 @@ export function MoneyPanel({ bag = null, onBag, only, onlySub }: { bag?: HuntBag
   const screens = useScreens<MoneyView>("money", MONEY_VIEWS, SUB);
   const { pick, pickSub, subs } = screens;
   const view = only ?? screens.view;
-  const at = only ? onlySub : screens.sub;
+  // In town, First Bank's desks are one screen: its tabs move between them without leaving the bank.
+  const [bankAt, setBankAt] = useState(onlySub);
+  const bank = only === "markets";
+  const at = bank ? bankAt : only ? onlySub : screens.sub;
   useEffect(() => {
     void loadWallet();
     void loadTax();
@@ -160,6 +163,18 @@ export function MoneyPanel({ bag = null, onBag, only, onlySub }: { bag?: HuntBag
   return (
     <>
       {only ? null : <ScreenTabs label="Money" screens={MONEY_VIEWS} view={view} onPick={pick} subs={subs} sub={at} onSub={pickSub} />}
+      {bank ? (
+        <div role="tablist" aria-label="First Bank" className="mt-1 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+          {SUB.markets!.map((t) => {
+            const on = (bankAt ?? "stocks") === t.id;
+            return (
+              <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => setBankAt(t.id)} className={"h-9 shrink-0 rounded-full border px-3.5 text-[13px] font-semibold " + (on ? "border-ink bg-ink text-bg" : "border-line bg-surface")}>
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {view === "critter" ? body : <section className="mt-3 grid min-w-0 max-w-full grid-cols-1 gap-3">{body}</section>}
       <WealthTax />
     </>

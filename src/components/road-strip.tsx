@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { saveLeg } from "@/lib/long-road/outdoor";
-import { Fuel, Route } from "lucide-react";
+import { Check, Fuel, Route } from "lucide-react";
 import { feetBetween } from "@/lib/cryptids";
 import { STOP_INFO } from "@/lib/long-road/road";
 import { MODES, nextStop, type OutLeg } from "@/lib/long-road/outdoor";
@@ -16,6 +16,28 @@ const compass = (a: { lat: number; lon: number }, b: { lat: number; lon: number 
   const deg = (Math.atan2((b.lon - a.lon) * Math.cos((a.lat * Math.PI) / 180), b.lat - a.lat) * 180) / Math.PI;
   return ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((deg + 360) % 360) / 45) % 8];
 };
+
+/** What a stop asks of you, in a few words. */
+function needs(s: OutLeg["stops"][number]) {
+  switch (s.kind) {
+    case "stakeout":
+    case "haunt":
+    case "landmark":
+      return s.creature ? `Get there, then catch the ${s.creature}` : "Get there and look around";
+    case "lookout":
+      return "Just get there: nothing to catch";
+    case "diner":
+      return "Just get there: coffee and the gossip";
+    case "shop":
+      return "Get there to fill up the tank";
+    case "witness":
+      return "Get there and hear what they saw";
+    case "trailhead":
+      return "Get there and leave a snack";
+    default:
+      return "Just get there";
+  }
+}
 
 export function RoadStrip({ leg, at, onMoveOn, onEnd, onStakeout }: { leg: OutLeg; at: { lat: number; lon: number } | null; onMoveOn: () => void; onEnd: () => void; onStakeout?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -55,6 +77,11 @@ export function RoadStrip({ leg, at, onMoveOn, onEnd, onStakeout }: { leg: OutLe
           <Fuel className="size-4" aria-hidden /> {leg.gas}
         </span>
       </button>
+      {stop && !stop.here && !leg.done ? (
+        <p className="mt-1 text-[12.5px] text-muted">
+          {needs(stop)}. {leg.gas < 1 ? "It takes a gallon to check in, and the tank’s empty: keep moving to fill it." : "It takes a gallon when you get there."}
+        </p>
+      ) : null}
       {stop?.here && !stop.done ? (
         <div className="mt-1.5 flex items-center gap-2">
           <span className="min-w-0 flex-1 text-muted">
@@ -72,15 +99,21 @@ export function RoadStrip({ leg, at, onMoveOn, onEnd, onStakeout }: { leg: OutLe
       ) : null}
       {open ? (
         <div className="mt-2 grid gap-1.5">
-          <ol className="grid gap-1">
-            {leg.stops.map((s, i) => (
-              <li key={s.id} className={"flex items-baseline gap-2 " + (s.done ? "text-muted line-through" : "")}>
-                <span className="w-4 shrink-0 text-right">{i + 1}</span>
-                <span className="min-w-0 flex-1">
-                  {s.name} <span className="text-muted">· {STOP_INFO[s.kind].name}{s.sub ? " (stand-in)" : ""}{s.creature && !s.done ? ` · ${s.creature}` : ""}</span>
-                </span>
-              </li>
-            ))}
+          <ol className="grid gap-1" aria-label="The stops">
+            {leg.stops.map((s, i) => {
+              const now = s === stop;
+              return (
+                <li key={s.id} className={"flex items-start gap-2 " + (s.done ? "text-muted" : "")} aria-current={now ? "step" : undefined}>
+                  <span className={"mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold " + (s.done ? "bg-[#3f5a3c] text-white" : now ? "bg-accent text-white" : "border border-line")}>
+                    {s.done ? <Check className="size-3.5" aria-label="Done" /> : i + 1}
+                  </span>
+                  <span className="min-w-0 flex-1 leading-snug">
+                    <span className={now ? "font-semibold" : ""}>{s.name}</span> <span className="text-muted">· {STOP_INFO[s.kind].name}{s.sub ? " (stand-in)" : ""}</span>
+                    <span className="block text-[12px] text-muted">{s.done ? s.line || "Done" : needs(s)}</span>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
           <p className="text-[12px] text-muted">
             {MODES[leg.mode].name} · {leg.miles.toFixed(1)} mi so far. Every stop takes a gallon; {MODES[leg.mode].note.split(":")[0].toLowerCase().includes("drive") ? "miles driven" : "miles covered"} fill the tank. Nothing works above 15 mph.

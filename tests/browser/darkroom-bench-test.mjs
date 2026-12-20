@@ -17,7 +17,7 @@ await ctx.route(/_serverFn\//, (route) => {
   const payload = '{"t":{"t":10,"i":0,"p":{"k":["data","context"],"v":[{"t":10,"i":1,"p":{"k":["lab"],"v":[{"t":2,"s":2}]},"o":0},{"t":11,"i":2,"p":{"k":["bearerToken"],"v":[{"t":2,"s":1}]},"o":0}]},"o":0},"f":127,"m":[]}';
   return route.continue({ url: base + "?payload=" + encodeURIComponent(payload) });
 });
-const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+const page = await ctx.newPage(); await page.addInitScript(() => localStorage.setItem("hunt-town-all-open", "1")); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 const S = "tests/browser/.run/sc/dk-";
 await page.goto("http://127.0.0.1:8080/?hollowcreek=1&townfirst=1"); await page.waitForTimeout(2500);
 await page.evaluate(() => localStorage.setItem("hunt-walkthrough", "done"));

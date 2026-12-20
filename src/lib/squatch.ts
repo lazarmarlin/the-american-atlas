@@ -58,6 +58,8 @@ export function itemName(item: string) {
   if (kit) return `${KIT[kit].name} (used)`;
   if (item.startsWith("gear:")) return GEAR_NAMES[item.slice(5) as GearKind] ?? item;
   if (item.startsWith("ing:")) return INGREDIENT_NAMES[item.slice(4) as Ingredient] ?? item;
+  if (item.startsWith("bait:")) return `${item.slice(5)} (cooked bait)`;
+  if (item.startsWith("spec:")) return item.slice(5);
   return item;
 }
 export function itemEmoji(item: string) {
@@ -67,6 +69,8 @@ export function itemEmoji(item: string) {
   if (kit) return KIT[kit].emoji;
   if (item.startsWith("gear:")) return GEAR_GLYPHS[item.slice(5) as GearKind] ?? "📦";
   if (item.startsWith("ing:")) return INGREDIENT_GLYPHS[item.slice(4) as Ingredient] ?? "📦";
+  if (item.startsWith("bait:")) return "🍲";
+  if (item.startsWith("spec:")) return "🧺";
   return "📦";
 }
 

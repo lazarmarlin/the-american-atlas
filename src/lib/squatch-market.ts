@@ -21,6 +21,17 @@ const BUY_AFTER_MS = 2 * 3_600_000;
 /** Out of 100: the chance a listing gets an offer on a given day, and gets bought (when fairly priced). */
 const OFFER_ODDS = 45;
 const BUY_ODDS = 30;
+/**
+ * Murkari (food, gear, ingredients, pet goods you list from your phone) moves faster: looked at
+ * after 20 minutes, then a fair price has a chance every hour and an offer every few hours, so a
+ * fairly priced listing usually goes within a few hours.
+ */
+const MURKARI_AFTER_MS = 20 * 60_000;
+const MURKARI_BUY_ODDS = 35;
+const MURKARI_OFFER_ODDS = 30;
+/** The town pays this much over the Exchange's price for food and gear listed on Murkari. */
+export const MURKARI_X = 1.3;
+const murkariGood = (l: Listing) => l.what === "item" && Boolean(l.item) && /^(gear|ing|spec|bait):/.test(l.item ?? "");
 
 /** About what a listing is worth to the town (the Bureau's price for a photo, the store's for film…). */
 export async function fairValue(l: Listing): Promise<number> {
@@ -37,13 +48,19 @@ export async function fairValue(l: Listing): Promise<number> {
   }
   if (l.what === "film") return filmPrice(marketDay()) * Math.max(1, l.rolls ?? 1);
   if (l.what === "pet" && l.pet) return Math.round((110 + 14 * l.pet.level) * (l.pet.variant ? 2 : 1));
+  if (l.item && murkariGood(l)) {
+    // Food, gear and ingredients (Murkari): a bit over what the Exchange pays today (the town skips the middleman).
+    const { sellValue } = await import("@/lib/exchange");
+    const each = sellValue(l.item);
+    if (each != null) return Math.max(1, Math.round(each * MURKARI_X)) * (l.qty ?? 1);
+  }
   if (l.item) {
     const { readSpare } = await import("@/lib/brand-events");
     const spare = readSpare(l.item);
     if (spare) return Math.max(1, Math.round(KIT[spare.kind].price * (spare.broken ? 0.2 : 0.5)));
     const { STYLE_ITEMS } = await import("@/lib/station");
     const st = STYLE_ITEMS.find((x) => x.item === l.item);
-    if (st) return Math.max(1, Math.round(st.list * 0.8));
+    if (st) return Math.max(1, Math.round(st.list * 0.8)) * (l.qty ?? 1);
   }
   return 10;
 }
@@ -64,22 +81,27 @@ export async function stirMarket(sql: Sql, force = false, sure?: "buy" | "offer"
   await sql`update market_offers set state = 'expired' where state = 'open' and expires_at < now()`;
   const { toListing } = await import("@/lib/bounty");
   const rows = await sql<Record<string, unknown>>`
-    select * from market_listings where sold_at is null and closed_at is null and created_at < now() - interval '1 hour'
-    order by created_at desc limit 120
+    select * from market_listings where sold_at is null and closed_at is null
+      and (created_at < now() - interval '1 hour' or (what = 'item' and created_at < now() - interval '20 minutes'))
+    order by created_at desc limit 160
   `;
   const day = marketDay(now);
   for (const row of rows) {
     const l = toListing(row, "");
     const fair = await fairValue(l);
     const age = now - l.at;
+    const fast = l.what === "item";
+    // Murkari's dice roll every hour (offers every 3); everything else's once a day.
+    const slot = fast ? Math.floor(now / 3_600_000) : day;
+    const offerSlot = fast ? Math.floor(now / (3 * 3_600_000)) : day;
     // Bought outright: priced at about what it's worth, or less.
-    if (age >= BUY_AFTER_MS && l.price <= fair * 1.1 && (sure === "buy" || (sure !== "offer" && hash(`${l.id}|${day}|buy`) % 100 < BUY_ODDS))) {
+    if (age >= (fast ? MURKARI_AFTER_MS : BUY_AFTER_MS) && l.price <= fair * 1.1 && (sure === "buy" || (sure !== "offer" && hash(`${l.id}|${slot}|buy`) % 100 < (fast ? MURKARI_BUY_ODDS : BUY_ODDS)))) {
       const { npcBuyMarket } = await import("@/lib/bounty");
       if (await npcBuyMarket(sql, l.id, buyerOf(`${l.id}|buyer`).handle, l.price)) continue;
     }
     // An offer, under what it's worth (and under what you're asking).
-    if (sure !== "offer" && hash(`${l.id}|${day}|offer`) % 100 >= OFFER_ODDS) continue;
-    const id = `mo-${l.id.slice(3)}-${day}`;
+    if (sure !== "offer" && hash(`${l.id}|${offerSlot}|offer`) % 100 >= (fast ? MURKARI_OFFER_ODDS : OFFER_ODDS)) continue;
+    const id = `mo-${l.id.slice(3)}-${offerSlot}`;
     const price = Math.min(l.price - 1, Math.round(fair * (0.65 + (hash(`${l.id}|${day}|much`) % 40) / 100)));
     if (price < 1) continue;
     await sql`

@@ -137,7 +137,7 @@ export function useHoldings(bag: HuntBag | null, now: number): Holding[] {
   }, [bag, gadgets, cams, now, sales]);
 }
 
-async function sell(h: Holding, n: number): Promise<{ paid: number; bag?: HuntBag }> {
+export async function sell(h: Holding, n: number): Promise<{ paid: number; bag?: HuntBag }> {
   const bounty = await import("@/lib/bounty");
   if (h.item.startsWith("craft:")) {
     const kind = h.item.slice(6) as Crafted;

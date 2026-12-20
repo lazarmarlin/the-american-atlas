@@ -7,7 +7,7 @@ const SHOTS = "tests/browser/.run/sc";
 const offSide = (page, w) => page.evaluate((w) => { const d = document.querySelector('[role="dialog"][aria-label="Hollow Creek"]'); if (!d) return ["no town"]; const out = []; for (const el of d.querySelectorAll("button, h1, p, nav, header")) { const r = el.getBoundingClientRect(); if (r.width && (r.right > w + 1 || r.left < -1)) out.push(`${el.tagName} ${el.textContent.slice(0, 30)} ${Math.round(r.left)}-${Math.round(r.right)}`); } return out.slice(0, 6); }, w);
 for (const width of [390, 320]) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 } });
-  const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  const page = await ctx.newPage(); await page.addInitScript(() => localStorage.setItem("hunt-town-all-open", "1")); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3000);
   await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "hc" }) }), `hc${width}-${Date.now()}@test.dev`);
   // Hollow Creek is on by default now: no switch set.
@@ -17,8 +17,8 @@ for (const width of [390, 320]) {
   const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
   await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
   await page.evaluate(`(${hunt})()?.click()`);
-  await page.getByRole("button", { name: "Basecamp" }).waitFor({ timeout: 30000 }).catch(() => {});
-  await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Into town" }).waitFor({ timeout: 30000 }).catch(() => {});
+  await page.getByRole("button", { name: "Into town" }).click(); await page.waitForTimeout(1500);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
   check(`${width}px Basecamp opens Hollow Creek`, await town.isVisible());
   await page.screenshot({ path: `${SHOTS}/hc-${width}-town.png` });
@@ -89,7 +89,19 @@ for (const width of [390, 320]) {
     await page.getByRole("dialog", { name: sheet }).getByRole("button", { name: new RegExp(`^${tile}`) }).click(); await page.waitForTimeout(1500);
     check(`${width}px ${sheet} › ${tile} opens ${opens}`, await page.getByRole("dialog", { name: opens }).first().isVisible());
     await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(500);
+    check(`${width}px back from ${opens}: ${sheet} again`, await page.getByRole("dialog", { name: sheet }).isVisible());
+    if (btn === "Phone") {
+      await page.getByRole("dialog", { name: sheet }).getByRole("button", { name: /^Inbox/ }).click(); await page.waitForTimeout(400);
+      check(`${width}px the phone's inbox`, /Inbox/.test(await page.getByRole("dialog", { name: sheet }).innerText()));
+      await page.screenshot({ path: `${SHOTS}/hc-${width}-inbox.png` });
+    }
+    await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(500);
   }
+  await page.screenshot({ path: `${SHOTS}/hc-${width}-after-pockets.png` });
+  check(`${width}px back in town after the pockets`, await town.isVisible());
+  console.log("dialogs", JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].map((d) => [d.getAttribute("aria-label"), d.closest("[aria-hidden]")?.tagName ?? null, d.closest("[inert]")?.tagName ?? null, getComputedStyle(d).visibility, d.getBoundingClientRect().height]))));
+  if (!(await town.isVisible())) await page.getByRole("button", { name: "Into town" }).click().catch(() => {});
+  await page.waitForTimeout(800);
   // The town directory: every place and screen, and the old Basecamp at its foot.
   await town.getByRole("button", { name: "Town directory" }).click(); await page.waitForTimeout(500);
   const dir = page.getByRole("dialog", { name: "Town directory" });
@@ -98,8 +110,11 @@ for (const width of [390, 320]) {
   check(`${width}px the directory finds a screen`, (await dir.locator("section").count()) === 1 && (await dir.getByRole("button", { name: /^Insurance/ }).count()) === 1);
   await page.screenshot({ path: `${SHOTS}/hc-${width}-directory.png` });
   await dir.getByRole("textbox").fill("");
-  await dir.getByRole("button", { name: "The old Basecamp menus" }).click(); await page.waitForTimeout(1000);
-  check(`${width}px Classic Basecamp still there`, await page.getByRole("dialog", { name: "Basecamp" }).isVisible());
+  check(`${width}px no old Basecamp menus for players`, (await dir.getByRole("button", { name: "The old Basecamp menus" }).count()) === 0);
+  // Back from a screen opened in the directory comes back to the directory.
+  await dir.getByRole("button", { name: /^Contracts/ }).click(); await page.waitForTimeout(1500);
+  await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(600);
+  check(`${width}px back from a screen: the directory again`, await page.getByRole("dialog", { name: "Town directory" }).isVisible());
   await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(400);
   await town.getByRole("button", { name: /^Head out/ }).click(); await page.waitForTimeout(500);
   check(`${width}px Head out closes the town`, !(await town.isVisible()));

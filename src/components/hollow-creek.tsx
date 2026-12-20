@@ -6,20 +6,20 @@
  */
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Armchair, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
+import { ArrowLeft, Armchair, Inbox as InboxIcon, Lock, ShoppingBag, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
 import { Talk } from "@/components/talk";
 import { SoundToggle } from "@/components/sound-toggle";
 import * as sfx from "@/lib/sfx";
-import { WINDOW_MS } from "@/lib/cryptids";
+import { TEST_APP, WINDOW_MS } from "@/lib/cryptids";
 import { useWalkthrough, Walkthrough } from "@/components/hollow-walkthrough";
 import { InkIcon } from "@/components/hunt-journal";
 import { RoadPlanner } from "@/components/road-planner";
 import { TipCard } from "@/components/tip-card";
 import { useBackClose } from "@/lib/sheet-back";
-import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, placeOpen, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
@@ -49,6 +49,56 @@ function Badge({ n, small = false }: { n: number; small?: boolean }) {
     <span className={"inline-flex items-center justify-center rounded-full bg-[#e23d2b] px-1.5 font-semibold text-[#fff8f2] " + (small ? "h-[18px] min-w-[18px] text-[12px]" : "h-5 min-w-5 text-[12px]")}>
       {n > 99 ? "99+" : n}
     </span>
+  );
+}
+
+/** The wooden bar along the bottom (in town, and under the hunt card outside). */
+const WOOD = { background: "linear-gradient(#6b4a2a, #543820)", boxShadow: "inset 0 2px 0 #8a6a44, inset 0 4px 0 rgba(0,0,0,.18), 0 -3px 10px rgba(74,48,24,.25)" };
+
+/** What the phone's badge counts: everything waiting for you (its Inbox app). */
+const waiting = (c: HollowCounts) => (c.papers ?? 0) + (c.cams ?? 0) + (c.cards ?? 0) + (c.dish ?? 0) + (c.repairs ?? 0);
+
+/** The backpack or the phone, on the bar. */
+function PocketButton({ which, counts, onClick }: { which: "pack" | "phone"; counts: HollowCounts; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-16 flex-col items-center gap-0.5 text-xs">
+      <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
+        {which === "pack" ? <InkIcon name="bag" size={28} /> : <Smartphone className="size-6" aria-hidden />}
+        {which === "phone" ? (
+          <span className="absolute -top-1 -right-1">
+            <Badge n={waiting(counts)} small />
+          </span>
+        ) : null}
+      </span>
+      {which === "pack" ? "Backpack" : "Phone"}
+    </button>
+  );
+}
+
+/**
+ * Outside, the same bar as in town: your backpack and your phone go everywhere, and the middle
+ * button takes you back to town. Their sheets open over the map.
+ */
+export function OutsideBar({ counts, cash, level, onTown, onGo }: { counts: HollowCounts; cash: number | null; level: { level: number; rank: string }; onTown: () => void; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
+  const [sheet, setSheet] = useState<"phone" | "pack" | null>(null);
+  useBackClose(() => setSheet(null), Boolean(sheet));
+  return (
+    <>
+      <nav aria-label="Backpack, town and phone" className="pointer-events-auto mt-2 flex w-full max-w-md items-center justify-between gap-3 rounded-[22px] px-3 py-2 text-[#f5eede]" style={WOOD}>
+        <PocketButton which="pack" counts={counts} onClick={() => (sfx.swoosh(), setSheet("pack"))} />
+        <button type="button" onClick={onTown} className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-[#8a3b2e] text-base font-semibold text-[#fff8f2]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 3px 0 #3a2616" }}>
+          <Signpost className="size-5" aria-hidden /> Into town
+        </button>
+        <PocketButton which="phone" counts={counts} onClick={() => (sfx.swoosh(), setSheet("phone"))} />
+      </nav>
+      {sheet ? (
+        <div className="journal hollow-paper pointer-events-auto fixed inset-0 z-[64]">
+          <Sheet title={sheet === "phone" ? "Your phone" : "Your backpack"} onClose={() => setSheet(null)}>
+            {sheet === "phone" ? <PhoneApps cash={cash} counts={counts} onGo={onGo} /> : <PackItems level={level} counts={counts} onGo={onGo} />}
+          </Sheet>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -145,7 +195,31 @@ export function HollowCreek({
     sfx.startAmbience(h >= 20 || h < 6);
     return () => sfx.stopAmbience();
   }, []);
+  const [closedNote, setClosedNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!closedNote) return;
+    const t = window.setTimeout(() => setClosedNote(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [closedNote]);
+  // A building that's just opened to you: said once, on the street.
+  useEffect(() => {
+    try {
+      const seen = new Set(JSON.parse(localStorage.getItem("hunt-town-opened") ?? "[]") as string[]);
+      const fresh = PLACES.filter((p) => p.opensAt && level.level >= p.opensAt && !seen.has(p.id));
+      for (const p of PLACES) if (p.opensAt && level.level >= p.opensAt) seen.add(p.id);
+      localStorage.setItem("hunt-town-opened", JSON.stringify([...seen]));
+      // A player who was already past the level when this came in has nothing new to hear about.
+      if (fresh.length && localStorage.getItem("hunt-town-opened-v")) setClosedNote(`Now open: ${fresh.map((p) => p.name).join(" and ")}.`);
+      localStorage.setItem("hunt-town-opened-v", "1");
+    } catch {
+      // Fine: no note.
+    }
+  }, [level.level]);
   const enter = (p: HollowPlace) => {
+    if (!placeOpen(p, level.level)) {
+      sfx.tap();
+      return setClosedNote(`${p.name} opens at level ${p.opensAt}. You’re level ${level.level}: catch more to get there.`);
+    }
     if (p.room || p.id === "station") {
       if (p.id !== "station") sfx.doorBell();
       setPlaceId(p.id);
@@ -192,16 +266,16 @@ export function HollowCreek({
           <TownScreen counts={counts} cash={cash} level={level} onEnter={enter} onDirectory={() => (sfx.swoosh(), setSheet("directory"))} onLevel={() => open({ to: "level" })} outThere={outThere} onHeadOut={onClose} onGoTo={onGoTo} onForecast={forecast.length ? () => (sfx.swoosh(), setSheet("forecast")) : undefined} />
         )}
         {!place ? walkCard : null}
+        {closedNote ? (
+          <p role="status" className="pointer-events-none absolute inset-x-4 bottom-14 z-20 rounded-xl px-4 py-3 text-center text-sm font-medium shadow-lg" style={{ background: INK, color: PAPER }}>
+            {closedNote}
+          </p>
+        ) : null}
         {walk.step === "done" && !sheet ? <TipCard className="absolute inset-x-3 top-28 z-20" /> : null}
       </div>
 
-      <nav className="flex shrink-0 items-center justify-between gap-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f5eede]" style={{ background: "linear-gradient(#6b4a2a, #543820)", boxShadow: "inset 0 2px 0 #8a6a44, inset 0 4px 0 rgba(0,0,0,.18), 0 -3px 10px rgba(74,48,24,.25)" }}>
-        <button type="button" onClick={() => (sfx.swoosh(), setSheet("pack"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
-          <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
-            <InkIcon name="bag" size={28} />
-          </span>
-          Backpack
-        </button>
+      <nav className="flex shrink-0 items-center justify-between gap-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f5eede]" style={WOOD}>
+        <PocketButton which="pack" counts={counts} onClick={() => (sfx.swoosh(), setSheet("pack"))} />
         {outThere.length && onGoTo ? (
           <button
             type="button"
@@ -225,15 +299,7 @@ export function HollowCreek({
             <MapIcon className="size-5" aria-hidden /> Head out hunting
           </button>
         )}
-        <button type="button" onClick={() => (sfx.swoosh(), setSheet("phone"))} className="flex w-16 flex-col items-center gap-0.5 text-xs">
-          <span className="relative grid size-12 place-items-center rounded-full bg-[#f8f2e3] text-[#2a2620]" style={{ boxShadow: "0 0 0 2px #c08a2c, 0 2px 0 #3a2616" }}>
-            <Smartphone className="size-6" aria-hidden />
-            <span className="absolute -top-1 -right-1">
-              <Badge n={(counts.cams ?? 0) + (counts.papers ?? 0)} small />
-            </span>
-          </span>
-          Phone
-        </button>
+        <PocketButton which="phone" counts={counts} onClick={() => (sfx.swoosh(), setSheet("phone"))} />
       </nav>
 
       {game ? (
@@ -256,13 +322,13 @@ export function HollowCreek({
       {sheet ? (
         <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : sheet === "directory" ? "Town directory" : "Your backpack"} onClose={() => setSheet(null)}>
           {sheet === "directory" ? (
-            <Directory onPlace={(p) => (setSheet(null), enter(p))} onGo={(g) => (setSheet(null), open(g, true))} onClassic={() => (setSheet(null), onClassic())} />
+            <Directory level={level.level} onPlace={(p) => (setSheet(null), enter(p))} onGo={(g) => open(g, true)} onClassic={TEST_APP ? () => (setSheet(null), onClassic()) : undefined} />
           ) : sheet === "forecast" ? (
             <ForecastList forecast={forecast} holdsLeft={holdsLeft} onHold={onHold} onGo={() => (setSheet(null), onClose())} />
           ) : sheet === "phone" ? (
-            <PhoneApps cash={cash} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
+            <PhoneApps cash={cash} counts={counts} onGo={(g) => open(g, true)} />
           ) : (
-            <PackItems level={level} counts={counts} onGo={(g) => (setSheet(null), open(g))} />
+            <PackItems level={level} counts={counts} onGo={(g) => open(g, true)} />
           )}
         </Sheet>
       ) : null}
@@ -326,8 +392,8 @@ function TownScreen({
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1.5">
               {cash !== null ? (
-                <span className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold" style={{ background: INK, color: PAPER }}>
-                  <Glyph name="bounty-bucks" emoji="💵" size={18} /> {cash.toLocaleString()} BB
+                <span aria-label={`${cash.toLocaleString()} Bounty Bucks`} className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold" style={{ background: INK, color: PAPER }}>
+                  <Glyph name="bounty-bucks" emoji="💵" size={18} /> {cash.toLocaleString()}
                 </span>
               ) : null}
               <div className="flex items-center gap-1.5">
@@ -348,7 +414,7 @@ function TownScreen({
                 style={{ background: "rgba(251,247,238,.94)", color: INK, borderColor: "rgba(42,38,32,.45)", boxShadow: "0 1px 0 rgba(42,38,32,.25), 0 2px 5px rgba(42,38,32,.18)" }}
               >
                 {p.name}
-                <Badge n={n} small />
+                {placeOpen(p, level.level) ? <Badge n={n} small /> : <Lock className="size-3 opacity-60" aria-label={`opens at level ${p.opensAt}`} />}
               </span>
             );
             return chipOnly ? (
@@ -439,7 +505,7 @@ function RoomScreen({
   );
   return (
     <div className="absolute inset-0 flex flex-col overflow-y-auto overscroll-contain">
-      <RoomHeader name={place.name} sub={room.sub} onBack={onBack} />
+      <RoomHeader name={place.name} sub={place.tier ? `${place.tier} · ${room.sub}` : room.sub} onBack={onBack} />
       <div className="relative shrink-0 overflow-hidden" style={{ height: FRAME_H }}>
         <div className="absolute" style={inner}>
           {room.art ? (
@@ -625,11 +691,12 @@ const STATION_LINKS: { label: string; note: string; go: Exclude<HollowGo, { to: 
  * Every place in town and every screen inside it, in one list (the signpost on Main Street): find a
  * screen by name and go straight there, or walk into the place.
  */
-function Directory({ onPlace, onGo, onClassic }: { onPlace: (p: HollowPlace) => void; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void; onClassic: () => void }) {
+function Directory({ level, onPlace, onGo, onClassic }: { level: number; onPlace: (p: HollowPlace) => void; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void; /** The old Basecamp menus (the test app only). */ onClassic?: () => void }) {
   const [q, setQ] = useState("");
   const places = PLACES.map((p) => {
-    const links =
-      p.id === "station"
+    const links = !placeOpen(p, level)
+      ? []
+      : p.id === "station"
         ? STATION_LINKS
         : (p.room?.spots ?? []).flatMap((s) => s.actions.flatMap((a) => (a.go.to === "reveal" ? [] : [{ label: a.label, note: a.note, go: a.go }])));
     return { p, links };
@@ -650,9 +717,12 @@ function Directory({ onPlace, onGo, onClassic }: { onPlace: (p: HollowPlace) => 
       {hits.map(({ p, links }) => (
         <section key={p.id} aria-label={p.name} className="grid gap-1.5">
           <button type="button" onClick={() => onPlace(p)} className="flex items-baseline justify-between gap-2 text-left">
-            <span className="font-serif text-[19px] leading-tight font-semibold">{p.name}</span>
+            <span className="min-w-0">
+              <span className="block font-serif text-[19px] leading-tight font-semibold">{p.name}</span>
+              {p.tier ? <span className="block text-[12.5px]" style={{ color: MUTED }}>{p.tier}</span> : null}
+            </span>
             <span className="shrink-0 text-[12.5px] font-semibold underline underline-offset-2" style={{ color: MUTED }}>
-              Go inside
+              {placeOpen(p, level) ? "Go inside" : `Opens at level ${p.opensAt}`}
             </span>
           </button>
           <ul className="grid gap-1.5">
@@ -671,9 +741,11 @@ function Directory({ onPlace, onGo, onClassic }: { onPlace: (p: HollowPlace) => 
           </ul>
         </section>
       ))}
-      <button type="button" onClick={onClassic} className="mt-2 text-center text-[13px] underline underline-offset-2" style={{ color: MUTED }}>
-        The old Basecamp menus
-      </button>
+      {onClassic ? (
+        <button type="button" onClick={onClassic} className="mt-2 text-center text-[13px] underline underline-offset-2" style={{ color: MUTED }}>
+          The old Basecamp menus
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -763,13 +835,13 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
   );
 }
 
-type Tile = { label: string; note: string; icon: React.ReactNode; tint: string; badge?: number; go: Exclude<HollowGo, { to: "reveal" }> };
+type Tile = { label: string; note: string; icon: React.ReactNode; tint: string; badge?: number; go: Exclude<HollowGo, { to: "reveal" }> | (() => void) };
 
 function Tiles({ tiles, onGo }: { tiles: Tile[]; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   return (
     <div className="grid grid-cols-3 gap-2.5">
       {tiles.map((t) => (
-        <button key={t.label} type="button" onClick={() => onGo(t.go)} className="journal-slot relative flex flex-col items-center gap-1.5 px-1 pt-3 pb-2.5">
+        <button key={t.label} type="button" onClick={() => (typeof t.go === "function" ? t.go() : onGo(t.go))} className="journal-slot relative flex flex-col items-center gap-1.5 px-1 pt-3 pb-2.5">
           <span className="grid size-11 place-items-center rounded-[13px] text-[#2a2620]" style={{ background: t.tint + "55", boxShadow: "inset 0 0 0 1.5px rgba(42,38,32,.55)" }}>
             {t.icon}
           </span>
@@ -787,15 +859,79 @@ function Tiles({ tiles, onGo }: { tiles: Tile[]; onGo: (g: Exclude<HollowGo, { t
 }
 
 function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: HollowCounts; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
+  const [inbox, setInbox] = useState(false);
   const m = (view: string, sub?: string) => ({ to: "basecamp" as const, tab: "money" as const, key: "money" as const, view, sub });
+  if (inbox) return <Inbox counts={counts} onGo={onGo} onBack={() => setInbox(false)} />;
   const tiles: Tile[] = [
-    { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} BB`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },
+    { label: "Inbox", note: waiting(counts) ? `${waiting(counts)} waiting` : "All caught up", icon: <InboxIcon className="size-6" />, tint: "#e8a08a", badge: waiting(counts), go: () => setInbox(true) },
+    { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} Bounty Bucks`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },
+    { label: "Murkari", note: "Sell what you make", icon: <ShoppingBag className="size-6" />, tint: "#9fd0a8", go: { to: "game", game: "murkari" } },
     { label: "Stocks", note: "Your shares", icon: <TrendingUp className="size-6" />, tint: "#9cc7b0", go: { to: "game", game: "stocks" } },
     { label: "Critter", note: "The feed", icon: <Glyph name="critter-logo" emoji="🦗" size={26} />, tint: "#7fb26a", go: m("critter") },
     { label: "Trail cams", note: "What they saw", icon: <Cctv className="size-6" />, tint: "#b9a3c9", badge: counts.cams, go: { to: "cams" } },
     { label: "Papers", note: "The latest", icon: <Newspaper className="size-6" />, tint: "#cfc8b8", badge: counts.papers, go: { to: "papers" } },
   ];
   return <Tiles tiles={tiles} onGo={onGo} />;
+}
+
+/**
+ * The phone's Inbox: everything waiting for you, wherever it is in town (the red badges on the
+ * buildings, in one list), and the mail on its way. Each line opens its screen.
+ */
+function Inbox({ counts, onGo, onBack }: { counts: HollowCounts; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void; onBack: () => void }) {
+  const [mail, setMail] = useState<{ here: number; coming: number; next: number | null }>({ here: 0, coming: 0, next: null });
+  useEffect(() => {
+    let unsub = () => {};
+    void import("@/components/hollow-games/mail").then(({ useMail }) => {
+      const read = (lines: { arrives: number }[] | null) => {
+        const now = Date.now();
+        const all = lines ?? [];
+        const coming = all.filter((l) => l.arrives > now);
+        setMail({ here: all.length - coming.length, coming: coming.length, next: coming.length ? Math.min(...coming.map((l) => l.arrives)) : null });
+      };
+      read(useMail.getState().mail);
+      unsub = useMail.subscribe((st) => read(st.mail));
+    });
+    return () => unsub();
+  }, []);
+  const n = (k: keyof HollowCounts) => counts[k] ?? 0;
+  const plural = (x: number, one: string, many: string) => `${x} ${x === 1 ? one : many}`;
+  const rows: { key: string; title: string; where: string; go: Exclude<HollowGo, { to: "reveal" }> }[] = [];
+  if (n("papers")) rows.push({ key: "papers", title: plural(n("papers"), "new paper", "new papers"), where: "Creek Courier", go: { to: "papers" } });
+  if (n("cams")) rows.push({ key: "cams", title: plural(n("cams"), "trail cam shot to look at", "trail cam shots to look at"), where: "Terry’s shack", go: { to: "cams" } });
+  if (n("cards")) rows.push({ key: "cards", title: plural(n("cards"), "card pack to open", "card packs to open"), where: "Luann’s Diner", go: { to: "cards" } });
+  if (n("dish")) rows.push({ key: "dish", title: "Your dish is ready", where: "The stove, at your station", go: { to: "basecamp", tab: "craft" } });
+  if (n("repairs")) rows.push({ key: "repairs", title: plural(n("repairs"), "piece of gear nearly worn out", "pieces of gear nearly worn out"), where: "Repair bench, Brandt Hardware", go: { to: "basecamp", tab: "money", key: "money", view: "shops", sub: "bench" } });
+  if (mail.here) rows.push({ key: "mail-here", title: `${plural(mail.here, "parcel", "parcels")} on your porch`, where: "Your station: it comes in when you’re home", go: { to: "game", game: "computer" } });
+  if (mail.coming) rows.push({ key: "mail-coming", title: `${plural(mail.coming, "order", "orders")} in the mail`, where: `First one ${mail.next ? `arrives ${new Date(mail.next).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "soon"}`, go: { to: "game", game: "computer" } });
+  return (
+    <div className="grid gap-2" aria-label="Inbox">
+      <button type="button" onClick={onBack} className="flex items-center gap-1.5 self-start text-[13px] font-semibold" style={{ color: MUTED }}>
+        <ArrowLeft className="size-4" aria-hidden /> Apps
+      </button>
+      <h3 className="font-serif text-[20px] font-semibold">Inbox</h3>
+      {rows.length ? (
+        <ul className="grid gap-1.5">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <button type="button" onClick={() => onGo(r.go)} className="flex min-h-14 w-full items-center gap-3 rounded-[12px] border bg-white px-3 py-2 text-left" style={{ borderColor: LINE }}>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-semibold leading-tight">{r.title}</span>
+                  <span className="block truncate text-[12.5px]" style={{ color: MUTED }}>
+                    {r.where}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-4 text-center text-[14px]" style={{ color: MUTED }}>
+          All caught up. Nothing’s waiting for you.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function PackItems({ level, counts, onGo }: { level: { level: number; rank: string }; counts: HollowCounts; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {

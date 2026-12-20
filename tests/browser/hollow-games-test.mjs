@@ -8,7 +8,7 @@ const SHOTS = "tests/browser/.run/sc";
 const offSide = (page, w, label) => page.evaluate(([w, label]) => { const d = document.querySelector(`[role="dialog"][aria-label="${label}"]`); if (!d) return ["no screen"]; const out = []; for (const el of d.querySelectorAll("button, h1, p, header, main")) { const r = el.getBoundingClientRect(); if (r.width && (r.right > w + 1 || r.left < -1) && !el.closest('[role="tablist"]') && !el.closest('.overflow-x-auto')) out.push(`${el.tagName} ${el.textContent.slice(0, 30)} ${Math.round(r.left)}-${Math.round(r.right)}`); } return out.slice(0, 6); }, [w, label]);
 for (const width of [390, 320]) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 } });
-  const page = await ctx.newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  const page = await ctx.newPage(); await page.addInitScript(() => localStorage.setItem("hunt-town-all-open", "1")); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto("http://127.0.0.1:8080/?hollowcreek=1"); await page.waitForTimeout(3000);
   await page.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "hg" }) }), `hg${width}-${Date.now()}@test.dev`);
   await page.evaluate(() => import("/src/lib/bounty.ts").then((m) => m.devCash({ data: { cash: 2000 } })));
@@ -17,8 +17,8 @@ for (const width of [390, 320]) {
   const hunt = () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent.trim()) === "Cryptid Hunt");
   await page.waitForFunction(`(${hunt})()`, null, { timeout: 30000 }).catch(() => {});
   await page.evaluate(`(${hunt})()?.click()`);
-  await page.getByRole("button", { name: "Basecamp" }).waitFor({ timeout: 30000 }).catch(() => {});
-  await page.getByRole("button", { name: "Basecamp" }).click(); await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Into town" }).waitFor({ timeout: 30000 }).catch(() => {});
+  await page.getByRole("button", { name: "Into town" }).click(); await page.waitForTimeout(1500);
   const town = page.getByRole("dialog", { name: "Hollow Creek" });
   const enter = async (place) => { await town.getByRole("button", { name: new RegExp(`^${place}\\.`) }).click(); await page.waitForTimeout(300); await page.waitForTimeout(800); };
   const back = async () => { await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(500); };

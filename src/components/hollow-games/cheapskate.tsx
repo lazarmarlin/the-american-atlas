@@ -110,7 +110,7 @@ export function Cheapskate({ onBack }: { onBack: () => void }) {
   const selPrice = sel && wallet ? priceOf(wallet, sk, sm) : null;
 
   return (
-    <GameFrame title="Cheapskate Outdoors" sub="Inside the truck stop · open 24 hours" keeper={{ who: "Rhonda, register", says: "Bin's on the left. Good stuff's behind me. Don't ask what makes it good.", mark: "R", tint: RED }} onBack={onBack}>
+    <GameFrame title="Cheapskate Outdoors" sub="The cheapest gear in town · open 24 hours" keeper={{ who: "Rhonda, register", says: "Bin's on the left. Good stuff's behind me. Don't ask what makes it good.", mark: "R", tint: RED }} onBack={onBack}>
       <div role="tablist" aria-label="Where to look" className="flex shrink-0 gap-1.5 px-2.5 pb-2">
         {(
           [

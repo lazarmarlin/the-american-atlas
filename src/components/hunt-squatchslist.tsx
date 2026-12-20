@@ -109,6 +109,8 @@ function bagCount(bag: HuntBag | null, item: string) {
   if (!bag) return 0;
   if (item.startsWith("gear:")) return (bag.gear as Record<string, number>)[item.slice(5)] ?? 0;
   if (item.startsWith("ing:")) return (bag.ingredients as Record<string, number>)[item.slice(4)] ?? 0;
+  if (item.startsWith("bait:")) return bag.bait[item.slice(5)] ?? 0;
+  if (item.startsWith("spec:")) return bag.specials[item.slice(5)] ?? 0;
   return 0;
 }
 
