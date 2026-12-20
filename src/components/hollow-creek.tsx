@@ -5,6 +5,7 @@
  * The places, rooms and what each action opens live in lib/hollow-creek.ts.
  */
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
+import { createPortal } from "react-dom";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Armchair, Inbox as InboxIcon, Lock, ShoppingBag, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
@@ -19,7 +20,7 @@ import { InkIcon } from "@/components/hunt-journal";
 import { RoadPlanner } from "@/components/road-planner";
 import { TipCard } from "@/components/tip-card";
 import { useBackClose } from "@/lib/sheet-back";
-import { ADDED_BUILDINGS, MAIN_STREET, PLACES, placeBadge, placeOpen, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
+import { ADDED_BUILDINGS, homeOf, MAIN_STREET, PLACES, placeBadge, placeOpen, portraitOf, townFirst, voiceOf, type GameId, type HollowCounts, type HollowGo, type HollowPlace, type HollowRoom, type HollowSpot } from "@/lib/hollow-creek";
 import type { HuntBag } from "@/lib/hunt";
 
 const LongRoad = lazy(() => import("@/components/long-road"));
@@ -102,6 +103,66 @@ export function OutsideBar({ counts, cash, level, onTown, onGo }: { counts: Holl
   );
 }
 
+/**
+ * Walking over to another building (a screen in a different place from where you are): Main Street,
+ * then the street closes in on the building, then its inside with its name on a sign. A second and a
+ * half; a tap skips it. Drawn over everything (the screen opens under it).
+ */
+function Arrival({ place, onDone }: { place: HollowPlace; onDone: () => void }) {
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (place.id !== "station") sfx.doorBell();
+    const out = window.setTimeout(() => setLeaving(true), reduced ? 650 : 1500);
+    const done = window.setTimeout(onDone, reduced ? 900 : 1850);
+    return () => {
+      window.clearTimeout(out);
+      window.clearTimeout(done);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Where the building stands on the drawing (its tap area, or its tag for a place drawn on top).
+  const added = ADDED_BUILDINGS.find((b) => b.id === place.id);
+  const cx = place.w ? place.x + place.w / 2 : (added?.x ?? place.x);
+  const cy = place.w ? place.y + place.h / 2 : (added?.y ?? place.y);
+  const home = place.id === "station";
+  return createPortal(
+    <div
+      role="status"
+      aria-label={home ? "Back at your station" : `Walking over to ${place.name}`}
+      onClick={onDone}
+      className={"fixed inset-0 z-[90] overflow-hidden transition-opacity duration-300 " + (leaving ? "opacity-0" : "opacity-100")}
+      style={{ background: PAPER }}
+    >
+      {reduced ? null : (
+        <div
+          aria-hidden
+          className="arrive-zoom absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+          style={{ width: "max(100vw, 56.25vh)", aspectRatio: `${MAIN_STREET.aspect}`, transformOrigin: `${cx}% ${cy}%`, ["--tx" as string]: `${50 - cx}%`, ["--ty" as string]: `${50 - cy}%` }}
+        >
+          <img src={MAIN_STREET.art} alt="" className="absolute inset-0 size-full" draggable={false} />
+          {ADDED_BUILDINGS.map((b) => (
+            <img key={b.id} src={b.art} alt="" draggable={false} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%` }} />
+          ))}
+        </div>
+      )}
+      {place.room ? <img aria-hidden src={place.room.art} alt="" className={"absolute inset-0 size-full object-cover " + (reduced ? "" : "arrive-room")} draggable={false} /> : null}
+      <div className="absolute inset-x-6 top-[38%] flex justify-center">
+        <div className={"journal-page journal-framed px-6 py-4 text-center " + (reduced ? "" : "arrive-sign")} style={{ borderWidth: 15, borderImageWidth: "15px", color: INK }}>
+          <p className="text-[12.5px]" style={{ color: MUTED }}>
+            {home ? "Back home" : "You walk over to"}
+          </p>
+          <p className="font-serif text-[30px] leading-tight font-semibold">{place.name}</p>
+          <p className="mt-0.5 text-[13px]" style={{ color: MUTED }}>
+            {place.who}
+          </p>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function HollowCreek({
   counts,
   cash,
@@ -153,16 +214,20 @@ export function HollowCreek({
   const [game, setGame] = useState<GameId | null>(null);
   const place = PLACES.find((p) => p.id === placeId) ?? null;
   // Point Basecamp at the right screen first, so it opens there.
-  const open = (go: Exclude<HollowGo, { to: "reveal" }>, quiet = false) => {
+  /** Walking over to another building: the street, the building coming closer, its sign (Arrival). */
+  const [arriving, setArriving] = useState<HollowPlace | null>(null);
+  /**
+   * Open a screen. From a room or a screen (`here`) or the directory, a screen in another building
+   * shows you walking over there first; your phone's and backpack's apps open where you stand.
+   */
+  const open = (go: Exclude<HollowGo, { to: "reveal" }>, from: "here" | "directory" | "phone" = "here") => {
     if (go.to === "road") {
       sfx.swoosh();
       return setPlanning(true);
     }
-    if (go.to === "game") {
-      // The door bell is for walking in from the street; inside a shop or at home a tap is just a tap.
-      if (!placeId && !quiet) sfx.doorBell();
-      return setGame(go.game);
-    }
+    const dest = from === "phone" ? null : homeOf(go);
+    if (dest && dest.id !== placeId) setArriving(dest);
+    if (go.to === "game") return setGame(go.game);
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
     onGo(go);
   };
@@ -307,6 +372,7 @@ export function HollowCreek({
           <HollowGame id={game} onClose={() => setGame(null)} onGo={open} />
         </Suspense>
       ) : null}
+      {arriving ? <Arrival key={arriving.id} place={arriving} onDone={() => setArriving(null)} /> : null}
       {planning ? (
         <RoadPlanner
           onClose={() => setPlanning(false)}
@@ -322,13 +388,13 @@ export function HollowCreek({
       {sheet ? (
         <Sheet title={sheet === "phone" ? "Your phone" : sheet === "forecast" ? "The forecast" : sheet === "directory" ? "Town directory" : "Your backpack"} onClose={() => setSheet(null)}>
           {sheet === "directory" ? (
-            <Directory level={level.level} onPlace={(p) => (setSheet(null), enter(p))} onGo={(g) => open(g, true)} onClassic={TEST_APP ? () => (setSheet(null), onClassic()) : undefined} />
+            <Directory level={level.level} onPlace={(p) => (setSheet(null), enter(p))} onGo={(g) => open(g, "directory")} onClassic={TEST_APP ? () => (setSheet(null), onClassic()) : undefined} />
           ) : sheet === "forecast" ? (
             <ForecastList forecast={forecast} holdsLeft={holdsLeft} onHold={onHold} onGo={() => (setSheet(null), onClose())} />
           ) : sheet === "phone" ? (
-            <PhoneApps cash={cash} counts={counts} onGo={(g) => open(g, true)} />
+            <PhoneApps cash={cash} counts={counts} onGo={(g) => open(g, "phone")} onTravel={(g) => open(g, "directory")} />
           ) : (
-            <PackItems level={level} counts={counts} onGo={(g) => open(g, true)} />
+            <PackItems level={level} counts={counts} onGo={(g) => open(g, "phone")} />
           )}
         </Sheet>
       ) : null}
@@ -708,14 +774,14 @@ function Directory({ level, onPlace, onGo, onClassic }: { level: number; onPlace
         .filter(({ p, links }) => links.length || p.name.toLowerCase().includes(needle))
     : places;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <label className="flex h-11 items-center gap-2 rounded-full border px-3.5" style={{ borderColor: LINE, background: "#fff" }}>
         <Search className="size-4 shrink-0" style={{ color: MUTED }} aria-hidden />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a place or a screen" aria-label="Find a place or a screen" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
       </label>
       {hits.length ? null : <p className="text-center text-[14px]" style={{ color: MUTED }}>Nothing in town by that name.</p>}
       {hits.map(({ p, links }) => (
-        <section key={p.id} aria-label={p.name} className="grid gap-1.5">
+        <section key={p.id} aria-label={p.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
           <button type="button" onClick={() => onPlace(p)} className="flex items-baseline justify-between gap-2 text-left">
             <span className="min-w-0">
               <span className="block font-serif text-[19px] leading-tight font-semibold">{p.name}</span>
@@ -725,7 +791,7 @@ function Directory({ level, onPlace, onGo, onClassic }: { level: number; onPlace
               {placeOpen(p, level) ? "Go inside" : `Opens at level ${p.opensAt}`}
             </span>
           </button>
-          <ul className="grid gap-1.5">
+          <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
             {links.map((l) => (
               <li key={l.label}>
                 <button type="button" onClick={() => onGo(l.go)} className="flex min-h-12 w-full items-center gap-3 rounded-[12px] border bg-white px-3 py-1.5 text-left" style={{ borderColor: LINE }}>
@@ -858,10 +924,10 @@ function Tiles({ tiles, onGo }: { tiles: Tile[]; onGo: (g: Exclude<HollowGo, { t
   );
 }
 
-function PhoneApps({ cash, counts, onGo }: { cash: number | null; counts: HollowCounts; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
+function PhoneApps({ cash, counts, onGo, onTravel }: { cash: number | null; counts: HollowCounts; onGo: (g: Exclude<HollowGo, { to: "reveal" }>) => void; /** An inbox line: go to the building it's in. */ onTravel?: (g: Exclude<HollowGo, { to: "reveal" }>) => void }) {
   const [inbox, setInbox] = useState(false);
   const m = (view: string, sub?: string) => ({ to: "basecamp" as const, tab: "money" as const, key: "money" as const, view, sub });
-  if (inbox) return <Inbox counts={counts} onGo={onGo} onBack={() => setInbox(false)} />;
+  if (inbox) return <Inbox counts={counts} onGo={onTravel ?? onGo} onBack={() => setInbox(false)} />;
   const tiles: Tile[] = [
     { label: "Inbox", note: waiting(counts) ? `${waiting(counts)} waiting` : "All caught up", icon: <InboxIcon className="size-6" />, tint: "#e8a08a", badge: waiting(counts), go: () => setInbox(true) },
     { label: "Wallet", note: cash === null ? "Bounty Bucks" : `${cash.toLocaleString()} Bounty Bucks`, icon: <WalletIcon className="size-6" />, tint: GOLD, go: m("wallet") },

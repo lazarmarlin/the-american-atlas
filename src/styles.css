@@ -1643,3 +1643,11 @@ html.real-ar body > *:not(.real-ar-layer) {
   .dev-liquid, .dev-stream, .dev-hang { animation: none !important; }
   .dev-hang { transform: translate(-50%, 0); }
 }
+
+/* Walking over to another building in Hollow Creek (hollow-creek.tsx Arrival). */
+.arrive-zoom { animation: arrive-zoom 1.05s cubic-bezier(0.55, 0, 0.25, 1) forwards; }
+@keyframes arrive-zoom { from { transform: none; } to { transform: translate(var(--tx), var(--ty)) scale(2.4); } }
+.arrive-room { opacity: 0; animation: arrive-room 0.45s 0.85s ease-out forwards; }
+@keyframes arrive-room { to { opacity: 1; } }
+.arrive-sign { animation: arrive-sign 0.5s 0.15s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes arrive-sign { from { opacity: 0; transform: translateY(-18px) rotate(-2deg); } to { opacity: 1; transform: none; } }

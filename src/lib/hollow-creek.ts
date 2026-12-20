@@ -487,3 +487,32 @@ export function placeOpen(p: HollowPlace, level: number) {
     return false;
   }
 }
+
+/** Screens that live at your station (its room and menu open them). */
+const STATION_GAMES: GameId[] = ["darkroom", "computer", "catalog"];
+const STATION_TABS = new Set(["craft", "bag", "station"]);
+
+/**
+ * Which building a screen is in (the room whose door opens it), or null for one that isn't anywhere
+ * in particular (your phone's apps, the field guide). Going there from somewhere else in town shows
+ * you walking over (hollow-creek.tsx Arrival).
+ */
+export function homeOf(go: Exclude<HollowGo, { to: "reveal" }>): HollowPlace | null {
+  const station = PLACES.find((p) => p.id === "station") ?? null;
+  if (go.to === "game" && STATION_GAMES.includes(go.game)) return station;
+  if (go.to === "shelf") return station;
+  if (go.to === "basecamp" && STATION_TABS.has(go.tab)) return station;
+  if (go.to === "game" && (go.game === "stocks" || go.game === "murkari")) return null;
+  for (const p of PLACES)
+    for (const sp of p.room?.spots ?? [])
+      for (const a of sp.actions) {
+        const g = a.go;
+        if (g.to !== go.to) continue;
+        if (g.to === "game" && go.to === "game" && g.game === go.game) return p;
+        if (g.to === "basecamp" && go.to === "basecamp" && g.tab === go.tab && (g.view ?? "") === (go.view ?? "") && (g.sub ?? "") === (go.sub ?? "")) return p;
+        if (g.to !== "game" && g.to !== "basecamp") return p;
+      }
+  // The bank's tabs (index, funds, brokers) all live at First Bank.
+  if (go.to === "basecamp" && go.tab === "money" && go.view === "markets") return PLACES.find((p) => p.id === "bank") ?? null;
+  return null;
+}

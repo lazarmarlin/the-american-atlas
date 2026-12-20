@@ -4,27 +4,15 @@
  * then sell it the normal way. The reason to open the app at home, so it should feel good.
  */
 import { useEffect, useState } from "react";
+import { MapPin } from "lucide-react";
 import { GameFrame } from "@/components/hollow-games/frame";
 import { creatureById, type Specimen } from "@/lib/cryptids";
 import { getHuntPhoto, saveHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { DevelopBench, type DevelopMode } from "@/components/hollow-games/develop-bench";
 import * as sfx from "@/lib/sfx";
+import { developedSet, markDeveloped } from "@/lib/developed";
 
-const KEY = "hunt-developed";
-const developed = (): Set<string> => {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(KEY) ?? "[]") as string[]);
-  } catch {
-    return new Set();
-  }
-};
-const markDeveloped = (id: string) => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify([...developed(), id].slice(-300)));
-  } catch {
-    // Fine: it can be developed again.
-  }
-};
+const developed = developedSet;
 
 /** A roll: a catch's photo, or a trail cam shot you kept (its film comes here too). */
 type Roll = { sp: Pick<Specimen, "id" | "kind" | "spotName" | "state">; photo: HuntPhoto };
@@ -155,6 +143,16 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
           </ul>
         )}
       </main>
+      {open ? null : (
+        // Down the road: where developed photos are sold, graded and listed.
+        <button type="button" onClick={onDesk} className="mx-2.5 mt-2 flex min-h-14 items-center gap-3 rounded-lg px-3.5 py-2 text-left" style={{ background: "#f1d9c9", color: "#2a1412" }}>
+          <span className="min-w-0 flex-1">
+            <span className="block font-serif text-[17px] leading-tight font-semibold">The photo desk</span>
+            <span className="block text-[12.5px] opacity-75">At the Bureau: sell, grade and list your photos</span>
+          </span>
+          <MapPin className="size-5 shrink-0" aria-hidden />
+        </button>
+      )}
     </GameFrame>
   );
 }
