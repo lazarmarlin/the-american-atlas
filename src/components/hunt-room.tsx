@@ -187,6 +187,7 @@ export function IsoRoom({
   };
   const turn = () => {
     if (!selFloor) return;
+    // Turned: it faces the other wall (drawn mirrored), and a long piece takes its tiles the other way.
     if (!putFloor({ ...selFloor, rot: selFloor.rot ? 0 : 1 })) setNote("No room to turn it there.");
   };
   const tapTile = (x: number, y: number) => {
@@ -454,7 +455,7 @@ export function IsoRoom({
           onPointerUp={onItemUp}
           onPointerCancel={onItemUp}
           className={"absolute touch-none select-none " + (editing ? "cursor-grab" : (onChest && isChest(f.id)) || purposeOf(f.id) ? "cursor-pointer" : "pointer-events-none")}
-          style={{ left: cx - w / 2, top: feetY - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.8 : 1, transform: f.rot && !glyphUrl(`iso-${f.id}`) ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 3px #e2b15a) drop-shadow(0 0 1px #e2b15a)" : "drop-shadow(0 2px 1px rgba(42,30,18,0.35))" }}
+          style={{ left: cx - w / 2, top: feetY - w * 0.98, width: w, height: w, opacity: ghost?.id === f.id ? 0.8 : 1, transform: at.rot ? "scaleX(-1)" : undefined, filter: chosen ? "drop-shadow(0 0 3px #e2b15a) drop-shadow(0 0 1px #e2b15a)" : "drop-shadow(0 2px 1px rgba(42,30,18,0.35))" }}
         >
           {/* Where it stands: a soft shadow on the floor under it. */}
           {table ? null : <span aria-hidden className="absolute bottom-[1%] left-[12%] h-[16%] w-[76%] rounded-[50%]" style={{ background: "radial-gradient(closest-side, rgba(30,20,10,.38), rgba(30,20,10,0))" }} />}
@@ -646,7 +647,7 @@ export function IsoRoom({
                 <span className="block truncate font-serif text-[16px] leading-tight font-semibold">{decorById.get(sel.id)?.name}</span>
                 <span className="block text-[12px] text-muted">{selIsWall ? "Tap a glowing spot on a wall to hang it." : "Drag it, or tap a free tile. Shaded tiles are taken."}</span>
               </span>
-              {selFloor && footOf(selFloor.id).w !== footOf(selFloor.id).d ? (
+              {selFloor ? (
                 <button type="button" onClick={turn} className="journal-tab flex h-10 items-center gap-1 px-3 text-sm font-medium">
                   <RotateCw className="size-4" aria-hidden /> Turn
                 </button>
