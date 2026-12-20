@@ -349,7 +349,7 @@ const stationSubs = (): Partial<Record<StationView_, { id: string; label: string
 /** Open Station on a screen from elsewhere in the app. */
 export const openStation = (view: StationView_, sub?: string) => goToScreen("station", view, sub);
 
-export function StationTab({ onBag, tall = false, only, onlySub }: { onBag?: (bag: HuntBag) => void; /** Hollow Creek: the room drawn portrait, with tall walls. */ tall?: boolean; /** Hollow Creek: just this screen, no tabs. */ only?: StationView_; onlySub?: string } = {}) {
+export function StationTab({ onBag, tall = false, only, onlySub, uses, onUse }: { onBag?: (bag: HuntBag) => void; /** Hollow Creek: the room drawn portrait, with tall walls. */ tall?: boolean; /** Hollow Creek: just this screen, no tabs. */ only?: StationView_; onlySub?: string; /** Room pieces you can tap to open something (Hollow Creek). */ uses?: Record<string, string>; onUse?: (id: string) => void } = {}) {
   const den = useDen((s) => s.den);
   const wallet = useWallet((s) => s.wallet);
   const [note, setNote] = useState<string | null>(null);
@@ -420,6 +420,8 @@ export function StationTab({ onBag, tall = false, only, onlySub }: { onBag?: (ba
       {view === "home" && den ? (
         <IsoRoom
           tall={tall}
+          uses={uses}
+          onUse={onUse}
           squawk={hoax}
           onPeek={async (slot, kind) => {
             try {
@@ -626,7 +628,7 @@ function FurnitureShop({ group, owned, cash, sets, setNote }: { group: string; o
 
 /** Trophies (earned) and the piece that comes with each station look. */
 function TrophyCase({ owned, feathers = 0, peeked = 0 }: { owned: string[]; feathers?: number; peeked?: number }) {
-  const earned = DECOR.filter((d) => d.how);
+  const earned = DECOR.filter((d) => d.how && d.how !== "fixture");
   return (
     <div className="rounded-card border border-line bg-surface p-3">
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">Trophies and keepsakes</p>

@@ -6,7 +6,7 @@
  */
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Backpack, BookOpen, Cctv, ChefHat, ClipboardList, Handshake, IdCard, Map as MapIcon, Newspaper, Smartphone, Star, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
+import { ArrowLeft, Armchair, Backpack, BookOpen, Camera, Cctv, ChefHat, ClipboardList, FlaskConical, GraduationCap, Handshake, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, Star, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
 import { goToScreen } from "@/components/screen-tabs";
@@ -546,6 +546,42 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
       unsub();
     };
   }, []);
+  const station = (view: "pets" | "shop" | "research" | "trophies") => () => onGo({ to: "basecamp", tab: "station", key: "station", view });
+  const craft = () => onGo({ to: "basecamp", tab: "craft" });
+  // Pieces in the room that open something, and what.
+  const USE_GO: Record<string, () => void> = {
+    "computer-desk": () => onGame("computer"),
+    "coffee-table": () => onGame("catalog"),
+    "specimen-shelf": () => onGo({ to: "shelf" }),
+    "trophy-shelf": station("trophies"),
+    "pack-hook": () => onGo({ to: "basecamp", tab: "bag" }),
+    bookshelf: station("research"),
+    "camp-stove": craft,
+    fireplace: craft,
+    dinette: craft,
+  };
+  const uses: Record<string, string> = {
+    "computer-desk": `Squatchslist and the shops${onWay ? ` · ${onWay} in the mail` : ""}`,
+    "coffee-table": "The Big Book",
+    "specimen-shelf": "Specimen jars and charms",
+    "trophy-shelf": "Your trophies",
+    "pack-hook": "Your bag",
+    bookshelf: "Your research",
+    "camp-stove": "Cook bait, build trail cams and lenses",
+    fireplace: "Cook bait, build trail cams and lenses",
+    dinette: "Cook bait, build trail cams and lenses",
+  };
+  const MENU: [string, typeof Camera, () => void][] = [
+    ["Pets", PawPrint, station("pets")],
+    ["Furniture", Armchair, station("shop")],
+    ["Research", GraduationCap, station("research")],
+    ["Trophies", Trophy, station("trophies")],
+    ["The Shelf", FlaskConical, () => onGo({ to: "shelf" })],
+    [onWay ? `Computer · ${onWay}` : "Computer", Monitor, () => onGame("computer")],
+    ["Big Book", BookOpen, () => onGame("catalog")],
+    ["Stove", ChefHat, craft],
+    ["Bag", Backpack, () => onGo({ to: "basecamp", tab: "bag" })],
+  ];
   return (
     <div className="hollow-paper absolute inset-0 overflow-y-auto overscroll-contain bg-bg text-ink">
       <div style={{ background: PAPER, color: INK }}>
@@ -556,36 +592,32 @@ function StationScreen({ onBag, onBack, onGame, onGo }: { onBag?: (bag: HuntBag)
           </p>
         ) : null}
       </div>
-      {/* Your room, drawn as it is: your furniture, your pets, and how comfortable it is. */}
-      <div className="px-4 pb-1">
-        <StationTab onBag={onBag} tall only="home" />
+      {/* The darkroom first: the thing you come home to do. */}
+      <div className="px-4 pb-2">
+        <button type="button" onClick={() => onGame("darkroom")} className="flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left" style={{ borderColor: "#4a1f1a", background: "#2a1412", color: "#f1d9c9" }}>
+          <Camera className="size-5 shrink-0 opacity-80" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block font-serif text-[16px] font-semibold leading-tight">The darkroom</span>
+            <span className="block text-[12px] opacity-80">Develop your photos, and sell them</span>
+          </span>
+          <span aria-hidden className="opacity-70">›</span>
+        </button>
       </div>
-      {/* What's in it: each one its own screen, back to here. */}
-      <div className="grid grid-cols-2 gap-2 px-4 pt-3 pb-8" role="group" aria-label="In your station">
-        {(
-          [
-            ["Your pets", "How they’re doing, and who comes along", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "pets" })],
-            ["Furniture", "For your room and your pets’ comfort", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "shop" })],
-            ["Your research", "What the Bureau’s taught you", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "research" })],
-            ["Trophies", "What you’ve earned", () => onGo({ to: "basecamp", tab: "station", key: "station", view: "trophies" })],
-            ["The Shelf", "Specimen jars and the charms you wear", () => onGo({ to: "shelf" })],
-            ["The computer", `Squatchslist and the shops${onWay ? ` · ${onWay} in the mail` : ""}`, () => onGame("computer")],
-            ["The Big Book", "The catalog on the coffee table", () => onGame("catalog")],
-            ["Camp stove", "Cook bait, build trail cams and lenses", () => onGo({ to: "basecamp", tab: "craft" })],
-            ["Your bag", "What you’re carrying", () => onGo({ to: "basecamp", tab: "bag" })],
-          ] as const
-        ).map(([name, note, go]) => (
-          <button key={name} type="button" onClick={go} className="rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: LINE, background: "#fbf7ee" }}>
-            <span className="block font-serif text-[17px] font-semibold">{name}</span>
-            <span className="block text-[12px]" style={{ color: MUTED }}>
-              {note}
-            </span>
+      {/* Your room, drawn as it is: your furniture, your pets, and how comfortable it is. Tap a piece to use it. */}
+      <div className="px-4 pb-1">
+        <StationTab onBag={onBag} tall only="home" uses={uses} onUse={(id) => USE_GO[id]?.()} />
+      </div>
+      <p className="px-4 pt-2 text-[12px]" style={{ color: MUTED }}>
+        Tap the computer, the stove, the Shelf, your pack and the rest of your things to use them.
+      </p>
+      {/* Everything, also as a short list. */}
+      <div className="grid grid-cols-3 gap-1.5 px-4 pt-2 pb-8" role="group" aria-label="In your station">
+        {MENU.map(([name, Icon, go]) => (
+          <button key={name} type="button" onClick={go} className="flex h-11 items-center gap-1.5 rounded-lg border px-2 text-left text-[13px] font-semibold" style={{ borderColor: LINE, background: "#fbf7ee" }}>
+            <Icon className="size-4 shrink-0" style={{ color: MUTED }} aria-hidden />
+            <span className="min-w-0 truncate">{name}</span>
           </button>
         ))}
-        <button type="button" onClick={() => onGame("darkroom")} className="col-span-2 rounded-xl border px-3 py-2.5 text-left" style={{ borderColor: "#4a1f1a", background: "#2a1412", color: "#f1d9c9" }}>
-          <span className="block font-serif text-[17px] font-semibold">The darkroom</span>
-          <span className="block text-[12px] opacity-80">Develop the photos from your outings, and sell them</span>
-        </button>
       </div>
     </div>
   );
