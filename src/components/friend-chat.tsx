@@ -21,7 +21,9 @@ import { pushBack, useBackClose } from "@/lib/sheet-back";
 import { nameHere } from "@/lib/here";
 import { FxPicker, FxText } from "@/components/chat-fx";
 import { ChatWeatherChip } from "@/components/chat-weather";
-import { ChatSky } from "@/components/chat-sky";
+import { ChatSky, logRidgeSighting, ridgeHit, type SkyStarShot } from "@/components/chat-sky";
+import { chatWeather } from "@/lib/chat-weather";
+import type { SkyFx } from "@/lib/sky-fx";
 import { ChatInk, InkToolbar, inkBody, markUp, useInk, type InkTag } from "@/components/chat-ink";
 import { isRevealed, revealLine, ScratchCover, useReveals } from "@/components/chat-reveal";
 import { guessSpot } from "@/lib/sky";
@@ -62,7 +64,7 @@ import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
 import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
-import { loadStreaks, useChatPulse, usePulseFor, streakMayHaveChanged } from "@/lib/chat-pulse-live";
+import { loadStreaks, sendSkyStar, useChatPulse, usePulseFor, streakMayHaveChanged } from "@/lib/chat-pulse-live";
 import { STREAK_HURRY_MS, STREAK_SHOWS, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
 import { History, Sparkles, Sticker, UserPlus } from "lucide-react";
 import { AddPeopleSheet } from "@/components/chat-add-people";
@@ -1886,9 +1888,61 @@ export function ChatThread({
 
   // When messages came and how long: the conversation's weather (never the words).
   const beats = useMemo(() => (rows ?? []).filter((r) => !isOverlayBody(r.body)).map((r) => ({ at: r.at, from: r.fromId, len: r.kind === "text" ? shownText(r.body).length : 20 })), [rows]);
-  // The living sky: only behind a plain chat (no wallpaper or color of its own).
+  // The living sky: only behind a plain chat (no wallpaper or color of its own). It and each of its
+  // extras show if anyone in the chat has them on (sky-fx.ts).
   const livingSky = useSettings((s) => s.livingSky);
-  const skyOn = fill && livingSky && !look.plain && !wallpaper;
+  const myFx = useSettings((s) => s.skyFx);
+  const theirFx = (pulse?.sky ?? []).join(" ");
+  const skyFx = useMemo(() => new Set<SkyFx>([...(livingSky ? (["sky"] as const) : []), ...myFx, ...(theirFx ? (theirFx.split(" ") as SkyFx[]) : [])]), [livingSky, myFx, theirFx]);
+  const skyOn = fill && skyFx.has("sky") && !look.plain && !wallpaper;
+  // The conversation's weather (for the sky's mood), checked each minute like the chip.
+  const [moodTick, setMoodTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!skyOn || !skyFx.has("mood")) return;
+    const t = window.setInterval(() => setMoodTick(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, [skyOn, skyFx]);
+  const skyMood = useMemo(() => (skyOn && skyFx.has("mood") && beats.length ? chatWeather(beats, moodTick) : null), [skyOn, skyFx, beats, moodTick]);
+  // Shooting stars: yours straight away, others' as the heartbeat brings them.
+  const [skyShots, setSkyShots] = useState<SkyStarShot[]>([]);
+  const shotSeen = useRef(new Set<string>());
+  const shoot = (shot: SkyStarShot) => {
+    if (shotSeen.current.has(shot.key)) return;
+    shotSeen.current.add(shot.key);
+    setSkyShots((cur) => [...cur.slice(-4), shot]);
+    window.setTimeout(() => setSkyShots((cur) => cur.filter((s) => s.key !== shot.key)), 1700);
+  };
+  const starKey = (pulse?.stars ?? []).map((st) => `${st.id}|${st.at}|${st.x}`).join(" ");
+  useEffect(() => {
+    if (!skyOn) return;
+    for (const st of pulse?.stars ?? []) if (Date.now() - st.at < 15_000) shoot({ key: `${st.id}|${st.at}`, x: st.x });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [starKey, skyOn]);
+  // The same for everyone in the chat, so the thing on the ridge shows on all their skies at once.
+  const skySeed = thread.kind === "group" ? `g:${thread.id}` : [meId, thread.id].sort().join("|");
+  const skyTapAt = useRef<{ t: number; x: number; y: number } | null>(null);
+  /** A double-tap on the empty sky (not a message or a button): the thing on the ridge, or a shooting star. */
+  const skyTap = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!skyOn || (!skyFx.has("stars") && !skyFx.has("cameo"))) return;
+    if ((event.target as HTMLElement).closest("[data-bubble], button, a, input, textarea, img, video, audio, [role='button'], [contenteditable]")) return;
+    const last = skyTapAt.current;
+    const now = Date.now();
+    skyTapAt.current = { t: now, x: event.clientX, y: event.clientY };
+    if (!last || now - last.t > 330 || Math.hypot(event.clientX - last.x, event.clientY - last.y) > 36) return;
+    skyTapAt.current = null;
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width;
+    const y = (event.clientY - box.top) / box.height;
+    if (skyFx.has("cameo") && ridgeHit(x, y)) {
+      const n = logRidgeSighting();
+      setNote(`Something on the ridge, logged. ${n === 1 ? "Your first sighting" : `${n} sightings`} from the chat's sky.`);
+      return;
+    }
+    if (skyFx.has("stars")) {
+      shoot({ key: `me|${now}`, x });
+      sendSkyStar(thread, x);
+    }
+  };
   const skyMe = useMemo(() => (you ? { lat: Math.round(you.lat * 10) / 10, lon: Math.round(you.lon * 10) / 10 } : guessSpot()), [you ? Math.round(you.lat * 10) : null, you ? Math.round(you.lon * 10) : null]);
   const friendName = useMemo(() => rows?.find((r) => r.fromId === thread.id)?.fromName ?? "Their", [rows, thread.id]);
   const skyThem = useMemo(() => {
@@ -1940,7 +1994,7 @@ export function ChatThread({
         if (!takePictures(picturesIn(event.dataTransfer))) setNote("Only pictures can be dropped here.");
       }}
     >
-      {skyOn ? <ChatSky me={skyMe} them={skyThem} /> : null}
+      {skyOn ? <ChatSky me={skyMe} them={skyThem} fx={skyFx} mood={skyMood} beats={beats} meId={meId} shots={skyShots} seed={skySeed} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk
@@ -2007,6 +2061,7 @@ export function ChatThread({
       ) : null}
       <div
         ref={scroller}
+        onPointerUp={skyTap}
         onScroll={(event) => {
           const node = event.currentTarget;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;

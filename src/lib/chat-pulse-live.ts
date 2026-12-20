@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { chatPulse, myStreaks, myZone, type ChatPulse, type Streak } from "@/lib/chat-pulse";
 import type { Thread } from "@/lib/messages";
+import { useSettings } from "@/lib/atlas-settings";
 
 type PulseState = { key: string | null; pulse: ChatPulse | null };
 
@@ -59,6 +60,18 @@ export function setLivePointer(thread: Thread | null, me = "", text: string | nu
   if (!was && pointer) kickNow?.();
 }
 let kickNow: (() => void) | null = null;
+
+/** A shooting star you just sent (chat-sky.tsx): it goes out with the next beat, straight away. */
+let star: { key: string; x: number } | null = null;
+export function sendSkyStar(thread: Thread, x: number) {
+  star = { key: keyOf(thread), x: Math.min(1, Math.max(0, x)) };
+  kickNow?.();
+}
+/** Your Living sky switches, as the chat's heartbeat carries them (sky-share.ts). */
+function mySky() {
+  const s = useSettings.getState();
+  return [...(s.livingSky ? ["sky"] : []), ...s.skyFx];
+}
 /** Beats this often while someone in the chat is drawing. */
 const DRAWING_MS = 700;
 
@@ -118,7 +131,13 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
             import("@/lib/e2e-client").then(({ sealText }) => sealText(mine.me, thread.id, mine.text)).catch(() => mine.text)
           : Promise.resolve(mine.text);
       drawing
-        .then((sealedPointer) => chatPulse({ data: { thread, typing: now, zone, streak: askStreak, ...(sealedPointer ? { pointer: sealedPointer } : {}) } }))
+        .then((sealedPointer) => {
+          const shot = star && star.key === key ? star : null;
+          return chatPulse({ data: { thread, typing: now, zone, streak: askStreak, sky: mySky(), ...(shot ? { star: true, starX: shot.x } : {}), ...(sealedPointer ? { pointer: sealedPointer } : {}) } }).then((got) => {
+            if (shot && star === shot) star = null;
+            return got;
+          });
+        })
         .then((got) => {
           misses = 0;
           sentTyping.current = now;

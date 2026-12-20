@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { cleanFx, SKY_FX_DEFAULT, type SkyFx } from "@/lib/sky-fx";
 import { DEFAULT_REACTIONS, cleanReactionRow } from "@/lib/reaction-emoji";
 import { DEFAULT_MARKER_COLOR, DEFAULT_MARKER_ICON, isMarkerColor, isMarkerIcon } from "@/lib/you-marker";
 
@@ -48,6 +49,8 @@ type Saved = {
   voiceTranscripts: boolean;
   /** Chats show the real sky behind them (time of day, weather, moon). */
   livingSky: boolean;
+  /** The Living sky's extras you've turned on (sky-share.ts). */
+  skyFx: SkyFx[];
   showTowns: boolean;
   showReservations: boolean;
   /** Your own photo pins on the map. */
@@ -83,6 +86,7 @@ type Settings = Saved & {
   setTuckWithCard: (tuckWithCard: boolean) => void;
   setVoiceTranscripts: (voiceTranscripts: boolean) => void;
   setLivingSky: (livingSky: boolean) => void;
+  setSkyFx: (fx: SkyFx, on: boolean) => void;
   setShowTowns: (showTowns: boolean) => void;
   setShowReservations: (showReservations: boolean) => void;
   setFollowState: (followState: boolean) => void;
@@ -101,6 +105,17 @@ type Settings = Saved & {
 };
 
 const KEY = "trak-settings";
+
+/** Your sky switches go to your account too, so friends' chats can show what you turned on. */
+let shareTimer = 0;
+function shareSky() {
+  if (typeof window === "undefined") return;
+  window.clearTimeout(shareTimer);
+  shareTimer = window.setTimeout(() => {
+    const s = useSettings.getState();
+    void import("@/lib/sky-share").then(({ saveSkyFx }) => saveSkyFx({ data: { opts: [...(s.livingSky ? (["sky"] as const) : []), ...s.skyFx] } })).catch(() => {});
+  }, 800);
+}
 const DEFAULTS: Saved = {
   icons: true,
   stateBorder: "#f3f0e6",
@@ -114,6 +129,7 @@ const DEFAULTS: Saved = {
   tuckWithCard: false,
   voiceTranscripts: true,
   livingSky: true,
+  skyFx: SKY_FX_DEFAULT,
   showTowns: true,
   showReservations: true,
   followState: false,
@@ -153,6 +169,7 @@ function readSaved(): Saved {
       tuckWithCard: raw.tuckWithCard === true,
       voiceTranscripts: raw.voiceTranscripts !== false,
       livingSky: raw.livingSky !== false,
+      skyFx: cleanFx(raw.skyFx)?.filter((f) => f !== "sky") ?? DEFAULTS.skyFx,
       showTowns: raw.showTowns !== false,
       showReservations: raw.showReservations !== false,
       followState: raw.followState === true,
@@ -202,7 +219,7 @@ export function resetAccountChoices() {
   useSettings.getState().apply(rest);
 }
 
-export const useSettings = create<Settings>((set) => ({
+export const useSettings = create<Settings>((set, get) => ({
   ...readSaved(),
   setIcons: (icons) => {
     write({ icons });
@@ -239,6 +256,13 @@ export const useSettings = create<Settings>((set) => ({
   setLivingSky: (livingSky) => {
     write({ livingSky });
     set({ livingSky });
+    shareSky();
+  },
+  setSkyFx: (fx, on) => {
+    const skyFx = on ? [...new Set([...get().skyFx, fx])] : get().skyFx.filter((f) => f !== fx);
+    write({ skyFx });
+    set({ skyFx });
+    shareSky();
   },
   setVoiceTranscripts: (voiceTranscripts) => {
     write({ voiceTranscripts });
