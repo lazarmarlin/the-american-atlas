@@ -5,7 +5,7 @@ import { useLiveContent } from "@/lib/content-sync";
  * the analysts' desk, and Chip Hollister's calls on "Bucks Wild!" (critter.ts: always wrong).
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { BadgeCheck, Heart, MessageCircle, Repeat2, Send, Tv } from "lucide-react";
+import { BadgeCheck, BookOpen, Binoculars, Compass, Heart, Info, MapPin, MessageCircle, Repeat2, Scale, Send, Star, TrendingUp, Tv } from "lucide-react";
 import { SendToSheet } from "@/components/chat-send";
 import { Glyph } from "@/components/glyph";
 import { CritterThread } from "@/components/hunt-critter-thread";
@@ -16,6 +16,28 @@ import { localNow } from "@/lib/hunt-local";
 import { tickerBySym } from "@/lib/exchange";
 import { TickerSheet, useHoldings, useNow } from "@/components/hunt-exchange";
 import type { HuntBag } from "@/lib/hunt";
+
+import { CRITTER } from "@/lib/critter-look";
+/** What a post is about, by colour and icon. */
+const KIND_LOOK = {
+  sighting: { color: "#c98a2e", icon: Binoculars, name: "Sighting" },
+  market: { color: "#3f8f5a", icon: TrendingUp, name: "Markets" },
+  chip: { color: "#c4493a", icon: Tv, name: "Bucks Wild!" },
+  town: { color: "#9a7a34", icon: BookOpen, name: "Hollow Creek" },
+  near: { color: "#2f7fa8", icon: MapPin, name: "Near you" },
+  review: { color: "#b8861e", icon: Star, name: "Your review" },
+} as const;
+const lookOf = (p: Post) => KIND_LOOK[p.story ? "town" : p.near != null ? "near" : p.review ? "review" : p.kind];
+
+/** A small tag on a post: an icon and a few words, in a soft wash of its colour. */
+function Tag({ color, icon: Icon, children }: { color: string; icon: typeof MapPin; children: ReactNode }) {
+  return (
+    <p className="mt-1 mr-1 inline-flex max-w-full items-center gap-1 rounded-[4px] border px-1.5 py-[1px] text-[12px] leading-[18px] font-medium" style={{ borderColor: `${color}55`, background: `${color}12`, color }}>
+      <Icon className="size-3 shrink-0" aria-hidden />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
 
 const FILTERS = [
   ["all", "For you"],
@@ -34,7 +56,7 @@ function Text({ text, onSym }: { text: string; onSym: (sym: string) => void }): 
   return parts.map((part, i) => {
     const sym = part.startsWith("$") ? part.slice(1) : null;
     return sym && tickerBySym.has(sym) ? (
-      <button key={i} type="button" onClick={() => onSym(sym)} className="font-semibold text-accent">
+      <button key={i} type="button" onClick={() => onSym(sym)} className="font-semibold" style={{ color: "#2f7f4a" }}>
         {part}
       </button>
     ) : (
@@ -53,59 +75,68 @@ function PostRow({ p, now, onSym, onOpen, onShare }: { p: Post; now: number; onS
   const result = chipResult(p, now);
   // A live ad's picture can arrive after the app opens.
   useLiveGlyphs((s) => s.live);
+  const look = lookOf(p);
+  const KindIcon = look.icon;
+  // Yours to like and rehowl (on this phone; the counts are everyone else's).
+  const [liked, setLiked] = useState(false);
+  const [howled, setHowled] = useState(false);
   return (
-    <li className="flex min-w-0 gap-3 py-3">
-      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-elevated text-xl">
-        {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" paper={p.who.glyph.startsWith("cast-")} /> : p.who.emoji}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-1 text-[14px]">
-          <span className="truncate font-semibold">{p.who.name}</span>
-          <Badge kind={p.who.badge} />
-          <span className="truncate text-muted">@{p.who.handle}{p.ad ? "" : ` · ${ago(p.at, now)}`}</span>
-        </p>
-        {p.ad ? <p className="text-[12px] font-medium text-muted">Promoted</p> : null}
-        {p.ad && hasGlyph(p.adImage ?? `ad-${p.ad}`) ? <Glyph name={p.adImage ?? `ad-${p.ad}`} size={160} className="mt-1.5 rounded-lg" alt={`${p.who.name} ad`} /> : null}
-        <p className="mt-0.5 break-words text-[15px] leading-snug">
-          <Text text={p.text} onSym={onSym} />
-        </p>
-        {p.debate ? (
-          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-medium " + (p.debate === "real" ? "bg-[#4caf6e]/15 text-[#4caf6e]" : "bg-[#e2553f]/15 text-[#e2553f]")}>{p.debate === "real" ? "Team real" : "Team fake"} · the photo you sold</p>
-        ) : null}
-        {p.story ? <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[12px] font-medium text-[#a8852f]">📖 {p.story} · The story so far, at the Courier</p> : null}
-        {p.near != null ? (
-          <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[12px] font-medium text-accent">📍 {p.near < 0.1 ? "Right by you" : `${p.near} mi from you`} · unconfirmed</p>
-        ) : p.roam ? (
-          <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#c9a54a]/15 px-1.5 py-0.5 text-[12px] font-medium text-[#a8852f]">🧭 The Wanderer</p>
-        ) : null}
-        {result ? (
-          <p className={"mt-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-medium " + (result === "wrong" ? "bg-[#e2553f]/15 text-[#e2553f]" : "bg-[#4caf6e]/15 text-[#4caf6e]")}>
-            {result === "wrong" ? `Readers added context: $${p.sym} went ${p.call === "up" ? "down" : "up"}.` : "Readers added context: he was right. Huh."}
-          </p>
-        ) : null}
-        <p className="mt-1.5 flex max-w-[16rem] justify-between text-xs text-muted" aria-label={`${p.replies} replies, ${p.reposts} rehowls, ${p.likes} likes`}>
-          {onOpen ? (
-            <button type="button" onClick={() => onOpen(p)} aria-label="Comments" className="-m-1 flex items-center gap-1 p-1">
-              <MessageCircle className="size-3.5" aria-hidden /> {count(p.replies)}
-            </button>
-          ) : (
-            <span className="flex items-center gap-1">
-              <MessageCircle className="size-3.5" aria-hidden /> {count(p.replies)}
+    <li className="min-w-0 border-b" style={{ borderColor: "rgba(42,38,32,.13)" }}>
+      <article className="flex min-w-0 gap-2.5 py-2.5" aria-label={`${p.who.name}: ${p.text}`}>
+        {/* The avatar, ringed in the colour of what they post about, with its little badge. */}
+        <span className="relative mt-0.5 size-10 shrink-0">
+          <span className="grid size-10 place-items-center overflow-hidden rounded-full text-lg" style={{ background: "#ebe4d2", boxShadow: `0 0 0 1.5px #f6f0e0, 0 0 0 3px ${look.color}` }}>
+            {p.who.glyph ? <Glyph name={p.who.glyph} emoji={p.who.emoji} size={40} className="rounded-full" paper={p.who.glyph.startsWith("cast-")} /> : p.who.emoji}
+          </span>
+          <span className="absolute -right-1 -bottom-1 grid size-[17px] place-items-center rounded-full text-white" style={{ background: look.color, boxShadow: "0 0 0 1.5px #f6f0e0" }} title={look.name}>
+            <KindIcon className="size-2.5" aria-hidden />
+          </span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-center gap-1 text-[14px] leading-5" style={{ color: CRITTER.muted }}>
+            <span className="truncate font-semibold" style={{ color: CRITTER.ink }}>
+              {p.who.name}
             </span>
-          )}
-          <span className="flex items-center gap-1">
-            <Repeat2 className="size-3.5" aria-hidden /> {count(p.reposts)}
-          </span>
-          <span className="flex items-center gap-1">
-            <Heart className="size-3.5" aria-hidden /> {count(p.likes)}
-          </span>
-          {onShare ? (
-            <button type="button" onClick={() => onShare(p)} aria-label="Send to a chat" className="-m-1 flex items-center p-1">
-              <Send className="size-3.5" aria-hidden />
-            </button>
+            <Badge kind={p.who.badge} />
+            <span className="min-w-0 truncate">@{p.who.handle}</span>
+            <span className="shrink-0">· {p.ad ? "Promoted" : ago(p.at, now)}</span>
+          </p>
+          <p className="break-words text-[15px] leading-[1.38]" style={{ color: CRITTER.ink }}>
+            <Text text={p.text} onSym={onSym} />
+          </p>
+          {p.ad && hasGlyph(p.adImage ?? `ad-${p.ad}`) ? <Glyph name={p.adImage ?? `ad-${p.ad}`} size={220} className="mt-1.5 w-full max-w-[210px] rounded-lg" alt={`${p.who.name} ad`} /> : null}
+          {p.debate ? <Tag color={p.debate === "real" ? "#3f8f5a" : "#c4493a"} icon={Scale}>{p.debate === "real" ? "Team real" : "Team fake"} · the photo you sold</Tag> : null}
+          {p.story ? <Tag color={KIND_LOOK.town.color} icon={BookOpen}>{p.story} · the story so far, at the Courier</Tag> : null}
+          {p.near != null ? (
+            <Tag color={KIND_LOOK.near.color} icon={MapPin}>{p.near < 0.1 ? "Right by you" : `${p.near} mi from you`} · unconfirmed</Tag>
+          ) : p.roam ? (
+            <Tag color="#9a7a34" icon={Compass}>The Wanderer</Tag>
           ) : null}
-        </p>
-      </div>
+          {result ? (
+            <Tag color={result === "wrong" ? "#c4493a" : "#3f8f5a"} icon={Info}>
+              {result === "wrong" ? `Readers added context: $${p.sym} went ${p.call === "up" ? "down" : "up"}.` : "Readers added context: he was right. Huh."}
+            </Tag>
+          ) : null}
+          <div className="-mb-1 -ml-2 flex max-w-[17.5rem] items-center justify-between text-[12.5px]" style={{ color: CRITTER.muted }} aria-label={`${p.replies} replies, ${p.reposts} rehowls, ${p.likes} likes`}>
+            <button type="button" onClick={() => onOpen?.(p)} disabled={!onOpen} aria-label="Comments" className="flex h-8 items-center gap-1 rounded-full px-2 disabled:opacity-100">
+              <MessageCircle className="size-4" aria-hidden /> {count(p.replies)}
+            </button>
+            <button type="button" onClick={() => setHowled((v) => !v)} aria-pressed={howled} aria-label="Rehowl" className="flex h-8 items-center gap-1 rounded-full px-2" style={howled ? { color: "#3f8f5a" } : undefined}>
+              <Repeat2 className="size-4" aria-hidden /> {count(p.reposts + (howled ? 1 : 0))}
+            </button>
+            <button type="button" onClick={() => setLiked((v) => !v)} aria-pressed={liked} aria-label="Like" className="flex h-8 items-center gap-1 rounded-full px-2" style={liked ? { color: "#c4493a" } : undefined}>
+              <Heart className="size-4" fill={liked ? "currentColor" : "none"} aria-hidden /> {count(p.likes + (liked ? 1 : 0))}
+            </button>
+            {onShare ? (
+              <button type="button" onClick={() => onShare(p)} aria-label="Send to a chat" className="grid size-8 place-items-center rounded-full">
+                <Send className="size-4" aria-hidden />
+              </button>
+            ) : (
+              <span className="size-8" />
+            )}
+          </div>
+        </div>
+      </article>
     </li>
   );
 }
@@ -204,30 +235,35 @@ export function Critter({ bag, onBag }: { bag: HuntBag | null; onBag?: (bag: Hun
   };
   // Hollow Creek: the whole running story so far, not just the last few hours.
   const posts = (filter === "town" ? storyPosts(now - 30 * 86_400_000, now).sort((a, b) => b.at - a.at) : filter === "near" ? near : [...near, ...debate, ...reviews, ...aiPosts.filter((p) => p.at <= now), ...feed(now).filter((p) => !canned(p))].sort((a, b) => b.at - a.at)).filter((p) => filter === "all" || filter === "near" || filter === "town" || p.kind === filter);
+  const lastHour = posts.filter((p) => !p.ad && now - p.at < 3_600_000 && p.at <= now).length;
   return (
-    <section className="mt-4 min-w-0" aria-label="Critter">
-      <div className="flex items-center gap-2">
-        <Glyph name="critter-logo" emoji="🦗" size={34} />
-        <div className="min-w-0 flex-1">
-          <p className="font-serif text-2xl leading-none">Critter</p>
-          <p className="text-xs text-muted">What the country's seeing, and what the market's doing.</p>
+    <section className="mt-1 min-w-0" aria-label="Critter">
+      {/* Along the top: the feed's tabs, underlined in moss, and how busy it is out there. */}
+      <div className="sticky top-0 z-10 -mx-4 border-b px-4" style={{ background: "rgba(246,240,224,.96)", borderColor: "rgba(42,38,32,.16)" }}>
+        <div className="-mx-1 flex overflow-x-auto px-1 [scrollbar-width:none]" role="tablist" aria-label="Feed">
+          {FILTERS.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={filter === id} onClick={() => setFilter(id)} className="relative h-10 shrink-0 px-2.5 text-[14px]" style={filter === id ? { color: CRITTER.ink, fontWeight: 700 } : { color: CRITTER.muted, fontWeight: 500 }}>
+              {label}
+              {filter === id ? <span aria-hidden className="absolute inset-x-2.5 bottom-0 h-[3px] rounded-full" style={{ background: CRITTER.moss2 }} /> : null}
+            </button>
+          ))}
         </div>
       </div>
-      <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Feed">
-        {FILTERS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={filter === id} onClick={() => setFilter(id)} className={"h-8 shrink-0 rounded-full px-3 text-[13px] " + (filter === id ? "bg-ink font-medium text-bg" : "border border-line text-muted")}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <p className="flex items-center gap-1.5 border-b py-1.5 text-[12.5px]" style={{ borderColor: "rgba(42,38,32,.13)", color: CRITTER.muted }}>
+        <span aria-hidden className="critter-live size-2 rounded-full" style={{ background: "#5fa66a" }} />
+        {lastHour ? `${lastHour} new ${lastHour === 1 ? "post" : "posts"} in the last hour` : "What the country\u2019s seeing, and what the market\u2019s doing"}
+      </p>
       {posts.length ? (
-        <ul className="divide-y divide-line">
+        <ul>
           {posts.map((p) => (
             <PostRow key={p.id} p={p} now={now} onSym={setSym} onOpen={setThread} onShare={setSharing} />
           ))}
         </ul>
       ) : (
-        <p className="mt-6 text-center text-sm text-muted">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : filter === "town" ? "Nothing going on in Hollow Creek right now. The next story starts soon." : filter === "near" ? "Nobody near you is posting yet. Open the hunt map so Critter knows where you are, and check back: new tips come in through every two-hour window." : "Quiet out there. Check back in a few minutes."}</p>
+        <div className="mt-3 rounded-[18px] border border-dashed px-5 py-8 text-center" style={{ borderColor: CRITTER.line, color: CRITTER.muted }}>
+          <Glyph name="critter-logo" emoji="🦗" size={44} className="mx-auto rounded-full opacity-70" />
+          <p className="mt-2 text-[14px] leading-snug">{filter === "chip" ? "Bucks Wild! is off the air. Chip's back when the market opens at 6 AM ET." : filter === "town" ? "Nothing going on in Hollow Creek right now. The next story starts soon." : filter === "near" ? "Nobody near you is posting yet. Open the hunt map so Critter knows where you are, and check back: new tips come in through every two-hour window." : "Quiet out there. Check back in a few minutes."}</p>
+        </div>
       )}
       {thread ? <CritterThread post={thread} onClose={() => setThread(null)} /> : null}
       {sharing ? (

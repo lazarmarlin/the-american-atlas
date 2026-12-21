@@ -1619,7 +1619,7 @@ export function StationView({ friendId }: { friendId: string }) {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-muted">More looks at Brandt Hardware.</p>
+              <p className="mt-2 text-xs text-muted">Bigger stations are out back at Brandt Hardware, on Main Street.</p>
             </div>
           ) : null}
         </>

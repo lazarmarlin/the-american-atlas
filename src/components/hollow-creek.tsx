@@ -6,7 +6,7 @@
  */
 import { SheetGrab, useSwipeDown } from "@/components/sheet-grab";
 import { createPortal } from "react-dom";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useRef } from "react";
 import { ArrowLeft, Armchair, Inbox as InboxIcon, Lock, ShoppingBag, Search, Signpost, Backpack, BookOpen, Camera, Cctv, ChefHat, FlaskConical, GraduationCap, IdCard, Map as MapIcon, Monitor, Newspaper, PawPrint, Smartphone, TrendingUp, Trophy, Wallet as WalletIcon, X } from "lucide-react";
 import { Glyph } from "@/components/glyph";
 import { StationTab } from "@/components/hunt-station";
@@ -108,7 +108,7 @@ export function OutsideBar({ counts, cash, level, onTown, onGo }: { counts: Holl
  * then the street closes in on the building, then its inside with its name on a sign. A second and a
  * half; a tap skips it. Drawn over everything (the screen opens under it).
  */
-function Arrival({ place, onDone }: { place: HollowPlace; onDone: () => void }) {
+function Arrival({ place, back = false, onDone }: { place: HollowPlace; back?: boolean; onDone: () => void }) {
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
@@ -129,7 +129,7 @@ function Arrival({ place, onDone }: { place: HollowPlace; onDone: () => void }) 
   return createPortal(
     <div
       role="status"
-      aria-label={home ? "Back at your station" : `Walking over to ${place.name}`}
+      aria-label={home ? "Back at your station" : `${back ? "Walking back to" : "Walking over to"} ${place.name}`}
       onClick={onDone}
       className={"fixed inset-0 z-[90] overflow-hidden transition-opacity duration-300 " + (leaving ? "opacity-0" : "opacity-100")}
       style={{ background: PAPER }}
@@ -150,7 +150,7 @@ function Arrival({ place, onDone }: { place: HollowPlace; onDone: () => void }) 
       <div className="absolute inset-x-6 top-[38%] flex justify-center">
         <div className={"journal-page journal-framed px-6 py-4 text-center " + (reduced ? "" : "arrive-sign")} style={{ borderWidth: 15, borderImageWidth: "15px", color: INK }}>
           <p className="text-[12.5px]" style={{ color: MUTED }}>
-            {home ? "Back home" : "You walk over to"}
+            {home ? "Back home" : back ? "You walk back to" : "You walk over to"}
           </p>
           <p className="font-serif text-[30px] leading-tight font-semibold">{place.name}</p>
           <p className="mt-0.5 text-[13px]" style={{ color: MUTED }}>
@@ -216,6 +216,22 @@ export function HollowCreek({
   // Point Basecamp at the right screen first, so it opens there.
   /** Walking over to another building: the street, the building coming closer, its sign (Arrival). */
   const [arriving, setArriving] = useState<HollowPlace | null>(null);
+  const [arrivingBack, setArrivingBack] = useState(false);
+  // Done with a screen in another building (the photo desk at the Bureau, say): you walk back to where
+  // you were, and see it (cryptid-hunt.tsx sends "hollow-back" with the building you're leaving).
+  const backTo = useRef<HollowPlace | null>(null);
+  backTo.current = (game ? (homeOf({ to: "game", game }) ?? null) : null) ?? PLACES.find((p) => p.id === placeId) ?? null;
+  useEffect(() => {
+    const walkBack = (e: Event) => {
+      const left = (e as CustomEvent<string>).detail;
+      const here = backTo.current;
+      if (!here || !left || here.name === left) return;
+      setArrivingBack(true);
+      setArriving(here);
+    };
+    window.addEventListener("hollow-back", walkBack);
+    return () => window.removeEventListener("hollow-back", walkBack);
+  }, []);
   /**
    * Open a screen. From a room or a screen (`here`) or the directory, a screen in another building
    * shows you walking over there first; your phone's and backpack's apps open where you stand.
@@ -226,7 +242,10 @@ export function HollowCreek({
       return setPlanning(true);
     }
     const dest = from === "phone" ? null : homeOf(go);
-    if (dest && dest.id !== placeId) setArriving(dest);
+    if (dest && dest.id !== placeId) {
+      setArrivingBack(false);
+      setArriving(dest);
+    }
     if (go.to === "game") return setGame(go.game);
     if (go.to === "basecamp" && go.key && go.view) goToScreen(go.key, go.view, go.sub);
     onGo(go);
@@ -369,10 +388,22 @@ export function HollowCreek({
 
       {game ? (
         <Suspense fallback={null}>
-          <HollowGame id={game} onClose={() => setGame(null)} onGo={open} />
+          <HollowGame
+            id={game}
+            onClose={() => {
+              // A game in another building than the room you're in: walk back to the room.
+              const from = homeOf({ to: "game", game });
+              if (from && place && from.id !== place.id) {
+                setArrivingBack(true);
+                setArriving(place);
+              }
+              setGame(null);
+            }}
+            onGo={open}
+          />
         </Suspense>
       ) : null}
-      {arriving ? <Arrival key={arriving.id} place={arriving} onDone={() => setArriving(null)} /> : null}
+      {arriving ? <Arrival key={`${arriving.id}${arrivingBack ? "-back" : ""}`} place={arriving} back={arrivingBack} onDone={() => setArriving(null)} /> : null}
       {planning ? (
         <RoadPlanner
           onClose={() => setPlanning(false)}
