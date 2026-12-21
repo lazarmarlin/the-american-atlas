@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { authClient, authEnabled } from "./client";
 
 /** Normalized user shape used across the app, auth on or off. */
@@ -63,17 +63,77 @@ export function useCurrentUserState(): CurrentUserState {
   return useSessionUserState();
 }
 
+/**
+ * The last user the server confirmed, kept on this device. A bad connection shouldn't look like a
+ * sign-out: when the session check can't reach the server (offline, a timeout, a 5xx), you stay
+ * signed in as this user until the server itself says there's no session. Cleared by `signOut()`.
+ */
+const LAST_USER_KEY = "atlas.last-user";
+type Cached = { id: string; name: string | null; email: string | null; image: string | null };
+function rawLastUser(): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(LAST_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+const noSubscribe = () => () => {};
+const onServer = () => null;
+function parseLastUser(raw: string | null): Cached | null {
+  try {
+    const v = raw ? (JSON.parse(raw) as Cached) : null;
+    return v && typeof v.id === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+export function writeLastUser(v: Cached | null) {
+  try {
+    if (v) window.localStorage.setItem(LAST_USER_KEY, JSON.stringify(v));
+    else window.localStorage.removeItem(LAST_USER_KEY);
+  } catch {
+    /* not kept */
+  }
+}
+
 function useSessionUserState(): CurrentUserState {
-  const { data, isPending } = authClient.useSession();
-  const id = data?.user.id;
-  const displayName = data?.user.name ?? null;
-  const primaryEmail = data?.user.email ?? null;
-  const profileImageUrl = data?.user.image ?? null;
+  const { data, isPending, error, refetch } = authClient.useSession();
+  const live = data?.user;
+  // What the server said, when it said it: a user, or (answering fine) nobody.
+  useEffect(() => {
+    if (live) writeLastUser({ id: live.id, name: live.name ?? null, email: live.email ?? null, image: live.image ?? null });
+    else if (!isPending && !error && data === null) writeLastUser(null);
+  }, [live?.id, live?.name, live?.email, live?.image, isPending, error, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Couldn't reach the server: try again, backing off, until it answers (coming back online also retries).
+  const unreachable = Boolean(error) && (error as { status?: number }).status !== 401;
+  useEffect(() => {
+    if (!unreachable) return;
+    let tries = 0;
+    let t = 0;
+    const again = () => {
+      t = window.setTimeout(() => {
+        tries += 1;
+        void refetch?.();
+        again();
+      }, Math.min(60_000, 3000 * 2 ** tries));
+    };
+    again();
+    return () => window.clearTimeout(t);
+  }, [unreachable, refetch]);
+  // No answer yet, or no answer at all: the last confirmed user, if there is one.
+  // Read after hydration (the server never has it), so the first render matches the server's.
+  const lastRaw = useSyncExternalStore(noSubscribe, rawLastUser, onServer);
+  const cached = !live && (isPending || unreachable) ? parseLastUser(lastRaw) : null;
+  const id = live?.id ?? cached?.id;
+  const displayName = live ? (live.name ?? null) : (cached?.name ?? null);
+  const primaryEmail = live ? (live.email ?? null) : (cached?.email ?? null);
+  const profileImageUrl = live ? (live.image ?? null) : (cached?.image ?? null);
   const user = useMemo<AppUser | null>(
     () => (id ? { id, displayName, primaryEmail, profileImageUrl, isDevFallback: false } : null),
     [id, displayName, primaryEmail, profileImageUrl],
   );
-  return useMemo(() => ({ user, isPending }), [user, isPending]);
+  const pending = isPending && !cached;
+  return useMemo(() => ({ user, isPending: pending }), [user, pending]);
 }
 
 /**
