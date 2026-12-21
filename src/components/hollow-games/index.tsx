@@ -1,3 +1,11 @@
+/**
+ * Hollow Creek's game screens, opened from the town (lib/hollow-creek.ts: { to: "game", game }).
+ * Each one is its place's own screen, drawn as the place, over the same data and server calls as
+ * the classic Basecamp screens.
+ */
+import type { GameId, HollowGo } from "@/lib/hollow-creek";
+import { TickerBoard } from "@/components/hollow-games/ticker-board";
+import { PhoneStocks } from "@/components/hollow-games/phone-stocks";
 import { Lurkari } from "@/components/hollow-games/murkari";
 import { Hardware } from "@/components/hollow-games/hardware";
 import { Cheapskate } from "@/components/hollow-games/cheapskate";
@@ -43,8 +51,6 @@ export default function HollowGame({ id, onClose, onGo }: { id: GameId; onClose:
     case "wagers":
       return <Wagers onBack={onClose} />;
     case "darkroom":
-      return <Darkroom onBack={onClose} />;
-    default:
-      return null;
+      return <Darkroom onBack={onClose} onDesk={() => onGo({ to: "basecamp", tab: "money", key: "money", view: "friends" })} />;
   }
 }
