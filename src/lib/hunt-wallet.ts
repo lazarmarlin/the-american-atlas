@@ -33,6 +33,12 @@ export const useWallet = create<WalletState>((set) => ({
       styles: raw.styles ?? {},
       sellPrices: raw.sellPrices ?? {},
     };
+    // Kept on the phone, so the hunt opens with no signal.
+    try {
+      localStorage.setItem(WALLET_KEY, JSON.stringify(raw));
+    } catch {
+      /* not kept */
+    }
     setOwnedKit(wallet.kit);
     setLabels(raw.brands);
     setKitLife(raw.kitLife);
@@ -43,6 +49,16 @@ export const useWallet = create<WalletState>((set) => ({
 }));
 
 let loading: Promise<Wallet | null> | null = null;
+const WALLET_KEY = "hunt-wallet-kept";
+/** The wallet last seen, for no signal. */
+function keptWallet(): Wallet | null {
+  try {
+    const raw = localStorage.getItem(WALLET_KEY);
+    return raw ? (JSON.parse(raw) as Wallet) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function loadWallet(): Promise<Wallet | null> {
   loading ??= import("@/lib/bounty")
@@ -51,7 +67,14 @@ export function loadWallet(): Promise<Wallet | null> {
       useWallet.getState().set(w);
       return w;
     })
-    .catch(() => useWallet.getState().wallet)
+    .catch(() => {
+      // No signal: the one kept on the phone.
+      if (!useWallet.getState().wallet) {
+        const kept = keptWallet();
+        if (kept) useWallet.getState().set(kept);
+      }
+      return useWallet.getState().wallet;
+    })
     .finally(() => {
       loading = null;
     });
@@ -73,6 +96,10 @@ export async function takeShot(): Promise<boolean> {
       const now = useWallet.getState().wallet;
       if (now) useWallet.getState().set({ ...now, film: r.film });
     })
-    .catch(() => {});
+    .catch(async (err) => {
+      // No signal: the roll's used on the phone, and the server hears later (field-log.ts).
+      const { noSignal, addNote } = await import("@/lib/field-log");
+      if (noSignal(err)) await addNote({ kind: "film", at: Date.now(), label: "Used a shot of film", data: {} });
+    });
   return true;
 }

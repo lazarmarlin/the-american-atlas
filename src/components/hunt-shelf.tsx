@@ -236,7 +236,24 @@ export function ShelfScreen({ onClose }: { onClose: () => void }) {
           lab={open.kind.startsWith("lab:")}
           onClose={() => setOpen(null)}
           onMake={() =>
-            void act(async () => (await import("@/lib/hunt")).craftCharm({ data: { kind: open.kind } }), open.kind.startsWith("lab:") ? `Making a lab ${open.c.name} charm: ready in a few seconds.` : `Making a ${open.c.name} charm: ready in ${Math.round(buildTime(CHARM_MS) / 60_000)} minutes.`).then(() => setOpen(null))
+            void act(async () => {
+              try {
+                return await (await import("@/lib/hunt")).craftCharm({ data: { kind: open.kind } });
+              } catch (err) {
+                // No signal: it goes in the works on the phone; the server hears later (field-log.ts).
+                const { noSignal, addNote } = await import("@/lib/field-log");
+                if (!noSignal(err) || !shelf) throw err;
+                const relic = shelf.relics.find((r) => r.kind === open.kind);
+                if (!relic || relic.n < 1) throw new Error("You don't have that specimen.");
+                const at = Date.now();
+                await addNote({ kind: "craft", at, label: `Made a ${open.c.name} charm`, data: { kind: open.kind } });
+                return {
+                  ...shelf,
+                  relics: shelf.relics.map((r) => (r.kind === open.kind ? { ...r, n: r.n - 1 } : r)),
+                  charms: [...shelf.charms, { id: `pending-${at}`, kind: open.kind, readyAt: at + (open.kind.startsWith("lab:") ? 10_000 : buildTime(CHARM_MS)), worn: false }],
+                };
+              }
+            }, open.kind.startsWith("lab:") ? `Making a lab ${open.c.name} charm: ready in a few seconds.` : `Making a ${open.c.name} charm: ready in ${Math.round(buildTime(CHARM_MS) / 60_000)} minutes.`).then(() => setOpen(null))
           }
         />
       ) : null}
