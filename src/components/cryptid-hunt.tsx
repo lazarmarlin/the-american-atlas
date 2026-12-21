@@ -1963,6 +1963,8 @@ export function CryptidHunt({
           startTab={bagTab ?? undefined}
           town={bagTown}
           onClose={() => {
+            // Leaving a screen in another building: town shows you walking back.
+            if (bagTown?.where) window.dispatchEvent(new CustomEvent("hollow-back", { detail: bagTown.where }));
             setBagOpen(false);
             setBagTab(null);
             setBagTown(null);
@@ -2721,7 +2723,6 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
 function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimens: Specimen[]; clippings?: Clipping[]; onManual?: () => void; onClose: () => void }) {
   const [open, setOpen] = useState<Creature | null>(null);
   const [reading, setReading] = useState<StrangeDay | null>(null);
-  useBackClose(onClose, !open && !reading);
   const kept = new Map(clippings.map((c) => [c.id, c]));
   const byKind = useMemo(() => {
     const map = new Map<string, Specimen[]>();
@@ -2733,12 +2734,23 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
   const [query, setQuery] = useState("");
   const [area, setArea] = useState("");
   const [notYet, setNotYet] = useState(false);
+  const [onlyCaught, setOnlyCaught] = useState(false);
+  // Two ways in: every creature, or every photo you've taken of them.
+  const [tab, setTab] = useState<"creatures" | "photos">("creatures");
+  // Your catches, newest first (the recent strip, and the album).
+  const newest = useMemo(() => [...specimens].filter((sp) => creatureById.has(sp.kind)).sort((a, b) => b.caughtAt - a.caughtAt), [specimens]);
+  const [albumKind, setAlbumKind] = useState("");
+  const album = albumKind ? newest.filter((sp) => sp.kind === albumKind) : newest;
+  /** A photo open big, and the list you step through from it. */
+  const [photoAt, setPhotoAt] = useState<{ list: Specimen[]; i: number } | null>(null);
+  useBackClose(onClose, !open && !reading && !photoAt);
   const areaStates = area.startsWith("region:") ? new Set(REGIONS[area.slice(7)] ?? []) : area ? new Set([area]) : null;
   const q = query.trim().toLowerCase();
   const shows = (c: Creature) => {
     const where = c.states ?? (c.state ? [c.state] : null);
     if (areaStates && where && !where.some((st) => areaStates.has(st))) return false;
     if (notYet && byKind.has(c.id)) return false;
+    if (onlyCaught && !byKind.has(c.id)) return false;
     if (!q) return true;
     if (byKind.has(c.id) && c.name.toLowerCase().includes(q)) return true;
     return (where ?? []).some((st) => st.toLowerCase() === q || (STATE_NAMES[st] ?? "").toLowerCase().includes(q));
@@ -2752,7 +2764,7 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
   )
     .map(([title, list]) => [title, list.filter(shows)] as [string, Creature[]])
     .filter(([, list]) => list.length);
-  const filtering = Boolean(q || area || notYet);
+  const filtering = Boolean(q || area || notYet || onlyCaught);
   const seen = SHOWN_CREATURES.filter((c) => byKind.has(c.id)).length;
   return createPortal(
     <div role="dialog" aria-label="Field guide" className="journal hollow-paper journal-screen fixed inset-0 z-[65] flex flex-col bg-bg text-ink">
@@ -2770,6 +2782,25 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
           <ArrowLeft className="size-5" aria-hidden />
         </button>
       </div>
+      <div className="flex gap-1 border-b border-line px-4 pt-2 pb-2" role="tablist" aria-label="Field guide">
+        {(
+          [
+            ["creatures", "Creatures", `${seen} seen`],
+            ["photos", "Your photos", `${newest.length}`],
+          ] as const
+        ).map(([id, label, n]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={"guide-tab flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full text-[14px] font-semibold" + (tab === id ? " guide-tab-on" : "")}>
+            {label}
+            <span className="rounded-full px-1.5 text-[11.5px] leading-[18px] font-semibold tabular-nums" style={{ background: tab === id ? "rgba(255,255,255,.22)" : "rgba(42,38,32,.08)" }}>
+              {n}
+            </span>
+          </button>
+        ))}
+      </div>
+      {tab === "photos" ? (
+        <GuideAlbum newest={newest} album={album} kind={albumKind} onKind={setAlbumKind} onOpen={(i) => setPhotoAt({ list: album, i })} onMap={onClose} />
+      ) : (
+      <>
       <div className="flex flex-wrap gap-2 border-b border-line px-4 py-2">
         <input
           type="search"
@@ -2793,11 +2824,14 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
           ]}
           className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-sm"
         />
-        <button type="button" aria-pressed={notYet} onClick={() => setNotYet((v) => !v)} className="journal-tab h-9 shrink-0 px-3 text-xs font-medium">
+        <button type="button" aria-pressed={onlyCaught} onClick={() => (setOnlyCaught((v) => !v), setNotYet(false))} className="journal-tab h-9 shrink-0 px-3 text-xs font-medium">
+          Caught
+        </button>
+        <button type="button" aria-pressed={notYet} onClick={() => (setNotYet((v) => !v), setOnlyCaught(false))} className="journal-tab h-9 shrink-0 px-3 text-xs font-medium">
           Not caught yet
         </button>
         {filtering ? (
-          <button type="button" onClick={() => (setQuery(""), setArea(""), setNotYet(false))} className="h-8 px-2 text-xs font-medium text-accent">
+          <button type="button" onClick={() => (setQuery(""), setArea(""), setNotYet(false), setOnlyCaught(false))} className="h-8 px-2 text-xs font-medium text-accent">
             Clear
           </button>
         ) : null}
@@ -2813,6 +2847,23 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
               To the map
             </button>
           </div>
+        ) : null}
+        {newest.length && !filtering ? (
+          <section className="mt-3" aria-label="Recent catches">
+            <div className="flex items-baseline gap-2">
+              <h3 className="font-serif text-[17px] font-semibold">Recent catches</h3>
+              <button type="button" onClick={() => setTab("photos")} className="ml-auto h-8 text-[13px] font-semibold text-accent">
+                All your photos
+              </button>
+            </div>
+            <ul className="-mx-4 mt-1.5 flex snap-x scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
+              {newest.slice(0, 12).map((sp, i) => (
+                <li key={sp.id} className="snap-start">
+                  <RecentCatch specimen={sp} creature={creatureById.get(sp.kind)!} onOpen={() => setPhotoAt({ list: newest.slice(0, 12), i })} onPage={() => setOpen(creatureById.get(sp.kind)!)} />
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
         {areaStates ? <p className="mt-3 text-xs text-muted">Creatures from &ldquo;Everywhere&rdquo; turn up in every state.</p> : null}
         {groups.map(([title, list]) => (
@@ -2874,10 +2925,146 @@ function FieldGuide({ specimens, clippings = [], onManual, onClose }: { specimen
         </section>
         )}
       </div>
+      </>
+      )}
       {reading ? <ClippingCard event={reading} count={kept.get(reading.id)?.count ?? 1} onClose={() => setReading(null)} /> : null}
       {open ? <CreaturePage creature={open} specimens={byKind.get(open.id) ?? []} onClose={() => setOpen(null)} /> : null}
+      {photoAt && photoAt.list[photoAt.i] ? (
+        <CatchPhotoViewer
+          specimen={photoAt.list[photoAt.i]!}
+          creature={creatureById.get(photoAt.list[photoAt.i]!.kind)!}
+          at={photoAt.i}
+          count={photoAt.list.length}
+          onStep={(d) => setPhotoAt((v) => (v ? { ...v, i: (v.i + d + v.list.length) % v.list.length } : v))}
+          onClose={() => setPhotoAt(null)}
+        />
+      ) : null}
     </div>,
     document.body,
+  );
+}
+
+/** "Just now", "3h ago", "Yesterday", then the date. */
+function whenAgo(ms: number) {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60_000));
+  if (m < 2) return "Just now";
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  if (h < 48) return "Yesterday";
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/** A catch's picture for a card: its photo, or its drawing on its colour if there's no photo (or it sold). */
+function CatchPicture({ specimen, creature, className = "" }: { specimen: Specimen; creature: Creature; className?: string }) {
+  const photo = useHuntPhoto(specimen.id);
+  const albino = specimen.notable?.kind === "Albino";
+  return (
+    <span className={"relative block overflow-hidden " + className} style={{ background: `${creature.color}2a` }}>
+      {photo && !photo.sold ? (
+        <img src={photo.url} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : (
+        <span className="absolute inset-0 grid place-items-center">
+          <CreatureArt creature={creature} size={72} albino={albino} />
+        </span>
+      )}
+      {photo?.slab ? (
+        <span className="absolute top-1.5 right-1.5 rounded-full bg-[#b3261e] px-1.5 text-[10px] leading-4 font-bold text-white">{photo.slab.grade}</span>
+      ) : photo?.clear && !photo.sold ? (
+        <span className="absolute top-1.5 right-1.5 rounded-full bg-accent px-1.5 text-[10px] leading-4 font-bold text-accent-ink">CLEAR</span>
+      ) : photo?.sold ? (
+        <span className="absolute top-1.5 right-1.5 rounded-full bg-ink px-1.5 text-[10px] leading-4 font-bold text-bg">SOLD</span>
+      ) : !photo ? (
+        <span className="absolute top-1.5 right-1.5 rounded-full bg-black/45 px-1.5 text-[10px] leading-4 font-semibold text-white">No photo</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** One of your latest catches, as a little print: the picture, what it was, when and where. */
+function RecentCatch({ specimen, creature, onOpen, onPage }: { specimen: Specimen; creature: Creature; onOpen: () => void; onPage: () => void }) {
+  return (
+    <div className="guide-print w-[132px] p-1.5">
+      <button type="button" onClick={onOpen} aria-label={`${creature.name}, ${whenAgo(specimen.caughtAt)}: see the photo`} className="block w-full">
+        <CatchPicture specimen={specimen} creature={creature} className="aspect-[4/5] w-full rounded-[10px]" />
+      </button>
+      <button type="button" onClick={onPage} aria-label={`${creature.name}: its page`} className="block w-full px-0.5 pt-1.5 pb-0.5 text-left">
+        <span className="block truncate font-serif text-[14px] leading-tight font-semibold">{creature.name}</span>
+        <span className="block truncate text-[11.5px] text-muted">
+          {whenAgo(specimen.caughtAt)}
+          {specimen.state ? ` · ${specimen.county ? `${specimen.county}, ` : ""}${specimen.state}` : ""}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** Every photo you've taken, newest first, by creature if you like; tap one to see it big. */
+function GuideAlbum({ newest, album, kind, onKind, onOpen, onMap }: { newest: Specimen[]; album: Specimen[]; kind: string; onKind: (k: string) => void; onOpen: (i: number) => void; onMap: () => void }) {
+  const kinds = [...new Set(newest.map((sp) => sp.kind))].map((k) => creatureById.get(k)!).filter(Boolean);
+  // By month, so a long album reads like a journal.
+  const months: { label: string; items: { sp: Specimen; i: number }[] }[] = [];
+  album.forEach((sp, i) => {
+    const label = new Date(sp.caughtAt).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const last = months[months.length - 1];
+    if (last?.label === label) last.items.push({ sp, i });
+    else months.push({ label, items: [{ sp, i }] });
+  });
+  if (!newest.length)
+    return (
+      <div className="flex-1 overflow-y-auto px-4">
+        <div className="journal-note mt-4 flex items-center gap-3 p-3">
+          <p className="min-w-0 flex-1 text-[13.5px] leading-snug">
+            <b className="font-serif text-[16px]">No photos yet.</b> Every catch you make lands here, newest first.
+          </p>
+          <button type="button" onClick={onMap} className="journal-button h-11 shrink-0 px-4 text-[13.5px] font-semibold">
+            To the map
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex-1 overflow-x-hidden overflow-y-auto pb-10">
+      {kinds.length > 1 ? (
+        <div className="flex gap-1.5 overflow-x-auto px-4 py-2.5 [scrollbar-width:none]" role="group" aria-label="Which creature">
+          {[{ id: "", name: "All" }, ...kinds].map((c) => (
+            <button key={c.id} type="button" aria-pressed={kind === c.id} onClick={() => onKind(c.id)} className={"guide-chip flex h-9 shrink-0 items-center gap-1.5 rounded-full pr-3 text-[13px] font-medium " + (c.id ? "pl-1" : "pl-3") + (kind === c.id ? " guide-chip-on" : "")}>
+              {"color" in c ? (
+                <span className="grid size-7 place-items-center overflow-hidden rounded-full" style={{ background: `${c.color}30` }}>
+                  <CreatureArt creature={c as Creature} size={26} />
+                </span>
+              ) : null}
+              {c.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {months.map((m) => (
+        <section key={m.label} className="px-4 pt-2">
+          <h3 className="flex items-baseline gap-2 font-serif text-[16px] font-semibold">
+            {m.label}
+            <span className="text-[12px] font-normal text-muted">
+              {m.items.length} {m.items.length === 1 ? "catch" : "catches"}
+            </span>
+          </h3>
+          <ul className="mt-1.5 grid grid-cols-3 gap-1.5">
+            {m.items.map(({ sp, i }) => {
+              const c = creatureById.get(sp.kind)!;
+              return (
+                <li key={sp.id}>
+                  <button type="button" onClick={() => onOpen(i)} aria-label={`${c.name}, ${whenAgo(sp.caughtAt)}`} className="relative block w-full">
+                    <CatchPicture specimen={sp} creature={c} className="aspect-square w-full rounded-[10px]" />
+                    <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-[10px] bg-gradient-to-t from-black/65 to-transparent px-1.5 pt-4 pb-1 text-left text-[11px] font-semibold text-white">
+                      {c.name}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -3045,6 +3232,26 @@ function CreaturePage({ creature, specimens, onClose }: { creature: Creature; sp
           <CreatureArt creature={creature} size={150} hidden={!seen} />
         </div>
         <p className="mt-2 text-center text-sm font-medium text-muted">{TIER_NAMES[creature.tier]}</p>
+        {seen ? (
+          <section className="mt-4" aria-label={creature.sacred ? "Your encounters" : "Your photos"}>
+            <h3 className="flex items-baseline gap-2 font-serif text-[16px] font-semibold">
+              {creature.sacred ? "Your encounters" : "Your photos"}
+              <span className="text-[12px] font-normal text-muted">{specimens.length}</span>
+            </h3>
+            <ul className="-mx-4 mt-1.5 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+              {[...specimens.map((sp, i) => ({ sp, i }))]
+                .sort((a, b) => b.sp.caughtAt - a.sp.caughtAt)
+                .map(({ sp, i }) => (
+                  <li key={sp.id} className="shrink-0">
+                    <button type="button" onClick={() => setViewing(i)} aria-label={`Your ${creature.name}, ${shortDate(sp.caughtAt)}`} className="guide-print block w-[112px] p-1 text-left">
+                      <CatchPicture specimen={sp} creature={creature} className="aspect-square w-full rounded-[9px]" />
+                      <span className="block truncate px-0.5 pt-1 text-[11.5px] text-muted">{whenAgo(sp.caughtAt)}</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ) : null}
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted">Where</dt>
           <dd>

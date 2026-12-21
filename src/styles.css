@@ -1811,3 +1811,15 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-double { 0% { opacity: 0; transform: translateX(-50%) scale(0.4); } 20%, 80% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; transform: translateX(-50%) scale(1); } }
 .skyr-squatch-kid { width: 15vmin; height: 20vmin; bottom: 11%; }
 .skyr-mothmoon { left: 50%; top: 22%; width: 52vmin; height: 52vmin; margin-left: -26vmin; border-radius: 50%; background: radial-gradient(circle, #d8d8e8, #a8a8c0 60%, rgba(150, 150, 180, 0) 72%); opacity: 0.55; }
+
+/* Critter's live dot (hunt-critter.tsx). */
+.critter-live { animation: critter-live 1.6s ease-in-out infinite; box-shadow: 0 0 0 0 rgba(143, 220, 122, 0.6); }
+@keyframes critter-live { 70% { box-shadow: 0 0 0 6px rgba(143, 220, 122, 0); } 100% { box-shadow: 0 0 0 0 rgba(143, 220, 122, 0); } }
+@media (prefers-reduced-motion: reduce) { .critter-live { animation: none; } }
+
+/* The field guide (cryptid-hunt.tsx): its two tabs, the little prints of your catches, the album's chips. */
+.guide-tab { color: #2a2620; background: rgba(42, 38, 32, 0.05); transition: background 0.15s, color 0.15s; }
+.guide-tab-on { background: #2a2620; color: #f8f2e3; box-shadow: 0 2px 6px rgba(42, 38, 32, 0.2); }
+.guide-print { background: #fffdf6; border-radius: 14px; box-shadow: 0 1px 0 rgba(42, 38, 32, 0.08), 0 3px 10px rgba(74, 48, 24, 0.12); }
+.guide-chip { background: #fffdf6; color: #2a2620; box-shadow: inset 0 0 0 1px rgba(42, 38, 32, 0.14); }
+.guide-chip-on { background: #2a2620; color: #f8f2e3; box-shadow: none; }

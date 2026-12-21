@@ -32,7 +32,11 @@ const desk = page.getByRole("dialog", { name: "The photo desk" });
 check("the photo desk opens, above the darkroom", await desk.isVisible());
 check("…and says it's at the Bureau", /At The Bureau/.test(await desk.innerText()), (await desk.innerText()).slice(0, 120));
 await page.screenshot({ path: S + "desk.png" });
-await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(800);
+await page.waitForTimeout(1500);
+await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(300);
+check("back from the desk: you walk back home", await page.getByRole("status", { name: "Back at your station" }).isVisible().catch(() => false));
+await page.screenshot({ path: S + "walk-back.png" });
+await page.waitForTimeout(2000);
 check("back from the desk: the darkroom", await page.getByRole("dialog", { name: "The darkroom" }).isVisible() && !(await desk.isVisible().catch(() => false)));
 await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(600);
 // In a building: its own screens don't walk you anywhere.
@@ -42,7 +46,9 @@ await town.getByRole("button", { name: /^Photo desk/ }).first().click(); await p
 await town.getByRole("button", { name: /^The photo desk/ }).last().click(); await page.waitForTimeout(300);
 check("inside the Bureau: no walk to the desk", (await page.getByRole("status", { name: /^Walking over/ }).count()) === 0);
 await page.waitForTimeout(1500);
-await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(500);
+await page.evaluate(() => import("/src/lib/sheet-back.ts").then((m) => m.hideCoveringSheet())); await page.waitForTimeout(300);
+check("…nor back from it", (await page.getByRole("status").filter({ hasText: /walk back|Back home/ }).count()) === 0);
+await page.waitForTimeout(200);
 await town.getByRole("button", { name: "Back to Main Street" }).click().catch(() => {}); await page.waitForTimeout(500);
 // The directory: from the street to a building.
 await town.getByRole("button", { name: "Town directory" }).click(); await page.waitForTimeout(500);

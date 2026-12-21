@@ -11,6 +11,8 @@ import { useBackClose } from "@/lib/sheet-back";
 import { CARD, GameFrame, GOLD, INK, MUTED, Toast } from "@/components/hollow-games/frame";
 import { AISLES, buyOne, cantBuy, isKit, kindGlyph, kindName, kindWhat, makeColor, makeName, makesAt, priceOf, shareholder, stars, itemName, shortName, type Kind, type Make } from "@/components/hollow-games/shop-data";
 import * as sfx from "@/lib/sfx";
+import { STATIONS, STATION_KINDS, STATION_LEVEL, type StationLook } from "@/lib/photo-market";
+import { HOME_HOLDS } from "@/lib/station";
 
 /** Hal's note on each box. */
 const HAL: Partial<Record<Make, string>> = { plain: "Does the job", abominable: "Plain, nicer box", wobbleton: "Cheap. Wobbles.", probably: "Tough as boots", rumor: "Juicier reading" };
@@ -33,7 +35,9 @@ export function Hardware({ onBack }: { onBack: () => void }) {
     return () => window.clearTimeout(t);
   }, [toast]);
   const pick = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s.slice(-1), id]));
-  const rows = AISLES[aisle]!.kinds.map((k) => ({ k, makes: makesAt("ridgeway", k).filter((m) => wallet && priceOf(wallet, k, m)) })).filter((r) => r.makes.length);
+  // The last sign: Hal's board of field stations (a bigger home), past the aisles.
+  const stationsAisle = aisle === AISLES.length;
+  const rows = (AISLES[aisle]?.kinds ?? []).map((k) => ({ k, makes: makesAt("ridgeway", k).filter((m) => wallet && priceOf(wallet, k, m)) })).filter((r) => r.makes.length);
   const info = (id: string) => {
     const [k, m] = split(id);
     return { k, m, name: `${itemName(k, m)}`, price: wallet ? (priceOf(wallet, k, m) ?? 0) : 0, why: wallet ? cantBuy(wallet, k, m) : "…" };
@@ -57,9 +61,21 @@ export function Hardware({ onBack }: { onBack: () => void }) {
             {a.name}
           </button>
         ))}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={stationsAisle}
+          onClick={() => setAisle(AISLES.length)}
+          className="shrink-0 rounded border-2 px-3 py-1 text-left text-[13px] leading-tight font-bold"
+          style={{ borderColor: INK, background: stationsAisle ? "#2f5a3a" : "transparent", color: stationsAisle ? "#f5eede" : INK }}
+        >
+          <span className="block text-[12px] opacity-80">Out back</span>
+          Field stations
+        </button>
       </div>
       <main className="mx-2.5 min-h-0 flex-1 overflow-y-auto rounded-t-lg px-2 [scrollbar-width:none]" style={{ background: "#3a2a1a", boxShadow: "inset 0 0 0 4px #5a4128" }}>
         {!wallet ? <p className="p-6 text-center text-sm" style={{ color: "#f3e6cc" }}>Hal's finding the lights…</p> : null}
+        {stationsAisle && wallet ? <StationBoard onToast={setToast} /> : null}
         {rows.map(({ k, makes }) => (
           <div key={k} className="pt-2.5">
             <div className="flex min-h-[86px] items-end gap-3 px-1">
@@ -103,7 +119,7 @@ export function Hardware({ onBack }: { onBack: () => void }) {
           </div>
         ))}
       </main>
-      <div className="mx-2.5 shrink-0 rounded-b-lg p-1.5" style={{ background: "#8a6438" }}>
+      <div className="mx-2.5 shrink-0 rounded-b-lg p-1.5" style={{ background: "#8a6438", display: stationsAisle && !basket.length ? "none" : undefined }}>
         <div className="rounded p-2.5" style={{ background: CARD }}>
           {c.length === 2 ? (
             <div className="grid grid-cols-[72px_1fr_1fr] items-center gap-y-1 text-[12px]">
@@ -287,6 +303,74 @@ function Receipt({ lines, holdings, onClose, onRemove, onPaid }: { lines: Line[]
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Out back at Hal's: the field stations, a bigger home for your furniture and pets, and moving into one you own. */
+function StationBoard({ onToast }: { onToast: (t: string) => void }) {
+  const wallet = useWallet((s) => s.wallet)!;
+  const [busy, setBusy] = useState<StationLook | null>(null);
+  const act = async (st: StationLook, owned: boolean) => {
+    if (busy) return;
+    setBusy(st);
+    try {
+      const { buyItem, setStation } = await import("@/lib/bounty");
+      if (!owned) {
+        useWallet.getState().set(await buyItem({ data: { item: `station:${st}` } }));
+        sfx.cash();
+      }
+      useWallet.getState().set(await setStation({ data: { station: st } }));
+      onToast(owned ? `You've moved into the ${STATIONS[st].name.toLowerCase()}.` : `Hal hands you the keys. The ${STATIONS[st].name.toLowerCase()} is your station now.`);
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : "That didn't go through.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="py-2.5">
+      <p className="px-1 pb-2 text-[13px] leading-snug" style={{ color: "#f3e6cc" }}>
+        A bigger station is a bigger room: more furniture out, happier pets. Buy one once and move between the ones you own any time.
+      </p>
+      <ul className="grid gap-2">
+        {STATION_KINDS.map((st) => {
+          const look = STATIONS[st];
+          const owned = st === "tent" || wallet.stations.includes(st);
+          const home = wallet.station === st;
+          const price = wallet.prices[`station:${st}`] ?? look.price;
+          return (
+            <li key={st} className="flex items-center gap-3 rounded-[6px] p-2.5" style={{ background: CARD, boxShadow: "0 2px 0 rgba(0,0,0,.35)", outline: home ? `3px solid ${GOLD}` : undefined }}>
+              <span className="grid size-14 shrink-0 place-items-center rounded-[6px]" style={{ background: look.bg }}>
+                <Glyph name={`station-${st}`} emoji={look.emoji} size={46} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-serif text-[16px] leading-tight font-semibold" style={{ color: INK }}>
+                  {look.name}
+                </span>
+                <span className="block text-[12.5px] leading-snug" style={{ color: MUTED }}>
+                  Room for {HOME_HOLDS[st] ?? 8} pieces{STATION_LEVEL[st] > 1 ? ` · hunter level ${STATION_LEVEL[st]}+` : ""}
+                </span>
+              </span>
+              {home ? (
+                <span className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold" style={{ background: "#2f5a3a", color: "#f5eede" }}>
+                  Home
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy !== null || (!owned && wallet.cash < price)}
+                  onClick={() => void act(st, owned)}
+                  className="h-10 shrink-0 rounded-full px-3.5 text-[14px] font-semibold disabled:opacity-50"
+                  style={owned ? { border: `2px solid ${INK}`, color: INK } : { background: INK, color: "#f5eede" }}
+                >
+                  {busy === st ? "…" : owned ? "Move in" : `Buy · $${price}`}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

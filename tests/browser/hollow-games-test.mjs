@@ -113,6 +113,8 @@ for (const width of [390, 320]) {
   await page.screenshot({ path: `${SHOTS}/hg-${width}-proshop.png` });
   check(`${width}px Pro Shop: nothing off the side`, !(await offSide(page, width, "The Pro Shop")).length, await offSide(page, width, "The Pro Shop"));
   await back(); await page.waitForTimeout(300);
+  check(`${width}px back puts the card away first`, (await ps.getByRole("button", { name: "Put it back" }).count()) === 0 && (await ps.isVisible()));
+  await back(); await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/hg-${width}-proshop-room.png` });
   await town.getByRole("button", { name: "Back to Main Street" }).click(); await page.waitForTimeout(400);
 
