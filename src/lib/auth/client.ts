@@ -236,7 +236,15 @@ export async function signOut(redirectTo = "/"): Promise<void> {
       const { error } = await authClient.signOut();
       if (error) throw new Error(error.message ?? "Sign-out failed");
     },
-    clearToken: () => setBearerToken(null),
+    clearToken: () => {
+      setBearerToken(null);
+      // The device's copy of who you are goes too (use-current-user.ts).
+      try {
+        window.localStorage.removeItem("atlas.last-user");
+      } catch {
+        /* not kept */
+      }
+    },
     redirect: () => {
       window.location.href = redirectTo;
     },

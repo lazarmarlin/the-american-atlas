@@ -240,7 +240,9 @@ export const auth = betterAuth({
   // (incl. the client's `/get-session`) skip the DB — this shrinks the "loading"
   // window and reduces auth flicker. See the `auth` skill for the full
   // flicker-prevention guidance (gate on `isPending`; SSR the session).
-  session: { cookieCache: { enabled: true, maxAge: 300 } },
+  // A phone app: stay signed in for 60 days since you last opened it (each day's use extends it),
+  // so a week out of signal doesn't sign you out.
+  session: { cookieCache: { enabled: true, maxAge: 300 }, expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },
 
   // Local email/password — toggled only via `./email-password` (not a plugin).
   ...(emailAndPasswordEnabled ? { emailAndPassword: { enabled: true } } : {}),
