@@ -64,7 +64,7 @@ import { COOK_MS, INGREDIENTS, INGREDIENT_CAP, INGREDIENT_NAMES, RECIPES, secret
 
 const TILE_RE = /^\d{1,5}\/\d{1,5}$/;
 // OpenStreetMap spots, and ghost towns (haunted.ts).
-const SPOT_RE = /^(osm:[nwr]\d{1,14}|haunt:wdQ\d{1,12})$/;
+const SPOT_RE = /^(osm:[nwr]\d{1,14}|haunt:wdQ\d{1,12}|legend:[a-z0-9-]{2,60})$/;
 const KINDS: HuntKind[] = ["woods", "high", "water", "park", "graves", "ruins", "bridge", "library"];
 /** An area's spots are kept a month (for everyone), then looked up again. A lookup in progress holds the area 50 seconds. */
 const KEEP_MS = 30 * 86_400_000;

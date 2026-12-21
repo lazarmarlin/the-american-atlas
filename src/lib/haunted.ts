@@ -20,9 +20,29 @@ export function hauntSpots(tile: string): HuntSpot[] {
   return (BY_TILE[tile] ?? []).map(([id, name, lat, lon]) => [`${HAUNT_PREFIX}${id}`, "ruins", name, lat, lon]);
 }
 
-/** A tile's spots with its ghost towns added (once). */
+/**
+ * A legendary's own spot, where OpenStreetMap has none to hunt (an observation tower is a supply
+ * stop there, not a hunt spot): the place its story is about, so it turns up right there and not
+ * at a trail half a mile off. Both the phone and the server add it, like the ghost towns.
+ */
+export const LEGEND_PREFIX = "legend:";
+const LEGEND_HOMES: { id: string; kind: HuntSpot[1]; name: string; lat: number; lon: number }[] = [
+  { id: "mount-davis-squatch", kind: "high", name: "Mount Davis Observation Tower", lat: 39.786, lon: -79.176 },
+];
+const isLegendHome = (spot: HuntSpot) => spot[0].startsWith(LEGEND_PREFIX);
+export function legendHomeSpots(tile: string): HuntSpot[] {
+  return LEGEND_HOMES.filter((h) => huntTileOf(h.lat, h.lon) === tile).map((h) => [`${LEGEND_PREFIX}${h.id}`, h.kind, h.name, h.lat, h.lon]);
+}
+/** The z10 tile a point is in (cryptids.ts huntTile, here to keep this file's imports type-only). */
+function huntTileOf(lat: number, lon: number) {
+  const n = 2 ** 10;
+  const r = (lat * Math.PI) / 180;
+  return `${Math.floor(((lon + 180) / 360) * n)}/${Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n)}`;
+}
+
+/** A tile's spots with its ghost towns and legendaries' own spots added (once). */
 export function withHaunts<T extends { spots: HuntSpot[] }>(tile: string, data: T): T {
-  const extra = hauntSpots(tile);
-  if (!extra.length || data.spots.some(isHaunt)) return data;
+  const extra = [...(data.spots.some(isHaunt) ? [] : hauntSpots(tile)), ...(data.spots.some(isLegendHome) ? [] : legendHomeSpots(tile))];
+  if (!extra.length) return data;
   return { ...data, spots: [...data.spots, ...extra] };
 }
