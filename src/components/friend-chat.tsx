@@ -511,6 +511,11 @@ export function ChatThread({
   const recordToken = useRef(0);
   const recordStarted = useRef(0);
   const [recording, setRecording] = useState(false);
+  // While recording: the mic's stream (for the live level), and how far you've slid left to cancel.
+  const [recStream, setRecStream] = useState<MediaStream | null>(null);
+  const recFrom = useRef(0);
+  const [recSlide, setRecSlide] = useState(0);
+  const composerForm = useRef<HTMLFormElement>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   /** Whether you're at (or near) the newest message, and a new one came in while you weren't. */
   const atBottom = useRef(true);
@@ -1357,6 +1362,8 @@ export function ChatThread({
     if (busy || recording) return;
     const token = ++recordToken.current;
     event.currentTarget.setPointerCapture(event.pointerId);
+    recFrom.current = event.clientX;
+    setRecSlide(0);
     try {
       await allowMic();
       let stream: MediaStream;
@@ -1395,6 +1402,8 @@ export function ChatThread({
         const send = recordToken.current === token;
         recorder.current = null;
         setRecording(false);
+        setRecStream(null);
+        setRecSlide(0);
         if (!send) return;
         const seconds = Math.min(30, Math.max(1, Math.round((Date.now() - recordStarted.current) / 1000)));
         const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
@@ -1417,6 +1426,8 @@ export function ChatThread({
       recordStarted.current = Date.now();
       rec.start();
       setRecording(true);
+      setRecStream(stream);
+      haptic("press");
       window.setTimeout(() => {
         if (recorder.current === rec && rec.state === "recording") rec.stop();
       }, 30_000);
@@ -2702,12 +2713,12 @@ export function ChatThread({
           </button>
         </div>
       ) : null}
-      {recording ? <p className="px-3 pt-2 text-center text-xs text-accent">Recording… release to send. Up to 30 seconds.</p> : null}
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
       {fill && inkDrawing ? <InkToolbar /> : null}
       <form
-        className={"flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && inkDrawing ? " hidden" : "")}
+        ref={composerForm}
+        className={"relative flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && inkDrawing ? " hidden" : "")}
         onSubmit={(event) => {
           event.preventDefault();
           // Let go after holding Send: the effects are open, nothing goes yet.
@@ -2870,16 +2881,35 @@ export function ChatThread({
           >
             <Camera className="size-[18px]" />
           </button>
+          {recording ? <RecordingBar stream={recStream} startedAt={recordStarted.current} slide={recSlide} levelOn={composerForm} /> : null}
           <button
             type="button"
             aria-label={recording ? "Release to send the voice note" : "Hold to record a voice note"}
             disabled={busy}
             onPointerDown={(event) => void beginVoice(event)}
+            onPointerMove={(event) => {
+              if (!recording) return;
+              // Slide left to cancel, like any messaging app.
+              const dx = Math.min(0, event.clientX - recFrom.current);
+              setRecSlide(dx);
+              if (dx < -110) {
+                endVoice(false);
+                haptic("press");
+                setNote("Voice note cancelled.");
+              }
+            }}
             onPointerUp={() => endVoice(true)}
             onPointerCancel={() => endVoice(false)}
-            className={"grid h-10 w-9 shrink-0 touch-none place-items-center rounded-full " + (recording ? "bg-accent/15 text-accent" : "text-muted active:bg-elevated")}
+            className={"relative z-20 grid h-10 w-9 shrink-0 touch-none place-items-center rounded-full " + (recording ? "text-white" : "text-muted active:bg-elevated")}
           >
-            <Mic className="size-[18px]" />
+            {recording ? (
+              <>
+                {/* The held mic grows into a red button, rings pulsing with your voice. */}
+                <span aria-hidden className="voice-ring absolute top-1/2 left-[38%] size-16 rounded-full bg-[#e0453a]/25" />
+                <span aria-hidden className="voice-held absolute top-1/2 left-[38%] size-[52px] rounded-full bg-[#e0453a] shadow-lg" />
+              </>
+            ) : null}
+            <Mic className={recording ? "relative -ml-1.5 size-6" : "relative size-[18px]"} />
           </button>
           </>
         )}
@@ -5014,6 +5044,76 @@ function AlbumPicks({ files, onDrop }: { files: File[]; onDrop: (index: number) 
           </button>
         </span>
       ))}
+    </div>
+  );
+}
+
+/**
+ * What shows while you hold the mic: a pulsing red dot and the time (up to 0:30), your voice as a
+ * moving waveform, and "slide to cancel" (which fades as you slide). It also sets --voice-level on the
+ * composer so the mic's rings pulse with how loud you are.
+ */
+function RecordingBar({ stream, startedAt, slide, levelOn }: { stream: MediaStream | null; startedAt: number; slide: number; levelOn: { current: HTMLElement | null } }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [levels, setLevels] = useState<number[]>(() => Array(36).fill(0.08));
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (!stream) return;
+    let ctx: AudioContext | null = null;
+    let raf = 0;
+    try {
+      ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(stream);
+      const an = ctx.createAnalyser();
+      an.fftSize = 512;
+      src.connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      let last = 0;
+      const tick = (ms: number) => {
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        const level = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+        levelOn.current?.style.setProperty("--voice-level", level.toFixed(3));
+        if (ms - last > 70) {
+          last = ms;
+          setLevels((l) => [...l.slice(1), Math.max(0.08, level)]);
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    } catch {
+      /* no live level on this phone: the bar still shows the time */
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      void ctx?.close().catch(() => {});
+      levelOn.current?.style.removeProperty("--voice-level");
+    };
+  }, [stream, levelOn]);
+  const secs = Math.min(30, Math.max(0, Math.floor((now - startedAt) / 1000)));
+  const fade = Math.max(0, 1 + slide / 110);
+  return (
+    <div role="status" aria-label={`Recording a voice note, ${secs} seconds`} className="voice-bar absolute inset-y-1.5 right-14 left-1.5 z-10 flex items-center gap-2.5 rounded-[20px] bg-surface pr-3 pl-3.5" style={{ boxShadow: "inset 0 0 0 1px rgba(224,69,58,.35)" }}>
+      <span aria-hidden className="voice-dot size-2.5 shrink-0 rounded-full bg-[#e0453a]" />
+      <span className="w-9 shrink-0 text-[14px] font-semibold tabular-nums text-ink">
+        {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
+      </span>
+      <span aria-hidden className="flex h-7 min-w-0 flex-1 items-center gap-[2px] overflow-hidden" style={{ opacity: 0.35 + fade * 0.65 }}>
+        {levels.map((l, i) => (
+          <span key={i} className="w-[3px] shrink-0 rounded-full bg-[#e0453a]" style={{ height: `${Math.round(10 + l * 90)}%`, opacity: 0.45 + (i / levels.length) * 0.55 }} />
+        ))}
+      </span>
+      <span className="shrink-0 text-[12.5px] text-muted" style={{ opacity: fade }}>
+        ‹ Slide to cancel
+      </span>
+      {/* How much of the 30 seconds is used, along the bottom. */}
+      <span aria-hidden className="absolute right-4 bottom-0.5 left-4 h-[2px] overflow-hidden rounded-full bg-line">
+        <span className="block h-full rounded-full bg-[#e0453a]" style={{ width: `${Math.min(100, ((now - startedAt) / 30_000) * 100)}%` }} />
+      </span>
     </div>
   );
 }
