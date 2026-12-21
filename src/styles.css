@@ -1823,3 +1823,16 @@ html.real-ar body > *:not(.real-ar-layer) {
 .guide-print { background: #fffdf6; border-radius: 14px; box-shadow: 0 1px 0 rgba(42, 38, 32, 0.08), 0 3px 10px rgba(74, 48, 24, 0.12); }
 .guide-chip { background: #fffdf6; color: #2a2620; box-shadow: inset 0 0 0 1px rgba(42, 38, 32, 0.14); }
 .guide-chip-on { background: #2a2620; color: #f8f2e3; box-shadow: none; }
+
+/* Recording a voice note (friend-chat.tsx RecordingBar): the held mic, its rings, the dot. */
+.voice-held { translate: -50% -50%; animation: voice-held 0.22s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes voice-held { from { scale: 0.4; opacity: 0; } }
+.voice-ring { translate: -50% -50%; scale: calc(1 + var(--voice-level, 0) * 0.9); transition: scale 0.08s linear; animation: voice-ring 1.4s ease-out infinite; }
+@keyframes voice-ring { 0% { opacity: 0.9; } 100% { opacity: 0.35; } }
+.voice-dot { animation: voice-dot 1s ease-in-out infinite; }
+@keyframes voice-dot { 50% { opacity: 0.25; } }
+.voice-bar { animation: voice-bar 0.18s ease-out both; }
+@keyframes voice-bar { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .voice-ring, .voice-dot, .voice-bar, .voice-held { animation: none; }
+}
