@@ -193,6 +193,7 @@ export const OUTLINES: ReadonlySet<string> = new Set([
   "moo",
   "motel-carpet-crawler",
   "mothman",
+  "mount-davis-squatch",
   "mri-moth",
   "mudflat-mumbler",
   "murphysboro-mud-monster",

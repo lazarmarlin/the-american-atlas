@@ -155,6 +155,7 @@ POINTS = {
     "Mothman": [38.8445, -82.1371],                      # Point Pleasant (as before)
     "Jackalope": [42.7597, -105.3822],                   # Douglas, WY (as before)
     "Black Dog of the Hanging Hills": [41.5793, -72.8329],  # Castle Craig, Hubbard Park, Meriden, CT
+    "Mount Davis Squatch": [39.786, -79.176],             # Mount Davis summit, Forbes State Forest, PA
 }
 
 # Traditional figures of living cultures: told with credit to their people, shown as an encounter
