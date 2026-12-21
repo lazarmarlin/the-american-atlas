@@ -11,7 +11,7 @@ import { sendSealed } from "@/lib/chat-outbox";
 import { Picker } from "@/components/picker";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Backpack, MapPin, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
+import { ArrowLeft, CloudDownload, CloudOff, Backpack, MapPin, Cctv, GalleryHorizontalEnd, Coins, FlaskRound, Hammer, House, Landmark, Loader2, Newspaper, Tent, X } from "lucide-react";
 import {
   HUNT_KIND_NAMES,
   HUNT_MAX_MPH,
@@ -60,7 +60,10 @@ import { loadIssues, refreshPapers, settledAt, SETTLE_MS, unreadIssues, useIssue
 import { buildTime, FIRST_KIND_XP, gearCap, LEGEND_LEVEL, lensCap, levelInfo, maxCamsOut, noteLevel, PASSING_LEVEL, perksFor, radarHours, unlocksAt, XP_FOR, XP_FOR_TIER, xpOf, type LevelInfo } from "@/lib/hunt-level";
 import { BUILD_MS, camRoomLeft, isHardware, placeCam, returnReadyCam, startBuild, unseenShots, useTrailCams } from "@/lib/trail-cams";
 import { buildLens, buildRadar, LENS_BUILD_MS, RADAR_BUILD_MS, RADAR_CAP, RADAR_MAX_MPH, radarOn, useGadgets } from "@/lib/hunt-gadgets";
-import { saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
+import { getHuntPhoto, saveHuntPhoto, useHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
+import { addNote, isPending, keepBag, keepSpecimens, keptBag, keptSpecimens, loadFieldLog, newBaitId, noSignal, pendingId, standIns, startFieldLog, whenSynced, whenTurned, type FieldNote } from "@/lib/field-log";
+import { baitHere as baitOnPhone, cookHere, pickupHere, settleBag, unpackHere } from "@/lib/field-bag";
+import { FieldLogBar } from "@/components/field-log-bar";
 import { loadWallet, useWallet } from "@/lib/hunt-wallet";
 import { setTileWeather, skyEvents, SNOW_GRACE_MIN, SNOW_TRACKS_X, snowOnGround, tileWeatherFor, WEATHER_WORDS, type SkyNow } from "@/lib/hunt-sky";
 import { CaseFile, MoneyPanel } from "@/components/hunt-money";
@@ -97,7 +100,7 @@ import { noteLiveFix } from "@/lib/live-dot";
 import { batX, breedOf, petGlyph, petKindWords, PETS, strayAt, TREAT_PRICE, type Species } from "@/lib/station";
 import type { Arrival } from "@/lib/pets";
 import { money, slabStyle } from "@/lib/photo-market";
-import { forgetTile, keptTile, readTileFile, spotCache, tileStore } from "@/lib/hunt-tiles";
+import { forgetTile, keptTile, readTileFile, saveHuntArea, spotCache, tileStore, useHuntSave, type KeptTile as KeptArea } from "@/lib/hunt-tiles";
 import type { Hold, HuntBag, HuntBoardRow, HuntTile } from "@/lib/hunt";
 import {
   BAIT_ARRIVES_MS,
@@ -476,8 +479,61 @@ export function CryptidHunt({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Your catches: from the server (kept on the phone), or with no signal the kept copy; either way
+  // with the ones still waiting to sync (field-log.ts) on top.
   useEffect(() => {
-    import("@/lib/hunt").then(({ mySpecimens }) => mySpecimens()).then(setMine).catch(() => setMine([]));
+    startFieldLog();
+    void (async () => {
+      await loadFieldLog();
+      try {
+        const { mySpecimens } = await import("@/lib/hunt");
+        const list = await mySpecimens();
+        keepSpecimens(list);
+        setMine([...standIns(), ...list]);
+      } catch {
+        setMine([...standIns(), ...((await keptSpecimens()) ?? [])]);
+      }
+    })();
+  }, []);
+  useEffect(() => {
+    if (mine) keepSpecimens(mine.filter((m) => !isPending(m.id)));
+  }, [mine]);
+  // Field notes going through once there's signal: a catch's stand-in becomes the real one (its
+  // photo with it); one the server turns down comes back out, with why.
+  useEffect(() => {
+    const offDone = whenSynced(({ note, result }) => {
+      if (note.kind !== "catch" || !note.stand) return;
+      const real = result as Specimen;
+      const standId = note.stand.id;
+      setMine((cur) => (cur ?? []).map((m) => (m.id === standId ? real : m)));
+      setCaught((cur) => (cur?.id === standId ? real : cur));
+      void getHuntPhoto(standId).then(async (photo) => {
+        if (!photo) return;
+        await saveHuntPhoto(real.id, photo);
+        void import("@/lib/bounty").then(({ filePhoto }) => filePhoto({ data: { id: real.id, clear: photo.clear, ...(photo.shot ?? {}) } })).catch(() => {});
+        if (photo.clear) earn({ source: "clear", ref: real.id });
+      });
+    });
+    const offTurned = whenTurned((note: FieldNote, why) => {
+      if (note.kind === "catch" && note.stand) {
+        const standId = note.stand.id;
+        setMine((cur) => (cur ?? []).filter((m) => m.id !== standId));
+      }
+      setNote(`${note.label} didn't count: ${why}`);
+    });
+    // Once they've all gone, the server's bag and wallet again.
+    const offSync = (async () => (await import("@/lib/field-log")).useFieldLog.subscribe((st, prev) => {
+      if (prev.syncing && !st.syncing) {
+        refreshBagRef.current?.();
+        void loadWallet();
+      }
+    }))();
+    return () => {
+      offDone();
+      offTurned();
+      void offSync.then((off) => off());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Hunt spots for the tiles within a mile (looked up the first time, then kept).
@@ -694,7 +750,12 @@ export function CryptidHunt({
         const { unpackTrailCam } = await import("@/lib/hunt");
         setBag(await unpackTrailCam());
       } catch (err) {
-        return err instanceof Error ? err.message : "Couldn't unpack the trail camera.";
+        if (!noSignal(err) || !bag) return err instanceof Error ? err.message : "Couldn't unpack the trail camera.";
+        // No signal: out of the bag on the phone; the server hears later.
+        const next = unpackHere(bag);
+        if (typeof next === "string") return next;
+        await addNote({ kind: "cam", at: Date.now(), label: "Unpacked a trail camera", data: {} });
+        setBag(next);
       }
       await returnReadyCam();
     }
@@ -829,6 +890,7 @@ export function CryptidHunt({
 
   // --- Gear and bait: your bag, the places nearby that hand them out, and bait you've set out.
   const [bag, setBag] = useState<HuntBag | null>(null);
+  const refreshBagRef = useRef<(() => void) | null>(null);
   /** Trail cameras in your bag (bought, or picked up at an outdoor store): each can go out as a trail cam too. */
   const bagCams = bag?.gear["trail-cam"] ?? 0;
   const [bagOpen, setBagOpen] = useState(false);
@@ -875,11 +937,27 @@ export function CryptidHunt({
   /** Basecamp opened on a tab (a new chapter's notification opens Town). */
   const [bagTab, setBagTab] = useState<"bag" | "craft" | "money" | "station" | "town" | null>(null);
   const refreshBag = useCallback(() => {
-    void import("@/lib/hunt")
-      .then(({ huntBag }) => huntBag())
-      .then(setBag)
-      .catch(() => undefined);
+    void (async () => {
+      await loadFieldLog();
+      try {
+        // With notes still waiting, the phone's bag is the one that knows about them.
+        const { useFieldLog } = await import("@/lib/field-log");
+        if (useFieldLog.getState().notes.length && noSignal()) throw new Error("offline");
+        const { huntBag } = await import("@/lib/hunt");
+        const fresh = await huntBag();
+        if (useFieldLog.getState().notes.length) throw new Error("waiting");
+        setBag(fresh);
+      } catch {
+        const kept = await keptBag();
+        if (kept) setBag((cur) => settleBag(cur ?? kept));
+      }
+    })();
   }, []);
+  refreshBagRef.current = refreshBag;
+  // Every bag the hunt shows is kept, so it opens with no signal.
+  useEffect(() => {
+    if (bag) keepBag(bag);
+  }, [bag]);
   useEffect(() => refreshBag(), [refreshBag]);
   const slack = Math.min(50, Math.max(0, (fix?.accuracy ?? 0) * 3.28 - 30));
   const nowMs = Date.now();
@@ -890,7 +968,10 @@ export function CryptidHunt({
   const outKnown = Boolean(out?.kind);
   useEffect(() => {
     if (!outId || outKnown || outSetAt == null) return;
-    const t = window.setTimeout(refreshBag, Math.max(outSetAt + BAIT_ARRIVES_MS - Date.now() + 1500, 1000));
+    const t = window.setTimeout(() => {
+      setBag((cur) => (cur ? settleBag(cur) : cur));
+      refreshBag();
+    }, Math.max(outSetAt + BAIT_ARRIVES_MS - Date.now() + 1500, 1000));
     return () => window.clearTimeout(t);
   }, [outId, outSetAt, outKnown, refreshBag]);
 
@@ -1215,7 +1296,7 @@ export function CryptidHunt({
   }, [tiles, fix, slack]);
 
   // Picking up: 20 seconds within reach (walk off and it stops).
-  const [picking, setPicking] = useState<{ sup: Supply; tile: string; startedAt: number } | null>(null);
+  const [picking, setPicking] = useState<{ sup: Supply; tile: string; startedAt: number; /** Started with no signal: where. */ offline?: { lat: number; lon: number } } | null>(null);
   /** The pickup pop-up (the little shop), and what you got for its last moment. */
   const [scene, setScene] = useState<{ sup: Supply; got: string | null } | null>(null);
   const [clock, setClock] = useState(0);
@@ -1258,10 +1339,28 @@ export function CryptidHunt({
         setScene((cur) => (cur ? { ...cur, got } : cur));
         window.setTimeout(() => setScene(null), 2200);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Couldn't pick it up.";
-        if (/isn't on the map/.test(msg)) forgetTile(job.tile);
-        setNote(msg);
-        setScene(null);
+        // No signal: picked up on the phone; the start and finish go to the server later, with their times.
+        if (noSignal(err) && bag) {
+          const done = pickupHere(bag, job.sup, huntStateOf?.(job.sup[3], job.sup[4]) ?? null);
+          if (typeof done === "string") {
+            setNote(done);
+            setScene(null);
+          } else {
+            const base = { supply: job.sup[0], tile: job.tile, accuracy: fix.accuracy, mph: fix.mph };
+            if (job.offline) await addNote({ kind: "pickup", at: job.startedAt, label: `Started a pickup at ${job.sup[2] || "a supply stop"}`, data: { ...base, ...job.offline, phase: "start" } });
+            await addNote({ kind: "pickup", at: Date.now(), label: `Picked up at ${job.sup[2] || "a supply stop"}`, data: { ...base, lat: fix.lat, lon: fix.lon, phase: "finish" } });
+            setBag(done.bag);
+            const got = listWords(done.items.map(itemName));
+            setNote(`Got ${got}. No signal: it syncs once you're back in service.`);
+            setScene((cur) => (cur ? { ...cur, got } : cur));
+            window.setTimeout(() => setScene(null), 2200);
+          }
+        } else {
+          const msg = err instanceof Error ? err.message : "Couldn't pick it up.";
+          if (/isn't on the map/.test(msg)) forgetTile(job.tile);
+          setNote(msg);
+          setScene(null);
+        }
       } finally {
         finishing.current = false;
         setPicking(null);
@@ -1279,6 +1378,15 @@ export function CryptidHunt({
       setPicking({ ...target, startedAt: at });
       setScene({ sup: target.sup, got: null });
     } catch (err) {
+      // No signal: start it on the phone (the start goes to the server with the finish).
+      if (noSignal(err) && bag) {
+        if (bag.picked.includes(target.sup[0])) return setNote("You've picked up here today. Come back tomorrow.");
+        const at = Date.now();
+        setClock(at);
+        setPicking({ ...target, startedAt: at, offline: { lat: fix.lat, lon: fix.lon } });
+        setScene({ sup: target.sup, got: null });
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Couldn't pick it up.";
       if (/isn't on the map/.test(msg)) forgetTile(target.tile);
       setNote(msg);
@@ -1294,6 +1402,17 @@ export function CryptidHunt({
       setNote(`${food} is out. Something should come for it in about ${Math.round(BAIT_ARRIVES_MS / 60_000)} minutes.`);
     } catch (err) {
       setBagOpen(false);
+      // No signal: named on the phone, so it knows what will come; sent later with when it went out.
+      if (noSignal(err) && bag && spotHere) {
+        const id = newBaitId();
+        const spots = tiles[spotHere.tile]?.spots ?? [];
+        const { isLegendSpot } = await import("@/lib/hunt-supplies");
+        const done = baitOnPhone(bag, food, spotHere.spot, spotHere.tile, huntStateOf?.(spotHere.spot[3], spotHere.spot[4]) ?? null, id, (c) => isLegendSpot(c, spotHere.spot, spots));
+        if (typeof done === "string") return setNote(done);
+        await addNote({ kind: "bait", at: Date.now(), label: `Set out ${food.toLowerCase()}`, data: { id, food, spot: spotHere.spot[0], tile: spotHere.tile, lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } });
+        setBag(done.bag);
+        return setNote(`${food} is out (no signal: it syncs later). Something should come for it in about ${Math.round(BAIT_ARRIVES_MS / 60_000)} minutes.`);
+      }
       setNote(err instanceof Error ? err.message : "Couldn't set it out.");
     }
   }
@@ -1304,6 +1423,14 @@ export function CryptidHunt({
       const { cookBait } = await import("@/lib/hunt");
       setBag(await cookBait({ data: { food } }));
     } catch (err) {
+      // No signal: it goes on the stove anyway; the server hears when you're back in service.
+      if (noSignal(err) && bag) {
+        const next = cookHere(bag, food);
+        if (typeof next === "string") return setNote(next);
+        await addNote({ kind: "cook", at: Date.now(), label: `Cooked ${food.toLowerCase()}`, data: { food } });
+        setBag(next);
+        return setNote(`${food} is cooking (no signal: it syncs later).`);
+      }
       setNote(err instanceof Error ? err.message : "Couldn't cook that.");
     }
   }
@@ -1311,7 +1438,10 @@ export function CryptidHunt({
   const readyAt = bag?.cooking?.readyAt;
   useEffect(() => {
     if (readyAt == null) return;
-    const t = window.setTimeout(refreshBag, Math.max(readyAt - Date.now() + 1500, 1000));
+    const t = window.setTimeout(() => {
+      setBag((cur) => (cur ? settleBag(cur) : cur));
+      refreshBag();
+    }, Math.max(readyAt - Date.now() + 1500, 1000));
     return () => window.clearTimeout(t);
   }, [readyAt, refreshBag]);
 
@@ -1471,6 +1601,12 @@ export function CryptidHunt({
       }
       return true;
     } catch (err) {
+      // No signal: caught on the phone, sent when there's a connection (field-log.ts).
+      if (noSignal(err)) {
+        const left = await catchOffline(target, photo);
+        if (left) setNote(left);
+        return !left;
+      }
       const msg = err instanceof Error ? err.message : "It got away.";
       setNote(msg);
       // Cheap gear let you down: it's gone from here for this window, like one that bolts.
@@ -1482,6 +1618,70 @@ export function CryptidHunt({
       refreshBag();
     }
   }
+
+  /**
+   * A catch with no signal: worked out on the phone the same way the server will (the spawn it
+   * already shows, the traits from the same seed), kept as a field note, and shown straight away
+   * as waiting for signal. Why not, if it can't be (a string).
+   */
+  async function catchOffline(target: CatchTarget, photo?: HuntPhoto): Promise<string | null> {
+    if (!fix) return "Waiting for your location.";
+    const now = Date.now();
+    const { rollTraits, seededRandom, catchSeed } = await import("@/lib/cryptids");
+    let creature: Creature | undefined;
+    let place: { spotId: string; win: number; name: string; kind: HuntSpot[1]; lat: number; lon: number; seed: string };
+    if ("spawn" in target) {
+      creature = target.spawn.creature;
+      const sp = target.spawn.spot;
+      place = { spotId: sp[0], win: target.spawn.window, name: sp[2], kind: sp[1], lat: sp[3], lon: sp[4], seed: catchSeed(sp[0], target.spawn.window, creature.id) };
+    } else {
+      const b = bag?.out;
+      creature = b?.kind ? creatureById.get(b.kind) : undefined;
+      if (!b || !creature) return "No signal, and nothing's at the bait yet.";
+      place = { spotId: `bait:${b.id}`, win: windowOf(now), name: b.spotName, kind: b.spotKind, lat: b.lat, lon: b.lon, seed: `bait:${b.id}` };
+    }
+    if (!creature) return "No signal: try again when you have service.";
+    if ((mine ?? []).some((m) => m.spotId === place.spotId && m.win === place.win)) return "You already caught the one here. Another may turn up later.";
+    // The gear it takes, from the bag the phone knows (the server takes it for real later).
+    const need = [...new Set([...gearFor(creature), ...("far" in target && target.far ? (["binoculars"] as GearKind[]) : [])])];
+    const missing = bag ? need.filter((k) => !(bag.gear[k] ?? 0)) : [];
+    if (missing.length) return `You need ${listWords(missing.map((k) => GEAR_NAMES[k].toLowerCase()))} for this one.`;
+    const county = await countyName(place.lat, place.lon).catch(() => "");
+    const { traits, notable } = creature.sacred ? { traits: { size: "", markings: "", temperament: "" }, notable: null } : rollTraits(seededRandom(place.seed));
+    const stand: Specimen = {
+      id: pendingId(),
+      kind: creature.id,
+      form: "normal",
+      spotId: place.spotId,
+      win: place.win,
+      spotName: place.name,
+      spotKind: place.kind,
+      state: huntStateOf?.(place.lat, place.lon) ?? "",
+      county,
+      lat: place.lat,
+      lon: place.lon,
+      traits,
+      notable,
+      caughtAt: now,
+    };
+    const where = { lat: fix.lat, lon: fix.lon, mph: fix.mph, accuracy: fix.accuracy, county, preview: TEST_APP };
+    await addNote({
+      kind: "catch",
+      at: now,
+      label: `Caught ${/^[aeiou]/i.test(creature.name) ? "an" : "a"} ${creature.name}`,
+      data: "spawn" in target ? { ...where, spot: target.spawn.spot[0], tile: target.spawn.tile, saw: creature.id, far: target.far === true } : { ...where, bait: target.bait },
+      stand,
+    });
+    if (photo) await saveHuntPhoto(stand.id, photo);
+    if (bag) setBag({ ...bag, gear: Object.fromEntries(Object.entries(bag.gear).map(([k, n]) => [k, need.includes(k as GearKind) ? Math.max(0, (n ?? 0) - 1) : n])) as HuntBag["gear"], ...("bait" in target ? { out: null } : {}) });
+    setMine((cur) => [stand, ...(cur ?? [])]);
+    setCaught(stand);
+    setNote("No signal: it's in your bag, waiting to sync. It counts once you're back in service.");
+    return null;
+  }
+
+  // Browser tests (dev only): catch what's here without aiming the camera.
+  if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __huntCatchHere?: () => Promise<boolean> }).__huntCatchHere = async () => (here ? catchIt({ spawn: here }) : false);
 
   let status: string;
   if (error) status = error;
@@ -1524,6 +1724,10 @@ export function CryptidHunt({
         </Suspense>
       ) : null}
       <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[6] flex flex-col items-center">
+        {/* Hunting with no signal: what's waiting to sync, and anything that didn't count. */}
+        <div className="mb-2 w-full">
+          <FieldLogBar />
+        </div>
         {/* The hunt card: a page of the field journal, leather-bound, laid on the map. */}
         <div
           ref={cardRef}
@@ -1610,6 +1814,7 @@ export function CryptidHunt({
               {status}
             </p>
           )}
+          {fix ? <SaveAreaLine lat={fix.lat} lon={fix.lon} /> : null}
           {atSpot && memory && atSpot[0] !== here?.spot[0] ? (
             <p aria-label="This spot remembers you" className="mt-2 rounded-lg bg-elevated px-3 py-2 text-[13px]">
               <b>{atSpot[2] || HUNT_KIND_NAMES[atSpot[1]]}.</b> {memory}
@@ -2709,6 +2914,12 @@ function SpecimenReveal({ specimen, onClose }: { specimen: Specimen; onClose: ()
           <br />
           {shortDate(specimen.caughtAt)}
         </p>
+        {isPending(specimen.id) ? (
+          <p className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-elevated px-3 py-2 text-center text-[13px] leading-snug">
+            <CloudOff className="size-4 shrink-0" aria-hidden />
+            No signal: it counts once it syncs, when you&rsquo;re back in service.
+          </p>
+        ) : null}
         <button type="button" onClick={onClose} className="mt-4 h-11 w-full rounded-full bg-accent text-[15px] font-semibold text-accent-ink">
           Into the field guide
         </button>
@@ -3751,5 +3962,49 @@ function DeliveryPopup({ arrival, onClose }: { arrival: NonNullable<Arrival>; on
       </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * Save the hunt spots around you for no signal (hunt-tiles.ts saveHuntArea): shown while there's a
+ * connection and this area isn't saved yet, and while it saves.
+ */
+function SaveAreaLine({ lat, lon }: { lat: number; lon: number }) {
+  const save = useHuntSave();
+  const tile = huntTile(lat, lon);
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine !== false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", on);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", on);
+    };
+  }, []);
+  useEffect(() => {
+    let live = true;
+    void tileStore.get<KeptArea>(tile).then((k) => live && setSaved(Boolean(k?.saved)), () => live && setSaved(false));
+    return () => {
+      live = false;
+    };
+  }, [tile, save.running]);
+  if (save.running)
+    return (
+      <p role="status" className="mt-2 flex items-center gap-2 rounded-lg bg-elevated px-3 py-2 text-[13px]">
+        <CloudDownload className="size-4 shrink-0 animate-pulse" aria-hidden />
+        Saving hunt spots for offline… {save.done} of {save.total} areas
+      </p>
+    );
+  if (save.note) return <p className="mt-2 rounded-lg bg-elevated px-3 py-2 text-[13px]">{save.note}</p>;
+  if (saved !== false || !online) return null;
+  return (
+    <button type="button" onClick={() => void saveHuntArea(lat, lon, 25)} className="mt-2 flex w-full items-center gap-2 rounded-lg bg-elevated px-3 py-2 text-left text-[13px]">
+      <CloudDownload className="size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <b>Heading somewhere without service?</b> Save the hunt spots within 25 miles to your phone.
+      </span>
+    </button>
   );
 }

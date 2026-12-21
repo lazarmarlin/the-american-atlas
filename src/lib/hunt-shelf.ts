@@ -1,12 +1,24 @@
-/** Your Shelf (specimens and charms), from the server, kept for the session. */
+/** Your Shelf (specimens and charms), from the server, kept for the session and on the phone (for no signal). */
 import { useEffect, useState } from "react";
 import { noteWorn } from "@/lib/hunt-charms";
 import type { Shelf } from "@/lib/hunt";
 
-let cache: Shelf | null = null;
+const KEY = "hunt-shelf-kept";
+let cache: Shelf | null = (() => {
+  try {
+    return typeof localStorage === "undefined" ? null : (JSON.parse(localStorage.getItem(KEY) ?? "null") as Shelf | null);
+  } catch {
+    return null;
+  }
+})();
 const listeners = new Set<(s: Shelf) => void>();
 export function keepShelf(next: Shelf) {
   cache = next;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    /* not kept */
+  }
   // What you're wearing, for the camera, trail cams, radar and builds.
   noteWorn(next.charms.filter((c) => c.worn && c.readyAt <= Date.now()).map((c) => c.kind));
   listeners.forEach((fn) => fn(next));
