@@ -958,6 +958,20 @@ export function CryptidHunt({
     })();
   }, []);
   refreshBagRef.current = refreshBag;
+  // Bought something (gear at a shop, a station, film): the bag has it now, with no need to close
+  // the hunt and open it again. (Any change to the wallet: a purchase hands back a new one.)
+  useEffect(() => {
+    let t = 0;
+    const off = useWallet.subscribe((st, before) => {
+      if (st.wallet === before.wallet || !before.wallet) return;
+      window.clearTimeout(t);
+      t = window.setTimeout(() => refreshBagRef.current?.(), 300);
+    });
+    return () => {
+      off();
+      window.clearTimeout(t);
+    };
+  }, []);
   // Every bag the hunt shows is kept, so it opens with no signal.
   useEffect(() => {
     if (bag) keepBag(bag);

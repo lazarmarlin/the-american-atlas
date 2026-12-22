@@ -81,16 +81,67 @@ function aimOf(alpha: number, beta: number, gamma: number) {
 
 
 /** The camera feed drawn to fill a box (cropped, like object-fit: cover). */
-function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number, zoom = 1) {
+function drawCover(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, w: number, h: number, zoom = 1, turn = 0) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return false;
+  if (turn) {
+    // The view is turned on its side on screen (binoculars, phone held sideways but the screen
+    // not): the feed comes the phone's way up, so it's drawn turned back the other way.
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate((-turn * Math.PI) / 180);
+    ctx.translate(-h / 2, -w / 2);
+    drawCover(ctx, video, h, w, zoom);
+    ctx.restore();
+    return true;
+  }
   // Zoomed (binoculars): the middle of the picture, blown up.
   const scale = Math.max(w / vw, h / vh) * zoom;
   const sw = w / scale;
   const sh = h / scale;
   ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
   return true;
+}
+
+/**
+ * Which way the binocular view is turned on screen (deg, clockwise): held sideways with the screen
+ * still upright (rotation locked, or the app is), the view turns to match; the screen turned with
+ * the phone, it doesn't. From which edge of the phone points up.
+ */
+function useBinoTurn(on: boolean) {
+  const [turn, setTurn] = useState<0 | 90 | -90>(0);
+  const [upright, setUpright] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    let last: 90 | -90 = 90;
+    const pick = (e: DeviceOrientationEvent | null) => {
+      if (window.innerWidth > window.innerHeight) {
+        setTurn(0);
+        setUpright(false);
+        return;
+      }
+      if (e && e.beta != null && e.gamma != null) {
+        // How far the phone's right edge points up (1: straight up; -1: straight down).
+        const rightUp = -Math.cos(rad(e.beta)) * Math.sin(rad(e.gamma));
+        if (rightUp > 0.55) last = 90;
+        else if (rightUp < -0.55) last = -90;
+        setUpright(Math.abs(rightUp) < 0.35 && Math.abs(e.beta) > 45);
+      }
+      setTurn(last);
+    };
+    const onTurn = (e: DeviceOrientationEvent) => pick(e);
+    const onSize = () => pick(null);
+    pick(null);
+    const name = ("ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation") as "deviceorientation";
+    window.addEventListener(name, onTurn);
+    window.addEventListener("resize", onSize);
+    return () => {
+      window.removeEventListener(name, onTurn);
+      window.removeEventListener("resize", onSize);
+    };
+  }, [on]);
+  return { turn: on ? turn : 0, upright: on && upright };
 }
 
 /** No camera: the dark woods at night (a gradient), for shooting blind. */
@@ -180,21 +231,10 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   const gearClear = gearBase * (stakeout === "legend" ? 1.35 : stakeout === "won" ? 1.2 : 1);
   useBackClose(onClose);
   const zoom = binoculars ? BINO_ZOOM : 1;
-  // Binoculars are held sideways: the phone turned, the view waits until it is.
-  const sideways = useSideways();
-  useEffect(() => {
-    if (!binoculars) return;
-    const o = screen.orientation as ScreenOrientation & { lock?: (kind: string) => Promise<void>; unlock?: () => void };
-    void o?.lock?.("landscape").catch(() => {});
-    return () => {
-      try {
-        o?.unlock?.();
-      } catch {
-        // Fine.
-      }
-    };
-  }, [binoculars]);
-  const lookingThrough = !binoculars || sideways;
+  // Binoculars are held sideways: the view turns itself to match (no need to turn the screen).
+  const { turn, upright } = useBinoTurn(binoculars);
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
   // How big it is: its own size, by the size trait it'll have.
   const [dims] = useState(() => sizeOf(creature, sizeTraitFor(creature, seed)));
   const gadgets = useGadgets();
@@ -374,7 +414,8 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       raf = requestAnimationFrame(draw);
       const canvas = view.current;
       if (!canvas || !aim.current.ready) return;
-      const rect = canvas.getBoundingClientRect();
+      // (Its size before it's turned on screen.)
+      const rect = { width: canvas.offsetWidth, height: canvas.offsetHeight };
       const w = LO_W;
       const h = Math.max(1, Math.round((LO_W * rect.height) / Math.max(1, rect.width)));
       if (canvas.width !== w || canvas.height !== h) {
@@ -387,7 +428,8 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       // How wide the view is: the camera picture's long side takes in LONG_FOV, cropped to the screen.
       const vid = video.current;
       if (camera === "live" && vid?.videoWidth) {
-        const scale = Math.max(w / vid.videoWidth, h / vid.videoHeight);
+        const [fw, fh] = turnRef.current ? [vid.videoHeight, vid.videoWidth] : [vid.videoWidth, vid.videoHeight];
+        const scale = Math.max(w / fw, h / fh);
         viewDeg.current = (w * LONG_FOV) / (Math.max(vid.videoWidth, vid.videoHeight) * scale) / zoom;
       } else viewDeg.current = (w * LONG_FOV) / Math.max(w, h) / zoom;
 
@@ -457,7 +499,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
       ctx.save();
       ctx.translate(sx, sy);
       ctx.filter = `${LOOK_FILTER[lookRef.current]} blur(0.7px)`;
-      const fed = camera === "live" && vid ? drawCover(ctx, vid, w, h, zoom) : false;
+      const fed = camera === "live" && vid ? drawCover(ctx, vid, w, h, zoom, turnRef.current) : false;
       if (!fed) drawBlind(ctx, w, h, heading, viewDeg.current);
       ctx.restore();
 
@@ -563,7 +605,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
     } else {
       // Sharp, in your camera's look.
       ctx.filter = LOOK_FILTER[look];
-      const fed = camera === "live" && video.current ? drawCover(ctx, video.current, W, H, zoom) : false;
+      const fed = camera === "live" && video.current ? drawCover(ctx, video.current, W, H, zoom, turnRef.current) : false;
       if (!fed) drawBlind(ctx, W, H, aim.current.heading, viewDeg.current);
       ctx.filter = look === "infrared" ? "grayscale(1) brightness(2.2)" : LOOK_FILTER[look];
       const img = sprite.current;
@@ -590,7 +632,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
   }
 
   async function shoot() {
-    if (developing || shots <= 0 || !lookingThrough) return;
+    if (developing || shots <= 0) return;
     if (!(await takeShot())) {
       setNote("Out of film. Buy a roll in your phone’s Wallet.");
       return;
@@ -660,19 +702,150 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
     drag.current = { x: e.clientX, y: e.clientY };
   }
 
+  // Binoculars: which way it's pointing, along the top.
+  const [facing, setFacing] = useState<number | null>(null);
+  useEffect(() => {
+    if (!binoculars) return;
+    const t = window.setInterval(() => setFacing(aim.current.ready ? aim.current.heading : null), 200);
+    return () => window.clearInterval(t);
+  }, [binoculars]);
+  // Held upright (for a moment, not just passing through): a word to turn it sideways. The view's
+  // already turned for it, so nothing waits on it.
+  const [turnTip, setTurnTip] = useState(false);
+  useEffect(() => {
+    if (!upright) {
+      setTurnTip(false);
+      return;
+    }
+    const t = window.setTimeout(() => setTurnTip(true), 700);
+    return () => window.clearTimeout(t);
+  }, [upright]);
+
+  const canvasEl = (
+    <canvas
+      ref={view}
+      className="absolute inset-0 size-full"
+      style={{ imageRendering: "auto" }}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={() => (drag.current = null)}
+      onPointerCancel={() => (drag.current = null)}
+    />
+  );
+  const shutter = (size: number) => (
+    <button
+      type="button"
+      aria-label="Take the shot"
+      disabled={developing || shots <= 0 || camera === "starting"}
+      onClick={() => void shoot()}
+      className="grid place-items-center rounded-full border-4 border-[#e9e2c8] disabled:opacity-50"
+      style={{ width: size, height: size, boxShadow: "0 0 0 2px #2c2b1d" }}
+    >
+      <span className="rounded-full bg-[#8a3b2e]" style={{ width: size - 18, height: size - 18, boxShadow: "inset 0 -3px 0 rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.2)" }} />
+    </button>
+  );
+  const lookButtons = (
+    <div className="flex gap-2 font-mono text-xs">
+      <button type="button" aria-label="Camera look" onClick={() => cycle(FILTERS, look, "hunt-look", setLook)} className="rounded-full bg-black/55 px-3 py-1.5">
+        🎞 {FILTERS.find((f) => f.id === look)?.name}
+        {FILTERS.some((f) => f.level <= myLevel && f.id !== look) ? " ›" : ""}
+      </button>
+      <button type="button" aria-label="Photo frame" onClick={() => cycle(FRAMES, frameId, "hunt-frame", setFrameId)} className="rounded-full bg-black/55 px-3 py-1.5">
+        🖼 {FRAMES.find((f) => f.id === frameId)?.name}
+        {FRAMES.some((f) => f.level <= myLevel && f.id !== frameId) ? " ›" : ""}
+      </button>
+    </div>
+  );
+
+  if (binoculars) {
+    // The whole view, turned on its side when the phone is held sideways but the screen isn't.
+    const stage =
+      turn === 0
+        ? { position: "absolute" as const, inset: 0 }
+        : { position: "absolute" as const, width: "100dvh", height: "100dvw", left: "50%", top: "50%", transform: `translate(-50%, -50%) rotate(${turn}deg)` };
+    return createPortal(
+      <div role="dialog" aria-label="Cryptid camera" data-turn={turn} className="fixed inset-0 z-[72] touch-none overflow-hidden bg-black text-white select-none">
+        <video ref={video} muted playsInline className="hidden" />
+        <div style={stage} data-testid="bino-stage">
+          {canvasEl}
+          <BinocularMask />
+          <Reticle />
+          {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
+          {/* Along the top, inside the dark: power, the stamp, and which way you're looking. */}
+          <div className="absolute inset-x-0 top-0 flex items-start justify-between px-5 pt-3 font-mono text-[12px]">
+            <div className="flex flex-col gap-1">
+              <p className="font-bold tracking-wide text-[#e9e2c8]">{BINO_ZOOM}× · Binoculars</p>
+              <p className="inline-block w-fit rounded-sm bg-black/35 px-1.5 py-0.5 tracking-wider text-[#ffb43a]" aria-label="Date stamp">{stamp}</p>
+              {camera === "blind" ? <p className="text-white/70">No camera: looking blind</p> : null}
+              {(gadgets?.lens.ready ?? 0) > 0 ? <p className="text-[#9fe3ff]">Clear lens fitted ({gadgets?.lens.ready})</p> : null}
+              {sensors === false ? <p className="text-white/70">Drag to look around</p> : null}
+            </div>
+            <HeadingTape heading={facing} />
+            <button type="button" aria-label="Put the binoculars away" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-black/50">
+              <X className="size-5" />
+            </button>
+          </div>
+      {tracking === "tracks" || tracking === "stop" ? <TrackTrail plan={trailPlan} side={trackRef.current.side} /> : null}
+      {tracking ? (
+        <p className="pointer-events-none absolute inset-x-6 top-[30%] text-center font-mono text-sm text-white/90 [text-shadow:0_1px_3px_#000]">
+          {tracking === "down"
+            ? "Look down… check the ground for tracks."
+            : tracking === "tracks"
+              ? `Fresh tracks! They head off to the ${trackRef.current.side < 0 ? "left" : "right"}…`
+              : tracking === "stop"
+                ? "They stop here…"
+                : creature.body === "winged"
+                  ? "…wait. Look UP."
+                  : "…wait. Look up."}
+        </p>
+      ) : null}
+      {hint === "left" || hint === "right" ? (
+        <div className={"pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1 font-mono text-sm text-white/85 " + (hint === "left" ? "left-2" : "right-2 flex-row-reverse")}>
+          {hint === "left" ? <ChevronLeft className="size-8 animate-pulse" /> : <ChevronRight className="size-8 animate-pulse" />}
+          <span>{tracking === "tracks" ? "This way" : "Something moved"}</span>
+        </div>
+      ) : null}
+      {hint === "up" || hint === "down" ? (
+        <div className={"pointer-events-none absolute inset-x-0 flex flex-col items-center gap-0.5 font-mono text-sm text-white/85 " + (hint === "up" ? "top-[16%]" : "bottom-[30%] flex-col-reverse")}>
+          {hint === "up" ? <ChevronUp className="size-8 animate-pulse" /> : <ChevronDown className="size-8 animate-pulse" />}
+          <span>{hint === "up" ? "Higher" : "Lower"}</span>
+        </div>
+      ) : null}
+      {hint === "steady" && !developing ? <p className="pointer-events-none absolute inset-x-0 top-[38%] text-center font-mono text-sm text-white/85">Hold steady…</p> : null}
+
+          {/* The shutter at your right thumb; the rest along the bottom. */}
+          <div className="absolute top-1/2 right-4 flex -translate-y-1/2 flex-col items-center gap-2">
+            <ClarityGauge value={focus} />
+            {shutter(70)}
+            <p className="flex flex-col items-center gap-1 font-mono text-[10px] text-[#e9e2c8]" aria-label={`${shots} shots left`}>
+              <ShotLamps left={shots} of={Math.max(allShots, shots)} />
+              {film != null ? <span className="opacity-75">{film} film</span> : null}
+            </p>
+          </div>
+          <div className="absolute bottom-3 left-5 flex flex-col items-start gap-2">
+            {note ? <p className="rounded-full bg-black/60 px-3 py-1 font-mono text-sm">{note}</p> : null}
+            {developing ? <p className="rounded-full bg-black/60 px-3 py-1 font-mono text-sm">Developing…</p> : null}
+            {lookButtons}
+          </div>
+          {turnTip ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-16 flex justify-center" role="status">
+              <p className="flex items-center gap-2 rounded-full bg-black/70 px-3.5 py-1.5 text-[13px]">
+                <span className="relative block h-5 w-3 rotate-90 rounded-[3px] border-[1.5px] border-white/85" aria-hidden />
+                Turn your phone sideways, like binoculars
+              </p>
+            </div>
+          ) : null}
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
   return createPortal(
     <div role="dialog" aria-label="Cryptid camera" className="fixed inset-0 z-[72] touch-none bg-black text-white select-none">
       <video ref={video} muted playsInline className="hidden" />
-      <canvas
-        ref={view}
-        className="absolute inset-0 size-full"
-        style={{ imageRendering: "auto" }}
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
-      />
-      {binoculars ? <BinocularMask /> : <TrailCamHousing />}
+      {canvasEl}
+      <TrailCamHousing />
       {flash ? <div className="pointer-events-none absolute inset-0 bg-white/80" /> : null}
 
       <div className="safe-top absolute inset-x-0 top-[38px] flex items-start justify-between px-[52px] pt-3 pb-4 font-mono text-[13px]">
@@ -749,7 +922,7 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
           <button
             type="button"
             aria-label="Take the shot"
-            disabled={developing || shots <= 0 || camera === "starting" || !lookingThrough}
+            disabled={developing || shots <= 0 || camera === "starting"}
             onClick={() => void shoot()}
             className="grid size-[76px] place-items-center rounded-full border-4 border-[#e9e2c8] disabled:opacity-50"
             style={{ boxShadow: "0 0 0 2px #2c2b1d" }}
@@ -759,62 +932,102 @@ function TiltCamera({ creature, seed, onSnap, onFled, onClose, onRealAr, binocul
           <ClarityGauge value={focus} />
         </div>
       </div>
-      {!lookingThrough ? (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-5 bg-black/90 px-8 text-center" role="status">
-          <span className="relative block h-20 w-12 animate-[spin_2.4s_ease-in-out_infinite] rounded-lg border-2 border-white/80" aria-hidden>
-            <span className="absolute bottom-1 left-1/2 h-1 w-3 -translate-x-1/2 rounded-full bg-white/60" />
-          </span>
-          <p className="font-serif text-2xl">Turn your phone sideways</p>
-          <p className="text-sm text-white/70">Hold it like a pair of binoculars, then look for it out past the fence.</p>
-          <button type="button" onClick={onClose} className="mt-2 rounded-full bg-white/15 px-4 py-2 text-sm">
-            Put them away
-          </button>
-        </div>
-      ) : null}
     </div>,
     document.body,
   );
 }
 
-/** Wider than tall (the phone turned on its side). */
-function useSideways() {
-  const read = () => typeof window !== "undefined" && window.innerWidth > window.innerHeight;
-  const [on, setOn] = useState(read);
-  useEffect(() => {
-    const again = () => setOn(read());
-    window.addEventListener("resize", again);
-    screen.orientation?.addEventListener?.("change", again);
-    return () => {
-      window.removeEventListener("resize", again);
-      screen.orientation?.removeEventListener?.("change", again);
-    };
-  }, []);
-  return on;
-}
-
-/** Looking through binoculars: two round eyepieces side by side, the rest dark. */
+/**
+ * Looking through binoculars: the two eyepieces as one opening (two circles run together), soft at
+ * the edge, in a rubber eyecup, a faint glare on the glass. Fills the (sideways) view.
+ */
 function BinocularMask() {
   return (
-    <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden>
+    <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden data-testid="bino-mask">
       <defs>
         <mask id="bino-holes">
           <rect width="160" height="90" fill="white" />
-          <circle cx="61" cy="45" r="36" fill="black" />
-          <circle cx="99" cy="45" r="36" fill="black" />
+          <circle cx="60" cy="45" r="39" fill="black" />
+          <circle cx="100" cy="45" r="39" fill="black" />
         </mask>
-        <radialGradient id="bino-edge-l" cx="61" cy="45" r="36" gradientUnits="userSpaceOnUse">
-          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.75" />
-        </radialGradient>
-        <radialGradient id="bino-edge-r" cx="99" cy="45" r="36" gradientUnits="userSpaceOnUse">
-          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.75" />
-        </radialGradient>
+        {/* The same, its edge blurred: the dark creeping in softly round the outside only. */}
+        <filter id="bino-blur" x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="2.6" />
+        </filter>
+        <mask id="bino-soft">
+          <rect width="160" height="90" fill="white" />
+          <g filter="url(#bino-blur)">
+            <circle cx="60" cy="45" r="36.5" fill="black" />
+            <circle cx="100" cy="45" r="36.5" fill="black" />
+          </g>
+        </mask>
+        <linearGradient id="bino-glare" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.14" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="bino-tint" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#9fc4ff" stopOpacity="0.06" />
+          <stop offset="1" stopColor="#ffd28a" stopOpacity="0.05" />
+        </linearGradient>
       </defs>
-      <circle cx="61" cy="45" r="36" fill="url(#bino-edge-l)" />
-      <circle cx="99" cy="45" r="36" fill="url(#bino-edge-r)" />
-      <rect width="160" height="90" fill="#000" mask="url(#bino-holes)" />
+      {/* The glass: a touch of coating color, soft dark edges, a glare up top. */}
+      <rect width="160" height="90" fill="url(#bino-tint)" />
+      <rect width="160" height="90" fill="#000" fillOpacity="0.85" mask="url(#bino-soft)" />
+      <path d="M 34 22 A 33 33 0 0 1 62 10" stroke="url(#bino-glare)" strokeWidth="5" fill="none" strokeLinecap="round" />
+      <path d="M 74 14 A 33 33 0 0 1 100 10" stroke="#fff" strokeOpacity="0.06" strokeWidth="3" fill="none" strokeLinecap="round" />
+      {/* The body around them, and the rubber eyecups. */}
+      <rect width="160" height="90" fill="#0b0b09" mask="url(#bino-holes)" />
+      {/* (Only the outside of the two together: no line across the middle.) */}
+      <g mask="url(#bino-holes)" fill="none">
+        <circle cx="60" cy="45" r="39.8" stroke="#34322c" strokeWidth="1.6" />
+        <circle cx="100" cy="45" r="39.8" stroke="#34322c" strokeWidth="1.6" />
+      </g>
     </svg>
+  );
+}
+
+/** The fine crosshair in the middle, with ticks for judging how far off it is. */
+function Reticle() {
+  const ticks = [-4, -3, -2, -1, 1, 2, 3, 4];
+  return (
+    <svg className="pointer-events-none absolute top-1/2 left-1/2 size-[180px] -translate-x-1/2 -translate-y-1/2" viewBox="-90 -90 180 180" aria-hidden data-testid="bino-reticle">
+      <g stroke="#e9e2c8" strokeOpacity="0.7" strokeWidth="1" fill="none">
+        <line x1="-90" y1="0" x2="-12" y2="0" />
+        <line x1="12" y1="0" x2="90" y2="0" />
+        <line x1="0" y1="-90" x2="0" y2="-12" />
+        <line x1="0" y1="12" x2="0" y2="90" />
+        {ticks.map((k) => (
+          <line key={`h${k}`} x1={k * 18} y1={k % 2 ? -3 : -6} x2={k * 18} y2={k % 2 ? 3 : 6} />
+        ))}
+        {ticks.map((k) => (
+          <line key={`v${k}`} x1={k % 2 ? -3 : -6} y1={k * 18} x2={k % 2 ? 3 : 6} y2={k * 18} />
+        ))}
+        <circle r="3" strokeOpacity="0.9" />
+      </g>
+    </svg>
+  );
+}
+
+/** Which way you're looking: a strip of compass marks sliding under a center line. */
+function HeadingTape({ heading }: { heading: number | null }) {
+  const h = heading == null ? null : ((heading % 360) + 360) % 360;
+  const PX = 3; // per degree
+  const marks: { deg: number; label?: string }[] = [];
+  if (h != null) for (let d = Math.floor((h - 40) / 5) * 5; d <= h + 40; d += 5) {
+    const n = ((d % 360) + 360) % 360;
+    const name = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" }[n];
+    marks.push({ deg: d, label: name ?? (n % 30 === 0 ? String(n) : undefined) });
+  }
+  return (
+    <div className="relative mt-1 h-9 w-[220px] overflow-hidden font-mono text-[11px] text-[#e9e2c8]" aria-label={h == null ? "Compass" : `Looking ${Math.round(h)} degrees`} style={{ maskImage: "linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent)" }}>
+      {marks.map((m) => (
+        <span key={m.deg} className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: 110 + (m.deg - h!) * PX }}>
+          <span className={"w-px bg-[#e9e2c8] " + (m.label ? "h-2.5 opacity-90" : "h-1.5 opacity-50")} />
+          {m.label ? <span className={/^[NSEW]/.test(m.label) ? "font-bold" : "opacity-70"}>{m.label}</span> : null}
+        </span>
+      ))}
+      <span className="absolute top-0 left-1/2 h-3.5 w-0.5 -translate-x-1/2 bg-[#ffb43a]" />
+    </div>
   );
 }
 
