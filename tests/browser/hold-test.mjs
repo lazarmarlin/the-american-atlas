@@ -25,6 +25,11 @@ await page.evaluate(`(${hunt})()?.click()`); await page.waitForTimeout(6000);
 const town = page.getByRole("dialog", { name: "Hollow Creek" });
 await town.getByRole("button", { name: "Tonight's forecast" }).click(); await page.waitForTimeout(600);
 const sheet = page.getByRole("dialog", { name: "The forecast" });
+// Nothing runs off the side, even with a long name and gear line (it shortens with "…").
+await page.evaluate(() => { const li = document.querySelector('[aria-label="The forecast near you"] li span span:last-child'); if (li) li.textContent = "Cooper Road Trailhead and Picnic Grove · 1.3 mi · needs thermal camera, binoculars"; });
+await page.waitForTimeout(200);
+const wide = await page.evaluate(() => { const d = document.querySelector('[role="dialog"][aria-label="The forecast"]'); const w = window.innerWidth; return { scroll: d.scrollWidth - d.clientWidth, past: [...d.querySelectorAll("li, p, button")].filter((e) => e.getBoundingClientRect().right > w + 1).length }; });
+check("the forecast fits the screen", wide.scroll <= 0 && wide.past === 0, wide);
 const holdBtn = sheet.getByRole("button", { name: /^Hold the / }).first();
 check("rows out now can be held", await holdBtn.isVisible().catch(() => false));
 const label = await holdBtn.getAttribute("aria-label");
