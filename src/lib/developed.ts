@@ -19,3 +19,26 @@ export function markDeveloped(id: string) {
     // Fine: it shows as undeveloped here, and the server knows better.
   }
 }
+
+/**
+ * Developed prints you've carried down to the photo desk at the Bureau: they're there now, not
+ * waiting in the darkroom.
+ */
+const CARRIED = "hunt-darkroom-carried";
+
+export function carriedSet(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(CARRIED) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markCarried(ids: string[]) {
+  if (!ids.length) return;
+  try {
+    localStorage.setItem(CARRIED, JSON.stringify([...new Set([...carriedSet(), ...ids])].slice(-300)));
+  } catch {
+    // Fine: it stays in the darkroom here.
+  }
+}

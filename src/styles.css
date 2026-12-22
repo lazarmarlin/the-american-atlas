@@ -1889,3 +1889,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .gloss-arrow-down { bottom: -7px; border-top: 0; border-left: 0; }
 .gloss-arrow-up { top: -8px; border-bottom: 0; border-right: 0; border-top: 3px solid var(--gloss); }
 @media (prefers-reduced-motion: reduce) { .gloss-bubble { animation: none; } }
+
+/* The darkroom bench (develop-bench.tsx): a tall (portrait) print shows its middle, so the trays,
+   the knob and the room to swipe it along stay on screen. */
+.dev-bench img.block:not(.max-w-full) { max-height: 40dvh; object-fit: cover; }
