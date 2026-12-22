@@ -857,7 +857,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
   const swipe = useSwipeDown(onClose);
   return (
     <div className="absolute inset-0 z-10 flex flex-col justify-end bg-black/45" onClick={onClose}>
-      <section role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} data-sheet-scroll {...swipe} className="journal hollow-paper journal-screen max-h-[85%] overflow-y-auto rounded-t-[26px] px-[18px] pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }}>
+      <section role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} data-sheet-scroll {...swipe} className="journal hollow-paper journal-screen max-h-[85%] w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-t-[26px] px-[18px] pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink" style={{ boxShadow: "0 -3px 0 #6b4a2a, 0 -5px 0 #4a3018, 0 -10px 24px rgba(74,48,24,.3)" }}>
         <SheetGrab onClose={onClose} />
         <div className="mt-1 flex items-center justify-between">
           <h2 className="font-serif text-[26px] font-semibold">{title}</h2>
@@ -887,7 +887,7 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
   };
   const windows = [...new Set(forecast.map((f) => f.window))];
   return (
-    <div className="grid gap-4" aria-label="The forecast near you">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4" aria-label="The forecast near you">
       <p className="text-[13px] text-muted">
         Within 2 miles of you. Later hours can change with the weather.
         {onHold ? ` Hold one that's out now and it waits for you through the next window (${holdsLeft} ${holdsLeft === 1 ? "hold" : "holds"} left today, one at a time).` : ""}
@@ -905,7 +905,7 @@ function ForecastList({ forecast, holdsLeft, onHold, onGo }: { forecast: Forecas
             <h3 className="mb-1.5 font-serif text-[16px] font-semibold">
               {now ? `Now, until ${t(rows[0]!.until)}` : `${t(rows[0]!.from)} to ${t(rows[0]!.until)}`}
             </h3>
-            <ul className="grid gap-1.5">
+            <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
               {rows.map((f, i) => (
                 <li key={i} className="journal-note flex items-center gap-3 px-3 py-2">
                   <span className="min-w-0 flex-1">

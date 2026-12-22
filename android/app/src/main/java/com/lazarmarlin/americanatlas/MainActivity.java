@@ -2,6 +2,8 @@ package com.lazarmarlin.americanatlas;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -67,5 +69,37 @@ public class MainActivity extends BridgeActivity {
                 return true;
             }
         });
+    }
+
+    /**
+     * Coming back to the app, Android shows the screen's own background for a moment before the page
+     * draws again. That was the dark color the app starts with (capacitor.config.ts), so a light page
+     * (an open chat) flashed dark for half a second. Going to the background, take the page's color,
+     * so what shows for that moment is the page's own.
+     */
+    @Override
+    public void onPause() {
+        super.onPause();
+        try {
+            WebView web = getBridge().getWebView();
+            web.evaluateJavascript(
+                "(function(){var s=function(e){return e?getComputedStyle(e).backgroundColor:''};var c=s(document.body);if(!c||/rgba\\(.*,\\s*0\\)$/.test(c))c=s(document.documentElement);return c||''})()",
+                value -> runOnUiThread(() -> keepColor(web, value)));
+        } catch (Throwable ignored) {
+            // No page yet: nothing to match.
+        }
+    }
+
+    private void keepColor(WebView web, String value) {
+        if (value == null || isFinishing() || isDestroyed()) return;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)")
+            .matcher(value);
+        if (!m.find()) return;
+        // See-through (the camera's showing behind the page): leave it.
+        if (m.group(4) != null && Float.parseFloat(m.group(4)) < 0.99f) return;
+        int color = Color.rgb(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
+        web.setBackgroundColor(color);
+        getWindow().setBackgroundDrawable(new ColorDrawable(color));
     }
 }
