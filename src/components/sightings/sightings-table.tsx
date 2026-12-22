@@ -126,15 +126,25 @@ export function SightingsTable({
   // What just happened, briefly.
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [flash, setFlash] = useState<Set<string>>(new Set());
+  /** Whose Proof just changed: its eyes glow for a moment (up, gold; down, red). */
+  const [proofBeat, setProofBeat] = useState<Record<number, "up" | "down">>({});
   const [fx, setFx] = useState<Fx[]>([]);
   const alive = useRef(true);
   /** One move's events: toasts, rings, animations. Each clears itself (a cancelled timer left toasts piling up). */
   const show = (events: Event[]) => {
-    const lines = events.map((e) => eventText(e, me, (s) => (s === me ? "You" : name(view.players[s].id)))).filter((t): t is string => !!t);
+    // (Games from before Proof said why: a Sighting's own Proof has no reason, and its line already says +1.)
+    const sightingBy = new Set(events.filter((e) => e.e === "sighting").map((e) => e.side));
+    const lines = events.filter((e) => !(e.e === "proof" && !e.why && sightingBy.has(e.side))).map((e) => eventText(e, me, (s) => (s === me ? "You" : name(view.players[s].id)))).filter((t): t is string => !!t);
     const spots = new Set<string>();
     for (const e of events) if ("slot" in e) spots.add(`${e.side}:${e.slot}`);
     for (const e of events) if ("at" in e) spots.add(`${"side" in e && (e.e === "hoax" || e.e === "bluff") ? (e.e === "bluff" ? e.side : other(e.side)) : other(e.side)}:${e.at}`);
     setFlash(spots);
+    const beat: Record<number, "up" | "down"> = {};
+    for (const e of events) if (e.e === "proof" && e.n) beat[e.side] = e.n > 0 ? "up" : "down";
+    if (Object.keys(beat).length) {
+      setProofBeat(beat);
+      window.setTimeout(() => alive.current && setProofBeat((b) => (b === beat ? {} : b)), 2600);
+    }
     sfx.cardEvents(events, me as 0 | 1, view.players[me as 0 | 1]?.proof ?? 0);
     const made = effectsOf(events);
     setFx(made);
@@ -525,7 +535,7 @@ export function SightingsTable({
             <span className="shrink-0 whitespace-nowrap text-[11px]" style={{ color: SG.mist }} aria-label={`${theirs.hand.length} cards in hand, ${theirs.deck} in their deck`}>{theirs.hand.length} in hand</span>
           </p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: SG.mist }}>
-            <ProofEyes n={theirs.proof} label={name(theirs.id)} />
+            <ProofEyes n={theirs.proof} label={name(theirs.id)} beat={proofBeat[foe]} />
             {view.basic ? null : <EvidenceChips p={theirs} who="them" />}
           </div>
         </div>
@@ -591,7 +601,7 @@ export function SightingsTable({
         {/* Narrow phones: the Proof kinds sit under the eyes, so End turn always fits. */}
         <div className="flex items-center gap-2.5 text-xs" style={{ color: SG.mist }}>
           <div className="flex min-w-0 flex-col items-start gap-1">
-            <ProofEyes n={mine.proof} label="You" />
+            <ProofEyes n={mine.proof} label="You" beat={proofBeat[me]} />
             {view.basic ? null : <EvidenceChips p={mine} who="you" />}
           </div>
           <span aria-label="Lure" data-testid="sg-lure" title={`Camp ${mine.camp}: your Lure each turn`} className="shrink-0 whitespace-nowrap">
@@ -1002,11 +1012,22 @@ function effectsOf(events: Event[]): Fx[] {
   return out;
 }
 
-function eventText(e: Event, me: Side, who: (s: Side) => string): string | null {
+export function eventText(e: Event, me: Side, who: (s: Side) => string): string | null {
   const name = (id: string) => cardOf(id).name;
   switch (e.e) {
     case "sighting":
       return e.side === me ? "A Sighting! +1 Proof" : `${who(e.side)}: a Sighting, +1 Proof`;
+    case "proof": {
+      // A Sighting has its own line; every other way to gain or lose Proof says what happened.
+      if (e.why === "sighting" || !e.n) return null;
+      const kind = e.kind === "footprint" ? "a Footprint" : e.kind === "witness" ? "a Witness" : "a Photo";
+      const mine = e.side === me;
+      const what = e.n > 0 ? `+${e.n} Proof (${kind})` : `${mine ? "lose" : "loses"} ${-e.n} Proof`;
+      const head = mine ? "You" : who(e.side);
+      // Out of cards: the Proof goes to the other player, so say whose deck it was.
+      const why = e.why === "deck out" ? (mine ? `${who(e.side === 0 ? 1 : 0)}'s deck ran out` : "your deck ran out") : e.why;
+      return `${head}: ${what}${why ? `, ${why}` : ""}`;
+    }
     case "clash":
       return `A Clash: ${e.dealt} dealt, ${e.took} taken`;
     case "ambush":

@@ -52,9 +52,9 @@ export function Pines({ className = "" }: { className?: string }) {
 }
 
 /** Proof: five eyes, open and lit as Sightings come in. */
-export function ProofEyes({ n, label, size = 14 }: { n: number; label: string; size?: number }) {
+export function ProofEyes({ n, label, size = 14, beat }: { n: number; label: string; size?: number; beat?: "up" | "down" }) {
   return (
-    <span className="flex items-center gap-[3px]" aria-label={`${label}: ${n} of ${PROOF_TO_WIN} Proof`} data-proof={n}>
+    <span className={"flex items-center gap-[3px] rounded-full" + (beat ? ` sg-proof-beat sg-proof-${beat}` : "")} aria-label={`${label}: ${n} of ${PROOF_TO_WIN} Proof`} data-proof={n}>
       {Array.from({ length: PROOF_TO_WIN }, (_, i) => (
         <Eye key={i} aria-hidden="true" style={{ width: size, height: size, color: i < n ? SG.brass : "rgba(239,228,200,0.28)", filter: i < n ? `drop-shadow(0 0 4px ${SG.brass})` : undefined }} strokeWidth={i < n ? 2.4 : 1.6} />
       ))}
