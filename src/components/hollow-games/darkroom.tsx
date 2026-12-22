@@ -10,7 +10,7 @@ import { creatureById, type Specimen } from "@/lib/cryptids";
 import { getHuntPhoto, saveHuntPhoto, type HuntPhoto } from "@/lib/hunt-photos";
 import { DevelopBench, type DevelopMode } from "@/components/hollow-games/develop-bench";
 import * as sfx from "@/lib/sfx";
-import { developedSet, markDeveloped } from "@/lib/developed";
+import { carriedSet, developedSet, markCarried, markDeveloped } from "@/lib/developed";
 
 const developed = developedSet;
 
@@ -41,7 +41,9 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
         const photo = await getHuntPhoto(o.specimenId);
         if (photo?.url && !photo.sold) out.push({ sp: { id: o.specimenId, kind: o.kind, spotName: "Trail cam", state: "" }, photo });
       }
-      if (!dead) setRolls(out);
+      // Developed and carried down to the photo desk: they're at the Bureau now.
+      const carried = carriedSet();
+      if (!dead) setRolls(out.filter((r) => !carried.has(r.sp.id)));
     })();
     return () => {
       dead = true;
@@ -92,17 +94,27 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
     }, 3200);
   };
   const name = (sp: Roll["sp"]) => creatureById.get(sp.kind)?.name ?? "Something";
+  /**
+   * Down to the photo desk with prints: the one in your hands, or (from the rolls) every developed
+   * one. They leave the darkroom, so walking back you find only what's still to develop.
+   */
+  const toDesk = (ids: string[]) => {
+    markCarried(ids);
+    setRolls((cur) => cur?.filter((r) => !ids.includes(r.sp.id)) ?? cur);
+    setOpen(null);
+    onDesk();
+  };
   return (
     <GameFrame title="The darkroom" sub="Your photos from outside, developed here" keeper={{ who: "The darkroom", says: "Red light on. Pick a roll, and give it a minute in the tray.", mark: "D", tint: "#7a1f1a" }} onBack={onBack}>
       <main className="mx-2.5 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto rounded-lg p-3 pb-6 [scrollbar-width:none]" style={{ background: "#2a1412", boxShadow: "inset 0 0 0 3px #4a1f1a" }}>
         {open ? (
-          <section aria-label="In the tray" className="grid gap-3">
+          <section aria-label="In the tray" className="dev-bench grid gap-3">
             {!up && !fresh ? (
               <DevelopBench url={open.photo.url} blurry={!open.photo.clear} onDeveloped={(m, s) => void developed_(m, s)} />
             ) : (
             <div className="relative overflow-hidden rounded-md p-3" style={{ background: "#5a5040", boxShadow: "inset 0 0 0 4px #3a3328" }}>
               <div className="relative overflow-hidden" style={{ background: "#f4efe4", padding: 10 }}>
-                <img src={open.photo.url} alt={`${name(open.sp)} at ${open.sp.spotName}`} className="block w-full" style={fresh ? { animation: "develop 3.2s ease-in forwards" } : undefined} />
+                <img src={open.photo.url} alt={`${name(open.sp)} at ${open.sp.spotName}`} className="mx-auto block max-h-[52dvh] w-auto max-w-full" style={fresh ? { animation: "develop 3.2s ease-in forwards" } : undefined} />
               </div>
             </div>
             )}
@@ -113,7 +125,7 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
             ) : null}
             {up || fresh ? <p className="text-center font-serif text-[18px] text-[#f1d9c9]">{up ? `${name(open.sp)}, ${open.sp.spotName}` : "Developing…"}</p> : null}
             {up ? (
-              <button type="button" onClick={onDesk} className="h-12 rounded-full text-[15px] font-semibold" style={{ background: "#f1d9c9", color: "#2a1412" }}>
+              <button type="button" onClick={() => toDesk([open.sp.id])} className="h-12 rounded-full text-[15px] font-semibold" style={{ background: "#f1d9c9", color: "#2a1412" }}>
                 Take it to the photo desk
               </button>
             ) : null}
@@ -145,7 +157,7 @@ export function Darkroom({ onBack, onDesk }: { onBack: () => void; /** The photo
       </main>
       {open ? null : (
         // Down the road: where developed photos are sold, graded and listed.
-        <button type="button" onClick={onDesk} className="mx-2.5 mt-2 flex min-h-14 items-center gap-3 rounded-lg px-3.5 py-2 text-left" style={{ background: "#f1d9c9", color: "#2a1412" }}>
+        <button type="button" onClick={() => toDesk((rolls ?? []).filter((r) => done.has(r.sp.id)).map((r) => r.sp.id))} className="mx-2.5 mt-2 flex min-h-14 items-center gap-3 rounded-lg px-3.5 py-2 text-left" style={{ background: "#f1d9c9", color: "#2a1412" }}>
           <span className="min-w-0 flex-1">
             <span className="block font-serif text-[17px] leading-tight font-semibold">The photo desk</span>
             <span className="block text-[12.5px] opacity-75">At the Bureau: sell, grade and list your photos</span>
