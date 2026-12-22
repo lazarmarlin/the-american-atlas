@@ -51,20 +51,32 @@ check("without binoculars it says so", /Needs .*binoculars/i.test(await row.inne
 await page.screenshot({ path: "tests/browser/.run/sc/far-spot.png" });
 
 // Buy binoculars: "Use binoculars" opens the camera as binoculars, held sideways.
-await call("/src/lib/bounty.ts", "buyItem", { item: "gear:binoculars" });
-await page.evaluate(async () => (await import("/src/lib/hunt-bag.ts").catch(() => null))?.loadBag?.());
-await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click().catch(() => {}); await page.waitForTimeout(400);
-await page.reload(); await page.waitForTimeout(3500);
-await page.getByRole("button", { name: "Skip" }).click().catch(() => {});
-await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);
+// Bought the way a shop buys (with the hunt open): the hunt sees them at once, no closing and reopening.
+await page.evaluate(async () => { const [{ buyItem }, { useWallet }] = await Promise.all([import("/src/lib/bounty.ts"), import("/src/lib/hunt-wallet.ts")]); useWallet.getState().set(await buyItem({ data: { item: "gear:binoculars" } })); });
+await page.waitForTimeout(2500);
+check("bought binoculars show up in the hunt right away", (await page.getByLabel("Spot it from here").getByRole("button", { name: "Use binoculars" }).count()) === 1, await page.getByLabel("Spot it from here").innerText().catch(() => ""));
 await page.getByLabel("Spot it from here").getByRole("button", { name: "Use binoculars" }).click(); await page.waitForTimeout(1500);
 const cam = page.getByRole("dialog", { name: "Cryptid camera" });
-check("binoculars: asks you to turn the phone sideways", (await cam.getByText("Turn your phone sideways").count()) === 1 && (await cam.getByRole("button", { name: "Take the shot" }).isDisabled()));
-await page.screenshot({ path: "tests/browser/.run/sc/bino-portrait.png" });
+// Held sideways with the screen not turning (portrait page): the view turns itself, and nothing waits.
+const feedTilt = (beta, gamma) => page.evaluate(([beta, gamma]) => { for (const t of ["deviceorientation", "deviceorientationabsolute"]) { const e = new Event(t); Object.assign(e, {}); Object.defineProperties(e, { alpha: { value: 30 }, beta: { value: beta }, gamma: { value: gamma } }); window.dispatchEvent(e); } }, [beta, gamma]);
+for (let i = 0; i < 6; i++) { await feedTilt(2, -88); await page.waitForTimeout(60); }
+await page.waitForTimeout(400);
+const turnOf = () => cam.evaluate((d) => d.getAttribute("data-turn"));
+check("held sideways (right edge up): the view turns to match", (await turnOf()) === "90", await turnOf());
+check("you can shoot right away", !(await cam.getByRole("button", { name: "Take the shot" }).isDisabled()));
+check("the view fills the sideways screen", await page.evaluate(() => { const r = document.querySelector('[data-testid="bino-stage"]').getBoundingClientRect(); return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2; }));
+await page.screenshot({ path: "/tmp/mdt/bino-turned.png" });
+for (let i = 0; i < 6; i++) { await feedTilt(2, 88); await page.waitForTimeout(60); }
+await page.waitForTimeout(300);
+check("the other way round: turns the other way", (await turnOf()) === "-90", await turnOf());
+// Held upright: a word to turn it, the view stays ready.
+for (let i = 0; i < 14; i++) { await feedTilt(80, 0); await page.waitForTimeout(80); }
+await page.waitForTimeout(300);
+check("held upright: a tip to turn it sideways", (await cam.getByText("Turn your phone sideways, like binoculars").count()) === 1);
+// Screen turned with the phone: no turning of its own.
 await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(1200);
-check("sideways: looking through the binoculars", (await cam.getByText("Turn your phone sideways").count()) === 0 && /Binoculars · 3×/.test(await cam.innerText()));
-await page.screenshot({ path: "tests/browser/.run/sc/bino-landscape.png" });
-await cam.getByRole("button", { name: "Put the camera away" }).click(); await page.waitForTimeout(500);
+check("screen turned: the view isn't turned again", (await turnOf()) === "0" && /3× · Binoculars/.test(await cam.innerText()), await turnOf());
+await page.screenshot({ path: "/tmp/mdt/bino-landscape.png" });
 await page.setViewportSize({ width: 390, height: 844 });
 const before = (await call("/src/lib/hunt.ts", "huntBag")).ok?.gear?.binoculars ?? null;
 const got = await call("/src/lib/hunt.ts", "catchCryptid", { ...at, spot: target.spot, tile, far: true, saw: target.kind });
