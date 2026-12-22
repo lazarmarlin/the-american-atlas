@@ -1842,3 +1842,50 @@ html.real-ar body > *:not(.real-ar-layer) {
 @media (prefers-reduced-motion: reduce) {
   .voice-ring, .voice-dot, .voice-bar, .voice-held { animation: none; }
 }
+
+/* Your glossary in chats (chat-glossary.tsx): a person, place or thing, each its own color. */
+.gloss-person { --gloss: #3a78d4; }
+.gloss-place { --gloss: #2b9460; }
+.gloss-thing { --gloss: #c0851a; }
+.gloss-word {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--gloss) 78%, currentColor);
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--gloss) 70%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  -webkit-tap-highlight-color: transparent;
+}
+.gloss-word:active { opacity: 0.6; }
+.gloss-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: var(--gloss);
+  color: #fff;
+  vertical-align: 0.45em;
+  line-height: 0;
+}
+.gloss-chip {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--gloss);
+  color: #fff;
+}
+.gloss-picked { border-color: var(--gloss); background: color-mix(in srgb, var(--gloss) 14%, transparent); color: var(--gloss); }
+.gloss-bubble { border-top: 3px solid var(--gloss); animation: gloss-pop 0.16s ease-out; }
+@keyframes gloss-pop { from { opacity: 0; transform: translateY(4px) scale(0.97); } }
+.gloss-arrow { position: absolute; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); background: inherit; border: inherit; }
+.gloss-arrow-down { bottom: -7px; border-top: 0; border-left: 0; }
+.gloss-arrow-up { top: -8px; border-bottom: 0; border-right: 0; border-top: 3px solid var(--gloss); }
+@media (prefers-reduced-motion: reduce) { .gloss-bubble { animation: none; } }

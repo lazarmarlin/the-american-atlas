@@ -23,6 +23,8 @@ import { FxPicker, FxText } from "@/components/chat-fx";
 import { ChatWeatherChip } from "@/components/chat-weather";
 import { ChatSky, logRidgeSighting, ridgeHit, type SkyStarShot } from "@/components/chat-sky";
 import { SkyReaction } from "@/components/sky-reaction";
+import { GlossBubble, GlossEditor, GlossList, GlossWord, wordAtPoint } from "@/components/chat-glossary";
+import { glossSplit, useGlossary, type GlossItem } from "@/lib/glossary";
 import { SkyWheel, pickAt, wheelCentre } from "@/components/sky-wheel";
 import { isSkyReaction, stickerInfo } from "@/lib/stickers";
 
@@ -55,7 +57,7 @@ import { savePhoto } from "@/lib/save-photo";
 import { freshPoints, thinTrail, useGhost, type GhostPoint } from "@/lib/ghost-trail";
 import { useSettings } from "@/lib/atlas-settings";
 import { trailCard } from "@/lib/trail-card";
-import { Clock, Copy, Download, Lock, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
+import { BookOpen, Clock, Copy, Download, Lock, Pencil, LogOut, Map as MapIcon, MapPinPlus, Maximize2, MoreHorizontal, Pin, Reply, Trash2, Undo2, Users, X } from "lucide-react";
 import { TripSketch } from "@/components/trip-recap";
 import { tripDates } from "@/lib/trips";
 import { Images, ImageIcon, Search, Settings } from "lucide-react";
@@ -221,11 +223,65 @@ function linkParts(text: string) {
               {bit}
             </button>
           ) : (
-            bit
+            // Your glossary's terms: marked, and tap for your note.
+            glossSplit(bit, useGlossary.getState().items).map((g, k) => (typeof g === "string" ? g : <GlossWord key={`${j}-${k}`} text={g.text} item={g.item} />))
           )
         })}
       </span>
     ),
+  );
+}
+
+/** Asking for the glossary's sheets (GlossSheets, in the open chat): add or edit an entry, or the whole list. */
+const GLOSS_SHEET = "atlas-gloss-sheet";
+type GlossAsk = { edit: { item?: GlossItem | null; from?: string; start?: string | null } } | { list: true };
+const askGloss = (detail: GlossAsk) => window.dispatchEvent(new CustomEvent(GLOSS_SHEET, { detail }));
+
+/** The glossary's sheets and the note bubble, for the open chat. */
+function GlossSheets({ onNote }: { onNote: (text: string) => void }) {
+  const [edit, setEdit] = useState<{ item?: GlossItem | null; from?: string; start?: string | null; key: number } | null>(null);
+  const [list, setList] = useState(false);
+  useEffect(() => {
+    if (!useGlossary.getState().loaded) void useGlossary.getState().load();
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<GlossAsk>).detail;
+      if ("list" in d) setList(true);
+      else setEdit({ ...d.edit, key: Date.now() });
+    };
+    window.addEventListener(GLOSS_SHEET, on);
+    return () => window.removeEventListener(GLOSS_SHEET, on);
+  }, []);
+  useEffect(() => {
+    if (!edit && !list) return;
+    return pushBack(() => {
+      if (edit) setEdit(null);
+      else setList(false);
+      return true;
+    });
+  }, [edit, list]);
+  return (
+    <>
+      <GlossBubble onEdit={(item) => setEdit({ item, key: Date.now() })} />
+      {list && !edit ? (
+        <Sheet label="Your glossary" onClose={() => setList(false)}>
+          <GlossList onEdit={(item) => setEdit({ item, key: Date.now() })} onAdd={() => setEdit({ key: Date.now() })} />
+        </Sheet>
+      ) : null}
+      {edit ? (
+        <Sheet label={edit.item ? "Edit glossary entry" : "Add to glossary"} onClose={() => setEdit(null)}>
+          <GlossEditor
+            key={edit.key}
+            item={edit.item}
+            from={edit.from}
+            start={edit.start}
+            onDone={(text) => {
+              setEdit(null);
+              if (text) onNote(text);
+            }}
+          />
+        </Sheet>
+      ) : null}
+    </>
   );
 }
 
@@ -521,6 +577,10 @@ export function ChatThread({
   const [recSlide, setRecSlide] = useState(0);
   const composerForm = useRef<HTMLFormElement>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  /** The word the message was held on (for "Add to glossary"). */
+  const pressWord = useRef<string | null>(null);
+  // Your glossary changed: the chat draws its words again.
+  const glossItems = useGlossary((st) => st.items);
   /** Whether you're at (or near) the newest message, and a new one came in while you weren't. */
   const atBottom = useRef(true);
   const [unseen, setUnseen] = useState(false);
@@ -1828,6 +1888,7 @@ export function ChatThread({
       setMenu(message);
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
+    pressWord.current = wordAtPoint(event.clientX, event.clientY);
     swipeRef.current = { row: message, x: event.clientX, y: event.clientY, on: false, armed: false, timer: 0 };
     // A mouse (on the web): the pointer runs ahead of the message, or is let go off it. Its moves and
     // its letting go are followed on the whole window, so the swipe still slides and finishes (a
@@ -2183,6 +2244,7 @@ export function ChatThread({
           }}
         />
       ) : null}
+      {fill ? <GlossSheets onNote={setNote} /> : null}
       {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} onDone={skyNext} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
@@ -2294,6 +2356,7 @@ export function ChatThread({
           return (
             <MemoRow
               key={row.id}
+              gloss={glossItems}
               row={row}
               prev={index ? shownRows[index - 1] : rows?.[rows.length - shownRows.length - 1]}
               next={shownRows[index + 1]}
@@ -2357,6 +2420,7 @@ export function ChatThread({
                 data-plain={!(mine ? look.mine : look.their) && !(row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && row.board && isGameKind(row.board.kind))) ? (mine ? "mine" : "theirs") : undefined}
                 onContextMenu={(event) => {
                   event.preventDefault();
+                  if (press.current == null) pressWord.current = wordAtPoint(event.clientX, event.clientY);
                   // Android sends this for a long press too: then a finger is still down.
                   if (press.current != null && !menuHeld.current) haptic("press");
                   menuHeld.current = press.current != null || menuHeld.current;
@@ -3371,6 +3435,17 @@ export function ChatThread({
                 }}
               />
             ) : null}
+            {(menu.kind === "text" && !isCapsuleBody(menu.body) && !isInkBody(menu.body)) || menu.kind === "link" ? (
+              <MenuRow
+                icon={<BookOpen className="size-[18px]" />}
+                label="Add to glossary"
+                onClick={() => {
+                  const target = menu;
+                  setMenu(null);
+                  askGloss({ edit: { from: shownText(target.body), start: pressWord.current } });
+                }}
+              />
+            ) : null}
             {(menu.kind === "text" && !isCapsuleBody(menu.body)) || menu.kind === "link" ? (
               <MenuRow
                 icon={<Copy className="size-[18px]" />}
@@ -3957,6 +4032,14 @@ export function ChatScreen({
               onClick={() => {
                 setMore(false);
                 setSharedOpen("All");
+              }}
+            />
+            <MenuRow
+              icon={<BookOpen className="size-[18px]" />}
+              label="Your glossary"
+              onClick={() => {
+                setMore(false);
+                askGloss({ list: true });
               }}
             />
             <MenuRow
@@ -4563,6 +4646,8 @@ type MemoRowProps = {
   group: boolean;
   /** Anything else the row shows that can change on its own (how much of a covered photo is scratched off). */
   extra?: unknown;
+  /** Your glossary (its terms are marked in the words). */
+  gloss?: unknown;
   render: () => ReactNode;
 };
 /**
@@ -4588,6 +4673,7 @@ const MemoRow = memo(
     a.textClass === b.textClass &&
     a.group === b.group &&
     a.extra === b.extra &&
+    a.gloss === b.gloss &&
     (a.album === b.album || (!!a.album && !!b.album && a.album.length === b.album.length && a.album.every((r, i) => r === b.album![i]))),
 );
 
