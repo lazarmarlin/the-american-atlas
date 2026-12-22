@@ -131,7 +131,11 @@ import { STATE_NAMES } from "@/lib/state-names";
 import { isHaunt, hauntedHour, withHaunts } from "@/lib/haunted";
 import { HAUNT_RANGE_FEET, HauntedMeter } from "@/components/haunted-meter";
 
-export type HuntMark = { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string };
+export type HuntMark = {
+  id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string;
+  /** Tracks: where the spot itself is (somewhere in the area), for the line and its distance. Not drawn. */
+  to?: { lat: number; lon: number };
+};
 
 type Fix = { lat: number; lon: number; accuracy: number | null; mph: number | null; at: number };
 
@@ -423,7 +427,7 @@ export function CryptidHunt({
       };
       setFix(next);
       setHuntFix(next);
-      noteLiveFix({ lat: next.lat, lon: next.lon, t: next.at });
+      noteLiveFix({ lat: next.lat, lon: next.lon, t: next.at, accuracy: next.accuracy });
       onFixRef.current?.({ lat: next.lat, lon: next.lon, t: next.at });
     };
     const start = () => {
@@ -1691,7 +1695,7 @@ export function CryptidHunt({
   else if (here || baitHere) status = "Something's here…";
   else if (mapping) status = "Mapping this area for the first time…";
   else if (loading && !closest) status = "Looking for hunt spots around you…";
-  else if (closest) status = `${warmth(closest.feet)} · tracks ${tracksAway(fix, closest)}`;
+  else if (closest) status = `${warmth(closest.feet)} · ${/^in /.test(tracksAway(fix, closest)) ? "" : "tracks "}${tracksAway(fix, closest)}`;
   else status = "No tracks within half a mile. Try a trail, an overlook, a park or the water.";
   // Hot, warm or cold, big and colored, with how far and which way.
   // The card opens by itself when there's something to do right here.
@@ -1704,7 +1708,7 @@ export function CryptidHunt({
   const open = cardOpen ?? busyHere;
   const closestWarmth =
     closest && fix && status.startsWith(warmth(closest.feet))
-      ? { word: warmth(closest.feet), rest: `Tracks ${tracksAway(fix, closest)}` }
+      ? { word: warmth(closest.feet), rest: upFirst(/^in /.test(tracksAway(fix, closest)) ? tracksAway(fix, closest) : `Tracks ${tracksAway(fix, closest)}`) }
       : null;
 
   return (
@@ -2820,21 +2824,28 @@ function trackMark(s: Parameters<typeof tracksArea>[0] & { feet: number }): Hunt
   if (s.feet < FAR_FEET) {
     const lat = s.spot[3] + (area.lat - s.spot[3]) * 0.3;
     const lon = s.spot[4] + (area.lon - s.spot[4]) * 0.3;
-    return { id: s.spot[0], kind: "fresh", lat, lon, feet: 260 };
+    return { id: s.spot[0], kind: "fresh", lat, lon, feet: 260, to: { lat: s.spot[3], lon: s.spot[4] } };
   }
-  return { id: s.spot[0], kind: "tracks", lat: area.lat, lon: area.lon, feet: area.feet };
+  return { id: s.spot[0], kind: "tracks", lat: area.lat, lon: area.lon, feet: area.feet, to: { lat: s.spot[3], lon: s.spot[4] } };
 }
 
 /**
- * How far to the tracks, as the map shows them: to the edge of their area while you're outside it (the
- * same as the line on the map), and to the spot itself once you're in it. With which way.
+ * How far to the tracks, with which way: always to the spot itself (somewhere in the area the map
+ * draws), so walking toward it the count only goes down. It used to measure to the area's edge,
+ * which read "0 ft" there and then jumped back up (stepping in, or when the wide area turned into the
+ * tighter fresh one 800 ft out), and pointed at the area's middle, which could be past the spot.
  */
 function tracksAway(fix: { lat: number; lon: number }, s: Parameters<typeof tracksArea>[0] & { feet: number }) {
   const m = trackMark(s);
-  // (A mark's feet is the area's radius.)
-  const edge = feetBetween(fix.lat, fix.lon, m.lat, m.lon) - m.feet;
-  if (edge > 0) return `${distanceText(edge)} ${bearing(fix, [m.id, "", "", m.lat, m.lon] as unknown as HuntSpot)}`;
-  return `${distanceText(s.feet)} ${bearing(fix, s.spot)}`;
+  const inside = feetBetween(fix.lat, fix.lon, m.lat, m.lon) <= m.feet;
+  return `${inside ? "in the tracks: " : ""}${spotDistanceText(s.feet)} ${bearing(fix, s.spot)}`;
+}
+
+const upFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function spotDistanceText(feet: number) {
+  if (feet < 1000) return `${Math.max(SIGHT_FEET + 50, Math.ceil(feet / 50) * 50)} ft`;
+  return distanceText(feet);
 }
 
 /** How the gear a catch uses (its brands; plain: 1) changes the chance of a clear photo. */
