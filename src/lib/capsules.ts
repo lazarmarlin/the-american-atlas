@@ -259,3 +259,34 @@ export const myDrops = createServerFn({ method: "GET" })
       thread: r.thread_kind === "friend" ? { kind: "friend", id: r.from_id } : { kind: "group", id: r.thread_id },
     }));
   });
+
+/**
+ * Letters that have just arrived for you, as notifications: the phone's background check
+ * (/api/notify) and the open app's own check (board-play.ts › myGameNotices) show each once (by its
+ * id). Ones that arrived in the last 12 hours and aren't opened yet.
+ */
+export async function letterNotices(me: string): Promise<{ id: string; title: string; body: string; thread: string }[]> {
+  try {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const rows = await sql<{ id: string; from_id: string; from_name: string; thread_kind: "friend" | "group"; thread_id: string; group_name: string }>`
+      select c.id, c.from_id, coalesce(u.name, '') as from_name, c.thread_kind, c.thread_id, coalesce(g.name, '') as group_name
+      from capsules c
+      left join "user" u on u.id = c.from_id
+      left join chat_groups g on c.thread_kind = 'group' and g.id = c.thread_id
+      where c.kind = 'letter' and c.opened_at is null and c.from_id <> ${me}
+        and c.unlock_at <= now() and c.unlock_at > now() - interval '12 hours'
+        and ((c.thread_kind = 'friend' and c.thread_id = ${me})
+          or (c.thread_kind = 'group' and c.thread_id in (select group_id from chat_group_members where user_id = ${me})))
+      order by c.unlock_at desc limit 4
+    `;
+    return rows.map((r) => ({
+      id: `letter:${r.id}`,
+      title: r.thread_kind === "group" && r.group_name ? r.group_name : r.from_name || "A friend",
+      body: `✉️ ${r.thread_kind === "group" ? `${r.from_name || "Someone"}'s` : "Your"} letter has arrived. Open the chat to read it.`,
+      thread: r.thread_kind === "friend" ? `friend:${r.from_id}` : `group:${r.thread_id}`,
+    }));
+  } catch {
+    return [];
+  }
+}

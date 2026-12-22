@@ -145,6 +145,8 @@ export type ChatMessage = {
   read?: boolean;
   /** When they last opened the chat, if they've seen this message. */
   readAt?: number | null;
+  /** Someone else's, come in since you last had this chat open (so its sky reaction still plays). */
+  fresh?: boolean;
   /** Photos sent together: the album they're in (shown as one bubble). */
   album?: string | null;
   /** End-to-end encrypted (e2e.ts): body, preview and file are locked; the phone opens them. */
@@ -750,10 +752,16 @@ export const listThread = createServerFn({ method: "POST" })
       ? [...(await listFrom(sql, context.userId, thread, around)).reverse(), ...(await listRows(sql, context.userId, thread, around))].reverse()
       : (await listRows(sql, context.userId, thread, before, only, [...have])).reverse();
     const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
-    await sql`
-      insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
-      on conflict (user_id, thread) do update set read_at = now()
+    // Where you'd read up to before this look: what came in after it is new to you. (Opening a chat
+    // checks a few times in a row, so a read under 20 seconds old doesn't count as having seen it.)
+    const reads = await sql<{ seen_before: unknown }>`
+      insert into message_reads (user_id, thread, read_at, seen_before) values (${context.userId}, ${readKey(thread)}, now(), to_timestamp(0))
+      on conflict (user_id, thread) do update set
+        seen_before = case when message_reads.read_at < now() - interval '20 seconds' then message_reads.read_at else coalesce(message_reads.seen_before, message_reads.read_at) end,
+        read_at = now()
+      returning seen_before
     `;
+    const readBefore = reads[0]?.seen_before ? toMs(reads[0].seen_before) : 0;
     const readThrough = await readThroughAt(sql, context.userId, thread);
     // Previews kept on R2: fetched here and sent as the picture itself, unless the phone has it.
     // (Not a link: the phone would have to fetch it from R2 itself, which a locked one, to be
@@ -903,6 +911,7 @@ export const listThread = createServerFn({ method: "POST" })
         imported: row.imported_by ? { byId: row.imported_by, by: row.imported_by === context.userId ? "you" : names.get(row.imported_by) ?? "Friend" } : null,
         read: !row.imported_by && row.from_id === context.userId && readThrough > 0 && at <= readThrough,
         readAt: !row.imported_by && row.from_id === context.userId && readThrough > 0 && at <= readThrough ? readThrough : null,
+        ...(row.from_id !== context.userId && at > readBefore ? { fresh: true } : {}),
       };
     });
   });

@@ -26,6 +26,10 @@ import { SkyReaction } from "@/components/sky-reaction";
 import { SkyWheel, pickAt, wheelCentre } from "@/components/sky-wheel";
 import { isSkyReaction, stickerInfo } from "@/lib/stickers";
 
+/** Sky reactions that came in while you were away play when you open the chat: up to 3 days back, the last 12. */
+const SKY_UNREAD_MS = 3 * 24 * 60 * 60 * 1000;
+const SKY_QUEUE_MAX = 12;
+
 /** Sky reactions sent one after another by the same person: shown side by side, in a row. */
 function skyRun<T extends { id: string; kind: string; fromId: string; at: number; sticker?: { id: string } | null }>(list: T[], index: number) {
   const isSky = (r: T | undefined) => Boolean(r && r.kind === "sticker" && isSkyReaction(r.sticker?.id));
@@ -806,7 +810,7 @@ export function ChatThread({
   // A new message at the bottom (yours, or theirs while you're at the bottom): scroll to it.
   // Theirs while you're reading further up: a "New message" button instead.
   // The newest thing in the chat: a message, or a board just brought down (a move in a game).
-  const bottomRow = useMemo(() => withBoardsBumped(rows ? rows.slice(-30) : null, rows ?? [])?.at(-1) ?? null, [rows]);
+  const bottomRow = useMemo(() => withLettersMoved(withBoardsBumped(rows ? rows.slice(-30) : null, rows ?? []), rows ?? [], meId)?.at(-1) ?? null, [rows, meId]);
   const lastId = bottomRow ? `${bottomRow.id}|${bottomRow.at}` : null;
   // A board brought down by a change isn't "yours just sent": it only scrolls you if you're near the bottom.
   const lastFrom = bottomRow && !(bottomRow.kind === "board" && bottomRow.board?.updatedAt === bottomRow.at) ? bottomRow.fromId : null;
@@ -1061,7 +1065,10 @@ export function ChatThread({
   const loaded = rows !== null;
   // Boards that changed since they were sent come down to where that change was (usually the bottom).
   // Margin doodles are messages too, but drawn in the margin, never as messages.
-  const shownRows = useMemo(() => withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows))?.filter((row) => !isOverlayBody(row.body)) ?? null, [history, rows, shownCount]);
+  const shownRows = useMemo(
+    () => withLettersMoved(withBoardsBumped(history ?? (rows ? rows.slice(-shownCount) : null), viewAll(history, rows)), viewAll(history, rows), meId)?.filter((row) => !isOverlayBody(row.body)) ?? null,
+    [history, rows, shownCount, meId],
+  );
   // Drawing on the chat: messages too, drawn over the others instead of as messages.
   const inkRows = useMemo(() => (history ?? rows ?? []).filter((row) => row.kind === "text" && isInkBody(row.body)), [history, rows]);
   const inkDrawing = useInk((s) => s.drawing);
@@ -1949,20 +1956,34 @@ export function ChatThread({
   // for everyone here; tapping one in the chat plays it again.
   const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs"; double?: boolean } | null>(null);
   const skyPlayed = useRef<Set<string> | null>(null);
-  const newSky = useMemo(() => {
+  // Which to play: sky reactions that came in since you last had the chat open (in the order they were
+  // sent, so a string of them plays as a string), and any sent in the last 45 seconds (yours included).
+  const skyDue = useMemo(() => {
     const now = Date.now();
-    for (let i = (rows?.length ?? 0) - 1; i >= 0 && i >= (rows?.length ?? 0) - 12; i--) {
-      const m = rows![i]!;
-      if (m.kind === "sticker" && isSkyReaction(m.sticker?.id) && now - m.at < 45_000) {
-        // Someone else sent the same one within 10 seconds before it: it plays bigger, for both of you.
-        const double = rows!.slice(Math.max(0, i - 8), i).some((o) => o.kind === "sticker" && o.sticker?.id === m.sticker!.id && o.fromId !== m.fromId && m.at - o.at <= 10_000);
-        return { msg: m.id, id: m.sticker!.id, side: m.fromId === meId ? ("mine" as const) : ("theirs" as const), double };
-      }
+    const list = rows ?? [];
+    const due: { msg: string; id: string; side: "mine" | "theirs"; double: boolean }[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i]!;
+      if (m.kind !== "sticker" || !isSkyReaction(m.sticker?.id)) continue;
+      if (!(now - m.at < 45_000 || (m.fresh && now - m.at < SKY_UNREAD_MS))) continue;
+      // Someone else sent the same one within 10 seconds before it: it plays bigger, for both of you.
+      const double = list.slice(Math.max(0, i - 8), i).some((o) => o.kind === "sticker" && o.sticker?.id === m.sticker!.id && o.fromId !== m.fromId && m.at - o.at <= 10_000);
+      due.push({ msg: m.id, id: m.sticker!.id, side: m.fromId === meId ? "mine" : "theirs", double });
     }
-    return null;
+    return due.slice(-SKY_QUEUE_MAX);
   }, [rows, meId]);
+  /** Waiting their turn, oldest first: the next one starts when the one playing is done. */
+  const skyQueue = useRef<{ id: string; side: "mine" | "theirs"; double: boolean }[]>([]);
+  // (Whether one's on screen, outside React's state, so the queue is only ever taken from once.)
+  const skyPlaying = useRef(false);
+  const skyNext = () => {
+    const next = skyQueue.current.shift();
+    skyPlaying.current = Boolean(next);
+    if (next) setSkyReact((cur) => ({ ...next, play: (cur?.play ?? 0) + 1 }));
+    else setSkyReact(null);
+  };
   useEffect(() => {
-    if (!newSky) return;
+    if (!skyDue.length || !fill) return;
     if (!skyPlayed.current) {
       try {
         skyPlayed.current = new Set(JSON.parse(sessionStorage.getItem("sky-played") ?? "[]") as string[]);
@@ -1970,18 +1991,34 @@ export function ChatThread({
         skyPlayed.current = new Set();
       }
     }
-    if (skyPlayed.current.has(newSky.msg)) return;
-    skyPlayed.current.add(newSky.msg);
+    const fresh = skyDue.filter((d) => !skyPlayed.current!.has(d.msg));
+    if (!fresh.length) return;
+    for (const d of fresh) skyPlayed.current.add(d.msg);
     try {
-      sessionStorage.setItem("sky-played", JSON.stringify([...skyPlayed.current].slice(-40)));
+      sessionStorage.setItem("sky-played", JSON.stringify([...skyPlayed.current].slice(-80)));
     } catch {
       /* fine */
     }
-    setSkyReact((cur) => ({ id: newSky.id, side: newSky.side, double: newSky.double, play: (cur?.play ?? 0) + 1 }));
-  }, [newSky]);
+    // A double (the same one back within 10 seconds) plays now, over the single it answers.
+    const twin = [...fresh].reverse().find((d) => d.double);
+    const rest = fresh.filter((d) => d !== twin && !(twin && d.id === twin.id));
+    skyQueue.current = skyQueue.current.filter((q) => !(twin && q.id === twin.id));
+    skyQueue.current.push(...rest.map(({ id, side, double }) => ({ id, side, double })));
+    if (twin) {
+      skyPlaying.current = true;
+      setSkyReact((cur) => ({ id: twin.id, side: twin.side, double: true, play: (cur?.play ?? 0) + 1 }));
+      return;
+    }
+    // Nothing playing: start now. (Playing: they follow it.)
+    if (!skyPlaying.current) skyNext();
+  }, [skyDue, fill]);
+  useEffect(() => {
+    skyPlaying.current = Boolean(skyReact);
+  }, [skyReact]);
   useEffect(() => {
     const again = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
+      // Tapped to play again: now, ahead of any still waiting.
       if (isSkyReaction(id)) setSkyReact((cur) => ({ id, play: (cur?.play ?? 0) + 1 }));
     };
     window.addEventListener("sky-reaction", again);
@@ -2146,7 +2183,7 @@ export function ChatThread({
           }}
         />
       ) : null}
-      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} onDone={() => setSkyReact(null)} /> : null}
+      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} onDone={skyNext} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk
@@ -4698,6 +4735,80 @@ const viewAll = (history: ChatMessage[] | null, rows: ChatMessage[] | null) => h
  * moved to when it changed, as if sent again then: its newest message only, the older ones stay.
  * The moved one is a copy dated by the change (the same copy each time, so it isn't redrawn).
  */
+/**
+ * A letter to you that has arrived (capsules.ts, k "letter") moves to the bottom of the chat the first
+ * time you have the chat open after it's ready, and stays there. Where it went is kept on this phone
+ * ("letter-placed"). Letters you'd already opened before this, or that arrived over a month ago, stay put.
+ */
+const LETTER_PLACED = "letter-placed";
+const LETTER_BACK_MS = 30 * 24 * 60 * 60 * 1000;
+const letterCopies = new Map<string, ChatMessage>();
+function letterTag(body: string): { id: string; u: number } | null {
+  const at = body.lastIndexOf("\ncapsule:{");
+  if (at < 0) return null;
+  try {
+    const tag = JSON.parse(body.slice(at + "\ncapsule:".length)) as { id?: unknown; k?: unknown; u?: unknown };
+    return tag.k === "letter" && typeof tag.id === "string" && typeof tag.u === "number" ? { id: tag.id, u: tag.u } : null;
+  } catch {
+    return null;
+  }
+}
+function withLettersMoved(shown: ChatMessage[] | null, all: ChatMessage[], meId: string): ChatMessage[] | null {
+  if (!shown?.length || typeof localStorage === "undefined") return shown;
+  const now = Date.now();
+  let placed: Record<string, number> = {};
+  let opened: Record<string, unknown> = {};
+  try {
+    placed = JSON.parse(localStorage.getItem(LETTER_PLACED) || "{}") as Record<string, number>;
+    opened = JSON.parse(localStorage.getItem("atlas-capsules") || "{}") as Record<string, unknown>;
+  } catch {
+    return shown;
+  }
+  let changed = false;
+  const moved: ChatMessage[] = [];
+  for (const r of all) {
+    if (r.fromId === meId || r.kind !== "text") continue;
+    const tag = letterTag(r.body);
+    if (!tag || tag.u > now) continue;
+    let at = placed[tag.id];
+    if (at == null) {
+      if (opened[tag.id] || now - tag.u > LETTER_BACK_MS) continue;
+      at = Math.max(now, r.at);
+      placed[tag.id] = at;
+      changed = true;
+    }
+    if (at <= r.at) continue;
+    const key = `${r.id}|${at}`;
+    let copy = letterCopies.get(key);
+    if (!copy || copy.body !== r.body) {
+      copy = { ...r, at };
+      letterCopies.set(key, copy);
+      if (letterCopies.size > 200) letterCopies.delete(letterCopies.keys().next().value!);
+    }
+    moved.push(copy);
+  }
+  if (changed) {
+    try {
+      const ids = Object.keys(placed);
+      if (ids.length > 300) for (const old of ids.sort((a, b) => placed[a]! - placed[b]!).slice(0, ids.length - 300)) delete placed[old];
+      localStorage.setItem(LETTER_PLACED, JSON.stringify(placed));
+    } catch {
+      /* storage full: it moves again next time */
+    }
+  }
+  if (!moved.length) return shown;
+  const ids = new Set(moved.map((r) => r.id));
+  const out = shown.filter((r) => !ids.has(r.id));
+  const from = shown[0]!.at;
+  for (const m of moved.sort((a, b) => a.at - b.at)) {
+    if (m.at < from) continue;
+    let i = out.length;
+    while (i > 0 && out[i - 1]!.at > m.at) i--;
+    out.splice(i, 0, m);
+  }
+  return out;
+}
+
 function withBoardsBumped(shown: ChatMessage[] | null, all: ChatMessage[]): ChatMessage[] | null {
   if (!shown?.length) return shown;
   const latest = new Map<string, ChatMessage>();
