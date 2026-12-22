@@ -122,10 +122,14 @@ export async function gameNotices(me: string): Promise<{ id: string; title: stri
   }
 }
 
-/** The same, for the app's own check while it's open (chat-store.ts). */
+/** The same, for the app's own check while it's open (chat-store.ts); and letters that have arrived (capsules.ts). */
 export const myGameNotices = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => gameNotices(context.userId));
+  .handler(async ({ context }) => {
+    const { letterNotices } = await import("@/lib/capsules");
+    const [letters, games] = await Promise.all([letterNotices(context.userId), gameNotices(context.userId)]);
+    return [...letters, ...games];
+  });
 
 const idOf = (input: unknown) => {
   const id = String((input as { id?: unknown } | null)?.id ?? "");
