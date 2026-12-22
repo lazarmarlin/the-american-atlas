@@ -9,6 +9,47 @@ type Listener = (deg: number) => void;
 const listeners = new Set<Listener>();
 let current: number | null = null;
 let started = false;
+/** The latest reading straight from the compass, before the fix and the smoothing (for fixing it). */
+let raw: number | null = null;
+
+/**
+ * A phone's compass can sit off by tens of degrees (a magnet in a case, a car's steel). Fixing it
+ * (heading-fix.tsx) walks a few steps and compares with the way GPS says you went: the difference is
+ * kept on this phone and added to every reading.
+ */
+const OFFSET_KEY = "hunt-heading-offset";
+const norm = (d: number) => ((d % 360) + 360) % 360;
+let offset = (() => {
+  try {
+    const v = Number(typeof localStorage !== "undefined" ? localStorage.getItem(OFFSET_KEY) : 0);
+    return Number.isFinite(v) ? norm(v) : 0;
+  } catch {
+    return 0;
+  }
+})();
+export const headingOffset = () => offset;
+export function setHeadingOffset(deg: number) {
+  offset = norm(Math.round(deg));
+  try {
+    if (offset) localStorage.setItem(OFFSET_KEY, String(offset));
+    else localStorage.removeItem(OFFSET_KEY);
+  } catch {
+    /* private mode: it holds until the app closes */
+  }
+  // Start the smoothing over, so the beam turns to the fixed way at once.
+  current = null;
+  if (raw != null) emit(norm(raw + offset));
+}
+export const rawHeadingNow = () => raw;
+
+function emit(deg: number) {
+  if (current == null) current = deg;
+  else {
+    const diff = ((deg - current + 540) % 360) - 180;
+    current = (current + diff * 0.25 + 360) % 360;
+  }
+  for (const l of listeners) l(current);
+}
 
 type OrientationLike = DeviceOrientationEvent & { webkitCompassHeading?: number };
 
@@ -57,13 +98,9 @@ function take(e: OrientationLike) {
   // Android: from the full orientation (only meaningful when it's relative to north: absolute).
   else if (e.absolute && typeof e.alpha === "number") deg = facingOf(e.alpha, e.beta ?? 0, e.gamma ?? 0, screenAngle());
   if (deg == null || !Number.isFinite(deg)) return;
+  raw = norm(deg);
   // Smooth along the shorter way round, so 359° → 1° doesn't swing all the way back.
-  if (current == null) current = deg;
-  else {
-    const diff = ((deg - current + 540) % 360) - 180;
-    current = (current + diff * 0.25 + 360) % 360;
-  }
-  for (const l of listeners) l(current);
+  emit(norm(raw + offset));
 }
 
 function start() {

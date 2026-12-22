@@ -3,7 +3,7 @@ import type { Mark } from "@/lib/marks";
 
 /** A location; `t` (ms) when it was taken, if not just now. */
 /** `rough`: from the phone network rather than GPS (can be a mile off, or minutes old). */
-export type Fix = { lat: number; lon: number; t?: number; rough?: boolean };
+export type Fix = { lat: number; lon: number; t?: number; rough?: boolean; accuracy?: number | null };
 
 const NEAR_CATS = [
   "beach",

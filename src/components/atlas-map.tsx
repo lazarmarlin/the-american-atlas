@@ -3,6 +3,7 @@ import { huntMapsUrl } from "@/lib/place-info";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestLiveFix, onLiveFix } from "@/lib/live-dot";
 import { askForCompass, cardinal, headingNow, onHeading, useHeading } from "@/lib/heading";
+import { HeadingFix } from "@/components/heading-fix";
 import { loadAtlasResource, offlineReadyStyle, styleFor } from "@/lib/offline-maps";
 import { currentTheme, PALETTES, useTheme } from "@/lib/theme";
 import { applyHazards, applyMapBase, applyRadar, BASE_CREDITS, OVERLAY_CREDITS, RADAR_FRAMES, radarBucket, useMapBase, useRadarLoop, type HazardData } from "@/lib/map-layers";
@@ -186,7 +187,7 @@ type Props = {
    */
   groupSpots?: { id: string; lon: number; lat: number; kind: "place" | "stop"; color: string }[];
   /** Cryptid Hunt: where there are tracks (areas a little off the real spot). */
-  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string }[];
+  huntMarks?: { id: string; kind: "tracks" | "fresh" | "gear" | "food" | "bait" | "paper" | "road"; lat: number; lon: number; feet: number; glyph?: string; emoji?: string; name?: string; to?: { lat: number; lon: number } }[];
   /** The Hunt's "go here": a spot you tapped Go on, marked with a pulsing ring and its name. */
   huntTarget?: { lat: number; lon: number; name: string } | null;
   /** Your home (only you see it): a house pin, with its range (feet) drawn faintly when `range` is set. */
@@ -2651,9 +2652,31 @@ export function AtlasMap({
     const chosen = marks.find((m) => m.id === navPick.current);
     if (!chosen && navPick.current && marks.length) navPick.current = null;
     const to = chosen ? { m: chosen, ft: feet(chosen) } : fresh && (!old || fresh.ft < old.ft * 3) ? fresh : old;
-    // The line ends at the edge of the tracks' area, and says how far that is (the hunt card says the same).
-    const edge = to ? to.ft - to.m.feet : 0;
-    const end: [number, number] | null = to && coords && edge > 15 ? [to.m.lon + (coords[0] - to.m.lon) * (to.m.feet / to.ft), to.m.lat + (coords[1] - to.m.lat) * (to.m.feet / to.ft)] : null;
+    // The line points at the spot itself (somewhere in the tracks' area) and ends where it enters the
+    // area; its label is how far to the spot, as the hunt card says. Inside the area, it goes.
+    let end: [number, number] | null = null;
+    let label = 0;
+    if (to && coords) {
+      const k = 364_000;
+      const cos = Math.cos((coords[1] * Math.PI) / 180);
+      const xy = (lon: number, lat: number) => [(lon - coords[0]) * k * cos, (lat - coords[1]) * k] as const;
+      const [cx, cy] = xy(to.m.lon, to.m.lat);
+      const r = to.m.feet;
+      if (Math.hypot(cx, cy) > r) {
+        const [sx, sy] = to.m.to ? xy(to.m.to.lon, to.m.to.lat) : [cx, cy];
+        // Where the way to the spot first meets the area: |t·s − c| = r, the smaller t.
+        const a = sx * sx + sy * sy;
+        const b = -2 * (sx * cx + sy * cy);
+        const c = cx * cx + cy * cy - r * r;
+        const disc = b * b - 4 * a * c;
+        const t = a > 0 && disc >= 0 ? (-b - Math.sqrt(disc)) / (2 * a) : 0;
+        if (t > 0 && t <= 1) {
+          end = [coords[0] + (sx * t) / (k * cos), coords[1] + (sy * t) / k];
+          label = Math.hypot(sx, sy);
+        }
+      }
+    }
+    const edge = label;
     const data: GeoJSON.FeatureCollection =
       to && coords && end && to.ft < 5280 * 30
         ? {
@@ -2662,7 +2685,7 @@ export function AtlasMap({
               { type: "Feature", properties: { kind: to.m.kind }, geometry: { type: "LineString", coordinates: [coords, end] } },
               {
                 type: "Feature",
-                properties: { kind: to.m.kind, label: edge < 1000 ? `${Math.round(edge / 50) * 50} ft` : `${(edge / 5280).toFixed(1)} mi` },
+                properties: { kind: to.m.kind, label: edge < 1000 ? `${Math.ceil(edge / 50) * 50} ft` : `${(edge / 5280).toFixed(1)} mi` },
                 geometry: { type: "Point", coordinates: [(coords[0] + end[0]) / 2, (coords[1] + end[1]) / 2] },
               },
             ],
@@ -3397,7 +3420,9 @@ function HuntCompass({ map }: { map: MlMap }) {
     return () => void map.off("rotate", on);
   }, [map]);
   const facing = heading != null ? cardinal(heading) : null;
+  const [fixing, setFixing] = useState(false);
   return (
+    <div className="absolute top-[calc(env(safe-area-inset-top)+0.75rem)] left-3 z-[2] flex flex-col items-center gap-1">
     <button
       type="button"
       onClick={() => {
@@ -3405,7 +3430,7 @@ function HuntCompass({ map }: { map: MlMap }) {
         map.easeTo({ bearing: 0, duration: 400 });
       }}
       aria-label={`Compass${facing ? `: facing ${facing}, ${Math.round(heading!)} degrees` : ""}. Tap for north up`}
-      className="absolute top-[calc(env(safe-area-inset-top)+0.75rem)] left-3 z-[2] flex flex-col items-center gap-1"
+      className="flex flex-col items-center gap-1"
     >
       <span className="relative block size-16 rounded-full border border-line bg-surface/90 shadow-lg backdrop-blur">
         <span className="absolute inset-0" style={{ transform: `rotate(${-bearing}deg)` }}>
@@ -3430,6 +3455,21 @@ function HuntCompass({ map }: { map: MlMap }) {
       </span>
       {facing ? <span className="rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-semibold shadow">Facing {facing} · {Math.round(heading!)}°</span> : null}
     </button>
+      {/* The beam pointing the wrong way: wave and walk a few steps to fix it. */}
+      {facing ? (
+        <button
+          type="button"
+          onClick={() => {
+            void askForCompass();
+            setFixing(true);
+          }}
+          className="rounded-full border border-line bg-surface/90 px-2.5 py-1 text-[11.5px] font-semibold text-accent shadow"
+        >
+          Wrong way?
+        </button>
+      ) : null}
+      {fixing ? <HeadingFix onClose={() => setFixing(false)} /> : null}
+    </div>
   );
 }
 
