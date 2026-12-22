@@ -806,7 +806,7 @@ export function cardEvents(events: CardEvent[], me: 0 | 1, proofs: number) {
         case "scared":
           return scared();
         case "proof":
-          return ev.side === me ? proof(proofs) : wound();
+          return ev.side === me && (ev.n ?? 1) > 0 ? proof(proofs) : wound();
         case "wound":
           return wound();
       }

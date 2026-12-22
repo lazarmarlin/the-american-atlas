@@ -148,7 +148,7 @@ export type Event =
   | { e: "bluff"; side: Side; at: number; card: string }
   | { e: "scared"; side: Side; slot: number; card: string }
   | { e: "play"; side: Side; card: string }
-  | { e: "proof"; side: Side; n: number }
+  | { e: "proof"; side: Side; n: number; kind?: EvKind; why?: string }
   | { e: "wound"; side: Side; slot: number; n: number }
   | { e: "draw"; side: Side; n: number };
 
@@ -245,7 +245,7 @@ function draw(game: Sightings, side: Side, n: number, deckOutCounts = true) {
     if (!inst) {
       if (deckOutCounts) {
         say(game, side, "Out of cards: their rival gains a Proof (a Witness).");
-        gainProof(game, otherSide(side), 1, "witness");
+        gainProof(game, otherSide(side), 1, "witness", "deck out");
       }
       break;
     }
@@ -258,7 +258,7 @@ function draw(game: Sightings, side: Side, n: number, deckOutCounts = true) {
 /** A player's Proof by kind (a game from before kinds counts all of it as Photos). */
 export const evOf = (p: Player): Evidence => (p.ev && p.ev.photo + p.ev.footprint + p.ev.witness === p.proof ? p.ev : { photo: p.proof, footprint: 0, witness: 0 });
 
-function gainProof(game: Sightings, side: Side, n: number, kind: EvKind = "photo") {
+function gainProof(game: Sightings, side: Side, n: number, kind: EvKind = "photo", why?: string) {
   const p = game.players[side];
   const ev = { ...evOf(p) };
   if (n >= 0) ev[kind] += n;
@@ -272,7 +272,7 @@ function gainProof(game: Sightings, side: Side, n: number, kind: EvKind = "photo
   }
   p.ev = ev;
   p.proof = ev.photo + ev.footprint + ev.witness;
-  game.last.push({ e: "proof", side, n });
+  game.last.push({ e: "proof", side, n, kind, ...(why ? { why } : {}) });
   checkWin(game);
 }
 
@@ -514,7 +514,7 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
     // Painted on the Bluffs: once a game (Dec 17 balance: 64% when it was every time).
     if (k && kc!.ability === "bluffPainting" && !game.players[killer.side].painted) {
       game.players[killer.side].painted = true;
-      gainProof(game, killer.side, 1, "footprint");
+      gainProof(game, killer.side, 1, "footprint", "Painted on the Bluffs");
     }
     if (k && kc!.ability === "hunger") {
       k.wounds = 0;
@@ -531,7 +531,7 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
     }
   }
   if (killer && killer.side !== side) game.players[killer.side].turnScares = (game.players[killer.side].turnScares ?? 0) + 1;
-  if (isLegend(card)) gainProof(game, otherSide(side), 1, "footprint");
+  if (isLegend(card)) gainProof(game, otherSide(side), 1, "footprint", `scared off ${card.name}, a Legendary`);
   // Tracks: your second enemy Scare Off leaves you a Footprint, once a game.
   if (!over(game) && !game.basic && killer && killer.side !== side && (game.players[killer.side].tracks ?? 0) < TRACKS_PER_GAME) {
     const kp = game.players[killer.side];
@@ -541,7 +541,7 @@ function scareOff(game: Sightings, side: Side, slot: number, killer: Target | nu
       kp.scares = 0;
       kp.tracks = (kp.tracks ?? 0) + 1;
       say(game, killer.side, "Tracks left behind: a second Scare Off is +1 Proof (a Footprint). That's the tracks for this game.");
-      gainProof(game, killer.side, 1, "footprint");
+      gainProof(game, killer.side, 1, "footprint", "Tracks: a second Scare Off");
     }
   }
 }
@@ -754,7 +754,7 @@ function applyMove(prev: Sightings, side: Side, move: Move): Sightings {
       // Seen where it belongs: a Witness.
       if (!over(game) && !game.basic && card.habitats.includes(game.haunts[move.slot]!) && at(game, side, move.slot)) {
         say(game, side, `Seen at home: +1 Proof (a Witness).`);
-        gainProof(game, side, 1, "witness");
+        gainProof(game, side, 1, "witness", `${card.name} confirmed at home`);
       }
       return game;
     }
@@ -935,7 +935,7 @@ function arriveEffects(game: Sightings, side: Side, slot: number, target: Target
     }
     case "film":
       say(game, side, "Caught it on film: +1 Proof.");
-      gainProof(game, side, 1);
+      gainProof(game, side, 1, "photo", "caught it on film");
       break;
     case "lunge":
       if (at(game, foe, slot) && pickable(game, { side: foe, slot })) {
@@ -1191,20 +1191,20 @@ function resolvePlay(game: Sightings, side: Side, card: Exclude<Card, CryptidCar
       }
       case "unreliable":
         say(game, side, "Their witness changed their story: your rival loses a Witness.");
-        gainProof(game, otherSide(side), -1, "witness");
+        gainProof(game, otherSide(side), -1, "witness", "their witness changed their story");
         return;
       case "skeptic":
         say(game, side, "A skeptic's report: your rival loses 1 Proof.");
-        gainProof(game, otherSide(side), -1);
+        gainProof(game, otherSide(side), -1, "photo", "a skeptic's report");
         return;
       case "retraction":
         say(game, side, "Retraction: your rival's story falls apart, and they lose 2 Proof.");
-        gainProof(game, otherSide(side), -2);
+        gainProof(game, otherSide(side), -2, "photo", "a Retraction");
         return;
       case "witness":
         game.players[side].witnessTurn = game.turn;
         say(game, side, `${card.name} saw it too: +1 Proof (a Witness).`);
-        gainProof(game, side, 1, "witness");
+        gainProof(game, side, 1, "witness", `${card.name} saw it too`);
         return;
       case "haunt": {
         const slot = move.target!.slot;
@@ -1446,7 +1446,7 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
           me.stuck = true;
           break;
         case "photo":
-          if (game.players[side].proof > 0) gainProof(game, side, -1);
+          if (game.players[side].proof > 0) gainProof(game, side, -1, "photo", "prowled into a Doctored Photo");
           break;
         case "decoy":
           if (card.perk === "stubborn") break;
@@ -1457,7 +1457,7 @@ function prowl(game: Sightings, side: Side, slot: number, to: number, slip: bool
           draw(game, foe, 2);
           break;
         case "viral":
-          if (game.players[side].proof > 0) gainProof(game, side, -1);
+          if (game.players[side].proof > 0) gainProof(game, side, -1, "photo", "prowled into a Viral Video");
           if (!over(game)) draw(game, foe, 1);
           break;
         case "contest":
@@ -1564,7 +1564,7 @@ function sighting(game: Sightings, side: Side, slot: number, to: number) {
   game.last.push({ e: "sighting", side, slot, at: to });
   say(game, side, `A Sighting${me ? ` of ${nameOf(me.inst)}` : ""}: +1 Proof.`);
   game.players[side].turnPhotos = (game.players[side].turnPhotos ?? 0) + 1;
-  gainProof(game, side, 1);
+  gainProof(game, side, 1, "photo", "sighting");
   if (over(game) || !me) return;
   const ability = cryptidOf(me.inst.card)!.ability;
   if (ability === "mimic" || ability === "sightingDraw") draw(game, side, 1);

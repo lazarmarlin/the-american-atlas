@@ -1208,6 +1208,12 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* SIGHTINGS: what just happened, popping up over the table (sightings-table.tsx). */
 @keyframes sg-toast { 0% { opacity: 0; transform: translateY(8px) scale(0.96); } 8% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
 .sg-toast { animation: sg-toast 4s ease-out forwards; }
+/* A score that just moved: a ring that swells and fades, gold for a gain, red for a loss. */
+@keyframes sg-proof-beat { 0% { box-shadow: 0 0 0 0 var(--beat); transform: scale(1); } 20% { transform: scale(1.18); } 45% { transform: scale(1); } 100% { box-shadow: 0 0 0 10px transparent; } }
+.sg-proof-beat { animation: sg-proof-beat 0.9s ease-out 3; padding: 2px 6px; margin: -2px -6px; }
+.sg-proof-up { --beat: rgba(231, 207, 143, 0.75); background: rgba(231, 207, 143, 0.14); }
+.sg-proof-down { --beat: rgba(255, 110, 90, 0.75); background: rgba(255, 110, 90, 0.16); }
+@media (prefers-reduced-motion: reduce) { .sg-proof-beat { animation: none; } }
 /* Sightings: what a move did, on the table (sightings-table.tsx effectsOf). Each starts after its
    delay (inline), in order: the lunge, the hit, the marks, what's left. */
 @keyframes sg-arrive { 0% { opacity: 0; transform: translateY(-26px) scale(1.12) rotate(-3deg); } 60% { opacity: 1; transform: translateY(3px) scale(0.98); } 100% { opacity: 1; transform: none; } }
