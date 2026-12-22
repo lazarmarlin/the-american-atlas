@@ -1075,6 +1075,18 @@ export function ChatThread({
     vv.addEventListener("resize", keep);
     return () => vv.removeEventListener("resize", keep);
   }, []);
+  // The list itself changing size (coming back to the app: Android gives the screen back at full
+  // size, then the keyboard takes its share): at the newest message, stay there before it's drawn.
+  // Without this, for a moment it showed older messages higher up, then jumped down.
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current) node.scrollTop = node.scrollHeight;
+    });
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [rows === null]);
 
   // Back closes whatever is on top: the photo, a picker, the menu.
   useEffect(() => {
@@ -2319,6 +2331,8 @@ export function ChatThread({
         onScroll={(event) => {
           if (skyHold.current && !skyHold.current.open) skyHoldDrop();
           const node = event.currentTarget;
+          // Put away (the screen shrinks to a thumbnail): that isn't you scrolling.
+          if (document.visibilityState === "hidden") return;
           atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 120;
           // Just a few texts up (glancing back): a new one still brings you down to it.
           nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM;
