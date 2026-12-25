@@ -131,6 +131,22 @@ export const STICKERS: StickerInfo[] = [
   { id: "sky-mothman", label: "Mothman", emoji: "👀", motion: "wobble", set: "sky" },
   { id: "sky-jackalope", label: "Jackalope", emoji: "🐇", motion: "bounce", set: "sky" },
   { id: "sky-thunderbird", label: "Thunderbird", emoji: "🦅", motion: "shake", set: "sky" },
+  { id: "sky-autumn", label: "Fall leaves", emoji: "🍁", motion: "float", set: "sky" },
+  { id: "sky-rocket", label: "To the moon", emoji: "🚀", motion: "bounce", set: "sky" },
+  { id: "sky-newyear", label: "Happy New Year", emoji: "🥂", motion: "pop", set: "sky" },
+  { id: "sky-trophy", label: "You did it", emoji: "🏆", motion: "bounce", set: "sky" },
+  { id: "sky-disco", label: "Dance party", emoji: "🪩", motion: "spin", set: "sky" },
+  { id: "sky-holidays", label: "Holiday lights", emoji: "🎄", motion: "float", set: "sky" },
+  { id: "sky-payday", label: "Payday", emoji: "💸", motion: "pop", set: "sky" },
+  { id: "sky-roses", label: "Thank you", emoji: "🌹", motion: "float", set: "sky" },
+  { id: "sky-shook", label: "Shook", emoji: "😱", motion: "shake", set: "sky" },
+  { id: "sky-bubbles", label: "Feeling bubbly", emoji: "🫧", motion: "float", set: "sky" },
+  { id: "sky-coffee", label: "Need coffee", emoji: "☕", motion: "wobble", set: "sky" },
+  { id: "sky-luck", label: "Good luck", emoji: "🍀", motion: "spin", set: "sky" },
+  { id: "sky-lakemonster", label: "Lake monster", emoji: "🦕", motion: "wobble", set: "sky" },
+  { id: "sky-ghosts", label: "Boo", emoji: "👻", motion: "wobble", set: "sky" },
+  { id: "sky-campfire", label: "Cozy", emoji: "🔥", motion: "wobble", set: "sky" },
+  { id: "sky-beach", label: "Beach day", emoji: "🏖️", motion: "float", set: "sky" },
 ];
 
 /** A sky reaction (plays across the chat's background), not an ordinary sticker. */

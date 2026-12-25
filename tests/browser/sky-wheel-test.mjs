@@ -49,7 +49,14 @@ check("a quick tap opens nothing", (await A_.getByRole("dialog", { name: "Sky re
 await A_.mouse.down(); await A_.waitForTimeout(700);
 const wheel = A_.getByRole("dialog", { name: "Sky reactions" });
 check("holding the background opens the wheel", await wheel.isVisible());
-check("all 35 sky reactions are on it", (await wheel.locator("[data-sky-pick]").count()) === 35);
+check("seven kinds on the inner ring", (await wheel.locator('[data-sky-pick^="cat:"]').count()) === 7);
+const kinds = await A_.evaluate(async () => { const m = await import("/src/components/sky-wheel.tsx"); const placed = m.SKY_CATS.flatMap((c) => c.ids); return { all: m.SKY_PICKS.length, placed: placed.length, unique: new Set(placed).size }; });
+check("every sky reaction has exactly one kind", kinds.all === 51 && kinds.placed === 51 && kinds.unique === 51, kinds);
+check("with nothing sent yet it opens at Party", (await wheel.getByRole("button", { name: "Party", pressed: true }).count()) === 1 && (await wheel.getByRole("button", { name: "Fireworks", exact: true }).count()) === 1);
+// Slide over Weather (inner ring) and the outer ring switches to it; then out onto Rainbow.
+const wk = await wheel.getByRole("button", { name: "Weather", exact: true }).boundingBox();
+await A_.mouse.move(wk.x + wk.width / 2, wk.y + wk.height / 2, { steps: 6 }); await A_.waitForTimeout(250);
+check("sliding over a kind opens it", (await wheel.getByRole("button", { name: "Weather", pressed: true }).count()) === 1 && (await wheel.getByRole("button", { name: "Rainbow", exact: true }).count()) === 1);
 const rb = await wheel.getByRole("button", { name: "Rainbow", exact: true }).boundingBox();
 await A_.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2, { steps: 6 }); await A_.waitForTimeout(250);
 check("the middle names the one under your finger", (await wheel.getByText("Rainbow", { exact: true }).count()) === 1);
@@ -62,6 +69,9 @@ await A_.waitForTimeout(6000);
 // Hold, let go off the wheel: it stays up to tap; tap Snow day.
 await A_.mouse.move(spot.x, spot.y); await A_.mouse.down(); await A_.waitForTimeout(700); await A_.mouse.up(); await A_.waitForTimeout(300);
 check("letting go off a reaction keeps the wheel up", await wheel.isVisible());
+check("next time it opens at Recent, with Rainbow in it", (await wheel.getByRole("button", { name: "Recent", pressed: true }).count()) === 1 && (await wheel.getByRole("button", { name: "Rainbow", exact: true }).count()) === 1);
+await A_.screenshot({ path: "tests/browser/.run/fun/wheel-recent.png" });
+await wheel.getByRole("button", { name: "Weather", exact: true }).click(); await A_.waitForTimeout(300);
 await wheel.getByRole("button", { name: "Snow day", exact: true }).click(); await A_.waitForTimeout(1200);
 check("tapping one sends it", (await A_.locator('[data-testid="sky-reaction"][data-kind="sky-snow"]').count()) === 1);
 await A_.waitForTimeout(6000);

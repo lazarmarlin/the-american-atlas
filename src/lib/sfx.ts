@@ -669,6 +669,80 @@ export function skySound(id: string) {
       for (let i = 0; i < 5; i++) noise(a, { t: 1.1 + i * 0.7, dur: 0.35, vol: 0.1, freq: 140, q: 0.7, type: "lowpass" });
       noise(a, { t: 2.1, dur: 2, vol: 0.25, freq: 90, q: 0.7, type: "lowpass", attack: 0.05 });
       tone(a, { f: 900, t: 1.6, dur: 1.2, type: "sawtooth", vol: 0.02, to: 500, attack: 0.2 });
+    } else if (id === "sky-autumn") {
+      noise(a, { dur: 5, vol: 0.07, freq: 700, q: 0.5, attack: 1 });
+      for (let i = 0; i < 10; i++) noise(a, { t: 0.4 + i * 0.45, dur: 0.08, vol: 0.05, freq: 3000 + Math.random() * 2000, q: 2 });
+      [440, 392, 330, 294].forEach((f, i) => tone(a, { f, t: 0.4 + i * 0.8, dur: 1.4, vol: 0.03, attack: 0.15 }));
+    } else if (id === "sky-rocket") {
+      noise(a, { t: 0.2, dur: 1.2, vol: 0.12, freq: 110, q: 0.6, type: "lowpass", attack: 0.3 });
+      noise(a, { t: 1, dur: 3.6, vol: 0.2, freq: 260, q: 0.5, type: "lowpass", attack: 0.2 });
+      tone(a, { f: 90, t: 1, dur: 3.6, type: "sawtooth", vol: 0.025, to: 600, attack: 0.4 });
+      tone(a, { f: 1568, t: 4.9, dur: 0.5, vol: 0.04 });
+      tone(a, { f: 2093, t: 5.05, dur: 0.5, vol: 0.035 });
+    } else if (id === "sky-newyear") {
+      [0.9, 1.9, 2.9].forEach((t) => tone(a, { f: 880, t, dur: 0.18, type: "square", vol: 0.025 }));
+      tone(a, { f: 1760, t: 3.65, dur: 0.6, type: "square", vol: 0.03 });
+      for (let i = 0; i < 6; i++) {
+        noise(a, { t: 3.75 + i * 0.22, dur: 0.15, vol: 0.18, freq: 2200, q: 0.6 });
+        noise(a, { t: 3.8 + i * 0.22, dur: 0.8, vol: 0.06, freq: 5000, q: 0.5 });
+      }
+      [523, 659, 784, 1047].forEach((f, i) => tone(a, { f, t: 3.7 + i * 0.12, dur: 1.4, vol: 0.035 }));
+    } else if (id === "sky-trophy") {
+      [392, 523, 659].forEach((f, i) => tone(a, { f, t: 0.3 + i * 0.15, dur: 0.25, type: "triangle", vol: 0.06 }));
+      [784, 784, 1047].forEach((f, i) => tone(a, { f, t: 0.85 + i * 0.22, dur: i === 2 ? 1.6 : 0.2, type: "triangle", vol: 0.06 }));
+      noise(a, { t: 1.55, dur: 2.4, vol: 0.06, freq: 4000, q: 0.6, attack: 0.1 });
+    } else if (id === "sky-disco") {
+      for (let i = 0; i < 9; i++) {
+        noise(a, { t: 0.8 + i * 0.45, dur: 0.12, vol: 0.2, freq: 90, q: 0.8, type: "lowpass" });
+        noise(a, { t: 1.025 + i * 0.45, dur: 0.05, vol: 0.06, freq: 7000, q: 1 });
+      }
+      [196, 196, 233, 262].forEach((f, i) => tone(a, { f, t: 0.8 + i * 0.9, dur: 0.4, type: "sawtooth", vol: 0.02 }));
+    } else if (id === "sky-holidays") {
+      [659, 659, 659, 659, 659, 659, 659, 784, 523, 587, 659].forEach((f, i) => tone(a, { f, t: 0.4 + [0, 0.3, 0.6, 1.1, 1.4, 1.7, 2.2, 2.5, 2.8, 3.1, 3.4][i]!, dur: 0.35, type: "triangle", vol: 0.04 }));
+      for (let i = 0; i < 12; i++) tone(a, { f: 2600 + (i % 3) * 400, t: 0.3 + i * 0.35, dur: 0.1, vol: 0.012 });
+    } else if (id === "sky-payday") {
+      tone(a, { f: 1319, t: 0.2, dur: 0.12, type: "square", vol: 0.03 });
+      tone(a, { f: 1760, t: 0.32, dur: 0.5, type: "square", vol: 0.03 });
+      for (let i = 0; i < 14; i++) tone(a, { f: 2400 + Math.random() * 1600, t: 0.6 + Math.random() * 3.6, dur: 0.12, vol: 0.02 });
+      for (let i = 0; i < 8; i++) noise(a, { t: 0.5 + i * 0.4, dur: 0.1, vol: 0.05, freq: 2500, q: 1.2 });
+    } else if (id === "sky-roses") {
+      [523, 659, 784, 880, 784, 659].forEach((f, i) => tone(a, { f, t: 0.4 + i * 0.45, dur: 1.2, vol: 0.035, attack: 0.1 }));
+      tone(a, { f: 262, t: 0.4, dur: 3, vol: 0.03, attack: 0.5 });
+    } else if (id === "sky-shook") {
+      noise(a, { t: 0.3, dur: 4, vol: 0.4, freq: 60, q: 0.7, type: "lowpass", attack: 0.2 });
+      noise(a, { t: 0.7, dur: 0.3, vol: 0.2, freq: 1200, q: 0.6 });
+      noise(a, { t: 1.4, dur: 0.25, vol: 0.15, freq: 900, q: 0.6 });
+      for (let i = 0; i < 10; i++) noise(a, { t: 0.5 + Math.random() * 3.4, dur: 0.05, vol: 0.08, freq: 2500, q: 1.5 });
+    } else if (id === "sky-bubbles") {
+      for (let i = 0; i < 22; i++) {
+        const f = 500 + Math.random() * 900;
+        tone(a, { f, t: Math.random() * 4, dur: 0.12, vol: 0.03, to: f * 2.2 });
+      }
+    } else if (id === "sky-coffee") {
+      noise(a, { t: 0.2, dur: 0.15, vol: 0.08, freq: 600, q: 1 });
+      noise(a, { t: 0.5, dur: 3.5, vol: 0.05, freq: 1800, q: 0.4, attack: 0.8 });
+      tone(a, { f: 392, t: 3.1, dur: 1.4, vol: 0.035, attack: 0.2 });
+      tone(a, { f: 494, t: 3.4, dur: 1.4, vol: 0.03, attack: 0.2 });
+    } else if (id === "sky-luck") {
+      [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(a, { f, t: 0.4 + i * 0.12, dur: 0.6, vol: 0.035 }));
+      for (let i = 0; i < 10; i++) tone(a, { f: 2200 + Math.random() * 1500, t: 1 + Math.random() * 3, dur: 0.15, vol: 0.015 });
+    } else if (id === "sky-lakemonster") {
+      noise(a, { dur: 5, vol: 0.05, freq: 400, q: 0.5, attack: 1 });
+      noise(a, { t: 0.6, dur: 1.6, vol: 0.12, freq: 300, q: 0.6, type: "lowpass", attack: 0.4 });
+      tone(a, { f: 110, t: 1.8, dur: 2.2, type: "sawtooth", vol: 0.03, to: 82, attack: 0.5 });
+      noise(a, { t: 4.4, dur: 1, vol: 0.12, freq: 350, q: 0.6, type: "lowpass" });
+    } else if (id === "sky-ghosts") {
+      tone(a, { f: 440, t: 0.3, dur: 3, vol: 0.025, to: 330, attack: 0.6 });
+      tone(a, { f: 466, t: 0.5, dur: 2.8, vol: 0.02, to: 349, attack: 0.6 });
+      noise(a, { dur: 4, vol: 0.05, freq: 900, q: 0.8, attack: 1 });
+      noise(a, { t: 3.4, dur: 0.6, vol: 0.2, freq: 500, q: 0.6, attack: 0.02 });
+      tone(a, { f: 220, t: 3.4, dur: 0.6, type: "sawtooth", vol: 0.05, to: 110 });
+    } else if (id === "sky-campfire") {
+      noise(a, { dur: 5.2, vol: 0.06, freq: 500, q: 0.5, type: "lowpass", attack: 0.5 });
+      for (let i = 0; i < 30; i++) noise(a, { t: Math.random() * 5, dur: 0.02 + Math.random() * 0.03, vol: 0.06 + Math.random() * 0.08, freq: 1500 + Math.random() * 2500, q: 1.5 });
+    } else if (id === "sky-beach") {
+      [0, 2.6].forEach((t) => noise(a, { t, dur: 2.6, vol: 0.12, freq: 700, q: 0.4, attack: 1.2 }));
+      [0.9, 1.1, 3.2].forEach((t) => tone(a, { f: 1800, t, dur: 0.25, vol: 0.015, to: 1300 }));
     }
   }, 1, "sky-reaction");
 }
