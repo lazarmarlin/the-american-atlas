@@ -42,10 +42,10 @@ check("bea opens the chat with ann", await openChat(B.page, "ann"));
 const send = async (P, name) => {
   await P.getByRole("button", { name: "Stickers", exact: true }).click(); await P.waitForTimeout(500);
   await P.getByRole("button", { name: "Sky", exact: true }).click(); await P.waitForTimeout(300);
-  if (process.env.TRAY) { await P.getByRole("button", { name: "Send Tumbleweed" }).scrollIntoViewIfNeeded(); await P.waitForTimeout(300); await P.screenshot({ path: "tests/browser/.run/fun/sky-tray-new.png" }); }
+  if (process.env.TRAY) { await P.getByRole("button", { name: "Send Beach day" }).scrollIntoViewIfNeeded(); await P.waitForTimeout(300); await P.screenshot({ path: "tests/browser/.run/fun/sky-tray-new.png" }); }
   const b = P.getByRole("button", { name: `Send ${name}` }); await b.scrollIntoViewIfNeeded(); await b.click();
 };
-const NEW = [["Tumbleweed", "tumbleweed"], ["Mind blown", "mindblown"], ["Make a wish", "wish"], ["Thinking of you", "thinking"], ["High five", "highfive"], ["Laughing", "laugh"], ["Sigh", "sigh"], ["Birthday", "birthday"], ["Cherry blossoms", "blossoms"], ["Lanterns", "lanterns"], ["On my way", "onmyway"], ["Hot air balloons", "balloons"], ["Mothman", "mothman"], ["Jackalope", "jackalope"], ["Thunderbird", "thunderbird"], ["Rain on me", "drizzle"]];
+const NEW = [["Fall leaves", "autumn"], ["To the moon", "rocket"], ["Happy New Year", "newyear"], ["You did it", "trophy"], ["Dance party", "disco"], ["Holiday lights", "holidays"], ["Payday", "payday"], ["Thank you", "roses"], ["Shook", "shook"], ["Feeling bubbly", "bubbles"], ["Need coffee", "coffee"], ["Good luck", "luck"], ["Lake monster", "lakemonster"], ["Boo", "ghosts"], ["Cozy", "campfire"], ["Beach day", "beach"]];
 const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
 for (const [name, id] of NEW) {
   if (only && !only.includes(id)) continue;

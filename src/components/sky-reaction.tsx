@@ -7,6 +7,7 @@
  * one side of the chat.
  */
 import { useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { drawMore } from "@/components/sky-scenes-more";
 
 export const SKY_REACTION_MS = 5600;
 
@@ -19,11 +20,11 @@ const rand = (seed: number) => {
     return (h >>> 0) / 4294967296;
   };
 };
-const v = (o: Record<string, string | number | undefined>) => o as CSSProperties;
-const n = (k: number) => Array.from({ length: k }, (_, i) => i);
+export const v = (o: Record<string, string | number | undefined>) => o as CSSProperties;
+export const n = (k: number) => Array.from({ length: k }, (_, i) => i);
 
 /** Rows of hills (or a ridge), back to front, in the given colors. */
-function Hills({ colors, low = false }: { colors: string[]; low?: boolean }) {
+export function Hills({ colors, low = false }: { colors: string[]; low?: boolean }) {
   const shapes = [
     "polygon(0 55%, 10% 35%, 22% 50%, 35% 28%, 48% 48%, 60% 30%, 74% 52%, 86% 34%, 100% 46%, 100% 100%, 0 100%)",
     "polygon(0 62%, 14% 48%, 28% 64%, 42% 44%, 58% 62%, 70% 46%, 84% 66%, 100% 50%, 100% 100%, 0 100%)",
@@ -38,7 +39,7 @@ function Hills({ colors, low = false }: { colors: string[]; low?: boolean }) {
   );
 }
 /** A pine treeline along the bottom. */
-function Trees({ color, h = 16 }: { color: string; h?: number }) {
+export function Trees({ color, h = 16 }: { color: string; h?: number }) {
   const pts: string[] = ["0% 100%"];
   for (let i = 0; i <= 40; i++) {
     const x = (i / 40) * 100;
@@ -47,7 +48,7 @@ function Trees({ color, h = 16 }: { color: string; h?: number }) {
   pts.push("100% 100%");
   return <div className="skyr-hill" style={{ background: color, height: `${h}%`, clipPath: `polygon(${pts.join(", ")})` }} />;
 }
-function Stars({ r, count, top = 80, on = false }: { r: () => number; count: number; top?: number; on?: boolean }) {
+export function Stars({ r, count, top = 80, on = false }: { r: () => number; count: number; top?: number; on?: boolean }) {
   return (
     <>
       {n(count).map((i) => {
@@ -57,17 +58,115 @@ function Stars({ r, count, top = 80, on = false }: { r: () => number; count: num
     </>
   );
 }
-/** Soft clouds drifting across. */
-function Clouds({ r, count, color, top = 30, dark = false }: { r: () => number; count: number; color: string; top?: number; dark?: boolean }) {
+/** Puffy clouds drifting across: round lobes on a flat base, lit from above (darker under, for storms). */
+export function Clouds({ r, count, color, top = 30, dark = false }: { r: () => number; count: number; color: string; top?: number; dark?: boolean }) {
   return (
     <>
-      {n(count).map((i) => (
-        <div key={i} className={"skyr-puff" + (dark ? " skyr-puff-dark" : "")} style={v({ "--c": color, left: `${-25 + r() * 100}%`, top: `${r() * top}%`, width: `${45 + r() * 50}%`, height: `${9 + r() * 9}%`, "--d": `${r() * 0.6}s`, "--x": `${8 + r() * 14}%` })} />
-      ))}
+      {n(count).map((i) => {
+        const w = 30 + r() * 36;
+        const lobes = 4 + Math.floor(r() * 3);
+        return (
+          <div key={i} className={"skyr-cu" + (dark ? " skyr-cu-dark" : "")} style={v({ "--c": color, left: `${-22 + r() * 100}%`, top: `${r() * top}%`, width: `${w}vmin`, height: `${w * 0.3}vmin`, "--d": `${r() * 0.6}s`, "--x": `${8 + r() * 14}%` })}>
+            {n(lobes).map((k) => {
+              const t = (k + 0.5) / lobes;
+              const s = 0.42 + Math.sin(t * Math.PI) * 0.5 + r() * 0.12;
+              return <span key={k} className="skyr-cu-lobe" style={{ left: `${8 + t * 84}%`, width: `${s * 52}%`, bottom: `${4 + r() * 10}%` }} />;
+            })}
+            <span className="skyr-cu-base" />
+          </div>
+        );
+      })}
     </>
   );
 }
-const heart = "M12 21 C12 21 2 14 2 8 A5 5 0 0 1 12 6 A5 5 0 0 1 22 8 C22 14 12 21 12 21 Z";
+
+/** Rain you can see drop by drop: streaks of different lengths and speeds, near ones faster and brighter. */
+export function Rain({ r, count = 90, tilt = 10, color = "205,218,248", speed = 0.5 }: { r: () => number; count?: number; tilt?: number; color?: string; speed?: number }) {
+  return (
+    <>
+      {n(count).map((i) => {
+        const z = r();
+        return (
+          <span
+            key={i}
+            className="skyr-rd"
+            style={v({
+              left: `${-8 + r() * 124}%`,
+              height: `${10 + z * 26}px`,
+              width: z > 0.75 ? 2 : 1,
+              background: `linear-gradient(rgba(${color},0), rgba(${color},${0.3 + z * 0.55}))`,
+              "--tilt": `${tilt}deg`,
+              "--tx": `${-Math.tan((tilt * Math.PI) / 180) * 125}vh`,
+              "--t": `${speed * (1.5 - z * 0.7)}s`,
+              "--d": `${-r() * 2}s`,
+            })}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/** A lightning bolt: a jagged main channel with forks, drawn fresh each time. */
+export function Bolt({ r, left, at, h = 64, w = 30 }: { r: () => number; left: string; at: string; h?: number; w?: number }) {
+  let x = 50;
+  let y = 0;
+  const main = ["M50 0"];
+  const forks: string[] = [];
+  while (y < 300) {
+    y += 12 + r() * 22;
+    x = Math.max(8, Math.min(92, x + (r() - 0.5) * 28));
+    main.push(`L${x.toFixed(1)} ${Math.min(300, y).toFixed(1)}`);
+    if (r() < 0.32 && y < 230) {
+      let fx = x;
+      let fy = y;
+      const dir = r() < 0.5 ? -1 : 1;
+      const f = [`M${fx.toFixed(1)} ${fy.toFixed(1)}`];
+      for (let k = 0, m = 2 + Math.floor(r() * 4); k < m; k++) {
+        fy += 8 + r() * 16;
+        fx += dir * (5 + r() * 12);
+        f.push(`L${fx.toFixed(1)} ${fy.toFixed(1)}`);
+      }
+      forks.push(f.join(" "));
+    }
+  }
+  const d = main.join(" ");
+  return (
+    <svg className="skyr-bolt2" style={v({ left, "--d": at, height: `${h}%`, width: `${w}%` })} viewBox="0 0 100 300" preserveAspectRatio="none">
+      <path d={d} fill="none" stroke="rgba(170,190,255,.45)" strokeWidth="9" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="skyr-bolt2-glow" />
+      {forks.map((f, i) => (
+        <path key={i} d={f} fill="none" stroke="#eef2ff" strokeWidth="1.3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      ))}
+      <path d={d} fill="none" stroke="#fffdf2" strokeWidth="2.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/**
+ * One firework shell: the rocket's trail up, a flash, then streaking sparks that slow, droop and fade.
+ * peony: a full ball; ring: a crisp circle; willow: long gold strands that hang and fall.
+ */
+export function Shell({ r, left, top, at, c, kind = "peony", size = 1 }: { r: () => number; left: string; top: string; at: number; c: string; kind?: "peony" | "ring" | "willow"; size?: number }) {
+  const count = kind === "ring" ? 30 : kind === "willow" ? 26 : 36;
+  const life = kind === "willow" ? 2.8 : 1.7;
+  const reach = (kind === "willow" ? 20 : 16) * size;
+  return (
+    <div className="skyr-shell" style={v({ left, top, "--d": `${at}s`, "--c": c })}>
+      <span className="skyr-trail" />
+      <span className="skyr-pop" />
+      {n(count).map((i) => {
+        const a = (i / count) * 360 + (kind === "ring" ? 0 : r() * 9);
+        const dist = kind === "ring" ? reach : reach * (0.55 + r() * 0.45);
+        return (
+          <span key={i} className="skyr-fw" style={v({ "--life": `${life}s`, "--g": `${kind === "willow" ? 16 : 6}vmin` })}>
+            <span className="skyr-fw-s" style={v({ "--a": `${a}deg`, "--dist": `${dist}vmin`, "--len": `${kind === "willow" ? 7 : 4 + r() * 3}vmin`, "--c": i % 5 === 0 && kind !== "willow" ? "#fff6d8" : c })} />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+export const heart = "M12 21 C12 21 2 14 2 8 A5 5 0 0 1 12 6 A5 5 0 0 1 22 8 C22 14 12 21 12 21 Z";
 
 /** What it says when both of you sent the same one, within 10 seconds of each other. */
 const DOUBLE_SAYS: Record<string, string> = { "sky-rainbow": "Double rainbow!", "sky-fireworks": "Grand finale!", "sky-bigfoot": "The whole family!" };
@@ -94,25 +193,24 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
     case "sky-storm":
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#0d0f1a, #1f2336 45%, #33384c 80%, #3d4152)" }} />
+          <div className="skyr-fill" style={{ background: "linear-gradient(#0b0d17, #1c2032 45%, #2d3246 80%, #383c4e)" }} />
           <div className="skyr-flash skyr-flash-sky" style={v({ "--d": "1.15s" })} />
           <div className="skyr-flash skyr-flash-sky" style={v({ "--d": "2.75s" })} />
-          <Clouds r={r} count={7} color="#3e4358" top={22} dark />
-          <Clouds r={r} count={5} color="#2a2e40" top={10} dark />
-          <svg className="skyr-bolt" style={v({ "--d": "1.15s", left: "46%" })} viewBox="0 0 100 300" preserveAspectRatio="none">
-            <path d="M58 0 L44 80 L56 82 L38 170 L50 172 L30 300 M44 80 L26 120 M38 170 L62 215" fill="none" stroke="#fffbe8" strokeWidth="3" strokeLinejoin="round" />
-          </svg>
-          <svg className="skyr-bolt" style={v({ "--d": "2.75s", left: "12%", height: "52%" })} viewBox="0 0 100 300" preserveAspectRatio="none">
-            <path d="M34 0 L48 90 L36 92 L60 190 L48 192 L70 300 M48 90 L72 130" fill="none" stroke="#fffbe8" strokeWidth="3" strokeLinejoin="round" />
-          </svg>
-          <div className="skyr-rain skyr-rain-far" />
-          <div className="skyr-rain" />
+          <div className="skyr-flash skyr-flash-sky" style={v({ "--d": "4.1s" })} />
+          <Clouds r={r} count={6} color="#3a3f54" top={18} dark />
+          <Clouds r={r} count={5} color="#272b3c" top={6} dark />
+          <Bolt r={r} left="34%" at="1.15s" h={70} />
+          <Bolt r={r} left="2%" at="2.75s" h={52} w={26} />
+          <Bolt r={r} left="60%" at="4.1s" h={60} w={28} />
+          <Rain r={r} count={60} tilt={14} speed={0.7} color="160,175,215" />
+          <Rain r={r} count={70} tilt={14} speed={0.42} />
           <Hills colors={["#1d2130", "#141722"]} low />
-          {n(18).map((i) => (
-            <span key={i} className="skyr-splash" style={v({ left: `${r() * 100}%`, bottom: `${r() * 8}%`, "--d": `${r() * 0.8}s` })} />
+          {n(22).map((i) => (
+            <span key={i} className="skyr-splash" style={v({ left: `${r() * 100}%`, bottom: `${r() * 9}%`, "--d": `${r() * 0.8}s` })} />
           ))}
           <div className="skyr-flash" style={v({ "--d": "1.15s" })} />
           <div className="skyr-flash" style={v({ "--d": "2.75s" })} />
+          <div className="skyr-flash" style={v({ "--d": "4.1s" })} />
         </>
       );
     case "sky-morning":
@@ -176,57 +274,92 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
           </div>
         </>
       );
-    case "sky-fireworks":
+    case "sky-fireworks": {
+      const COLORS = ["#ff5a5a", "#ffd34a", "#6ad7ff", "#ff8ad8", "#9dff7a", "#ffa24a", "#c08aff", "#ffffff"];
+      const KINDS = ["peony", "ring", "willow", "peony", "peony", "ring", "peony", "willow"] as const;
+      const count = double ? 16 : 8;
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#08071a, #1a1640 70%, #2c2148)" }} />
+          <div className="skyr-fill" style={{ background: "linear-gradient(#07061a, #17143c 70%, #2a1f46)" }} />
+          <Stars r={r} count={30} top={60} on />
           <div className="skyr-smoke" />
-          {n(double ? 18 : 8).map((k) => {
-            const c = ["#ff5a5a", "#ffd34a", "#6ad7ff", "#ff8ad8", "#9dff7a", "#ffffff", "#ffa24a", "#c08aff"][k % 8]!;
+          {n(count).map((k) => {
             // A finale: twice as many, the last ones all at once.
-            const at = double ? (k < 10 ? 0.3 + k * 0.32 : 3.6 + (k - 10) * 0.06) : 0.3 + k * 0.55;
-            return (
-              <div key={k} className="skyr-burst" style={v({ left: `${10 + r() * 80}%`, top: `${10 + r() * 42}%`, "--c": c, "--d": `${at}s`, "--size": `${12 + r() * 10}vmin` })}>
-                <span className="skyr-trail" />
-                <span className="skyr-pop" />
-                {n(24).map((i) => (
-                  <span key={i} className="skyr-spark" style={v({ "--a": `${(i / 24) * 360 + r() * 8}deg` })} />
-                ))}
-                {n(10).map((i) => (
-                  <span key={`c${i}`} className="skyr-crackle" style={v({ "--a": `${r() * 360}deg`, "--r": `${6 + r() * 10}vmin`, "--cd": `${0.7 + r() * 0.6}s` })} />
-                ))}
-              </div>
-            );
+            const at = double ? (k < 9 ? 0.3 + k * 0.34 : 3.4 + (k - 9) * 0.08) : 0.3 + k * 0.52;
+            const kind = KINDS[k % KINDS.length]!;
+            return <Shell key={k} r={r} left={`${12 + r() * 76}%`} top={`${10 + r() * 38}%`} at={at} c={kind === "willow" ? "#ffcf6a" : COLORS[k % COLORS.length]!} kind={kind} size={0.8 + r() * 0.5} />;
           })}
           <div className="skyr-city" />
           <div className="skyr-windows" />
         </>
       );
-    case "sky-aurora":
+    }
+    case "sky-aurora": {
+      // Curtains of light with fine vertical rays, waving; the lake below catches them.
+      const tag = `au${Math.floor(r() * 1e9)}`;
+      const curtain = (k: number, base: number, amp: number) => {
+        const pts = n(21).map((i) => {
+          const x = i * 10;
+          const y = base + Math.sin(i * 0.7 + k * 2) * amp + Math.sin(i * 0.31 + k) * amp * 0.6;
+          return [x, y] as const;
+        });
+        const top = pts.map(([x, y]) => `${x},${(y - 34 - Math.cos(x * 0.05 + k) * 6).toFixed(1)}`);
+        const bottom = [...pts].reverse().map(([x, y]) => `${x},${y.toFixed(1)}`);
+        return `M${top.join(" L")} L${bottom.join(" L")} Z`;
+      };
+      const layers = [
+        { c1: "#58f5b0", c2: "#2ad98a", base: 46, amp: 6, d: "0s", o: 0.9 },
+        { c1: "#b685ff", c2: "#58f5c0", base: 36, amp: 8, d: "0.6s", o: 0.65 },
+        { c1: "#7dffd6", c2: "#40e0a0", base: 58, amp: 5, d: "1.1s", o: 0.55 },
+        { c1: "#ff8ac8", c2: "#b685ff", base: 28, amp: 7, d: "1.7s", o: 0.35 },
+      ];
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#030817, #0c1a33 60%, #10263a)" }} />
-          <Stars r={r} count={60} top={60} on />
-          {[
-            ["rgba(80,240,160,.8)", "6%", "0s"],
-            ["rgba(170,110,240,.6)", "0%", "0.5s"],
-            ["rgba(120,255,210,.55)", "14%", "1s"],
-            ["rgba(255,120,190,.35)", "-4%", "1.6s"],
-          ].map(([c, top, d], i) => (
-            <div key={i} className="skyr-band" style={v({ "--c1": c, top, "--d": d })} />
-          ))}
+          <div className="skyr-fill" style={{ background: "linear-gradient(#020713, #0a1730 60%, #0f2538)" }} />
+          <Stars r={r} count={70} top={62} on />
+          <svg className="skyr-aurora2" viewBox="0 0 200 100" preserveAspectRatio="none">
+            <defs>
+              <pattern id={`${tag}-rays`} width="2.4" height="100" patternUnits="userSpaceOnUse">
+                <rect width="1.1" height="100" fill="#fff" />
+                <rect x="1.1" width="1.3" height="100" fill="#fff" opacity=".35" />
+                <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="2.4 0" dur="0.9s" repeatCount="indefinite" />
+              </pattern>
+              <mask id={`${tag}-m`}>
+                <rect width="200" height="100" fill={`url(#${tag}-rays)`} />
+              </mask>
+              {layers.map((l, i) => (
+                <linearGradient key={i} id={`${tag}-g${i}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor={l.c1} stopOpacity="0" />
+                  <stop offset="0.55" stopColor={l.c1} stopOpacity=".55" />
+                  <stop offset="0.92" stopColor={l.c2} stopOpacity="1" />
+                  <stop offset="1" stopColor={l.c2} stopOpacity="0" />
+                </linearGradient>
+              ))}
+            </defs>
+            {layers.map((l, i) => (
+              <g key={i} className="skyr-curtain" style={v({ "--d": l.d, opacity: l.o })}>
+                <path d={curtain(i, l.base, l.amp)} fill={`url(#${tag}-g${i})`} mask={`url(#${tag}-m)`} />
+                <path d={curtain(i, l.base, l.amp)} fill={`url(#${tag}-g${i})`} opacity=".35" className="skyr-curtain-glow" />
+              </g>
+            ))}
+          </svg>
           <div className="skyr-mountains" />
           <div className="skyr-lake">
-            <div className="skyr-band skyr-band-mirror" style={v({ "--c1": "rgba(80,240,160,.5)", top: "-20%", "--d": "0s" })} />
+            <svg className="skyr-aurora2 skyr-aurora2-mirror" viewBox="0 0 200 100" preserveAspectRatio="none">
+              {layers.slice(0, 2).map((l, i) => (
+                <path key={i} d={curtain(i, l.base, l.amp)} fill={`url(#${tag}-g${i})`} opacity=".5" />
+              ))}
+            </svg>
           </div>
         </>
       );
+    }
     case "sky-rainbow":
       return (
         <>
           <div className="skyr-fill skyr-clearing" />
           <div className="skyr-shower">
-            <div className="skyr-rain" />
+            <Rain r={r} count={70} tilt={8} speed={0.55} color="225,232,245" />
             <Clouds r={r} count={6} color="#8d96a8" top={20} dark />
           </div>
           <div className="skyr-sun skyr-sun-high" />
@@ -253,14 +386,24 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
         </>
       );
     case "sky-whirlwind":
+      // A funnel of spinning rings that sways across the field, pulling leaves and paper round it.
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#c9b27c, #e2c99a 60%, #b99560)" }} />
-          <div className="skyr-vortex" />
-          {n(36).map((i) => (
-            <span key={i} className={i % 6 === 0 ? "skyr-paper" : "skyr-leaf"} style={v({ "--c": ["#c2552f", "#e39a3c", "#a8742b", "#7a8a3a", "#d4703a"][i % 5], "--d": `${r() * 2.2}s`, "--y": `${10 + r() * 70}%`, "--spin": `${360 + r() * 720}deg`, "--loop": `${-15 + r() * 30}vh` })} />
-          ))}
+          <div className="skyr-fill" style={{ background: "linear-gradient(#a99572, #cdb68a 55%, #b99560)" }} />
+          <Clouds r={r} count={4} color="#9c8a6a" top={12} dark />
           <Hills colors={["#9c7a4c", "#7d5e38"]} low />
+          <div className="skyr-funnel">
+            {n(13).map((i) => {
+              const t = i / 12;
+              return <span key={i} className="skyr-funnel-ring" style={v({ top: `${t * 92}%`, width: `${100 - t * 82}%`, "--sp": `${0.5 + t * 0.4}s`, "--o": `${0.55 - t * 0.2}`, "--x": `${Math.sin(i * 0.9) * 6}%` })} />;
+            })}
+            <span className="skyr-funnel-dust" />
+          </div>
+          {n(30).map((i) => (
+            <span key={i} className="skyr-orbit" style={v({ "--y": `${20 + r() * 62}%`, "--d": `${-r() * 1.2}s`, "--sp": `${0.8 + r() * 0.7}s`, "--rx": `${8 + r() * 16}vmin` })}>
+              <span className={i % 6 === 0 ? "skyr-paper" : "skyr-leaf"} style={v({ "--c": ["#c2552f", "#e39a3c", "#a8742b", "#7a8a3a", "#d4703a"][i % 5], animation: "none", left: 0, top: 0 })} />
+            </span>
+          ))}
         </>
       );
     case "sky-saturn":
@@ -326,28 +469,47 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
         </>
       );
     case "sky-confetti":
+      // Two cannons fire from the bottom corners; the pieces flutter as they fall, with curly streamers.
       return (
         <>
           <div className="skyr-fill" style={{ background: "linear-gradient(#fff2d6, #ffe0ec)" }} />
-          {n(110).map((i) => {
-            const left = i % 2 === 0;
+          {n(120).map((i) => {
+            const fromLeft = i % 2 === 0;
+            const wave = Math.floor(i / 40);
             return (
               <span
                 key={i}
-                className="skyr-confetti"
+                className="skyr-cf"
                 style={v({
-                  [left ? "left" : "right"]: "-2%",
-                  "--c": ["#ff5a5a", "#ffd34a", "#4ab0ff", "#62d38a", "#c08aff", "#ff8ad8"][i % 6],
-                  "--dx": `${(left ? 1 : -1) * (20 + r() * 60)}vw`,
-                  "--up": `${-(40 + r() * 50)}vh`,
-                  "--spin": `${360 + r() * 1080}deg`,
-                  "--d": `${(i % 3) * 0.6 + r() * 0.3}s`,
-                  width: 5 + r() * 6,
-                  height: 8 + r() * 8,
+                  left: fromLeft ? "4%" : "96%",
+                  "--dx": `${(fromLeft ? 1 : -1) * (10 + r() * 70)}vw`,
+                  "--up": `${-(45 + r() * 45)}vh`,
+                  "--d": `${0.15 + wave * 1.1 + r() * 0.25}s`,
+                  "--t": `${2.6 + r() * 1.4}s`,
                 })}
-              />
+              >
+                <span
+                  className="skyr-cf-bit"
+                  style={v({
+                    background: ["#ff5a5a", "#ffd34a", "#4ab0ff", "#62d38a", "#c08aff", "#ff8ad8"][i % 6],
+                    width: 6 + r() * 6,
+                    height: i % 7 === 0 ? 6 + r() * 4 : 10 + r() * 8,
+                    borderRadius: i % 7 === 0 ? "50%" : 1,
+                    "--f": `${0.4 + r() * 0.5}s`,
+                    "--ax": `${r().toFixed(2)},${r().toFixed(2)},${(0.3 + r() * 0.7).toFixed(2)}`,
+                  })}
+                />
+              </span>
             );
           })}
+          {n(10).map((i) => (
+            <svg key={`s${i}`} className="skyr-streamer" viewBox="0 0 20 120" style={v({ left: `${5 + i * 9.5 + r() * 4}%`, "--d": `${0.6 + r() * 1.6}s`, "--t": `${3.4 + r() * 1.2}s`, "--sw": `${-14 + r() * 28}deg` })}>
+              <path d="M10 0 C20 10 0 20 10 30 C20 40 0 50 10 60 C20 70 0 80 10 90 C20 100 0 110 10 120" fill="none" stroke={["#ff5a5a", "#ffd34a", "#4ab0ff", "#62d38a", "#c08aff"][i % 5]} strokeWidth="3.4" strokeLinecap="round" />
+            </svg>
+          ))}
+          {[4, 96].map((x, k) => (
+            <span key={x} className="skyr-cannon-puff" style={v({ left: `${x}%`, "--d": "0.15s" })} data-side={k} />
+          ))}
         </>
       );
     case "sky-fuming":
@@ -444,24 +606,55 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
           <Trees color="#0d0814" h={14} />
         </>
       );
-    case "sky-tumbleweed":
+    case "sky-tumbleweed": {
+      // Nothing out here but wind: a big tumbleweed bounds through, kicking up dust, past the saguaros.
+      const weed = (k: number) =>
+        n(46).map((i) => {
+          // Arcs round the ball at different sizes and tilts, plus a few twigs through the middle.
+          if (i % 6 === 5) {
+            const a = r() * Math.PI;
+            const l = 14 + r() * 12;
+            return <path key={`${k}-${i}`} d={`M${(30 - Math.cos(a) * l).toFixed(1)} ${(30 - Math.sin(a) * l).toFixed(1)} L${(30 + Math.cos(a) * l).toFixed(1)} ${(30 + Math.sin(a) * l).toFixed(1)}`} stroke="#5e4428" strokeWidth={1.2} strokeLinecap="round" />;
+          }
+          const rx = 10 + r() * 17;
+          const ry = rx * (0.45 + r() * 0.55);
+          const a0 = r() * 360;
+          return <ellipse key={`${k}-${i}`} cx={30 + (r() - 0.5) * 6} cy={30 + (r() - 0.5) * 6} rx={rx} ry={ry} transform={`rotate(${a0.toFixed(0)} 30 30)`} fill="none" stroke={["#8a6a3c", "#6e5230", "#a5814e"][i % 3]} strokeWidth={0.7 + r() * 0.9} strokeDasharray={`${(8 + r() * 20).toFixed(0)} ${(3 + r() * 9).toFixed(0)}`} />;
+        });
+      const cactus = (x: number, h: number, c: string) => (
+        <svg className="skyr-cactus" viewBox="0 0 40 100" style={{ left: `${x}%`, height: `${h}%`, color: c }}>
+          <path d="M16 100 L16 20 Q16 10 20 10 Q24 10 24 20 L24 100 Z M16 58 L8 58 Q4 58 4 52 L4 34 Q4 30 7 30 Q10 30 10 34 L10 50 L16 50 Z M24 48 L32 48 L32 26 Q32 22 35 22 Q38 22 38 26 L38 50 Q38 56 33 56 L24 56 Z" fill="currentColor" />
+        </svg>
+      );
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#e7b98a, #f2d2a2 55%, #f6dfb6)" }} />
+          <div className="skyr-fill" style={{ background: "linear-gradient(#e9b483, #f2d0a0 55%, #f6dfb6)" }} />
           <div className="skyr-haze" />
-          {n(9).map((i) => (
-            <span key={i} className="skyr-dust" style={v({ top: `${52 + r() * 30}%`, "--d": `${r() * 2.5}s`, width: `${20 + r() * 30}%` })} />
+          <div className="skyr-mesa" />
+          {cactus(8, 30, "#7a5a40")}
+          {cactus(78, 22, "#8f6c4c")}
+          {cactus(60, 14, "#a88466")}
+          {n(10).map((i) => (
+            <span key={i} className="skyr-dust" style={v({ top: `${48 + r() * 34}%`, "--d": `${r() * 2.5}s`, width: `${20 + r() * 30}%` })} />
           ))}
           <div className="skyr-desert" />
-          <div className="skyr-tumble">
-            <svg className="skyr-tumble-ball" viewBox="0 0 60 60">
-              {n(14).map((i) => (
-                <ellipse key={i} cx="30" cy="30" rx={10 + ((i * 7) % 18)} ry={7 + ((i * 5) % 15)} transform={`rotate(${i * 26} 30 30)`} fill="none" stroke={i % 3 ? "#8a6a3c" : "#6e5230"} strokeWidth="1.6" />
-              ))}
+          <span className="skyr-tw-shadow" />
+          <div className="skyr-tumble2">
+            <svg className="skyr-tumble2-ball" viewBox="0 0 60 60">
+              {weed(0)}
             </svg>
           </div>
+          <div className="skyr-tumble2 skyr-tumble2-far">
+            <svg className="skyr-tumble2-ball" viewBox="0 0 60 60">
+              {weed(1)}
+            </svg>
+          </div>
+          {[0.75, 1.65, 2.55, 3.45, 4.35].map((t, i) => (
+            <span key={i} className="skyr-kick" style={v({ "--d": `${t}s`, left: `${-8 + i * 23}%` })} />
+          ))}
         </>
       );
+    }
     case "sky-mindblown":
       return (
         <>
@@ -507,23 +700,41 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
         </>
       );
     }
-    case "sky-highfive":
+    case "sky-highfive": {
+      // Two hands swing in from the sides and meet in the middle: a smack, a ring of light, sparks.
+      const hand = (fill: string, stroke: string) => (
+        <svg viewBox="0 0 60 80" className="skyr-hand-svg">
+          <path
+            d="M14 44 L10 18 Q9 12 14 12 Q18 12 19 18 L22 38 L22 10 Q22 4 27 4 Q32 4 32 10 L32 36 L34 8 Q34 2 39 2 Q44 3 43 9 L41 37 L46 14 Q47 9 51 10 Q55 11 54 16 L49 46 Q52 42 56 40 Q60 39 59 44 Q55 54 48 62 Q40 74 28 74 Q16 73 14 60 Z"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <path d="M22 38 L22 46 M32 36 L32 46 M41 37 L40 47" stroke={stroke} strokeWidth="1.4" opacity=".5" />
+        </svg>
+      );
       return (
         <>
           <div className="skyr-fill" style={{ background: "linear-gradient(#0a1030, #23306a 65%, #48407a)" }} />
           <Stars r={r} count={50} top={70} on />
-          <span className="skyr-five skyr-five-l" />
-          <span className="skyr-five skyr-five-r" />
+          <div className="skyr-hand skyr-hand-l">{hand("#ffd66e", "#b8862a")}</div>
+          <div className="skyr-hand skyr-hand-r">{hand("#8fd8ff", "#3a86b0")}</div>
+          <span className="skyr-smack-ring" />
+          <span className="skyr-smack-ring" style={v({ "--d": "1.5s" })} />
           <div className="skyr-five-hit">
             <span className="skyr-pop" />
             {n(28).map((i) => (
-              <span key={i} className="skyr-spark" style={v({ "--a": `${(i / 28) * 360}deg`, "--c": i % 2 ? "#ffe27a" : "#9fe0ff" })} />
+              <span key={i} className="skyr-fw" style={v({ "--life": "1.2s", "--g": "3vmin", "--d": "1.35s" })}>
+                <span className="skyr-fw-s" style={v({ "--a": `${(i / 28) * 360}deg`, "--dist": `${22 + r() * 14}vmin`, "--len": "4vmin", "--c": i % 2 ? "#ffe27a" : "#9fe0ff" })} />
+              </span>
             ))}
           </div>
           <div className="skyr-flash skyr-flash-sky" style={v({ "--d": "1.35s" })} />
           <Hills colors={["#1a1f45", "#0e1230"]} low />
         </>
       );
+    }
     case "sky-laugh":
       return (
         <>
@@ -712,21 +923,38 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
         </>
       );
     case "sky-thunderbird":
+      // The Thunderbird: a huge dark eagle beating up through the storm; every wingbeat is a thunderclap.
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#1a1e2e, #3a4258 55%, #5a6274)" }} />
-          <Clouds r={r} count={7} color="#4a5268" top={30} dark />
-          <div className="skyr-flash skyr-flash-sky" style={v({ "--d": "2.1s" })} />
-          <div className="skyr-tbird">
-            <svg viewBox="0 0 300 120" className="skyr-tbird-wings">
-              <path d="M150 50 C130 36 96 20 60 18 C40 17 18 24 0 40 C20 38 34 42 44 48 C30 50 22 58 18 66 C36 58 52 58 66 62 C60 68 58 76 60 84 C76 72 96 66 118 66 L134 70 L140 110 L150 96 L160 110 L166 70 L182 66 C204 66 224 72 240 84 C242 76 240 68 234 62 C248 58 264 58 282 66 C278 58 270 50 256 48 C266 42 280 38 300 40 C282 24 260 17 240 18 C204 20 170 36 150 50 Z" fill="#0c0e16" />
-              <path d="M150 50 L144 34 L150 26 L158 30 L162 40 Z" fill="#0c0e16" />
+          <div className="skyr-fill" style={{ background: "linear-gradient(#141826, #323a50 55%, #4e566a)" }} />
+          <Clouds r={r} count={6} color="#454d63" top={30} dark />
+          {[1.3, 2.3, 3.3].map((t) => (
+            <div key={t} className="skyr-flash skyr-flash-sky" style={v({ "--d": `${t}s` })} />
+          ))}
+          <div className="skyr-tb2">
+            <svg viewBox="-150 -70 300 140" className="skyr-tb2-svg">
+              <g>
+                <animateTransform attributeName="transform" type="rotate" values="16 -14 -2; -24 -14 -2; 16 -14 -2" keyTimes="0; 0.5; 1" dur="1s" repeatCount="indefinite" calcMode="spline" keySplines="0.4 0 0.6 1; 0.4 0 0.6 1" />
+                <path d="M-14 -6 C-40 -30 -80 -44 -118 -40 C-130 -38 -142 -30 -148 -20 C-136 -22 -126 -20 -118 -14 C-130 -12 -138 -4 -142 4 C-128 -2 -116 -2 -106 2 C-114 8 -118 16 -118 24 C-104 14 -88 10 -72 12 C-76 18 -76 26 -72 32 C-58 18 -38 10 -16 10 Z" fill="#0b0d15" />
+                <path d="M-150 -22 L-160 -40 L-154 -38 L-166 -58" fill="none" stroke="#fff6b8" strokeWidth="2.4" className="skyr-tb2-zap" />
+              </g>
+              <g>
+                <animateTransform attributeName="transform" type="rotate" values="-16 14 -2; 24 14 -2; -16 14 -2" keyTimes="0; 0.5; 1" dur="1s" repeatCount="indefinite" calcMode="spline" keySplines="0.4 0 0.6 1; 0.4 0 0.6 1" />
+                <path d="M14 -6 C40 -30 80 -44 118 -40 C130 -38 142 -30 148 -20 C136 -22 126 -20 118 -14 C130 -12 138 -4 142 4 C128 -2 116 -2 106 2 C114 8 118 16 118 24 C104 14 88 10 72 12 C76 18 76 26 72 32 C58 18 38 10 16 10 Z" fill="#0b0d15" />
+                <path d="M150 -22 L160 -40 L154 -38 L166 -58" fill="none" stroke="#fff6b8" strokeWidth="2.4" className="skyr-tb2-zap" />
+              </g>
+              <path d="M-16 -6 C-14 -22 -8 -32 0 -34 C8 -32 14 -22 16 -6 L18 16 C14 30 8 40 10 56 L0 48 L-10 56 C-8 40 -14 30 -18 16 Z" fill="#0b0d15" />
+              <path d="M-8 -30 C-6 -46 6 -46 8 -30 L4 -22 L0 -14 L-4 -22 Z" fill="#0b0d15" />
+              <path d="M0 -14 L-3 -20 L3 -20 Z" fill="#e0a840" />
+              <circle cx="-4" cy="-32" r="1.8" fill="#ffe27a" className="skyr-tb2-eye" />
+              <circle cx="4" cy="-32" r="1.8" fill="#ffe27a" className="skyr-tb2-eye" />
             </svg>
           </div>
+          <Bolt r={r} left="6%" at="2.3s" h={58} w={24} />
           <Hills colors={["#262c3c", "#181c28"]} low />
         </>
       );
     default:
-      return null;
+      return drawMore(id, r, side, double);
   }
 }

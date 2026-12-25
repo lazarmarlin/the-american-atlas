@@ -1738,6 +1738,195 @@ function art(id: string, me: string): ReactNode {
           <Word y={114} size={14} fill="#e8ecf2">THUNDERBIRD</Word>
         </>
       );
+    case "sky-autumn":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#f6c98a" />
+          <path transform="translate(34 24) scale(2.2)" d="M12 1 L13.6 6 L17 4.5 L16 9 L21 8.5 L18.5 12 L22 14 L16.5 15 L17 19 L13 16.5 L12.5 23 L11.5 23 L11 16.5 L7 19 L7.5 15 L2 14 L5.5 12 L3 8.5 L8 9 L7 4.5 L10.4 6 Z" fill={ORANGE} strokeWidth={1} />
+          <path d="M30 78 C34 70 42 72 42 80 C36 84 32 84 30 78 Z" fill={RED} strokeWidth={2} />
+          <path d="M84 30 C92 28 96 34 92 40 C86 40 84 36 84 30 Z" fill={YELLOW} strokeWidth={2} />
+          <Word y={114} size={17} fill={ORANGE}>FALL!</Word>
+        </>
+      );
+    case "sky-rocket":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#16204a" />
+          <circle cx={88} cy={30} r={10} fill="#e8e2cc" strokeWidth={2} />
+          <g transform="rotate(35 60 58)">
+            <path d="M52 76 Q60 98 68 76 Z" fill={ORANGE} strokeWidth={2} />
+            <path d="M60 22 C70 30 72 44 72 58 L72 76 L48 76 L48 58 C48 44 50 30 60 22 Z" fill={CREAM} strokeWidth={2.5} />
+            <path d="M48 64 L40 80 L48 76 Z M72 64 L80 80 L72 76 Z" fill={RED} strokeWidth={2} />
+            <circle cx={60} cy={52} r={6} fill={BLUE} strokeWidth={2} />
+          </g>
+          <Word y={114} size={15} fill={YELLOW}>TO THE MOON</Word>
+        </>
+      );
+    case "sky-newyear":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#1a1648" />
+          <path d="M44 34 L52 64 L48 84 M76 34 L68 64 L72 84" fill="none" stroke={CREAM} strokeWidth={3} />
+          <path d="M40 30 L58 30 L54 50 C52 58 44 58 42 50 Z M62 30 L80 30 L78 50 C76 58 68 58 66 50 Z" fill={YELLOW} strokeWidth={2.5} />
+          <path d={sparkle(60, 20, 8)} fill="#fff" strokeWidth={1.5} />
+          <path d={sparkle(30, 66, 4)} fill={PINK} strokeWidth={1} />
+          <path d={sparkle(92, 62, 5)} fill={BLUE} strokeWidth={1} />
+          <Word y={114} size={13} fill={YELLOW}>HAPPY NEW YEAR</Word>
+        </>
+      );
+    case "sky-trophy":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#3a2a6a" />
+          <path d="M40 30 C28 30 28 48 44 52 M80 30 C92 30 92 48 76 52" fill="none" stroke={YELLOW} strokeWidth={5} />
+          <path d="M40 24 L80 24 C80 50 72 62 60 64 C48 62 40 50 40 24 Z" fill={YELLOW} strokeWidth={2.5} />
+          <path d="M56 64 L64 64 L66 76 L54 76 Z M46 76 L74 76 L76 86 L44 86 Z" fill={YELLOW} strokeWidth={2.5} />
+          <path d={sparkle(60, 40, 8)} fill="#fff" strokeWidth={1} />
+          <Word y={114} size={16} fill={YELLOW}>YOU DID IT</Word>
+        </>
+      );
+    case "sky-disco":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#2a1048" />
+          <path d="M60 8 L60 22" stroke="#ccc" strokeWidth={2} />
+          <path d="M50 52 L24 92 M60 54 L60 96 M70 52 L96 92" stroke={PINK} strokeWidth={6} opacity={0.6} />
+          <circle cx={60} cy={42} r={20} fill="#c8c8e0" strokeWidth={2.5} />
+          <path d="M42 34 H78 M40 42 H80 M42 50 H78 M52 23 V61 M60 22 V62 M68 23 V61" stroke="#8a8aa8" strokeWidth={1.5} />
+          <path d={sparkle(52, 34, 4)} fill="#fff" strokeWidth={0} />
+          <Word y={114} size={15} fill={PINK}>DANCE PARTY</Word>
+        </>
+      );
+    case "sky-holidays":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#16245a" />
+          <path d="M14 36 Q60 64 106 36" fill="none" stroke="#1a3a1a" strokeWidth={2} />
+          {[[24, 42, RED], [40, 49, YELLOW], [60, 51, GREEN], [80, 49, BLUE], [96, 42, PINK]].map(([x, y, c], i) => (
+            <ellipse key={i} cx={x as number} cy={(y as number) + 5} rx={4} ry={6} fill={c as string} strokeWidth={1.5} />
+          ))}
+          <path d="M60 64 L72 86 L48 86 Z" fill="#1d6a3a" strokeWidth={2} />
+          <path d={sparkle(60, 62, 5)} fill={YELLOW} strokeWidth={1} />
+          <Word y={114} size={15} fill="#f4f8ff">HOLIDAYS</Word>
+        </>
+      );
+    case "sky-payday":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#cdebc0" />
+          <g transform="rotate(-14 60 50)">
+            <rect x={28} y={34} width={64} height={30} rx={3} fill="#7fbf6a" strokeWidth={2.5} />
+            <circle cx={60} cy={49} r={10} fill="#a8d898" strokeWidth={1.5} />
+            <text x={60} y={55} fontSize={16} fontWeight={900} textAnchor="middle" fill="#2c5a2a" stroke="none">$</text>
+          </g>
+          <circle cx={36} cy={78} r={8} fill={YELLOW} strokeWidth={2} />
+          <circle cx={86} cy={76} r={7} fill={YELLOW} strokeWidth={2} />
+          <Word y={114} size={18} fill={GREEN}>PAYDAY</Word>
+        </>
+      );
+    case "sky-roses":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#fbd2de" />
+          <path d="M60 92 C56 76 64 64 60 52" stroke="#2f7a3a" strokeWidth={4} fill="none" />
+          <path d="M58 76 C46 68 40 74 38 80 C46 82 52 80 58 76 Z" fill={GREEN} strokeWidth={1.5} />
+          <circle cx={60} cy={40} r={18} fill={RED} strokeWidth={2.5} />
+          <path d="M52 40 C52 30 68 30 68 40 C68 48 56 48 56 40 C56 36 62 36 62 40" stroke="#8a0a20" strokeWidth={2} fill="none" />
+          <Word y={114} size={16} fill={RED}>THANK YOU</Word>
+        </>
+      );
+    case "sky-shook":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#d8cdb8" />
+          <path d="M14 70 L106 70 L106 90 Q60 104 14 90 Z" fill="#9a7a52" strokeWidth={2} />
+          <path d="M20 78 L34 72 L44 82 L58 74 L70 84 L84 74 L100 80" stroke={INK} strokeWidth={2.5} fill="none" />
+          <path d="M44 40 L60 26 L76 40 L76 64 L44 64 Z" fill={CREAM} strokeWidth={2.5} transform="rotate(-8 60 64)" />
+          <path d="M28 36 L22 30 M30 46 L22 46 M92 36 L98 30 M90 46 L98 46" stroke={INK} strokeWidth={2.5} />
+          <Word y={114} size={18} fill={ORANGE}>SHOOK</Word>
+        </>
+      );
+    case "sky-bubbles":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#8fd9e8" />
+          {[[48, 50, 18], [76, 36, 11], [78, 70, 8], [34, 76, 7], [62, 24, 6]].map(([x, y, rr], i) => (
+            <g key={i}>
+              <circle cx={x} cy={y} r={rr} fill="rgba(255,255,255,.35)" stroke="#fff" strokeWidth={2} />
+              <circle cx={x! - rr! * 0.35} cy={y! - rr! * 0.35} r={rr! * 0.22} fill="#fff" stroke="none" />
+            </g>
+          ))}
+          <Word y={114} size={18} fill="#fff">BUBBLY</Word>
+        </>
+      );
+    case "sky-coffee":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#f2cf9e" />
+          <path d="M46 30 C42 24 50 20 46 14 M60 30 C56 24 64 20 60 14 M74 30 C70 24 78 20 74 14" stroke="#fff" strokeWidth={3} fill="none" />
+          <path d="M82 46 C96 46 96 70 80 70" stroke={CREAM} strokeWidth={6} fill="none" />
+          <path d="M34 38 L86 38 L82 82 C82 88 38 88 38 82 Z" fill={CREAM} strokeWidth={2.5} />
+          <path d="M35 54 L85 54 L84 62 L36 62 Z" fill={RED} strokeWidth={0} />
+          <ellipse cx={60} cy={38} rx={26} ry={5} fill="#6a3a1e" strokeWidth={2} />
+          <Word y={114} size={15} fill={BROWN}>NEED COFFEE</Word>
+        </>
+      );
+    case "sky-luck":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#c4eba8" />
+          {[0, 90, 180, 270].map((a) => (
+            <path key={a} transform={`rotate(${a} 60 50)`} d={heart(60, 34, 14)} fill="#3fae4a" strokeWidth={2} />
+          ))}
+          <path d="M60 50 Q66 66 74 80" stroke="#1e6a2a" strokeWidth={4} fill="none" />
+          <path d={sparkle(92, 26, 6)} fill={YELLOW} strokeWidth={1} />
+          <Word y={114} size={16} fill={GREEN}>GOOD LUCK</Word>
+        </>
+      );
+    case "sky-lakemonster":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#8a8aa8" />
+          <path d="M14 66 L106 66 L104 84 Q60 102 16 84 Z" fill="#3a4260" strokeWidth={2} />
+          <path d="M34 68 C34 48 32 34 42 24 C48 18 58 18 62 24 C64 28 60 30 56 30 C50 30 48 34 46 40 C44 50 46 60 48 68 Z" fill="#1c2a2a" strokeWidth={2} />
+          <path d="M60 68 C62 56 76 56 78 68 Z M84 68 C86 60 96 60 98 68 Z" fill="#1c2a2a" strokeWidth={2} />
+          <circle cx={56} cy={24} r={2} fill={YELLOW} stroke="none" />
+          <Word y={114} size={14} fill="#e8ecf2">LAKE MONSTER</Word>
+        </>
+      );
+    case "sky-ghosts":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#1a1f42" />
+          <path d="M38 76 C38 40 46 22 60 22 C74 22 82 40 82 76 Q77 70 72 76 Q66 82 60 76 Q54 70 48 76 Q43 82 38 76 Z" fill="#f4f6ff" strokeWidth={2.5} />
+          <ellipse cx={52} cy={44} rx={4} ry={6} fill={INK} stroke="none" />
+          <ellipse cx={68} cy={44} rx={4} ry={6} fill={INK} stroke="none" />
+          <ellipse cx={60} cy={60} rx={5} ry={6} fill={INK} stroke="none" />
+          <Word y={114} size={20} fill="#f4f6ff">BOO!</Word>
+        </>
+      );
+    case "sky-campfire":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#121a36" />
+          <path d="M60 84 C38 82 38 60 48 48 C50 58 54 58 54 52 C54 40 58 30 64 20 C66 36 80 44 78 64 C82 60 82 54 82 50 C90 64 84 84 60 84 Z" fill={ORANGE} strokeWidth={2.5} />
+          <path d="M60 84 C50 82 48 74 52 66 C54 70 58 70 58 66 C58 60 60 54 64 48 C66 58 72 64 70 74 C74 72 74 70 74 68 C76 78 70 84 60 84 Z" fill={YELLOW} strokeWidth={0} />
+          <path d="M34 88 L86 80 M34 80 L86 88" stroke={BROWN} strokeWidth={6} />
+          <Word y={114} size={18} fill={ORANGE}>COZY</Word>
+        </>
+      );
+    case "sky-beach":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#9adcf6" />
+          <circle cx={84} cy={28} r={9} fill={YELLOW} strokeWidth={2} />
+          <path d="M14 60 Q30 54 46 60 T78 60 T106 60 L106 72 L14 72 Z" fill={BLUE} strokeWidth={2} />
+          <path d="M14 72 L106 72 L104 84 Q60 102 16 84 Z" fill="#f4dca4" strokeWidth={2} />
+          <path d="M44 84 L48 42" stroke={INK} strokeWidth={2.5} />
+          <path d="M28 52 C30 34 66 32 70 50 Z" fill={RED} strokeWidth={2.5} />
+          <Word y={114} size={16} fill={BLUE}>BEACH DAY</Word>
+        </>
+      );
     default:
       return (
         <Word y={66} size={40}>

@@ -25,7 +25,7 @@ import { ChatSky, logRidgeSighting, ridgeHit, type SkyStarShot } from "@/compone
 import { SkyReaction } from "@/components/sky-reaction";
 import { GlossBubble, GlossEditor, GlossList, GlossWord, wordAtPoint } from "@/components/chat-glossary";
 import { glossSplit, useGlossary, type GlossItem } from "@/lib/glossary";
-import { SkyWheel, pickAt, wheelCentre } from "@/components/sky-wheel";
+import { SkyWheel, isSkyCat, noteSkyRecent, pickAt, wheelCentre } from "@/components/sky-wheel";
 import { isSkyReaction, stickerInfo } from "@/lib/stickers";
 
 /** Sky reactions that came in while you were away play when you open the chat: up to 3 days back, the last 12. */
@@ -2134,7 +2134,9 @@ export function ChatThread({
     setWheel(null);
     setWheelHover(null);
     const sticker = stickerInfo(id);
-    if (sticker) void sendSticker(sticker);
+    if (!sticker) return;
+    noteSkyRecent(id);
+    void sendSticker(sticker);
   };
   const skyHoldDown = (event: React.PointerEvent<HTMLDivElement>) => {
     skyHoldDrop();
@@ -2161,7 +2163,8 @@ export function ChatThread({
     skyTap(event);
   };
   // Once the wheel is up under a held finger, follow that finger wherever it goes: slid onto a reaction and
-  // let go sends it; let go anywhere else and the wheel stays up to tap.
+  // let go sends it (sliding over a kind on the inner ring switches the outer ring to it); let go anywhere
+  // else and the wheel stays up to tap.
   const wheelOpen = Boolean(wheel);
   useEffect(() => {
     if (!wheelOpen || !skyHold.current?.open) return;
@@ -2175,8 +2178,9 @@ export function ChatThread({
     };
     const up = (e: PointerEvent) => {
       skyHoldDrop();
+      // Let go on a kind (the inner ring) and the wheel stays up, open at that kind, to tap.
       const id = slid ? pickAt(e.clientX, e.clientY) : null;
-      if (id) {
+      if (id && !isSkyCat(id)) {
         // The click that follows this let-go mustn't land on what's under the wheel.
         e.preventDefault();
         skyPick(id);
