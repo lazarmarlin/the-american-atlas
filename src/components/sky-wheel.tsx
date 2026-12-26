@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { StickerArt } from "@/components/chat-stickers";
 import { STICKERS } from "@/lib/stickers";
 import { useBackClose } from "@/lib/sheet-back";
 
@@ -13,10 +14,10 @@ export const SKY_CATS = [
   { id: "recent", label: "Recent", emoji: "🕘", ids: [] as string[] },
   { id: "weather", label: "Weather", emoji: "⛅", ids: ["sky-storm", "sky-drizzle", "sky-snow", "sky-rainbow", "sky-heat", "sky-whirlwind", "sky-autumn"] },
   { id: "sky", label: "Up above", emoji: "🌙", ids: ["sky-morning", "sky-night", "sky-meteors", "sky-zoom", "sky-saturn", "sky-eclipse", "sky-aurora", "sky-ufo", "sky-rocket"] },
-  { id: "party", label: "Party", emoji: "🎉", ids: ["sky-fireworks", "sky-confetti", "sky-birthday", "sky-balloons", "sky-lanterns", "sky-highfive", "sky-newyear", "sky-trophy", "sky-disco", "sky-holidays", "sky-payday"] },
-  { id: "feelings", label: "Feelings", emoji: "💖", ids: ["sky-love", "sky-thinking", "sky-laugh", "sky-mindblown", "sky-fuming", "sky-sigh", "sky-shook", "sky-coffee", "sky-roses", "sky-luck", "sky-wish", "sky-bubbles"] },
+  { id: "party", label: "Party", emoji: "🎉", ids: ["sky-fireworks", "sky-confetti", "sky-birthday", "sky-balloons", "sky-lanterns", "sky-highfive", "sky-newyear", "sky-trophy", "sky-disco", "sky-payday"] },
+  { id: "feelings", label: "Feelings", emoji: "💖", ids: ["sky-love", "sky-thinking", "sky-laugh", "sky-mindblown", "sky-fuming", "sky-sigh", "sky-shook", "sky-coffee", "sky-roses", "sky-hug", "sky-wish", "sky-bubbles"] },
   { id: "cryptids", label: "Cryptids", emoji: "👣", ids: ["sky-bigfoot", "sky-mothman", "sky-jackalope", "sky-thunderbird", "sky-bats", "sky-lakemonster", "sky-ghosts"] },
-  { id: "outdoors", label: "Outdoors", emoji: "🏕️", ids: ["sky-onmyway", "sky-tumbleweed", "sky-blossoms", "sky-campfire", "sky-beach"] },
+  { id: "outdoors", label: "Outdoors", emoji: "🏕️", ids: ["sky-onmyway", "sky-tumbleweed", "sky-blossoms", "sky-campfire", "sky-beach", "sky-fishing"] },
 ];
 // Anything new that hasn't been given a kind yet still shows up, under "Up above".
 {
@@ -47,8 +48,8 @@ const STARTERS = ["sky-morning", "sky-night", "sky-love", "sky-laugh", "sky-fire
 
 const INNER_R = 58;
 const INNER_D = 42;
-const OUTER_R = 122;
-const OUTER_D = 46;
+const OUTER_R = 130;
+const OUTER_D = 58;
 const SIZE = 2 * (OUTER_R + OUTER_D / 2 + 6);
 const catAngle = (k: number) => (k / SKY_CATS.length) * Math.PI * 2 - Math.PI / 2;
 
@@ -123,20 +124,19 @@ export function SkyWheel({ at, hover, onPick, onClose }: { at: { x: number; y: n
                 data-sky-pick={s.id}
                 aria-label={s.label}
                 onClick={() => onPick(s.id)}
-                className="sky-wheel-pick absolute grid place-items-center rounded-full"
+                className={"sky-wheel-pick absolute grid place-items-center rounded-full" + (on ? " sky-wheel-pick-on" : "")}
                 style={{
                   left: c + Math.cos(a) * OUTER_R - OUTER_D / 2,
                   top: c + Math.sin(a) * OUTER_R - OUTER_D / 2,
                   width: OUTER_D,
                   height: OUTER_D,
-                  fontSize: on ? 30 : 24,
-                  background: on ? "var(--color-accent)" : "color-mix(in srgb, var(--color-surface) 62%, transparent)",
-                  transform: on ? "scale(1.2)" : undefined,
-                  transition: "transform .12s, background .12s",
                   animationDelay: `${i * 22}ms`,
                 }}
               >
-                <span aria-hidden>{s.emoji}</span>
+                {/* The reaction's own sticker, the one that lands in the chat. */}
+                <span aria-hidden className="pointer-events-none">
+                  <StickerArt id={s.id} size={OUTER_D} still />
+                </span>
               </button>
             );
           })}

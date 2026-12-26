@@ -96,7 +96,7 @@ export function Rain({ r, count = 90, tilt = 10, color = "205,218,248", speed = 
               width: z > 0.75 ? 2 : 1,
               background: `linear-gradient(rgba(${color},0), rgba(${color},${0.3 + z * 0.55}))`,
               "--tilt": `${tilt}deg`,
-              "--tx": `${-Math.tan((tilt * Math.PI) / 180) * 125}vh`,
+              "--tx": `${-Math.tan((tilt * Math.PI) / 180) * 125}cqh`,
               "--t": `${speed * (1.5 - z * 0.7)}s`,
               "--d": `${-r() * 2}s`,
             })}
@@ -171,7 +171,8 @@ export const heart = "M12 21 C12 21 2 14 2 8 A5 5 0 0 1 12 6 A5 5 0 0 1 22 8 C22
 /** What it says when both of you sent the same one, within 10 seconds of each other. */
 const DOUBLE_SAYS: Record<string, string> = { "sky-rainbow": "Double rainbow!", "sky-fireworks": "Grand finale!", "sky-bigfoot": "The whole family!" };
 
-export function SkyReaction({ id, play, side = "mine", double = false, onDone }: { id: string; play: number; side?: "mine" | "theirs"; double?: boolean; onDone: () => void }) {
+/** `floor`: how much of the bottom is covered (the chat bar), so the scene's ground sits on top of it. */
+export function SkyReaction({ id, play, side = "mine", double = false, floor = 0, onDone }: { id: string; play: number; side?: "mine" | "theirs"; double?: boolean; floor?: number; onDone: () => void }) {
   useEffect(() => {
     void import("@/lib/sfx").then((m) => m.skySound(id));
     const t = window.setTimeout(onDone, SKY_REACTION_MS);
@@ -181,7 +182,7 @@ export function SkyReaction({ id, play, side = "mine", double = false, onDone }:
   }, [id, play]);
   const scene = useMemo(() => drawScene(id, rand(play * 7919 + id.length * 31), side, double), [id, play, side, double]);
   return (
-    <div key={play} aria-hidden data-testid="sky-reaction" data-kind={id} data-double={double ? "" : undefined} className={`skyr skyr-s-${id.slice(4)} pointer-events-none absolute inset-0 -z-10 overflow-hidden`}>
+    <div key={play} aria-hidden data-testid="sky-reaction" data-kind={id} data-double={double ? "" : undefined} className={`skyr skyr-s-${id.slice(4)} pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden`} style={{ bottom: floor }}>
       {scene}
       {double ? <span className="skyr-double-stamp">{DOUBLE_SAYS[id] ?? "Both of you!"}</span> : null}
     </div>
@@ -482,8 +483,8 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
                 className="skyr-cf"
                 style={v({
                   left: fromLeft ? "4%" : "96%",
-                  "--dx": `${(fromLeft ? 1 : -1) * (10 + r() * 70)}vw`,
-                  "--up": `${-(45 + r() * 45)}vh`,
+                  "--dx": `${(fromLeft ? 1 : -1) * (10 + r() * 70)}cqw`,
+                  "--up": `${-(45 + r() * 45)}cqh`,
                   "--d": `${0.15 + wave * 1.1 + r() * 0.25}s`,
                   "--t": `${2.6 + r() * 1.4}s`,
                 })}
@@ -522,7 +523,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
           <img src="/sky-art/sky-volcano.webp" alt="" className="skyr-volcano" />
           <div className="skyr-lava" />
           {n(16).map((i) => (
-            <span key={i} className="skyr-ember-big" style={v({ "--d": `${0.4 + r() * 3}s`, "--dx": `${-30 + r() * 60}vw`, "--up": `${-(20 + r() * 35)}vh` })} />
+            <span key={i} className="skyr-ember-big" style={v({ "--d": `${0.4 + r() * 3}s`, "--dx": `${-30 + r() * 60}cqw`, "--up": `${-(20 + r() * 35)}cqh` })} />
           ))}
           {n(50).map((i) => (
             <span key={i} className="skyr-ash" style={v({ left: `${r() * 100}%`, "--d": `${r() * 3.5}s`, "--t": `${3 + r() * 2}s` })} />
@@ -600,7 +601,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
           {n(40).map((i) => {
             const s = 14 + r() * 26;
             return (
-              <img key={i} src="/sky-art/sky-bat.webp" alt="" className="skyr-bat" style={v({ width: s, "--d": `${r() * 2.6}s`, "--y0": `${70 + r() * 25}vh`, "--y1": `${r() * 40}vh`, "--t": `${2.2 + r() * 1.6}s` })} />
+              <img key={i} src="/sky-art/sky-bat.webp" alt="" className="skyr-bat" style={v({ width: s, "--d": `${r() * 2.6}s`, "--y0": `${70 + r() * 25}cqh`, "--y1": `${r() * 40}cqh`, "--t": `${2.2 + r() * 1.6}s` })} />
             );
           })}
           <Trees color="#0d0814" h={14} />
@@ -807,7 +808,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
             ))}
           </svg>
           {n(60).map((i) => (
-            <span key={i} className="skyr-petal" style={v({ left: `${-10 + r() * 80}%`, top: `${-10 + r() * 40}%`, "--d": `${r() * 3.2}s`, "--t": `${2.4 + r() * 1.6}s`, "--dx": `${40 + r() * 60}vw`, "--dy": `${50 + r() * 50}vh`, "--spin": `${180 + r() * 540}deg`, "--c": r() > 0.5 ? "#ffc2d6" : "#ffdbe7" })} />
+            <span key={i} className="skyr-petal" style={v({ left: `${-10 + r() * 80}%`, top: `${-10 + r() * 40}%`, "--d": `${r() * 3.2}s`, "--t": `${2.4 + r() * 1.6}s`, "--dx": `${40 + r() * 60}cqw`, "--dy": `${50 + r() * 50}cqh`, "--spin": `${180 + r() * 540}deg`, "--c": r() > 0.5 ? "#ffc2d6" : "#ffdbe7" })} />
           ))}
           <Hills colors={["#b8d6a6", "#9cc48a"]} low />
         </>
@@ -819,35 +820,52 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
           <Stars r={r} count={40} top={50} on />
           {n(22).map((i) => {
             const s = 4 + r() * 6;
-            return <span key={i} className="skyr-lantern" style={v({ left: `${r() * 96}%`, width: `${s}vmin`, height: `${s * 1.25}vmin`, "--d": `${r() * 2.4}s`, "--t": `${4 + r() * 2}s`, "--up": `${-(55 + r() * 45)}vh`, "--sw": `${-20 + r() * 40}px` })} />;
+            return <span key={i} className="skyr-lantern" style={v({ left: `${r() * 96}%`, width: `${s}vmin`, height: `${s * 1.25}vmin`, "--d": `${r() * 2.4}s`, "--t": `${4 + r() * 2}s`, "--up": `${-(55 + r() * 45)}cqh`, "--sw": `${-20 + r() * 40}px` })} />;
           })}
           <div className="skyr-town skyr-town-night" />
           <div className="skyr-windows" />
         </>
       );
     case "sky-onmyway":
+      // A car driving left to right along a road at dusk: hills behind the road, ground under it,
+      // headlights at the front, tail lights at the back, dust kicked up behind.
       return (
         <>
           <div className="skyr-fill" style={{ background: "linear-gradient(#26305a, #6a5a8a 45%, #e8946a 80%, #f6c07a)" }} />
           <Stars r={r} count={20} top={30} on />
-          <Hills colors={["#3e3a5e"]} />
-          <div className="skyr-road" />
+          <div className="skyr-omw-hills">
+            <svg viewBox="0 0 100 30" preserveAspectRatio="none">
+              <path d="M0 30 L0 18 Q10 6 22 14 Q34 22 46 10 Q58 0 70 12 Q82 22 92 12 Q97 8 100 10 L100 30 Z" fill="#4a4470" />
+              <path d="M0 30 L0 24 Q14 14 28 22 Q42 28 56 20 Q70 12 84 22 Q94 26 100 22 L100 30 Z" fill="#3a3460" />
+            </svg>
+          </div>
+          <div className="skyr-omw-ground" />
+          <div className="skyr-road">
+            <span className="skyr-road-dash" />
+          </div>
+          {[8, 26, 61, 84].map((x, i) => (
+            <svg key={x} viewBox="0 0 12 30" className="skyr-omw-pole" style={v({ left: `${x}%`, height: `${[9, 7, 8, 6][i]}vmin` })}>
+              <path d="M6 30 L6 2 M1 5 L11 5" stroke="#2a2440" strokeWidth={1.6} />
+            </svg>
+          ))}
           <div className="skyr-car">
             <span className="skyr-car-beam" />
             <svg viewBox="0 0 80 32" className="skyr-car-body">
-              <path d="M4 22 L8 14 L22 12 L32 4 L56 4 L66 12 L76 15 L76 24 L4 24 Z" fill="#161420" />
-              <circle cx="20" cy="25" r="6" fill="#0c0a12" />
-              <circle cx="62" cy="25" r="6" fill="#0c0a12" />
-              <rect x="34" y="7" width="10" height="6" fill="#f4c46a" opacity=".55" />
-              <rect x="47" y="7" width="8" height="6" fill="#f4c46a" opacity=".55" />
-              <circle cx="75" cy="17" r="2.2" fill="#fff6c8" />
-              <rect x="3" y="16" width="3" height="3" fill="#ff3a2a" />
+              <path d="M3 23 L3 15 Q3 13 6 13 L17 12 L25 5 Q26 4 28 4 L45 4 Q47 4 48 5 L57 12 L72 13 Q77 14 77 18 L77 23 Q77 24 75 24 L5 24 Q3 24 3 23 Z" fill="#1c1a2a" />
+              <path d="M27 6 L44 6 L44 12 L20 12 Z" fill="#f4c46a" opacity=".5" />
+              <path d="M46 6 L47 6 L54 12 L46 12 Z" fill="#f4c46a" opacity=".5" />
+              <path d="M44.5 6 L45.5 6 L45.5 12 L44.5 12 Z" fill="#1c1a2a" />
+              <rect x="74" y="15" width="3.5" height="3" rx="1" fill="#fff6c8" />
+              <rect x="2.5" y="15" width="2.5" height="3" rx="0.6" fill="#ff3a2a" />
+              <circle cx="18" cy="24" r="5.6" fill="#0c0a12" />
+              <circle cx="18" cy="24" r="2.2" fill="#6a6880" />
+              <circle cx="62" cy="24" r="5.6" fill="#0c0a12" />
+              <circle cx="62" cy="24" r="2.2" fill="#6a6880" />
             </svg>
             {n(6).map((i) => (
               <span key={i} className="skyr-carpuff" style={v({ "--d": `${i * 0.18}s` })} />
             ))}
           </div>
-          <Trees color="#1a1630" h={10} />
         </>
       );
     case "sky-balloons":
@@ -859,7 +877,7 @@ function drawScene(id: string, r: () => number, side: "mine" | "theirs", double:
           {n(5).map((i) => {
             const c = [["#e2483a", "#f6c445"], ["#3a7ae2", "#ffffff"], ["#5cb85c", "#f6e445"], ["#b84ae2", "#f69a45"], ["#e2a23a", "#2a5aa2"]][i]!;
             return (
-              <div key={i} className="skyr-hab" style={v({ left: `${6 + i * 19 + r() * 6}%`, bottom: `${8 + r() * 30}%`, width: `${(i % 2 ? 11 : 16) + r() * 5}vmin`, "--d": `${i * 0.3}s`, "--up": `${-(14 + r() * 18)}vh`, "--dx": `${4 + r() * 8}vw` })}>
+              <div key={i} className="skyr-hab" style={v({ left: `${6 + i * 19 + r() * 6}%`, bottom: `${8 + r() * 30}%`, width: `${(i % 2 ? 11 : 16) + r() * 5}vmin`, "--d": `${i * 0.3}s`, "--up": `${-(14 + r() * 18)}cqh`, "--dx": `${4 + r() * 8}cqw` })}>
                 <svg viewBox="0 0 60 84">
                   <path d="M30 2 C12 2 2 16 2 30 C2 44 14 54 20 62 L40 62 C46 54 58 44 58 30 C58 16 48 2 30 2 Z" fill={c[0]} />
                   <path d="M30 2 C22 2 18 16 18 30 C18 44 22 54 24 62 L36 62 C38 54 42 44 42 30 C42 16 38 2 30 2 Z" fill={c[1]} />

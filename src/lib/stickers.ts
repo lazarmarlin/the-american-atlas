@@ -136,24 +136,30 @@ export const STICKERS: StickerInfo[] = [
   { id: "sky-newyear", label: "Happy New Year", emoji: "🥂", motion: "pop", set: "sky" },
   { id: "sky-trophy", label: "You did it", emoji: "🏆", motion: "bounce", set: "sky" },
   { id: "sky-disco", label: "Dance party", emoji: "🪩", motion: "spin", set: "sky" },
-  { id: "sky-holidays", label: "Holiday lights", emoji: "🎄", motion: "float", set: "sky" },
   { id: "sky-payday", label: "Payday", emoji: "💸", motion: "pop", set: "sky" },
   { id: "sky-roses", label: "Thank you", emoji: "🌹", motion: "float", set: "sky" },
   { id: "sky-shook", label: "Shook", emoji: "😱", motion: "shake", set: "sky" },
   { id: "sky-bubbles", label: "Feeling bubbly", emoji: "🫧", motion: "float", set: "sky" },
   { id: "sky-coffee", label: "Need coffee", emoji: "☕", motion: "wobble", set: "sky" },
-  { id: "sky-luck", label: "Good luck", emoji: "🍀", motion: "spin", set: "sky" },
   { id: "sky-lakemonster", label: "Lake monster", emoji: "🦕", motion: "wobble", set: "sky" },
   { id: "sky-ghosts", label: "Boo", emoji: "👻", motion: "wobble", set: "sky" },
   { id: "sky-campfire", label: "Cozy", emoji: "🔥", motion: "wobble", set: "sky" },
   { id: "sky-beach", label: "Beach day", emoji: "🏖️", motion: "float", set: "sky" },
+  { id: "sky-fishing", label: "Gone fishing", emoji: "🎣", motion: "wobble", set: "sky" },
+  { id: "sky-hug", label: "Big hug", emoji: "🤗", motion: "bounce", set: "sky" },
+];
+
+/** Taken out of the pickers, but messages that already have them still show their sticker. */
+const RETIRED: StickerInfo[] = [
+  { id: "sky-holidays", label: "Holiday lights", emoji: "🎄", motion: "float", set: "sky" },
+  { id: "sky-luck", label: "Good luck", emoji: "🍀", motion: "spin", set: "sky" },
 ];
 
 /** A sky reaction (plays across the chat's background), not an ordinary sticker. */
 export const isSkyReaction = (id: string | null | undefined) => Boolean(id && id.startsWith("sky-") && BY_ID_SKY.has(id));
 const BY_ID_SKY = new Set(STICKERS.filter((s) => s.set === "sky").map((s) => s.id));
 
-const BY_ID = new Map(STICKERS.map((sticker) => [sticker.id, sticker]));
+const BY_ID = new Map([...STICKERS, ...RETIRED].map((sticker) => [sticker.id, sticker]));
 
 export function stickerInfo(id: string): StickerInfo | undefined {
   return BY_ID.get(id);
