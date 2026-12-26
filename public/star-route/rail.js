@@ -1,5 +1,5 @@
 // The Rails: you lease the right to run your train on a real railroad, and choose which towns get a station.
-const RAIL={mph:45,stop:.3,cars:6,coal:.01,rent:1.5,mile:.07,station:20,credit:30,most:.8,goal:70,bulk:.3,full:17,max:7,dist:null};
+const RAIL={mph:45,stop:.3,cars:6,coal:.01,rent:1.5,mile:.07,station:20,credit:30,most:.8,bulk:.3,full:17,max:7,dist:null};
 const FREIGHT=[['Coal',3],['Grain',3],['Limestone',4],['Cattle',2],['Lumber',3],['Bricks',2],['Mail car',1],['Pig iron',4],['Milk',1],['A whole circus',4],['One enormous cheese',1],['Hay',2],['Passengers',1],['Plows',2]];
 const lineMiles=(L,a=0,b=L.length-1)=>{let m=0;for(let i=Math.min(a,b);i<Math.max(a,b);i++)m+=RAIL.dist(L[i],L[i+1]);return m};
 const trainHours=L=>2*lineMiles(L)/RAIL.mph+2*RAIL.stop*(L.length-1);

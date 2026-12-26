@@ -1,5 +1,5 @@
 // Trouble on the road. Drivers wire in, you wire back an order.
-const CREW=[{id:'dot',name:'Dot',bg:'#ee8159',skin:'#e3b38d',coat:'#17474a'},{id:'dash',name:'Dash',bg:'#62b5a8',skin:'#8a5a3c',coat:'#b3202a'},{id:'stop',name:'Stop',bg:'#f0b43c',skin:'#efc6a4',coat:'#5b3a86'},{id:'comma',name:'Comma',bg:'#e8b64e',skin:'#d9a27a',coat:'#6f7a35'},{id:'dash2',name:'Double Dash',bg:'#7cc4bd',skin:'#8a5a3c',coat:'#c23b3b'},{id:'period',name:'Period',bg:'#a4ab5e',skin:'#efc6a4',coat:'#c4552f'},{id:'semi',name:'Semi Colon',bg:'#86b0d0',skin:'#b98560',coat:'#1f6b4a'}];
+const CREW=[{id:'dot',name:'Dot',bg:'#ee8159',skin:'#e3b38d',coat:'#17474a'},{id:'dash',name:'Dash',bg:'#62b5a8',skin:'#8a5a3c',coat:'#b3202a'},{id:'comma',name:'Comma',bg:'#e8b64e',skin:'#d9a27a',coat:'#6f7a35'},{id:'period',name:'Period',bg:'#a4ab5e',skin:'#efc6a4',coat:'#c4552f'},{id:'semi',name:'Semi Colon',bg:'#86b0d0',skin:'#b98560',coat:'#1f6b4a'}];
 // h: hours lost. cost: money. p: chance it works, else bad. lose: 'one' or 'heavy' load ruined or left behind.
 const EVENTS=[
  {id:'bridge',says:'BRIDGE IS OUT. WATER IS IN',opts:[{w:'WAIT',say:'Take the long way round',h:3,ok:'TOOK THE LONG WAY. SAW A HERON'},{w:'FORD',say:'Drive through the creek',p:.6,h:0,ok:'WE ARE ACROSS. HORSE IS VERY PROUD',bad:{h:3,lose:'one',text:'WE ARE ACROSS. ONE LOAD IS NOT'}}]},

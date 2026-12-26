@@ -70,6 +70,24 @@ s = await save();
 check("a new county opens free the next time you look", s.open.includes(near.sumner.id), s.open);
 check("and says so", /been out.*Sumner/i.test(await game.locator("#hint").innerText()), await game.locator("#hint").innerText());
 await page.screenshot({ path: `${OUT}/new-county.png` });
+
+// An older save, 60 days into 1926 with no trucks on the highway: the years go by anyway, and 1956 and the ledger work.
+await page.frames().find((f) => f.url().includes("/star-route/")).evaluate(() => {
+  const o = JSON.parse(localStorage["star-route-app"]);
+  Object.assign(o, { era: 3, won: true, day: 80, base: 20, cash: 9000, board: [], due: [], trouble: null, wag: o.wag.map((w) => ({ ...w, free: 0, sent: false })) });
+  for (const k of ["air", "rates", "mk", "tn", "cred", "tod"]) delete o[k];
+  localStorage["star-route-app"] = JSON.stringify(o);
+});
+await open();
+await game.locator("#survey").waitFor({ state: "detached", timeout: 60_000 }); await page.waitForTimeout(500);
+await game.locator("#send").click(); await game.locator("#rok").click(); await page.waitForTimeout(500);
+s = await save();
+check("the years go by after 60 days", s.era === 4 && Array.isArray(s.air), { era: s.era, air: s.air });
+await game.locator("#lok").click();
+await game.locator("#ba").click(); await page.waitForTimeout(200); await game.locator('#sky [data-a="x"]').click();
+await game.locator("#cash").click();
+for (const k of ["crew", "con", "cash", "bank", "alm"]) { await game.locator(`#bb .ci[data-b="${k}"]`).click(); check(`ledger page opens: ${k}`, (await game.locator("#bb").innerText()).length > 80); await game.locator("#bh .bk").click(); }
+await page.screenshot({ path: `${OUT}/1956.png` });
 check("no page errors", !errs.length, errs);
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 await browser.close();

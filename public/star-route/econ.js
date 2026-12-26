@@ -1,9 +1,9 @@
 // Money by era. "real" lines have a source; the rest are our estimates, made to fit between them.
 const ECON=[null,
- {small:1,   wage:1.75, price:{wagon:170}, gas:0, rail:1, county:40},
- {small:1.15,wage:2.25, price:{wagon:175,tt:600}, gas:.15, rail:2.5, county:50},
- {small:1.9, wage:5,    price:{wagon:150,tt:325,semi:3000}, gas:.21, rail:4.5, county:90},
- {small:3.5, wage:17.36,price:{wagon:250,tt:1900,semi:8000,rig:15900}, gas:.30, rail:9, county:250}];
+ {small:1,   load:1,   wage:1.75, price:{wagon:170}, gas:0, rail:1, county:40},
+ {small:1.15,load:1.15,wage:2.25, price:{wagon:175,tt:600}, gas:.15, rail:2.5, county:50},
+ {small:1.9, load:2.15,wage:4.5,    price:{wagon:150,tt:325,semi:3000}, gas:.21, rail:4.5, county:90},
+ {small:3.5, load:3.6, wage:17.36,price:{wagon:250,tt:1900,semi:8000,rig:15900}, gas:.30, rail:9, county:250}];
 // What a big load pays, against the base rate, by vehicle and era.
 const BIGPAY={tt:[0,1,1.75,2.4,4.2],semi:[0,1,1,3.9,6.9],rig:[0,1,1,1,9.4]};
 // Miles to the gallon, and tires and repairs per mile in 1926 money.
@@ -25,10 +25,10 @@ const ALMANAC={1:[
   ['A little truck','$325','The Model TT had come down from $600 by 1926'],
   ['A gallon of gas','21¢','The 1929 average, the first year in the federal table'],
   ['A postage stamp','2¢','Up to 3¢ for the war, then back down. Postal Service history'],
-  ['A driver, for a day','$5.00','Our estimate']],
+  ['A driver, for a day','$4.50','Our estimate'],['Hard times','1926 to 1927','A real slump in business, and short. The game picks its own dates']],
  4:[['A big rig','$15,900','The Eastern Freightliner, a sleeper tractor from 1950, sold for $15,871'],
   ['A driver, for a day','$17.36','Eight hours at $2.17, the average union scale on July 1, 1956. Bureau of Labor Statistics'],
   ['A gallon of gas','30¢','The 1956 average, from the Department of Energy'],
   ['A postage stamp','3¢','Until 1958. Postal Service history'],
-  ['Landing a plane','$9.00','20¢ for every 1,000 pounds, from an old federal fee schedule still on the books. Parking is 10¢ and a hangar is 20¢. Ours weighs 45,000 pounds'],['An airport lease','$24','Our estimate. Half if you’ve been there in real life'],['A used semi','$8,000','Our estimate'],['A little truck','$1,900','Our estimate']]};
+  ['Landing a plane','$9.00','20¢ for every 1,000 pounds, from an old federal fee schedule still on the books. Parking is 10¢ and a hangar is 20¢. Ours weighs 45,000 pounds'],['An airport lease','$24','Our estimate. Half if you’ve been there in real life'],['A used semi','$8,000','Our estimate'],['A little truck','$1,900','Our estimate'],['Hard times','1957 to 1958','A real recession. The game picks its own dates']]};
 if(typeof module!=="undefined")module.exports={ECON,BIGPAY,milesCost};

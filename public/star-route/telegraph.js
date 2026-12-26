@@ -31,7 +31,7 @@ const nickel=n=>Math.round(n*20)/20;
 const ofTown=id=>{let h=7;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;return PEOPLE[h%PEOPLE.length]};
 const has=(o,s)=>!!(o.skills&&o.skills.includes(s));
 // o: {skills, tel, hard, rel, sore}. R: a random function.
-function newTalk(pay,who,o,R){const t={who,first:pay,offer:pay,max:nickel(pay*(1.25+R()*.36+Math.min(3,o.rel||0)*.05+(o.hard?.08:0))),pat:3+(has(o,'tongue2')?1:0),round:0,said:[],vows:[],over:null,mood:o.sore?'grumpy':R()<.45?who.usual:Object.keys(MOODS)[Math.floor(R()*5)]};ask(t,o,R);return t}
+function newTalk(pay,who,o,R){const t={who,first:pay,offer:pay,max:nickel(pay*(1.12+R()*.17+Math.min(3,o.rel||0)*.03+(o.hard?.05:0))),pat:3+(has(o,'tongue2')?1:0),round:0,said:[],vows:[],over:null,mood:o.sore?'grumpy':R()<.45?who.usual:Object.keys(MOODS)[Math.floor(R()*5)]};ask(t,o,R);return t}
 function shift(t,R){const left=Object.keys(MOODS).filter(m=>m!==t.mood&&!t.said.includes(MOODS[m].want));if(left.length)t.mood=left.includes(t.who.usual)&&R()<.35?t.who.usual:left[Math.floor(R()*left.length)]}
 function ask(t,o,R){const pick=a=>a[Math.floor(R()*a.length)];t.round++;t.last=t.round>3||t.max-t.offer<.1;t.clue=t.last?'THAT IS MY [LAST] OFFER':pick(MOODS[t.mood].says);
  const k=MOODS[t.mood].want,wrong=Object.values(MOODS).map(m=>m.want).filter(w=>w!==k).sort(()=>R()-.5).slice(0,2);t.cross=has(o,'ear1')?wrong[0]:null;t.opts=t.last?[]:[k,...wrong].sort(()=>R()-.5)}
