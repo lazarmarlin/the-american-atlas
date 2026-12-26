@@ -89,13 +89,22 @@ public class MessageWatchPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setTelegraphSound(PluginCall call) {
+        MessageWatch.setTelegraphSound(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void show(PluginCall call) {
         List<String[]> items = new ArrayList<>();
         JSArray list = call.getArray("items");
         if (list != null) {
             for (int i = 0; i < list.length(); i++) {
                 JSONObject m = list.optJSONObject(i);
-                if (m != null) items.add(new String[] { m.optString("id"), m.optString("title"), m.optString("body"), m.optString("thread") });
+                if (m != null) {
+                    int wpm = m.optInt("wpm", 0);
+                    items.add(new String[] { m.optString("id"), m.optString("title"), m.optString("body"), m.optString("thread"), "", "", wpm > 0 ? String.valueOf(wpm) : "" });
+                }
             }
         }
         MessageWatch.show(getContext(), items, strings(call.getArray("seen")), call.getInt("likes", -1));

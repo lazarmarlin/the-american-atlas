@@ -102,7 +102,8 @@ export const useChat = create<ChatState>((set, get) => ({
     for (const g of games) seen.add(g.id);
     saveSeen(seen);
     const items = [
-      ...fresh.map((m) => ({ id: m.id, title: m.from, body: m.preview, thread: `${m.thread.kind}:${m.thread.id}` })),
+      // A telegram carries its speed, for playing it out loud (an encrypted one: the usual speed).
+      ...fresh.map((m) => ({ id: m.id, title: m.from, body: m.preview, thread: `${m.thread.kind}:${m.thread.id}`, ...(m.wpm ? { wpm: m.wpm } : m.sealed && /^[.\-]+( +(\/ +)?[.\-]+)*$/.test(m.preview.trim()) ? { wpm: 12 } : {}) })),
       ...freshGames,
     ];
     if (await showThroughWatch(items, [...summary.latest.map((m) => m.id), ...games.map((g) => g.id)], summary.likes)) {

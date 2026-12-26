@@ -71,6 +71,8 @@ check("the chart adds a letter", (await letters()) === "HIBEAY", await letters()
 await P.screenshot({ path: "tests/browser/.run/fun/telegraph-chart.png" });
 await panel.getByRole("button", { name: "Rub out the last letter" }).click(); await P.waitForTimeout(200);
 check("rub out takes it off", (await letters()) === "HIBEA", await letters());
+// Bea away from the chat, so it waits unread (as it would for a notification).
+await B.page.goto(BASE + "/"); await B.page.waitForTimeout(2500);
 await panel.getByRole("button", { name: "Send" }).click(); await P.waitForTimeout(1500);
 const sent = await A.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: bId } });
 const rows = sent.ok?.messages ?? sent.ok?.rows ?? sent.ok ?? [];
@@ -79,6 +81,10 @@ check("it goes as a telegram text", last?.body === '.... .. / -... . .-\ntelegra
 check("my card reads it out", (await P.locator(".tg-card").last().getAttribute("aria-label")) === "Telegram: HI BEA");
 await P.getByRole("button", { name: "Close the telegraph" }).click(); await P.waitForTimeout(300);
 check("closing brings the keyboard back", await P.getByPlaceholder("Message").isVisible());
+const un = await B.call("/src/lib/messages.ts", "unreadSummary");
+check("the unread list carries the telegram's speed, for the phone to play it", (un.ok?.latest ?? []).some((m) => m.wpm === 8 && m.preview === ".... .. / -... . .-"), un);
+await B.page.getByRole("button", { name: "Skip" }).click().catch(() => {});
+await openChat(B.page, "ann");
 // Bea
 const Q = B.page;
 await Q.waitForSelector(".tg-card", { timeout: 15000 }).catch(() => {});
