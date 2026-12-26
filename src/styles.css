@@ -2310,7 +2310,6 @@ html.real-ar body > *:not(.real-ar-layer) {
 .tg-chart-target { background: #ffd98a; box-shadow: 0 0 0 2px #e8cf8a; }
 .tg-panel:has(.tg-chart) .tg-key-art { max-width: 300px; }
 .tg-guide { display: flex; align-items: center; gap: 10px; min-height: 34px; margin: 6px 12px 0; padding: 4px 10px; border-radius: 8px; background: rgba(243, 234, 210, 0.08); border: 1px solid #5a3e26; font-size: 13px; color: #e8d8b8; }
-.tg-guide-hint { justify-content: center; font-family: var(--font-serif); font-style: italic; color: #b8a480; }
 .tg-guide-ch { font: 700 22px/1 "Courier New", ui-monospace, monospace; color: #f3ead2; }
 .tg-guide-say { margin-left: auto; font-size: 12px; color: #c8b490; }
 .tg-guide i { display: block; flex: none; border-radius: 3px; transition: background 0.1s, box-shadow 0.1s; }
