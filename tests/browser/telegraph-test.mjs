@@ -58,6 +58,7 @@ await P.waitForTimeout(1900);
 const tape = panel.getByLabel("Your telegram so far");
 const letters = async () => (await tape.locator(".tg-ch").allInnerTexts()).join("");
 check("keying ... --- ... spells SOS on the tape", (await letters()) === "SOS", await letters());
+check("a long pause doesn't add a space by itself", (await tape.locator(".tg-gap").count()) === 0);
 await P.screenshot({ path: "tests/browser/.run/fun/telegraph-key.png" });
 // Typing instead
 await panel.getByRole("button", { name: "Type instead" }).click(); await P.waitForTimeout(300);
@@ -67,6 +68,9 @@ await P.screenshot({ path: "tests/browser/.run/fun/telegraph-type.png" });
 await panel.getByRole("button", { name: "Use the key" }).click();
 await panel.getByRole("button", { name: "Code chart" }).click(); await P.waitForTimeout(300);
 check("the key stays up with the chart open", await key.isVisible());
+await panel.getByRole("button", { name: "Numbers in the chart" }).click(); await P.waitForTimeout(200);
+check("the numbers row can be put away", (await panel.getByRole("listitem", { name: /^5:/ }).count()) === 0 && (await panel.getByRole("listitem").count()) === 26);
+check("no 'tap a letter' line under the chart", (await panel.getByText("Tap a letter to see").count()) === 0);
 await panel.getByRole("listitem", { name: /^Y:/ }).click(); await P.waitForTimeout(300);
 check("tapping a letter in the chart doesn't key it for you", (await letters()) === "HIBEA", await letters());
 check("it shows as a guide instead", /Now a dash/.test(await panel.locator(".tg-guide").innerText()));
