@@ -2262,3 +2262,58 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-hugburst { 0% { opacity: 0; transform: rotate(var(--a)) translateY(0) rotate(calc(var(--a) * -1)) scale(0.2); } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--dist) * -1)) rotate(calc(var(--a) * -1)) scale(1); } }
 .skyr-hugheart { bottom: -8%; opacity: 0; animation: skyr-hugheart var(--t) var(--d) ease-out both; }
 @keyframes skyr-hugheart { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 15% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--dx), -90cqh) scale(1.1); } }
+
+/* ---- The chat's telegraph (chat-telegraph.tsx): a brass key on a walnut desk, a paper tape. */
+.tg-panel { position: relative; background: linear-gradient(#33241a, #1f160f); border-top: 1px solid #5a3e26; color: #f3e6c8; padding-bottom: 6px; box-shadow: inset 0 1px 0 rgba(255, 230, 180, 0.08); }
+.tg-title { font-family: var(--font-serif); font-size: 18px; font-style: italic; color: #e8cf8a; letter-spacing: 0.01em; }
+.tg-lamp { width: 11px; height: 11px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 35%, #8a5a2a, #3a2210); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5); transition: background 0.04s, box-shadow 0.04s; }
+.tg-lamp-on { background: radial-gradient(circle at 35% 35%, #fff2c0, #ffb347 55%, #e0781a); box-shadow: 0 0 10px 2px rgba(255, 179, 71, 0.75); }
+.tg-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; color: #e8d8b8; }
+.tg-icon:active { background: rgba(255, 255, 255, 0.08); }
+.tg-speed { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid #6a4a2e; color: #d8c4a0; font-size: 12px; }
+.tg-speed-on { background: linear-gradient(#e9c86a, #b88a2e); border-color: #e9c86a; color: #2a1a0c; font-weight: 600; }
+.tg-tape {
+  display: flex; align-items: flex-end; gap: 6px; margin: 8px 12px 0; height: 80px; padding: 14px 12px 12px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  border-radius: 3px; color: #2a2118; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25), 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: radial-gradient(circle, rgba(46, 32, 22, 0.55) 1.5px, transparent 2px) 0 3px / 12px 100% repeat-x, radial-gradient(circle, rgba(46, 32, 22, 0.55) 1.5px, transparent 2px) 6px calc(100% - 3px) / 12px 100% repeat-x, linear-gradient(#f6eed8, #ece0c2);
+  background-size: 12px 6px, 12px 6px, auto; background-position: 0 2px, 6px calc(100% - 2px), 0 0; background-repeat: repeat-x, repeat-x, no-repeat;
+}
+.tg-tape::-webkit-scrollbar { display: none; }
+.tg-hint { margin: auto; align-self: center; text-align: center; font-family: var(--font-serif); font-style: italic; font-size: 14px; line-height: 1.3; color: #7a6a50; }
+.tg-cell { display: inline-flex; flex-direction: column; align-items: center; flex: none; min-width: 1.4em; padding: 0 2px; border-radius: 4px; }
+.tg-cell-now { background: rgba(255, 179, 71, 0.32); }
+.tg-code { display: inline-flex; align-items: center; gap: 2.5px; height: 12px; white-space: nowrap; }
+.tg-code i { display: block; flex: none; background: #3a2c1e; }
+.tg-dot { width: 5px; height: 5px; border-radius: 50%; }
+.tg-dash { width: 12px; height: 4px; border-radius: 2px; }
+.tg-code-sm { gap: 2px; height: 9px; }
+.tg-code-sm .tg-dot { width: 4px; height: 4px; }
+.tg-code-sm .tg-dash { width: 9px; height: 3px; }
+.tg-ch { font: 700 21px/1.15 "Courier New", ui-monospace, monospace; color: #2a2118; }
+.tg-ch-blank { color: #c8b890; }
+.tg-gap { flex: none; width: 14px; }
+.tg-caret { flex: none; align-self: flex-end; width: 2px; height: 24px; margin-bottom: 2px; background: #2a2118; animation: tg-blink 1s steps(1) infinite; }
+@keyframes tg-blink { 50% { opacity: 0; } }
+.tg-btn { display: grid; place-items: center; height: 36px; min-width: 36px; border-radius: 999px; border: 1px solid #6a4a2e; color: #e8d8b8; }
+.tg-btn:disabled { opacity: 0.4; }
+.tg-btn-on { background: rgba(201, 154, 58, 0.28); border-color: #c99a3a; }
+.tg-send { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px; background: linear-gradient(#f0d27a, #b88a2e); color: #2a1a0c; font-weight: 600; font-size: 14px; box-shadow: 0 1px 0 rgba(255, 240, 200, 0.4) inset, 0 2px 6px rgba(0, 0, 0, 0.35); }
+.tg-send:disabled { opacity: 0.45; }
+.tg-key { display: grid; place-items: center; padding: 6px 10px 4px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+.tg-key-art { width: 100%; max-width: 420px; height: auto; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45)); }
+.tg-key:focus-visible { outline: 2px solid #e8cf8a; outline-offset: -4px; border-radius: 12px; }
+.tg-chart { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; padding: 10px 12px 4px; max-height: 172px; overflow-y: auto; }
+.tg-chart-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0 6px; border-radius: 6px; background: #f3ead2; color: #2a2118; }
+.tg-chart-cell:active { background: #ffd98a; }
+.tg-chart-ch { font: 700 16px/1.1 "Courier New", ui-monospace, monospace; }
+.tg-type { width: 100%; height: 44px; border-radius: 10px; padding: 0 12px; background: #f3ead2; color: #2a2118; font: 700 17px "Courier New", ui-monospace, monospace; text-transform: uppercase; outline: none; border: 1px solid #c8b890; }
+.tg-type::placeholder { text-transform: none; font-weight: 400; color: #9a8a6a; }
+.tg-card { width: min(78vw, 300px); padding-bottom: 10px; border-radius: 3px; color: #2a2118; background: linear-gradient(#f7efd9, #efe3c4); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.12); border-top: 3px solid #a8452a; }
+.tg-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px dashed #c4ac78; }
+.tg-card-title { font-family: var(--font-serif); font-size: 16px; font-weight: 600; letter-spacing: 0.04em; }
+.tg-card-wpm { margin-left: auto; font-size: 11px; color: #8a7a5a; }
+.tg-play { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; background: linear-gradient(#f0d27a, #b88a2e); color: #2a1a0c; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.tg-card-words { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 10px 2px; }
+.tg-word { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.tg-decode { margin: 6px 10px 0; font-size: 13px; font-weight: 600; color: #8a3a1a; text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .tg-caret { animation: none; } }

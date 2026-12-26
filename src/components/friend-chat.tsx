@@ -65,7 +65,8 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, PenLine, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, PenLine, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, RadioTower, Route, Send, Video, Vote } from "lucide-react";
+import { isTelegramBody } from "@/lib/morse";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -289,6 +290,10 @@ const ChatTicker = lazy(() => import("@/components/chat-ticker"));
 const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
 const ChatLyricCard = lazy(() => import("@/components/chat-lyric-card"));
 const ChatCapsuleCard = lazy(() => import("@/components/chat-capsule"));
+const TelegraphKey = lazy(() => import("@/components/chat-telegraph").then((m) => ({ default: m.TelegraphKey })));
+const ChatTelegramCard = lazy(() => import("@/components/chat-telegraph").then((m) => ({ default: m.ChatTelegramCard })));
+/** Stickers, AI answers, games and telegrams stand on their own, without a bubble round them. */
+const bubbleFree = (row: ChatMessage) => row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && Boolean(row.board) && isGameKind(row.board!.kind)) || (row.kind === "text" && isTelegramBody(row.body));
 const LetterMaker = lazy(() => import("@/components/chat-letter").then((m) => ({ default: m.LetterMaker })));
 const CapsuleMaker = lazy(() => import("@/components/chat-capsule").then((m) => ({ default: m.CapsuleMaker })));
 /** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
@@ -446,6 +451,8 @@ export function ChatThread({
   const [savedNote, setSavedNote] = useState<string | null>(null);
   useEffect(() => setSavedNote(null), [viewing?.id]);
   const [attach, setAttach] = useState(false);
+  // The telegraph key in place of the keyboard (chat-telegraph.tsx).
+  const [telegraph, setTelegraph] = useState(false);
   const [sharing, setSharing] = useState(false);
   /** Photos picked to send (several go as one album), waiting for a caption. */
   const [captionFor, setCaptionFor] = useState<File[] | null>(null);
@@ -1284,6 +1291,27 @@ export function ChatThread({
       const box = draftBox.current;
       if (document.activeElement !== box) box?.focus();
     }
+  }
+
+  /** A ready-made text (a telegram): sent as it is, quoting what you're replying to. */
+  async function sendBody(body: string) {
+    if (historyRef.current) backToNewest();
+    const id = newId();
+    const quoting = replyTo;
+    setNote(null);
+    setReplyTo(null);
+    const message = optimistic({
+      id,
+      kind: "text",
+      body,
+      thumb: "",
+      lat: null,
+      lon: null,
+      takenAt: null,
+      place: null,
+      reply: quoting ? { id: quoting.id, name: quoting.fromId === meId ? "You" : quoting.fromName, text: blurb(quoting) } : null,
+    });
+    await deliver(message, { thread, id, kind: "text", body, replyTo: quoting?.id }, setNote);
   }
 
   /** Several photos at once: one album (one bubble), the caption on the first. */
@@ -2445,7 +2473,7 @@ export function ChatThread({
                   swipeEnd(false);
                 }}
                 data-bubble={row.id}
-                data-plain={!(mine ? look.mine : look.their) && !(row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && row.board && isGameKind(row.board.kind))) ? (mine ? "mine" : "theirs") : undefined}
+                data-plain={!(mine ? look.mine : look.their) && !bubbleFree(row) ? (mine ? "mine" : "theirs") : undefined}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   if (press.current == null) pressWord.current = wordAtPoint(event.clientX, event.clientY);
@@ -2456,13 +2484,13 @@ export function ChatThread({
                   setMenu(row);
                 }}
                 className={
-                  // Stickers and games stand on their own, without a bubble.
-                  row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && row.board && isGameKind(row.board.kind))
+                  // Stickers, games and telegrams stand on their own, without a bubble.
+                  bubbleFree(row)
                     ? "max-w-[78%] select-none " + textClass
                     : "max-w-[78%] rounded-2xl px-3 py-1.5 leading-snug select-none " + textClass + (row.kind === "text" ? "" : row.kind === "photo" || row.kind === "video" ? " w-fit max-w-64" : " w-64") + corners + (mine ? " bg-elevated" : " border border-line")
                 }
                 style={{
-                  ...(row.kind === "sticker" || (row.kind === "board" && row.board && isGameKind(row.board.kind)) ? {} : bubblePaint(mine, look)),
+                  ...(row.kind === "sticker" || bubbleFree(row) && row.kind !== "ai" ? {} : bubblePaint(mine, look)),
                   // Sliding right to reply (back with a little spring when let go).
                   transform: swipe?.id === row.id ? `translateX(${swipe.dx}px)` : undefined,
                   transition: swipe?.id === row.id ? "none" : "transform 180ms ease-out",
@@ -2669,6 +2697,10 @@ export function ChatThread({
                     <Suspense fallback={<p className="break-words">{blurb(row)}</p>}>
                       <ChatCritterCard body={row.body} />
                     </Suspense>
+                  ) : isTelegramBody(row.body) ? (
+                    <Suspense fallback={<p className="break-words">{shownText(row.body)}</p>}>
+                      <ChatTelegramCard id={row.id} body={row.body} mine={mine} />
+                    </Suspense>
                   ) : fxOf(row.body) ? (
                     <p className="break-words">
                       <FxText id={row.id} effect={fxOf(row.body)!} text={shownText(row.body)}>
@@ -2845,9 +2877,14 @@ export function ChatThread({
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
       {fill && inkDrawing ? <InkToolbar /> : null}
+      {fill && telegraph && !inkDrawing ? (
+        <Suspense fallback={null}>
+          <TelegraphKey onSend={(body) => void sendBody(body)} onClose={() => setTelegraph(false)} />
+        </Suspense>
+      ) : null}
       <form
         ref={composerForm}
-        className={"relative flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && inkDrawing ? " hidden" : "")}
+        className={"relative flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && (inkDrawing || telegraph) ? " hidden" : "")}
         onSubmit={(event) => {
           event.preventDefault();
           // Let go after holding Send: the effects are open, nothing goes yet.
@@ -3217,6 +3254,14 @@ export function ChatThread({
                 ],
                 ["Where am I?", <HelpCircle key="i" className="size-5" />, () => void sendWhere()],
                 [
+                  "Telegraph",
+                  <RadioTower key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setTelegraph(true);
+                  },
+                ],
+                [
                   "Letter",
                   <Mail key="i" className="size-5" />,
                   () => {
@@ -3441,7 +3486,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) ? (
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) && !isTelegramBody(menu.body) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
@@ -3463,7 +3508,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {(menu.kind === "text" && !isCapsuleBody(menu.body) && !isInkBody(menu.body)) || menu.kind === "link" ? (
+            {(menu.kind === "text" && !isCapsuleBody(menu.body) && !isInkBody(menu.body) && !isTelegramBody(menu.body)) || menu.kind === "link" ? (
               <MenuRow
                 icon={<BookOpen className="size-[18px]" />}
                 label="Add to glossary"
