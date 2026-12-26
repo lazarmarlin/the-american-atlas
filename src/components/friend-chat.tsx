@@ -576,6 +576,16 @@ export function ChatThread({
   const recFrom = useRef(0);
   const [recSlide, setRecSlide] = useState(0);
   const composerForm = useRef<HTMLFormElement>(null);
+  // How tall the chat bar is: a sky reaction stands on top of it, not behind it.
+  const [barH, setBarH] = useState(0);
+  useEffect(() => {
+    const form = composerForm.current;
+    if (!form || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setBarH(form.offsetHeight));
+    ro.observe(form);
+    setBarH(form.offsetHeight);
+    return () => ro.disconnect();
+  }, [fill]);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   /** The word the message was held on (for "Add to glossary"). */
   const pressWord = useRef<string | null>(null);
@@ -2261,7 +2271,7 @@ export function ChatThread({
         />
       ) : null}
       {fill ? <GlossSheets onNote={setNote} /> : null}
-      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} onDone={skyNext} /> : null}
+      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} floor={barH} onDone={skyNext} /> : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk

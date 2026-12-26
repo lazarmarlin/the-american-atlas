@@ -30,17 +30,6 @@ const sparklePath = (cx: number, cy: number, r: number) => {
 const heartPath = (cx: number, cy: number, s: number) =>
   `M${cx} ${cy + 0.6 * s} C${cx - 1.1 * s} ${cy - 0.1 * s} ${cx - 0.55 * s} ${cy - 0.95 * s} ${cx} ${cy - 0.3 * s} C${cx + 0.55 * s} ${cy - 0.95 * s} ${cx + 1.1 * s} ${cy - 0.1 * s} ${cx} ${cy + 0.6 * s}Z`;
 
-function Clover({ fill, dark }: { fill: string; dark: string }) {
-  return (
-    <svg viewBox="-12 -12 24 24">
-      {[0, 90, 180, 270].map((a) => (
-        <path key={a} transform={`rotate(${a})`} d={heartPath(0, -5.2, 5)} fill={fill} stroke={dark} strokeWidth={0.6} />
-      ))}
-      <path d="M0 0 Q2 6 5 11" stroke={dark} strokeWidth={1.2} fill="none" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 /** Sparkles that pop in and twinkle round a point. */
 function Twinkles({ r, count, color, from = 0, area = [10, 10, 80, 60] }: { r: () => number; count: number; color: string; from?: number; area?: number[] }) {
   return (
@@ -128,7 +117,7 @@ export function drawMore(id: string, r: () => number, side: "mine" | "theirs", d
           <Hills colors={["#1a1838", "#0f0e24"]} low />
           <div className="skyr-rpad" />
           {n(14).map((i) => (
-            <span key={i} className="skyr-rsmoke" style={v({ "--d": `${0.5 + r() * 1.2}s`, "--dx": `${(r() * 2 - 1) * 26}vw` })} />
+            <span key={i} className="skyr-rsmoke" style={v({ "--d": `${0.5 + r() * 1.2}s`, "--dx": `${(r() * 2 - 1) * 26}cqw` })} />
           ))}
           <div className="skyr-rocket">
             <svg viewBox="0 0 40 100" className="skyr-rocket-svg">
@@ -284,59 +273,80 @@ export function drawMore(id: string, r: () => number, side: "mine" | "theirs", d
         </>
       );
     }
-    case "sky-holidays": {
-      const BULBS = ["#ff4a3a", "#ffd23a", "#3ad06a", "#4aa8ff", "#ff8ad0"];
-      const strand = (k: number, base: number, sag: number, count: number) => (
-        <div key={k} className="skyr-strand" style={v({ "--d": `${0.15 + k * 0.35}s` })}>
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="skyr-strand-wire">
-            <path d={`M-2 ${base} Q50 ${base + sag * 2} 102 ${base}`} stroke="#1a2a1a" strokeWidth={0.6} fill="none" vectorEffect="non-scaling-stroke" />
-          </svg>
-          {n(count).map((i) => {
-            const x = (i + 0.5) / count;
-            const y = base + sag * 4 * x * (1 - x);
-            const tilt = (x - 0.5) * -sag * 1.6;
-            return <span key={i} className="skyr-bulb" style={v({ left: `${x * 100}%`, top: `${y}%`, "--c": BULBS[(i + k * 2) % BULBS.length]!, "--d": `${(i % 5) * 0.28}s`, "--tilt": `${tilt}deg` })} />;
-          })}
-        </div>
-      );
+    case "sky-fishing":
+      // Early morning on a still lake: a rod propped on the dock, the bobber twitches, dips, and a fish
+      // jumps clean out of the water and back in.
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#0a1230, #16245a 60%, #2a3a72)" }} />
-          <Stars r={r} count={24} top={50} on />
-          {strand(0, 4, 9, 11)}
-          {strand(1, 13, 7, 9)}
-          <Hills colors={["#c8d6ee", "#e6eefa"]} />
-          {[12, 30, 78, 92].map((x, i) => (
-            <svg key={i} viewBox="0 0 30 46" className="skyr-xtree" style={v({ left: `${x}%`, width: `${[16, 11, 14, 10][i]}vmin`, height: `${[24, 16, 21, 15][i]}vmin` })}>
-              <path d="M15 0 L25 16 L20 16 L28 30 L22 30 L30 42 L0 42 L8 30 L2 30 L10 16 L5 16 Z" fill="#1d4a34" />
-              <rect x={13} y={41} width={4} height={5} fill="#4a2e1a" />
-              {[[12, 14], [18, 22], [9, 28], [20, 34], [13, 37]].map(([cx, cy], j) => (
-                <circle key={j} cx={cx} cy={cy} r={1.4} fill={BULBS[(i + j) % BULBS.length]} className="skyr-xlight" style={v({ "--d": `${j * 0.3}s` })} />
-              ))}
-              <path d={sparklePath(15, 0, 3.4)} fill="#ffd23a" />
+          <div className="skyr-fill" style={{ background: "linear-gradient(#86b8dc, #c8dcea 45%, #f6dcb4 62%)" }} />
+          <div className="skyr-softsun skyr-fish-sun" />
+          <svg viewBox="0 0 100 12" preserveAspectRatio="none" className="skyr-fish-trees">
+            <path d="M0 12 L0 7 L3 4 L5 7 L8 2 L11 6 L14 3 L17 7 L20 1 L24 6 L27 3 L30 7 L34 2 L37 6 L41 4 L44 7 L48 1 L52 6 L55 3 L59 7 L62 2 L66 6 L69 4 L73 7 L77 2 L80 6 L84 3 L88 7 L91 2 L95 6 L100 4 L100 12 Z" fill="#46705a" />
+            <path d="M0 12 L0 9 L4 7 L8 9 L13 6 L18 9 L24 7 L30 9 L36 6 L42 9 L48 7 L55 9 L62 6 L68 9 L75 7 L82 9 L88 6 L94 9 L100 7 L100 12 Z" fill="#355a48" />
+          </svg>
+          <div className="skyr-fish-lake">
+            {n(12).map((i) => (
+              <span key={i} className="skyr-lm-glint" style={v({ left: `${r() * 90}%`, top: `${6 + r() * 86}%`, width: `${5 + r() * 12}vmin`, "--d": `${r() * 2}s` })} />
+            ))}
+          </div>
+          {[0, 1].map((i) => (
+            <svg key={i} viewBox="0 0 24 10" className="skyr-gull" style={v({ top: `${14 + i * 8}%`, "--d": `${0.4 + i * 1.2}s`, "--t": `${7 + i}s`, width: `${8 - i * 2}vmin`, height: `${3.4 - i}vmin` })}>
+              <path d="M1 6 Q6 0 12 6 Q18 0 23 6" stroke="#3a4a58" strokeWidth={1.6} fill="none" strokeLinecap="round">
+                <animate attributeName="d" dur="0.7s" repeatCount="indefinite" values="M1 6 Q6 0 12 6 Q18 0 23 6; M1 3 Q6 5 12 6 Q18 5 23 3; M1 6 Q6 0 12 6 Q18 0 23 6" />
+              </path>
             </svg>
           ))}
-          <div className="skyr-cabin">
-            <svg viewBox="0 0 60 44">
-              <path d="M4 22 L30 4 L56 22 Z" fill="#f4f8ff" />
-              <rect x={8} y={20} width={44} height={24} fill="#5a3424" />
-              <rect x={14} y={26} width={10} height={9} fill="#ffcf6a" className="skyr-cabin-win" />
-              <rect x={36} y={26} width={10} height={9} fill="#ffcf6a" className="skyr-cabin-win" />
-              <rect x={26} y={30} width={8} height={14} fill="#3a1e14" />
-              <path d="M2 23 L30 3 L58 23" stroke="#fff" strokeWidth={3} fill="none" strokeLinecap="round" />
+          {[0.15, 2.05, 2.3, 3.45].map((d, i) => (
+            <span key={i} className="skyr-fish-ripple" style={v({ left: `${[64, 64, 72, 46][i]}%`, "--d": `${d}s` })} />
+          ))}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="skyr-fish-line">
+            <path d="M42 56 Q54 62 64 70.5" stroke="rgba(255,255,255,.75)" strokeWidth={1} fill="none" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <div className="skyr-bobber">
+            <svg viewBox="0 0 20 26">
+              <circle cx={10} cy={14} r={8} fill="#fff" />
+              <path d="M2 14 A8 8 0 0 1 18 14 Z" fill="#e2483a" />
+              <rect x={9} y={1} width={2} height={6} fill="#3a3a3a" />
             </svg>
           </div>
-          {n(54).map((i) => {
-            const s = 0.6 + r() * 1.3;
-            return (
-              <Drop key={i} left={r() * 100} size={s} t={4 + r() * 3} d={r() * -3 + 0.2} sw={1.5 + r() * 3} sp={1 + r()} f={3} ax="0, 0, 1">
-                <span className="skyr-snowdot" />
-              </Drop>
-            );
-          })}
+          <div className="skyr-fishjump">
+            <svg viewBox="0 0 60 26">
+              <path d="M4 13 C14 2 36 0 48 11 L58 4 L55 13 L58 22 L48 15 C36 26 14 24 4 13 Z" fill="#6a9a6a" />
+              <path d="M8 14 C18 20 34 21 46 14" stroke="#e8a07a" strokeWidth={3} fill="none" opacity={0.8} />
+              <path d="M24 6 L30 1 L34 6 Z" fill="#5a8a5a" />
+              <circle cx={12} cy={11} r={1.8} fill="#1a2a1a" />
+              {n(8).map((k) => (
+                <circle key={k} cx={20 + k * 3.4} cy={9 + (k % 3) * 2} r={0.9} fill="#2a4a2a" opacity={0.6} />
+              ))}
+            </svg>
+          </div>
+          {n(10).map((i) => (
+            <span key={i} className="skyr-fish-drop" style={v({ left: `${70 + r() * 6}%`, "--d": `${2.25 + r() * 0.15}s`, "--dx": `${(r() * 2 - 1) * 8}cqw`, "--up": `${-(5 + r() * 8)}cqh` })} />
+          ))}
+          {n(10).map((i) => (
+            <span key={`b${i}`} className="skyr-fish-drop" style={v({ left: `${44 + r() * 6}%`, "--d": `${3.4 + r() * 0.15}s`, "--dx": `${(r() * 2 - 1) * 8}cqw`, "--up": `${-(4 + r() * 7)}cqh` })} />
+          ))}
+          <div className="skyr-dock">
+            <svg viewBox="0 0 60 30" preserveAspectRatio="none">
+              <rect x={0} y={6} width={58} height={6} fill="#a87a4a" />
+              <path d="M0 6 L58 6 M14 6 L14 12 M29 6 L29 12 M44 6 L44 12" stroke="#7a5430" strokeWidth={0.8} vectorEffect="non-scaling-stroke" />
+              {[6, 26, 50].map((x) => (
+                <rect key={x} x={x} y={12} width={3} height={18} fill="#6a4a2a" />
+              ))}
+            </svg>
+          </div>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="skyr-fish-rod">
+            <path d="M14 82 L42 56" stroke="#5a3a1e" strokeWidth={3} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <svg viewBox="0 0 40 30" className="skyr-reeds">
+            {[4, 9, 14, 20, 26, 32].map((x, i) => (
+              <path key={x} d={`M${x} 30 Q${x + (i % 2 ? 3 : -2)} 16 ${x + (i % 2 ? 1 : -1)} ${4 + (i % 3) * 3}`} stroke="#4a7a3a" strokeWidth={1.8} fill="none" className="skyr-reed" style={v({ "--d": `${i * 0.2}s` })} />
+            ))}
+            <ellipse cx={18} cy={8} rx={1.6} ry={4} fill="#6a4a2a" />
+            <ellipse cx={29} cy={11} rx={1.6} ry={4} fill="#6a4a2a" />
+          </svg>
         </>
       );
-    }
     case "sky-payday":
       return (
         <>
@@ -489,28 +499,76 @@ export function drawMore(id: string, r: () => number, side: "mine" | "theirs", d
           </svg>
         </>
       );
-    case "sky-luck":
+    case "sky-hug": {
+      // Two round little friends hurry in from the sides and squeeze each other; hearts pop out.
+      const Hugger = ({ body, dark, cheek }: { body: string; dark: string; cheek: string }) => (
+        <svg viewBox="0 0 100 100" className="skyr-hugger-svg">
+          <circle cx={26} cy={22} r={11} fill={body} />
+          <circle cx={26} cy={22} r={5} fill={cheek} />
+          <circle cx={74} cy={22} r={11} fill={body} />
+          <circle cx={74} cy={22} r={5} fill={cheek} />
+          <ellipse cx={50} cy={58} rx={40} ry={39} fill={body} />
+          <ellipse cx={50} cy={70} rx={24} ry={20} fill="#fff" opacity={0.35} />
+          <g className="skyr-hug-open">
+            <circle cx={40} cy={50} r={4} fill="#2a2030" />
+            <circle cx={66} cy={50} r={4} fill="#2a2030" />
+            <circle cx={41.5} cy={48.5} r={1.3} fill="#fff" />
+            <circle cx={67.5} cy={48.5} r={1.3} fill="#fff" />
+          </g>
+          <g className="skyr-hug-shut">
+            <path d="M35 51 Q40 46 45 51 M61 51 Q66 46 71 51" stroke="#2a2030" strokeWidth={2.6} fill="none" strokeLinecap="round" />
+          </g>
+          <ellipse cx={32} cy={60} rx={6} ry={4} fill={cheek} opacity={0.75} />
+          <ellipse cx={74} cy={60} rx={6} ry={4} fill={cheek} opacity={0.75} />
+          <path d="M47 60 Q53 66 59 60" stroke={dark} strokeWidth={2.6} fill="none" strokeLinecap="round" />
+        </svg>
+      );
+      // Arms at different heights (one round the shoulders, one round the middle) so they don't cross.
+      const Arm = ({ body, dark, y }: { body: string; dark: string; y: number }) => (
+        <svg viewBox="0 0 100 100" className="skyr-hugger-svg">
+          <g className="skyr-hugarm" style={v({ transformOrigin: `76px ${y}px` })}>
+            <path d={`M76 ${y} Q90 ${y + 5} 104 ${y + 2}`} stroke={dark} strokeWidth={15} fill="none" strokeLinecap="round" />
+            <path d={`M76 ${y} Q90 ${y + 5} 104 ${y + 2}`} stroke={body} strokeWidth={11} fill="none" strokeLinecap="round" />
+          </g>
+        </svg>
+      );
+      const L = { body: "#f6a86a", dark: "#c8743a", cheek: "#ff8a8a" };
+      const R = { body: "#a89ae8", dark: "#6a5ab8", cheek: "#ff9ac8" };
       return (
         <>
-          <div className="skyr-fill" style={{ background: "linear-gradient(#e6f7d6, #c4eba8 55%, #9ed880)" }} />
-          <div className="skyr-luckrays" />
-          <Hills colors={["#6cbf52", "#4aa23e"]} />
-          <div className="skyr-bigclover">
-            <Clover fill="#3fae4a" dark="#1e6a2a" />
-          </div>
-          <Twinkles r={r} count={18} color="#f6c343" from={0.8} area={[6, 8, 86, 66]} />
-          {n(double ? 48 : 30).map((i) => (
-            <Drop key={i} left={r() * 100} size={3 + r() * 4} t={3.4 + r() * 2} d={r() * 2.8} sw={2 + r() * 5} sp={0.9 + r()} f={1.6 + r() * 2} ax={axis(r)}>
-              <Clover fill={pick(r, ["#4cbf56", "#3aa244", "#6ad26a", "#2e8a3a"])} dark="#1e5a24" />
-            </Drop>
-          ))}
-          {n(8).map((i) => (
-            <span key={i} className="skyr-coin" style={v({ left: `${8 + r() * 84}%`, "--d": `${1 + r() * 2.6}s`, "--b": `${2 + r() * 8}%` })}>
-              <span className="skyr-coin-face">★</span>
+          <div className="skyr-fill" style={{ background: "radial-gradient(ellipse at 50% 70%, #fff0e4, #ffd6c8 45%, #f6b4b0)" }} />
+          <div className="skyr-hug-glow" />
+          {n(double ? 30 : 18).map((i) => (
+            <span key={i} className="skyr-hugheart" style={v({ left: `${r() * 100}%`, width: `${3 + r() * 4}vmin`, height: `${3 + r() * 4}vmin`, "--d": `${0.4 + r() * 3.6}s`, "--t": `${2.4 + r() * 1.6}s`, "--dx": `${(r() * 2 - 1) * 10}cqw` })}>
+              <svg viewBox="-10 -10 20 20">
+                <path d={heartPath(0, 0, 8)} fill={pick(r, ["#ff6a8a", "#ff8aa8", "#f64a6a", "#ffb0c4"])} />
+              </svg>
             </span>
           ))}
+          <div className="skyr-hugpair">
+            <div className="skyr-hugger skyr-hugger-l">
+              <Hugger {...L} />
+            </div>
+            <div className="skyr-hugger skyr-hugger-r">
+              <Hugger {...R} />
+            </div>
+            <div className="skyr-hugger skyr-hugger-l">
+              <Arm {...L} y={70} />
+            </div>
+            <div className="skyr-hugger skyr-hugger-r">
+              <Arm {...R} y={84} />
+            </div>
+            {n(12).map((i) => (
+              <span key={i} className="skyr-hugburst" style={v({ "--a": `${i * 30 + r() * 12}deg`, "--dist": `${18 + r() * 14}vmin` })}>
+                <svg viewBox="-10 -10 20 20">
+                  <path d={heartPath(0, 0, 8)} fill={i % 2 ? "#ff6a8a" : "#ffb0c4"} />
+                </svg>
+              </span>
+            ))}
+          </div>
         </>
       );
+    }
     case "sky-lakemonster":
       return (
         <>
@@ -565,7 +623,7 @@ export function drawMore(id: string, r: () => number, side: "mine" | "theirs", d
           {n(5).map((i) => {
             const s = 12 + r() * 8;
             return (
-              <div key={i} className="skyr-ghost" style={v({ left: `${8 + i * 18 + r() * 6}%`, top: `${14 + r() * 40}%`, width: `${s}vmin`, height: `${s * 1.1}vmin`, "--d": `${r() * 1.6}s`, "--fx": `${(r() * 2 - 1) * 16}vw`, "--fy": `${(r() * 2 - 1) * 8}vh`, "--sp": `${1.6 + r()}s` })}>
+              <div key={i} className="skyr-ghost" style={v({ left: `${8 + i * 18 + r() * 6}%`, top: `${14 + r() * 40}%`, width: `${s}vmin`, height: `${s * 1.1}vmin`, "--d": `${r() * 1.6}s`, "--fx": `${(r() * 2 - 1) * 16}cqw`, "--fy": `${(r() * 2 - 1) * 8}cqh`, "--sp": `${1.6 + r()}s` })}>
                 <svg viewBox="0 0 64 70">
                   <path d="M10 50 C10 20 20 6 32 6 C44 6 54 20 54 50 L54 62 Q50 56 46 62 Q42 68 38 62 Q34 56 30 62 Q26 68 22 62 Q18 56 14 62 Q12 64 10 62 Z" fill="rgba(240,244,255,.9)">
                     <animate attributeName="d" dur="0.9s" repeatCount="indefinite" values="M10 50 C10 20 20 6 32 6 C44 6 54 20 54 50 L54 62 Q50 56 46 62 Q42 68 38 62 Q34 56 30 62 Q26 68 22 62 Q18 56 14 62 Q12 64 10 62 Z; M10 50 C10 20 20 6 32 6 C44 6 54 20 54 50 L54 62 Q50 68 46 62 Q42 56 38 62 Q34 68 30 62 Q26 56 22 62 Q18 68 14 62 Q12 60 10 62 Z; M10 50 C10 20 20 6 32 6 C44 6 54 20 54 50 L54 62 Q50 56 46 62 Q42 68 38 62 Q34 56 30 62 Q26 68 22 62 Q18 56 14 62 Q12 64 10 62 Z" />
@@ -617,7 +675,7 @@ export function drawMore(id: string, r: () => number, side: "mine" | "theirs", d
             </svg>
           </div>
           {n(30).map((i) => (
-            <span key={i} className="skyr-ember" style={v({ left: `${44 + r() * 12}%`, "--d": `${r() * -3}s`, "--t": `${1.8 + r() * 1.6}s`, "--dx": `${(r() * 2 - 1) * 14}vw`, "--up": `${-(30 + r() * 30)}vh` })} />
+            <span key={i} className="skyr-ember" style={v({ left: `${44 + r() * 12}%`, "--d": `${r() * -3}s`, "--t": `${1.8 + r() * 1.6}s`, "--dx": `${(r() * 2 - 1) * 14}cqw`, "--up": `${-(30 + r() * 30)}cqh` })} />
           ))}
         </>
       );
@@ -641,15 +699,16 @@ export function drawMore(id: string, r: () => number, side: "mine" | "theirs", d
           ))}
           <div className="skyr-sea">
             {[0, 1, 2].map((i) => (
-              <svg key={i} viewBox="0 0 200 20" preserveAspectRatio="none" className="skyr-wave" style={v({ top: `${i * 22}%`, "--sp": `${[7, 5, 3.6][i]}s`, "--dir": i % 2 ? "reverse" : "normal" })}>
-                <path d="M0 6 Q12.5 0 25 6 T50 6 T75 6 T100 6 T125 6 T150 6 T175 6 T200 6 L200 20 L0 20 Z" fill={["#2a8fcf", "#38a8e0", "#5ac4ee"][i]} />
+              <svg key={i} viewBox="0 0 200 20" preserveAspectRatio="none" className="skyr-wave" style={v({ top: `${[8, 34, 60][i]}%`, height: `${[46, 44, 44][i]}%`, "--sp": `${[7, 5, 3.6][i]}s`, "--dir": i % 2 ? "reverse" : "normal" })}>
+                <path d="M0 5 Q12.5 1 25 5 T50 5 T75 5 T100 5 T125 5 T150 5 T175 5 T200 5 L200 20 L0 20 Z" fill={["#2a8fcf", "#38a8e0", "#5ac4ee"][i]} />
+                <path d="M0 5 Q12.5 1 25 5 T50 5 T75 5 T100 5 T125 5 T150 5 T175 5 T200 5" fill="none" stroke="rgba(255,255,255,.45)" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
               </svg>
             ))}
           </div>
           <div className="skyr-sand" />
           <svg viewBox="0 0 200 20" preserveAspectRatio="none" className="skyr-wash">
-            <path d="M0 0 L200 0 L200 12 Q190 18 180 13 T160 14 T140 12 T120 15 T100 13 T80 14 T60 12 T40 15 T20 13 T0 14 Z" fill="rgba(110,200,240,.55)" />
-            <path d="M200 12 Q190 18 180 13 T160 14 T140 12 T120 15 T100 13 T80 14 T60 12 T40 15 T20 13 T0 14" fill="none" stroke="#fff" strokeWidth={2.2} vectorEffect="non-scaling-stroke" />
+            <path d="M0 0 L200 0 L200 9 Q185 13 170 10 T140 11 T110 9 T80 12 T50 10 T20 11 T0 10 Z" fill="rgba(120,210,240,.7)" />
+            <path d="M200 9 Q185 13 170 10 T140 11 T110 9 T80 12 T50 10 T20 11 T0 10" fill="none" stroke="#fff" strokeWidth={2} vectorEffect="non-scaling-stroke" />
           </svg>
           <svg viewBox="0 0 60 70" className="skyr-umbrella">
             <path d="M30 14 L33 70" stroke="#f4f4f4" strokeWidth={2.4} />

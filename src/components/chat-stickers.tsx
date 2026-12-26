@@ -1738,6 +1738,34 @@ function art(id: string, me: string): ReactNode {
           <Word y={114} size={14} fill="#e8ecf2">THUNDERBIRD</Word>
         </>
       );
+    case "sky-fishing":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#c8dcea" />
+          <path d="M14 62 L106 62 L104 84 Q60 102 16 84 Z" fill="#4a84a8" strokeWidth={2} />
+          <path d="M20 22 L56 58" stroke={BROWN} strokeWidth={4} />
+          <path d="M20 22 Q50 30 74 60" stroke="#fff" strokeWidth={1.2} fill="none" />
+          <circle cx={74} cy={62} r={6} fill="#fff" strokeWidth={2} />
+          <path d="M68 62 A6 6 0 0 1 80 62 Z" fill={RED} strokeWidth={0} />
+          <path d="M30 52 C38 40 54 40 60 48 L68 42 L66 50 L68 58 L60 52 C54 60 38 62 30 52 Z" fill="#6a9a6a" strokeWidth={2} transform="rotate(-20 48 50)" />
+          <Word y={114} size={14} fill={BLUE}>GONE FISHING</Word>
+        </>
+      );
+    case "sky-hug":
+      return (
+        <>
+          <circle cx={60} cy={54} r={46} fill="#ffd6c8" />
+          <circle cx={36} cy={34} r={7} fill="#f6a86a" strokeWidth={2} />
+          <circle cx={84} cy={34} r={7} fill="#a89ae8" strokeWidth={2} />
+          <ellipse cx={42} cy={62} rx={22} ry={24} fill="#f6a86a" strokeWidth={2.5} />
+          <ellipse cx={78} cy={62} rx={22} ry={24} fill="#a89ae8" strokeWidth={2.5} />
+          <path d="M54 66 Q66 62 76 54" stroke="#c8743a" strokeWidth={6} fill="none" />
+          <path d="M66 66 Q54 62 44 54" stroke="#6a5ab8" strokeWidth={6} fill="none" />
+          <path d="M34 54 Q37 51 40 54 M80 54 Q83 51 86 54" stroke={INK} strokeWidth={2} fill="none" />
+          <path d={heart(60, 26, 9)} fill={PINK} strokeWidth={1.5} />
+          <Word y={114} size={18} fill={RED}>BIG HUG</Word>
+        </>
+      );
     case "sky-autumn":
       return (
         <>

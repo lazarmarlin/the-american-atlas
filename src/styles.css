@@ -1453,7 +1453,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 }
 
 /* ---- Sky reactions (sky-reaction.tsx): a few seconds across the chat's background */
-.skyr { animation: skyr-life 5.6s ease-in-out forwards; }
+.skyr { animation: skyr-life 5.6s ease-in-out forwards; container-type: size; }
 @keyframes skyr-life { 0% { opacity: 0; } 9% { opacity: 1; } 86% { opacity: 1; } 100% { opacity: 0; } }
 .skyr div, .skyr span, .skyr svg, .skyr img { position: absolute; }
 .skyr-fill { inset: 0; }
@@ -1497,7 +1497,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-rays { left: 50%; bottom: -30%; width: 220vmax; height: 220vmax; margin-left: -110vmax; margin-bottom: -110vmax; border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(255, 245, 200, 0.22) 0 6deg, rgba(255, 245, 200, 0) 6deg 18deg); -webkit-mask: radial-gradient(circle, #000 10%, transparent 45%); mask: radial-gradient(circle, #000 10%, transparent 45%); animation: skyr-rays 5.6s linear both; }
 @keyframes skyr-rays { from { transform: rotate(0deg); opacity: 0; } 30% { opacity: 1; } to { transform: rotate(25deg); opacity: 1; } }
 .skyr-bird { left: -10%; height: auto; animation: skyr-bird 4.5s var(--d) linear both; }
-@keyframes skyr-bird { from { transform: translate(0, 0) scaleY(1); } 25% { transform: translate(30vw, -2vh) scaleY(0.5); } 50% { transform: translate(60vw, -1vh) scaleY(1); } 75% { transform: translate(90vw, -4vh) scaleY(0.5); } to { transform: translate(125vw, -5vh) scaleY(1); } }
+@keyframes skyr-bird { from { transform: translate(0, 0) scaleY(1); } 25% { transform: translate(30cqw, -2cqh) scaleY(0.5); } 50% { transform: translate(60cqw, -1cqh) scaleY(1); } 75% { transform: translate(90cqw, -4cqh) scaleY(0.5); } to { transform: translate(125cqw, -5cqh) scaleY(1); } }
 .skyr-mist { left: 0; right: 0; bottom: 8%; height: 18%; background: linear-gradient(transparent, rgba(255, 220, 200, 0.45), transparent); filter: blur(6px); animation: skyr-puff 5.6s ease-out both; --x: 6%; --d: 0s; }
 /* Good night */
 .skyr-dusk { background: linear-gradient(#0a1030, #1d2b52 45%, #6b3a6e 78%, #e3835b); animation: skyr-dusk 5.6s ease-in both; }
@@ -1534,7 +1534,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-smoke { inset: 0; background: radial-gradient(ellipse at 30% 30%, rgba(160, 150, 200, 0.18), transparent 50%), radial-gradient(ellipse at 70% 40%, rgba(160, 150, 200, 0.15), transparent 50%); animation: skyr-puff 5.6s ease-out both; --x: 5%; --d: 1s; }
 .skyr-burst { width: 0; height: 0; }
 .skyr-trail { left: -1px; top: 0; width: 2px; height: 70px; background: linear-gradient(var(--c), rgba(255, 255, 255, 0)); opacity: 0; animation: skyr-trail 0.5s calc(var(--d) - 0.5s) ease-out both; }
-@keyframes skyr-trail { 0% { opacity: 0; transform: translateY(60vh); } 2% { opacity: 1; } to { opacity: 0; transform: translateY(0); } }
+@keyframes skyr-trail { 0% { opacity: 0; transform: translateY(60cqh); } 2% { opacity: 1; } to { opacity: 0; transform: translateY(0); } }
 .skyr-pop { left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(closest-side, #fff, var(--c) 40%, transparent); opacity: 0; animation: skyr-pop 0.5s var(--d) ease-out both; }
 @keyframes skyr-pop { 0% { opacity: 0; transform: scale(0.2); } 2% { opacity: 1; } 100% { opacity: 0; transform: scale(2.5); } }
 .skyr-spark { left: -3px; top: -3px; width: 5px; height: 5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c), -6px 0 4px -1px color-mix(in srgb, var(--c) 50%, transparent); opacity: 0; animation: skyr-spark 1.6s var(--d) cubic-bezier(0.1, 0.8, 0.3, 1) both; }
@@ -1560,7 +1560,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-rainbow { from { opacity: 0; clip-path: inset(0 100% 50% 0); } to { opacity: 1; clip-path: inset(0 0 50% 0); } }
 /* Snow day */
 .skyr-flake { top: -4%; border-radius: 50%; background: #fff; box-shadow: 0 0 3px rgba(255, 255, 255, 0.8); animation: skyr-flake var(--t) var(--d) linear both; }
-@keyframes skyr-flake { from { transform: translate(0, 0); } 50% { transform: translate(var(--sway), 55vh); } to { transform: translate(0, 110vh); } }
+@keyframes skyr-flake { from { transform: translate(0, 0); } 50% { transform: translate(var(--sway), 55cqh); } to { transform: translate(0, 110cqh); } }
 .skyr-drift { left: -5%; right: -5%; bottom: -2%; height: 0; border-radius: 50% 50% 0 0 / 40% 60% 0 0; background: linear-gradient(#ffffff, #e6eef7); box-shadow: 0 -4px 10px rgba(255, 255, 255, 0.6); animation: skyr-drift 5.2s ease-out both; }
 @keyframes skyr-drift { from { height: 0; } to { height: 11%; } }
 /* Whirlwind */
@@ -1568,12 +1568,12 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-vortex { from { transform: rotate(0deg) scale(0.6); opacity: 0; } 20% { opacity: 1; } to { transform: rotate(-720deg) scale(1.1); opacity: 0.8; } }
 .skyr-leaf { left: -6%; top: var(--y); width: 14px; height: 8px; border-radius: 0 100% 0 100%; background: var(--c); animation: skyr-leaf 3.2s var(--d) cubic-bezier(0.4, 0.1, 0.6, 0.9) both; }
 .skyr-paper { left: -6%; top: var(--y); width: 18px; height: 22px; background: linear-gradient(#fdf8ea, #e9e0c8); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); animation: skyr-leaf 3.6s var(--d) cubic-bezier(0.4, 0.1, 0.6, 0.9) both; }
-@keyframes skyr-leaf { 0% { transform: translate(0, 0) rotate(0deg); opacity: 0; } 10% { opacity: 1; } 50% { transform: translate(55vw, var(--loop)) rotate(calc(var(--spin) * 0.5)); } 100% { transform: translate(115vw, calc(var(--loop) * -0.5)) rotate(var(--spin)); opacity: 1; } }
+@keyframes skyr-leaf { 0% { transform: translate(0, 0) rotate(0deg); opacity: 0; } 10% { opacity: 1; } 50% { transform: translate(55cqw, var(--loop)) rotate(calc(var(--spin) * 0.5)); } 100% { transform: translate(115cqw, calc(var(--loop) * -0.5)) rotate(var(--spin)); opacity: 1; } }
 /* Saturn */
 .skyr-saturn { left: 0; top: 30%; width: 86vmin; height: 42vmin; filter: drop-shadow(0 0 18px rgba(255, 220, 160, 0.35)); animation: skyr-saturn 5.6s ease-out both; }
-@keyframes skyr-saturn { from { transform: translateX(-90vmin) scale(0.7) rotate(-12deg); } to { transform: translateX(calc(100vw - 88vmin)) scale(1.05) rotate(-6deg); } }
+@keyframes skyr-saturn { from { transform: translateX(-90vmin) scale(0.7) rotate(-12deg); } to { transform: translateX(calc(100cqw - 88vmin)) scale(1.05) rotate(-6deg); } }
 .skyr-moonlet { left: -5%; width: 6px; height: 6px; border-radius: 50%; background: #cfc6b8; animation: skyr-moonlet 5.6s var(--d) linear both; }
-@keyframes skyr-moonlet { to { transform: translateX(110vw); } }
+@keyframes skyr-moonlet { to { transform: translateX(110cqw); } }
 /* Eclipse */
 .skyr-eclipse-sky { background: linear-gradient(#5ea3e6, #bfe0f7); animation: skyr-eclipse-sky 5.6s ease-in-out both; }
 @keyframes skyr-eclipse-sky { 0% { filter: brightness(1); } 40%, 62% { filter: brightness(0.08) saturate(0.6); } 100% { filter: brightness(0.9); } }
@@ -1587,22 +1587,22 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-diamond { 0%, 59% { opacity: 0; } 62% { opacity: 1; transform: scale(1.3); } 68%, 100% { opacity: 0; } }
 /* UFO */
 .skyr-ufo-fly { left: 0; top: 18%; width: 40vmin; height: 19vmin; animation: skyr-ufo-fly 5.6s ease-in-out both; }
-@keyframes skyr-ufo-fly { 0% { transform: translate(-40vmin, -10vh); } 25%, 70% { transform: translate(calc(50vw - 20vmin), 0); } 78% { transform: translate(calc(50vw - 20vmin), -2vh); } 100% { transform: translate(120vw, -30vh) scale(0.3); } }
+@keyframes skyr-ufo-fly { 0% { transform: translate(-40vmin, -10cqh); } 25%, 70% { transform: translate(calc(50cqw - 20vmin), 0); } 78% { transform: translate(calc(50cqw - 20vmin), -2cqh); } 100% { transform: translate(120cqw, -30cqh) scale(0.3); } }
 .skyr-ufo { left: 0; top: 0; width: 100%; height: 48%; animation: skyr-hover 1s ease-in-out infinite alternate; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5)); }
 @keyframes skyr-hover { from { transform: translateY(-4px) rotate(-3deg); } to { transform: translateY(4px) rotate(3deg); } }
-.skyr-beam { left: 10%; top: 17vmin; width: 80%; height: 62vh; background: linear-gradient(rgba(190, 255, 220, 0.55), rgba(190, 255, 220, 0.05)); clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%); opacity: 0; animation: skyr-beam 5.6s ease-in-out both; }
+.skyr-beam { left: 10%; top: 17vmin; width: 80%; height: 62cqh; background: linear-gradient(rgba(190, 255, 220, 0.55), rgba(190, 255, 220, 0.05)); clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%); opacity: 0; animation: skyr-beam 5.6s ease-in-out both; }
 @keyframes skyr-beam { 0%, 28% { opacity: 0; } 34%, 68% { opacity: 1; } 72%, 100% { opacity: 0; } }
 .skyr-abductee { left: 50%; bottom: 12%; font-size: 7vmin; margin-left: -3.5vmin; opacity: 0; animation: skyr-abduct 5.6s ease-in both; }
-@keyframes skyr-abduct { 0%, 30% { opacity: 0; transform: translateY(0) rotate(0); } 36% { opacity: 1; } 68% { opacity: 1; transform: translateY(-48vh) rotate(25deg) scale(0.5); } 72%, 100% { opacity: 0; transform: translateY(-52vh) scale(0.2); } }
+@keyframes skyr-abduct { 0%, 30% { opacity: 0; transform: translateY(0) rotate(0); } 36% { opacity: 1; } 68% { opacity: 1; transform: translateY(-48cqh) rotate(25deg) scale(0.5); } 72%, 100% { opacity: 0; transform: translateY(-52cqh) scale(0.2); } }
 /* Love */
 .skyr-bigheart { left: 50%; top: 22%; width: 46vmin; height: 46vmin; margin-left: -23vmin; opacity: 0; filter: blur(3px) drop-shadow(0 0 20px rgba(255, 255, 255, 0.8)); animation: skyr-bigheart 5.6s ease-out both; }
 .skyr-bigheart svg { position: static !important; width: 100%; height: 100%; }
 @keyframes skyr-bigheart { 0%, 20% { opacity: 0; transform: scale(0.6); } 45% { opacity: 1; transform: scale(1.05); } 55% { transform: scale(0.97); } 65% { transform: scale(1.04); } 100% { opacity: 0.9; transform: scale(1); } }
 .skyr-heart { bottom: -8%; height: auto; animation: skyr-heartup 3.4s var(--d) ease-out both; }
-@keyframes skyr-heartup { from { transform: translate(0, 0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(var(--sway), -55vh) rotate(-10deg); } to { transform: translate(0, -110vh) rotate(10deg) scale(1.1); opacity: 0; } }
+@keyframes skyr-heartup { from { transform: translate(0, 0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(var(--sway), -55cqh) rotate(-10deg); } to { transform: translate(0, -110cqh) rotate(10deg) scale(1.1); opacity: 0; } }
 /* Confetti */
 .skyr-confetti { bottom: 0; background: var(--c); opacity: 0; animation: skyr-confetti 2.8s var(--d) cubic-bezier(0.2, 0.7, 0.4, 1) both; }
-@keyframes skyr-confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 40% { transform: translate(calc(var(--dx) * 0.7), var(--up)) rotate(calc(var(--spin) * 0.4)); } 100% { opacity: 1; transform: translate(var(--dx), 30vh) rotate(var(--spin)); } }
+@keyframes skyr-confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 40% { transform: translate(calc(var(--dx) * 0.7), var(--up)) rotate(calc(var(--spin) * 0.4)); } 100% { opacity: 1; transform: translate(var(--dx), 30cqh) rotate(var(--spin)); } }
 /* Fuming */
 .skyr-fume-sky { background: linear-gradient(#2a0d0d, #6e1d12 50%, #b33a14 85%, #e2602a); animation: skyr-fume 1.2s ease-in-out infinite alternate; }
 @keyframes skyr-fume { from { filter: brightness(0.9); } to { filter: brightness(1.15); } }
@@ -1610,9 +1610,9 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-lava { left: 50%; bottom: 30%; width: 16vmin; height: 10vmin; margin-left: -8vmin; border-radius: 50%; background: radial-gradient(closest-side, #ffe27a, #ff7a1e 50%, rgba(255, 60, 20, 0)); filter: blur(3px); animation: skyr-flicker 0.6s ease-in-out infinite alternate; }
 @keyframes skyr-flicker { from { transform: scale(0.9); opacity: 0.8; } to { transform: scale(1.2); opacity: 1; } }
 .skyr-plume { left: 50%; bottom: 34%; width: 34vmin; height: 34vmin; margin-left: -17vmin; border-radius: 50%; background: radial-gradient(closest-side, rgba(60, 40, 40, 0.85), rgba(40, 25, 25, 0)); filter: blur(6px); opacity: 0; animation: skyr-plume 3s var(--d) ease-out infinite; }
-@keyframes skyr-plume { 0% { opacity: 0; transform: translate(0, 0) scale(0.3); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), -55vh) scale(2.4); } }
+@keyframes skyr-plume { 0% { opacity: 0; transform: translate(0, 0) scale(0.3); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), -55cqh) scale(2.4); } }
 .skyr-ember-big { left: 50%; bottom: 31%; width: 6px; height: 6px; border-radius: 50%; background: #ffcf5a; box-shadow: 0 0 8px #ff7a1e; opacity: 0; animation: skyr-lob 1.8s var(--d) cubic-bezier(0.2, 0.6, 0.6, 1) both; }
-@keyframes skyr-lob { 0% { opacity: 1; transform: translate(0, 0); } 50% { transform: translate(calc(var(--dx) * 0.5), var(--up)); } 100% { opacity: 0; transform: translate(var(--dx), 10vh); } }
+@keyframes skyr-lob { 0% { opacity: 1; transform: translate(0, 0); } 50% { transform: translate(calc(var(--dx) * 0.5), var(--up)); } 100% { opacity: 0; transform: translate(var(--dx), 10cqh); } }
 .skyr-ash { top: -3%; width: 3px; height: 3px; background: #a99; opacity: 0.7; animation: skyr-flake var(--t) var(--d) linear both; --sway: 15px; }
 .skyr-heatwave { inset: 0; background: radial-gradient(ellipse at 50% 100%, rgba(255, 130, 50, 0.3), transparent 62%); animation: skyr-glowpulse 1.4s ease-in-out infinite alternate; }
 @keyframes skyr-glowpulse { from { opacity: 0.5; } to { opacity: 1; } }
@@ -1632,14 +1632,14 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-mirage { left: 0; right: 0; bottom: 10%; height: 5%; background: linear-gradient(90deg, transparent, rgba(150, 200, 255, 0.45), transparent); filter: blur(3px); animation: skyr-shim 0.7s ease-in-out infinite alternate; }
 /* Bigfoot */
 .skyr-squatch { left: -24vmin; bottom: 11%; width: 22vmin; height: 29vmin; animation: skyr-walk 5.6s linear both; }
-@keyframes skyr-walk { from { transform: translateX(0); } to { transform: translateX(calc(100vw + 26vmin)); } }
+@keyframes skyr-walk { from { transform: translateX(0); } to { transform: translateX(calc(100cqw + 26vmin)); } }
 .skyr-squatch-body { position: relative !important; width: 100%; height: 100%; animation: skyr-bob 0.7s ease-in-out infinite alternate; }
 @keyframes skyr-bob { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-4px) rotate(2deg); } }
 .skyr-eyes { left: 58%; top: 12%; width: 4px; height: 3px; border-radius: 50%; background: #ffcf5a; box-shadow: 0 0 6px #ffcf5a; opacity: 0; animation: skyr-eyes 5.6s steps(1) both; }
 @keyframes skyr-eyes { 0%, 55% { opacity: 0; } 56%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
 /* Bats */
 .skyr-bat { left: -8%; height: auto; top: 0; animation: skyr-batfly var(--t) var(--d) ease-in both, skyr-flap 0.18s linear infinite alternate; }
-@keyframes skyr-batfly { from { transform: translate(0, var(--y0)); } 50% { transform: translate(55vw, calc((var(--y0) + var(--y1)) / 2 - 12vh)); } to { transform: translate(115vw, var(--y1)); } }
+@keyframes skyr-batfly { from { transform: translate(0, var(--y0)); } 50% { transform: translate(55cqw, calc((var(--y0) + var(--y1)) / 2 - 12cqh)); } to { transform: translate(115cqw, var(--y1)); } }
 @keyframes skyr-flap { from { scale: 1 1; } to { scale: 1 0.35; } }
 @media (prefers-reduced-motion: reduce) {
   .skyr *, .skyr-s-storm { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
@@ -1673,6 +1673,8 @@ html.real-ar body > *:not(.real-ar-layer) {
 .sky-wheel-ring { background: radial-gradient(circle, transparent 0 41%, color-mix(in srgb, var(--color-surface) 46%, transparent) 42% 100%); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); box-shadow: 0 14px 44px rgb(0 0 0 / 0.2), inset 0 0 0 1px color-mix(in srgb, var(--color-surface) 70%, transparent); }
 .sky-wheel-core { background: radial-gradient(circle, color-mix(in srgb, var(--color-surface) 96%, transparent) 0 38%, color-mix(in srgb, var(--color-surface) 88%, transparent) 40% 100%); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-ink) 8%, transparent), 0 4px 14px rgb(0 0 0 / 0.12); }
 .sky-wheel-wedge { background: conic-gradient(from calc(var(--a) - var(--w) / 2), color-mix(in srgb, var(--color-accent) 30%, transparent) 0 var(--w), transparent 0); -webkit-mask: radial-gradient(circle, transparent 0 41%, #000 42% 100%); mask: radial-gradient(circle, transparent 0 41%, #000 42% 100%); transition: background 0.15s; }
+.sky-wheel-pick > span { transition: transform 0.12s; }
+.sky-wheel-pick-on > span { transform: scale(1.28); filter: drop-shadow(0 0 6px var(--color-accent)); }
 .sky-wheel-cat { background: transparent; transition: background 0.12s, transform 0.12s; animation: sky-wheel-pick 0.24s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 .sky-wheel-cat-on { background: var(--color-accent); transform: scale(1.1); box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); }
 .sky-wheel-dim { background: rgb(0 0 0 / 0.14); animation: sky-wheel-dim 0.2s ease-out both; }
@@ -1693,7 +1695,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-mycloud-glow { inset: 10% 20%; border-radius: 50%; background: radial-gradient(closest-side, rgba(230, 236, 255, 0.85), transparent); opacity: 0; animation: skyr-rumble 4.6s 1.2s both; }
 @keyframes skyr-rumble { 0%, 40%, 46%, 100% { opacity: 0; } 42%, 44% { opacity: 0.9; } }
 .skyr-drop { top: 18%; width: 1.6px; border-radius: 1px; background: linear-gradient(rgba(200, 215, 240, 0), rgba(210, 225, 250, 0.95)); animation: skyr-drop var(--t) var(--d) linear infinite both; }
-@keyframes skyr-drop { from { transform: translateY(0); } to { transform: translateY(74vh); } }
+@keyframes skyr-drop { from { transform: translateY(0); } to { transform: translateY(74cqh); } }
 .skyr-puddle { left: 0; right: 0; bottom: 0; height: 9%; background: linear-gradient(rgba(70, 80, 100, 0), rgba(70, 82, 104, 0.75)); }
 .skyr-ripple { width: 26px; height: 7px; margin-left: -13px; border-radius: 50%; border: 1.5px solid rgba(210, 225, 250, 0.75); opacity: 0; animation: skyr-ripple 1s var(--d) ease-out infinite; }
 @keyframes skyr-ripple { 0% { opacity: 0.9; transform: scale(0.15); } 100% { opacity: 0; transform: scale(1.5); } }
@@ -1701,9 +1703,9 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* Tumbleweed */
 .skyr-haze { inset: 0; background: radial-gradient(ellipse at 70% 30%, rgba(255, 240, 200, 0.8), transparent 55%); }
 .skyr-dust { left: -40%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, rgba(150, 110, 60, 0.35), transparent); animation: skyr-dust 2.2s var(--d) linear infinite both; }
-@keyframes skyr-dust { from { transform: translateX(0); } to { transform: translateX(160vw); } }
+@keyframes skyr-dust { from { transform: translateX(0); } to { transform: translateX(160cqw); } }
 .skyr-tumble { left: -20vmin; bottom: 10%; width: 18vmin; height: 18vmin; animation: skyr-tumble-x 5s 0.3s linear both; }
-@keyframes skyr-tumble-x { from { transform: translateX(0); } to { transform: translateX(calc(100vw + 30vmin)); } }
+@keyframes skyr-tumble-x { from { transform: translateX(0); } to { transform: translateX(calc(100cqw + 30vmin)); } }
 .skyr-tumble-ball { width: 100%; height: 100%; animation: skyr-tumble-roll 0.9s linear infinite, skyr-tumble-hop 1.1s ease-in-out infinite; }
 @keyframes skyr-tumble-roll { to { rotate: 360deg; } }
 @keyframes skyr-tumble-hop { 0%, 100% { translate: 0 0; } 40% { translate: 0 -9vmin; } 70% { translate: 0 0; } 82% { translate: 0 -2vmin; } }
@@ -1718,7 +1720,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 
 /* Make a wish */
 .skyr-wishstar { left: -10%; top: 12%; width: 220px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, rgba(220, 235, 255, 0), #fffbe8); box-shadow: 0 0 10px rgba(255, 250, 220, 0.8); transform-origin: right center; opacity: 0; animation: skyr-wishstar 2.6s 0.6s cubic-bezier(0.3, 0, 0.6, 1) both; }
-@keyframes skyr-wishstar { 0% { opacity: 0; transform: translate(0, 0) rotate(18deg); } 10% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(110vw, 32vh) rotate(18deg); } }
+@keyframes skyr-wishstar { 0% { opacity: 0; transform: translate(0, 0) rotate(18deg); } 10% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(110cqw, 32cqh) rotate(18deg); } }
 .skyr-wishword { position: absolute; left: 0; right: 0; top: 40%; margin: 0; text-align: center; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 26px; letter-spacing: 0.04em; color: #fffbe8; text-shadow: 0 0 14px rgba(255, 240, 190, 0.9); opacity: 0; animation: skyr-wishword 2s 2.9s ease-out both; }
 @keyframes skyr-wishword { 0% { opacity: 0; transform: translateY(8px); } 25%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
@@ -1735,8 +1737,8 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-five { top: 38%; width: 160px; height: 3px; border-radius: 3px; opacity: 0; }
 .skyr-five-l { left: -170px; background: linear-gradient(90deg, rgba(255, 226, 122, 0), #fff3b8); box-shadow: 0 0 10px #ffe27a; animation: skyr-five-l 1.2s 0.2s ease-in both; }
 .skyr-five-r { right: -170px; background: linear-gradient(270deg, rgba(159, 224, 255, 0), #d8f2ff); box-shadow: 0 0 10px #9fe0ff; animation: skyr-five-r 1.2s 0.2s ease-in both; }
-@keyframes skyr-five-l { 0% { opacity: 1; transform: translate(0, -14vh) rotate(14deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(50vw + 10px), 0) rotate(14deg); } }
-@keyframes skyr-five-r { 0% { opacity: 1; transform: translate(0, -14vh) rotate(-14deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50vw - 10px), 0) rotate(-14deg); } }
+@keyframes skyr-five-l { 0% { opacity: 1; transform: translate(0, -14cqh) rotate(14deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(50cqw + 10px), 0) rotate(14deg); } }
+@keyframes skyr-five-r { 0% { opacity: 1; transform: translate(0, -14cqh) rotate(-14deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50cqw - 10px), 0) rotate(-14deg); } }
 .skyr-five-hit { left: 50%; top: 38%; width: 0; height: 0; --d: 1.35s; --c: #fff3b8; --size: 34vmin; }
 .skyr-five-hit .skyr-pop { left: -60px; top: -60px; width: 120px; height: 120px; }
 
@@ -1744,7 +1746,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-giggle { animation: skyr-twinkle 0.5s ease-out forwards, skyr-giggle 0.28s var(--gd) ease-in-out infinite alternate; }
 @keyframes skyr-giggle { to { translate: 0 -7px; } }
 .skyr-laughmoon { left: 50%; top: 14%; width: 34vmin; height: 34vmin; margin-left: -17vmin; filter: drop-shadow(0 0 18px rgba(246, 234, 176, 0.6)); animation: skyr-laughmoon-in 0.8s cubic-bezier(0.2, 1.4, 0.4, 1) both, skyr-laughmoon 0.22s 0.8s ease-in-out infinite alternate; }
-@keyframes skyr-laughmoon-in { from { transform: translateY(40vh) scale(0.5); } }
+@keyframes skyr-laughmoon-in { from { transform: translateY(40cqh) scale(0.5); } }
 @keyframes skyr-laughmoon { from { transform: rotate(-7deg) translateY(0); } to { transform: rotate(7deg) translateY(-6px); } }
 
 /* Sigh: fog over the town, lights going out */
@@ -1757,10 +1759,10 @@ html.real-ar body > *:not(.real-ar-layer) {
 
 /* Birthday balloons */
 .skyr-balloon { bottom: -22vmin; animation: skyr-balloon var(--t) var(--d) ease-in both; }
-@keyframes skyr-balloon { from { transform: translate(0, 0); } 50% { transform: translate(var(--sw), -55vh); } to { transform: translate(calc(var(--sw) * -1), -120vh); } }
+@keyframes skyr-balloon { from { transform: translate(0, 0); } 50% { transform: translate(var(--sw), -55cqh); } to { transform: translate(calc(var(--sw) * -1), -120cqh); } }
 .skyr-balloon-svg { position: relative !important; display: block; width: 100%; height: auto; animation: skyr-bob 0.9s ease-in-out infinite alternate; }
 .skyr-balloon-pop { animation: skyr-balloon-popup 3s 0.2s ease-out both; }
-@keyframes skyr-balloon-popup { from { transform: translateY(0); } to { transform: translateY(-62vh); } }
+@keyframes skyr-balloon-popup { from { transform: translateY(0); } to { transform: translateY(-62cqh); } }
 .skyr-balloon-pop .skyr-balloon-svg { animation: skyr-balloon-gone 0.12s 3s ease-in forwards; }
 @keyframes skyr-balloon-gone { to { transform: scale(1.4); opacity: 0; } }
 .skyr-balloon-bang { left: 50%; top: 30%; width: 0; height: 0; --d: 3s; --size: 14vmin; }
@@ -1777,24 +1779,29 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-flicker { to { filter: brightness(1.18); } }
 
 /* On my way: headlights along the ridge */
-.skyr-road { left: 0; right: 0; bottom: 16%; height: 4px; background: rgba(20, 18, 32, 0.6); }
-.skyr-car { left: -34vmin; bottom: calc(16% + 1px); width: 28vmin; height: 11vmin; animation: skyr-drive 5.2s 0.1s linear both; }
-@keyframes skyr-drive { from { transform: translateX(0); } to { transform: translateX(calc(100vw + 40vmin)); } }
+.skyr-omw-hills { left: 0; right: 0; bottom: 18%; height: 22%; }
+.skyr-omw-hills svg { width: 100%; height: 100%; }
+.skyr-omw-ground { left: 0; right: 0; bottom: 0; height: 18.5%; background: linear-gradient(#2e2a48, #1c1a2e); }
+.skyr-road { left: 0; right: 0; bottom: 14%; height: 4.5%; background: linear-gradient(#3a3648, #24222e); border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.skyr-road-dash { left: 0; top: 46%; width: 200%; height: 2px; background: repeating-linear-gradient(90deg, rgba(255, 220, 140, 0.7) 0 5vmin, transparent 5vmin 10vmin); }
+.skyr-omw-pole { bottom: 18.5%; width: auto; aspect-ratio: 0.4; }
+.skyr-car { left: -34vmin; bottom: 15.5%; width: 28vmin; height: 11vmin; animation: skyr-drive 5.2s 0.1s linear both; }
+@keyframes skyr-drive { from { transform: translateX(0); } to { transform: translateX(calc(100cqw + 40vmin)); } }
 .skyr-car-body { position: relative !important; display: block; width: 100%; height: 100%; animation: skyr-bob 0.25s linear infinite alternate; }
-.skyr-car-beam { left: 92%; top: 22%; width: 46vmin; height: 16vmin; margin-top: -6vmin; background: linear-gradient(90deg, rgba(255, 246, 200, 0.75), rgba(255, 246, 200, 0)); clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%); filter: blur(2px); }
-.skyr-carpuff { left: -4vmin; bottom: 0; width: 5vmin; height: 5vmin; border-radius: 50%; background: rgba(200, 170, 150, 0.55); filter: blur(2px); animation: skyr-carpuff 1.1s var(--d) ease-out infinite; }
+.skyr-car-beam { left: 95%; top: 52%; width: 46vmin; height: 16vmin; margin-top: -8vmin; background: linear-gradient(90deg, rgba(255, 246, 200, 0.75), rgba(255, 246, 200, 0)); clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%); filter: blur(2px); }
+.skyr-carpuff { left: -3vmin; bottom: 4%; width: 5vmin; height: 5vmin; border-radius: 50%; background: rgba(200, 170, 150, 0.55); filter: blur(2px); animation: skyr-carpuff 1.1s var(--d) ease-out infinite; }
 @keyframes skyr-carpuff { from { opacity: 0.8; transform: scale(0.4); } to { opacity: 0; transform: translate(-10vmin, -4vmin) scale(1.8); } }
 
 /* Hot air balloons */
 .skyr-hab { animation: skyr-hab 5.4s var(--d) ease-in-out both; }
 .skyr-hab svg { position: relative !important; display: block; width: 100%; height: auto; }
-@keyframes skyr-hab { from { transform: translate(0, 18vh); opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx), var(--up)); } }
+@keyframes skyr-hab { from { transform: translate(0, 18cqh); opacity: 0; } 15% { opacity: 1; } to { transform: translate(var(--dx), var(--up)); } }
 .skyr-burner { animation: skyr-flicker 0.15s infinite alternate; }
 
 /* Mothman */
 .skyr-bridge { left: 0; right: 0; bottom: 18%; height: 16%; background: linear-gradient(#0a0a12, #0a0a12) 0 70% / 100% 10% no-repeat, repeating-linear-gradient(90deg, transparent 0 9%, #0a0a12 9% 10%) 0 100% / 100% 70% no-repeat; }
 .skyr-moth { left: 50%; top: 32%; width: 80vmin; height: 44vmin; margin-left: -40vmin; animation: skyr-moth 5.6s ease-in both; }
-@keyframes skyr-moth { 0%, 52% { transform: none; } 100% { transform: translate(24vw, -70vh) scale(0.4); } }
+@keyframes skyr-moth { 0%, 52% { transform: none; } 100% { transform: translate(24cqw, -70cqh) scale(0.4); } }
 .skyr-moth-wings { inset: 0; width: 100%; height: 100%; opacity: 0; animation: skyr-moth-wings 0.6s 2.4s ease-out forwards, skyr-flap 0.32s 2.6s ease-in-out infinite alternate; }
 @keyframes skyr-moth-wings { to { opacity: 1; } }
 @keyframes skyr-flap { to { transform: scaleX(0.55); } }
@@ -1804,7 +1811,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* Jackalope: hops in, stops, looks at you, bolts */
 .skyr-sun-low { top: auto; bottom: 8%; width: 36vmin; height: 36vmin; margin-left: -18vmin; }
 .skyr-jack { left: -24vmin; bottom: 12%; width: 20vmin; height: 17vmin; animation: skyr-jack 5.4s linear both; }
-@keyframes skyr-jack { 0% { transform: translateX(0); } 40% { transform: translateX(calc(50vw + 14vmin)); } 64% { transform: translateX(calc(50vw + 14vmin)); } 100% { transform: translateX(calc(100vw + 50vmin)); } }
+@keyframes skyr-jack { 0% { transform: translateX(0); } 40% { transform: translateX(calc(50cqw + 14vmin)); } 64% { transform: translateX(calc(50cqw + 14vmin)); } 100% { transform: translateX(calc(100cqw + 50vmin)); } }
 .skyr-jack-hop { position: relative !important; width: 100%; height: 100%; animation: skyr-jack-hop 0.45s ease-in-out 5 both, skyr-jack-hop 0.25s 3.5s ease-in-out 8; }
 .skyr-jack-hop svg { width: 100%; height: 100%; }
 @keyframes skyr-jack-hop { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-6vmin) rotate(-6deg); } }
@@ -1813,7 +1820,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 
 /* Thunderbird: a huge shadow sweeping over */
 .skyr-tbird { left: -120vmin; top: 60%; width: 150vmin; height: 60vmin; animation: skyr-tbird 3.4s 1s cubic-bezier(0.4, 0, 0.7, 1) both; }
-@keyframes skyr-tbird { from { transform: translate(0, 0) rotate(-12deg) scale(0.8); } to { transform: translate(calc(100vw + 160vmin), -110vh) rotate(-24deg) scale(1.3); } }
+@keyframes skyr-tbird { from { transform: translate(0, 0) rotate(-12deg) scale(0.8); } to { transform: translate(calc(100cqw + 160vmin), -110cqh) rotate(-24deg) scale(1.3); } }
 .skyr-tbird-wings { width: 100%; height: 100%; filter: blur(1px); animation: skyr-tflap 0.7s ease-in-out infinite alternate; }
 @keyframes skyr-tflap { to { transform: scaleY(0.6); } }
 
@@ -1908,7 +1915,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-cu-dark .skyr-cu-lobe { background: linear-gradient(color-mix(in srgb, var(--c), white 14%), var(--c) 55%, color-mix(in srgb, var(--c), #05060c 30%)); }
 .skyr-cu-dark .skyr-cu-base { background: linear-gradient(color-mix(in srgb, var(--c), #05060c 18%), color-mix(in srgb, var(--c), #05060c 42%)); }
 .skyr-rd { top: 0; border-radius: 1px; animation: skyr-rd var(--t) var(--d) linear infinite; }
-@keyframes skyr-rd { from { transform: translate(0, -20vh) rotate(var(--tilt)); } to { transform: translate(var(--tx), 110vh) rotate(var(--tilt)); } }
+@keyframes skyr-rd { from { transform: translate(0, -20cqh) rotate(var(--tilt)); } to { transform: translate(var(--tx), 110cqh) rotate(var(--tilt)); } }
 .skyr-bolt2 { top: 0; opacity: 0; overflow: visible; animation: skyr-bolt 0.6s var(--d) both; }
 .skyr-bolt2-glow { filter: blur(3px); }
 .skyr-shell { width: 0; height: 0; }
@@ -1931,16 +1938,16 @@ html.real-ar body > *:not(.real-ar-layer) {
 
 /* Confetti: cannons, fluttering pieces, streamers */
 .skyr-cf { bottom: 2%; width: 0; height: 0; opacity: 0; animation: skyr-cf var(--t) var(--d) cubic-bezier(0.15, 0.6, 0.35, 1) both; }
-@keyframes skyr-cf { 0% { opacity: 0; transform: translate(0, 0); } 1% { opacity: 1; } 30% { transform: translate(calc(var(--dx) * 0.55), var(--up)); } 92% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), 20vh); } }
+@keyframes skyr-cf { 0% { opacity: 0; transform: translate(0, 0); } 1% { opacity: 1; } 30% { transform: translate(calc(var(--dx) * 0.55), var(--up)); } 92% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), 20cqh); } }
 .skyr-cf-bit { left: 0; top: 0; animation: skyr-flutter var(--f) linear infinite; }
 @keyframes skyr-flutter { to { transform: rotate3d(var(--ax), 360deg); } }
 .skyr-streamer { top: -22%; width: 14px; height: 22%; opacity: 0; animation: skyr-streamer var(--t) var(--d) ease-in both; }
-@keyframes skyr-streamer { 0% { opacity: 0; transform: translateY(0) rotate(0); } 6% { opacity: 1; } 100% { opacity: 0.9; transform: translateY(125vh) rotate(var(--sw)); } }
+@keyframes skyr-streamer { 0% { opacity: 0; transform: translateY(0) rotate(0); } 6% { opacity: 1; } 100% { opacity: 0.9; transform: translateY(125cqh) rotate(var(--sw)); } }
 .skyr-cannon-puff { bottom: 0; width: 26vmin; height: 26vmin; margin-left: -13vmin; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, 0.9), rgba(255, 230, 200, 0.4) 60%, transparent); opacity: 0; animation: skyr-pop 0.9s var(--d) ease-out both; }
 
 /* Whirlwind: the funnel */
 .skyr-funnel { left: 50%; top: 18%; width: 46vmin; height: 70%; margin-left: -23vmin; animation: skyr-funnel-sway 5.6s ease-in-out both; }
-@keyframes skyr-funnel-sway { 0% { opacity: 0; transform: translateX(-40vw) skewX(10deg); } 15% { opacity: 1; } 50% { transform: translateX(6vw) skewX(-8deg); } 100% { opacity: 1; transform: translateX(38vw) skewX(10deg); } }
+@keyframes skyr-funnel-sway { 0% { opacity: 0; transform: translateX(-40cqw) skewX(10deg); } 15% { opacity: 1; } 50% { transform: translateX(6cqw) skewX(-8deg); } 100% { opacity: 1; transform: translateX(38cqw) skewX(10deg); } }
 .skyr-funnel-ring { left: 50%; height: 9%; border-radius: 50%; border: 3px solid rgba(255, 244, 220, var(--o)); border-left-color: transparent; border-bottom-color: rgba(120, 90, 50, var(--o)); transform: translateX(calc(-50% + var(--x))); animation: skyr-spinring var(--sp) linear infinite; }
 @keyframes skyr-spinring { to { transform: translateX(calc(-50% + var(--x))) rotate(360deg); } }
 .skyr-funnel-dust { left: 30%; right: 30%; bottom: -4%; height: 12%; border-radius: 50%; background: radial-gradient(closest-side, rgba(150, 115, 70, 0.6), transparent); filter: blur(4px); }
@@ -1965,14 +1972,14 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-hand-l { left: 50%; margin-left: -30vmin; transform-origin: 50% 100%; animation: skyr-hand-l 2.4s 0.1s cubic-bezier(0.5, 0, 0.6, 1.4) both; }
 .skyr-hand-r { left: 50%; transform-origin: 50% 100%; animation: skyr-hand-r 2.4s 0.1s cubic-bezier(0.5, 0, 0.6, 1.4) both; }
 .skyr-hand-r .skyr-hand-svg { transform: scaleX(-1); }
-@keyframes skyr-hand-l { 0% { transform: translate(-60vw, 20vh) rotate(-40deg); } 52% { transform: translate(1vmin, 0) rotate(8deg); } 62% { transform: translate(-5vmin, 1vh) rotate(-6deg); } 100% { transform: translate(-7vmin, 2vh) rotate(-12deg); } }
-@keyframes skyr-hand-r { 0% { transform: translate(60vw, 20vh) rotate(40deg); } 52% { transform: translate(-1vmin, 0) rotate(-8deg); } 62% { transform: translate(5vmin, 1vh) rotate(6deg); } 100% { transform: translate(7vmin, 2vh) rotate(12deg); } }
+@keyframes skyr-hand-l { 0% { transform: translate(-60cqw, 20cqh) rotate(-40deg); } 52% { transform: translate(1vmin, 0) rotate(8deg); } 62% { transform: translate(-5vmin, 1cqh) rotate(-6deg); } 100% { transform: translate(-7vmin, 2cqh) rotate(-12deg); } }
+@keyframes skyr-hand-r { 0% { transform: translate(60cqw, 20cqh) rotate(40deg); } 52% { transform: translate(-1vmin, 0) rotate(-8deg); } 62% { transform: translate(5vmin, 1cqh) rotate(6deg); } 100% { transform: translate(7vmin, 2cqh) rotate(12deg); } }
 .skyr-smack-ring { left: 50%; top: 44%; width: 20vmin; height: 20vmin; margin: -10vmin 0 0 -10vmin; border-radius: 50%; border: 3px solid rgba(255, 246, 200, 0.9); opacity: 0; animation: skyr-smack 0.9s var(--d, 1.35s) ease-out both; }
 @keyframes skyr-smack { 0% { opacity: 0; transform: scale(0.3); } 4% { opacity: 1; } 100% { opacity: 0; transform: scale(4); } }
 
 /* Thunderbird */
 .skyr-tb2 { left: 50%; top: 100%; width: 120vmin; height: 56vmin; margin-left: -60vmin; animation: skyr-tb2 5.2s 0.2s cubic-bezier(0.3, 0, 0.6, 1) both; }
-@keyframes skyr-tb2 { 0% { transform: translate(-30vw, 10vh) scale(0.5) rotate(-14deg); } 45% { transform: translate(0, -62vh) scale(1) rotate(0); } 70% { transform: translate(4vw, -70vh) scale(1.05) rotate(4deg); } 100% { transform: translate(40vw, -140vh) scale(1.4) rotate(14deg); } }
+@keyframes skyr-tb2 { 0% { transform: translate(-30cqw, 10cqh) scale(0.5) rotate(-14deg); } 45% { transform: translate(0, -62cqh) scale(1) rotate(0); } 70% { transform: translate(4cqw, -70cqh) scale(1.05) rotate(4deg); } 100% { transform: translate(40cqw, -140cqh) scale(1.4) rotate(14deg); } }
 .skyr-tb2-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 14px rgba(150, 175, 255, 0.35)); }
 .skyr-tb2-wing { transform-box: view-box; animation: skyr-tb2-flap 1s ease-in-out infinite; }
 .skyr-tb2-wl { transform-origin: 136px 64px; }
@@ -1987,7 +1994,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 /* ---- Sky reactions, batch two (sky-scenes-more.tsx) */
 /* Shared: things drifting down, sparkles, paper confetti, coins */
 .skyr-dr { top: 0; animation: skyr-dr2 var(--t) var(--d) linear both; }
-@keyframes skyr-dr2 { from { transform: translateY(-16vh); } to { transform: translateY(114vh); } }
+@keyframes skyr-dr2 { from { transform: translateY(-16cqh); } to { transform: translateY(114cqh); } }
 .skyr-dr-sway { inset: 0; animation: skyr-sway2 var(--sp) ease-in-out infinite alternate; }
 @keyframes skyr-sway2 { from { transform: translateX(calc(var(--sw) * -1)) rotate(-12deg); } to { transform: translateX(var(--sw)) rotate(12deg); } }
 .skyr-dr-flut { inset: 0; animation: skyr-flutter var(--f) linear infinite; }
@@ -1998,11 +2005,11 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-twk { from { opacity: 0; transform: scale(0.2) rotate(0); } to { opacity: 1; transform: scale(1) rotate(45deg); } }
 .skyr-coin { bottom: var(--b); width: 7vmin; height: 7vmin; margin-left: -3.5vmin; opacity: 0; animation: skyr-coin 1.6s var(--d) cubic-bezier(0.5, 0, 0.75, 0) both; }
 @keyframes skyr-coin {
-  0% { opacity: 1; transform: translateY(-100vh); }
+  0% { opacity: 1; transform: translateY(-100cqh); }
   55% { transform: translateY(0); animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1); }
-  72% { transform: translateY(-9vh); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
+  72% { transform: translateY(-9cqh); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
   88% { transform: translateY(0); }
-  94% { transform: translateY(-2vh); }
+  94% { transform: translateY(-2cqh); }
   100% { opacity: 1; transform: translateY(0); }
 }
 .skyr-coin-face { inset: 0; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff4b8, #f6c343 45%, #b8801a); box-shadow: inset 0 0 0 0.5vmin #d89a2a, 0 1vmin 1vmin rgba(0, 0, 0, 0.2); color: #8a5a10; font: 900 4vmin Georgia, serif; animation: skyr-coinspin 0.5s linear infinite; }
@@ -2022,15 +2029,15 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-rflag { from { opacity: 0; transform: scaleY(0); } to { opacity: 1; transform: scaleY(1); } }
 .skyr-rpad { left: 50%; bottom: 5%; width: 24vmin; height: 2.4vmin; margin-left: -12vmin; background: #3a3a4a; border-radius: 0.6vmin; }
 .skyr-rsmoke { left: 50%; bottom: 5%; width: 18vmin; height: 18vmin; margin-left: -9vmin; border-radius: 50%; background: radial-gradient(closest-side, rgba(236, 232, 242, 0.95), rgba(200, 196, 214, 0.55) 60%, transparent); opacity: 0; animation: skyr-rsmoke 2.8s var(--d) ease-out both; }
-@keyframes skyr-rsmoke { 0% { opacity: 0; transform: translate(0, 0) scale(0.3); } 10% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), -8vh) scale(2.4); } }
+@keyframes skyr-rsmoke { 0% { opacity: 0; transform: translate(0, 0) scale(0.3); } 10% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), -8cqh) scale(2.4); } }
 .skyr-rocket { left: 50%; bottom: 7%; width: 13vmin; height: 32vmin; margin-left: -6.5vmin; animation: skyr-rocket 5.2s 0.2s cubic-bezier(0.55, 0, 0.6, 1) both; }
 .skyr-rocket-svg { width: 100%; height: 100%; overflow: visible; animation: skyr-shake 0.08s linear 10; }
 @keyframes skyr-rocket {
   0%, 16% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; }
-  40% { transform: translate(1vw, -22vh) rotate(5deg) scale(0.85); }
-  70% { transform: translate(17vw, -56vh) rotate(24deg) scale(0.48); }
-  86% { transform: translate(28vw, -71vh) rotate(32deg) scale(0.2); opacity: 1; }
-  90%, 100% { transform: translate(29vw, -72vh) rotate(32deg) scale(0.12); opacity: 0; }
+  40% { transform: translate(1cqw, -22cqh) rotate(5deg) scale(0.85); }
+  70% { transform: translate(17cqw, -56cqh) rotate(24deg) scale(0.48); }
+  86% { transform: translate(28cqw, -71cqh) rotate(32deg) scale(0.2); opacity: 1; }
+  90%, 100% { transform: translate(29cqw, -72cqh) rotate(32deg) scale(0.12); opacity: 0; }
 }
 .skyr-rflame { transform-box: fill-box; transform-origin: 50% 0; animation: skyr-rflame 0.1s linear infinite alternate; }
 @keyframes skyr-rflame { from { transform: scale(0.85, 0.8); } to { transform: scale(1.1, 1.3); } }
@@ -2039,7 +2046,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-ny-pole { left: 50%; bottom: 11%; width: 1.4vmin; height: 52%; margin-left: -0.7vmin; background: linear-gradient(90deg, #4a4a66, #9a9ab8, #4a4a66); }
 .skyr-ny-ball { left: 50%; top: 32%; width: 16vmin; height: 16vmin; margin-left: -8vmin; filter: drop-shadow(0 0 14px rgba(180, 220, 255, 0.8)); animation: skyr-nydrop 3.2s 0.4s cubic-bezier(0.45, 0, 0.55, 1) both; }
 .skyr-ny-ball svg { width: 100%; height: 100%; }
-@keyframes skyr-nydrop { from { transform: translateY(0); } 96% { transform: translateY(46vh); } to { transform: translateY(46vh) scale(1.15); filter: drop-shadow(0 0 30px #fff); } }
+@keyframes skyr-nydrop { from { transform: translateY(0); } 96% { transform: translateY(46cqh); } to { transform: translateY(46cqh) scale(1.15); filter: drop-shadow(0 0 30px #fff); } }
 .skyr-ny-glint { transform-box: fill-box; transform-origin: center; animation: skyr-glint2 1.4s var(--d) ease-in-out infinite; }
 @keyframes skyr-glint2 { 0%, 100% { opacity: 0; transform: scale(0.2); } 50% { opacity: 1; transform: scale(1); } }
 .skyr-ny-n { left: 0; right: 0; top: 12%; text-align: center; font: 900 26vmin/1 Outfit, ui-sans-serif, system-ui, sans-serif; color: #fff; text-shadow: 0 0 20px rgba(140, 200, 255, 0.9); opacity: 0; animation: skyr-nyn 0.95s var(--d) ease-out both; }
@@ -2056,7 +2063,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-podium span { position: static !important; font: 900 9vmin Outfit, ui-sans-serif, system-ui, sans-serif; color: #6a5aa8; }
 .skyr-trophy { left: 50%; bottom: 16%; width: 40vmin; height: 50vmin; margin-left: -20vmin; filter: drop-shadow(0 0 18px rgba(255, 210, 100, 0.6)); animation: skyr-trophy 5.6s cubic-bezier(0.3, 1.4, 0.6, 1) both; transform-origin: 50% 100%; }
 .skyr-trophy svg { width: 100%; height: 100%; }
-@keyframes skyr-trophy { 0% { opacity: 0; transform: translateY(40vh) scale(0.5); } 8% { opacity: 1; } 28% { transform: translateY(-4vh) scale(1.06); } 36% { transform: translateY(0) scale(1); } 70% { transform: translateY(-1.5vh) scale(1.01); } 100% { transform: translateY(0) scale(1); } }
+@keyframes skyr-trophy { 0% { opacity: 0; transform: translateY(40cqh) scale(0.5); } 8% { opacity: 1; } 28% { transform: translateY(-4cqh) scale(1.06); } 36% { transform: translateY(0) scale(1); } 70% { transform: translateY(-1.5cqh) scale(1.01); } 100% { transform: translateY(0) scale(1); } }
 .skyr-trophy-shine { animation: skyr-shine 1.4s 1.6s ease-in-out 2 both; }
 @keyframes skyr-shine { from { transform: skewX(-20deg) translateX(0); } to { transform: skewX(-20deg) translateX(140px); } }
 .skyr-trophy-ring { top: 38%; border-color: rgba(255, 224, 120, 0.95); }
@@ -2065,27 +2072,14 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-dbeam { left: 50%; top: 12%; width: 22vmin; height: 100%; margin-left: -11vmin; transform-origin: 50% 0; background: linear-gradient(color-mix(in srgb, var(--c) 70%, transparent), transparent 85%); clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); mix-blend-mode: screen; opacity: 0; animation: skyr-in 0.4s 0.8s both, skyr-dbeam var(--sp) 0.8s ease-in-out infinite alternate; }
 @keyframes skyr-dbeam { from { transform: rotate(var(--a0)); } to { transform: rotate(var(--a1)); } }
 .skyr-ddot { left: 0; border-radius: 50%; opacity: 0.85; box-shadow: 0 0 6px currentColor; animation: skyr-ddot var(--t) var(--d) linear infinite; }
-@keyframes skyr-ddot { from { transform: translateX(-10vw); } to { transform: translateX(110vw); } }
+@keyframes skyr-ddot { from { transform: translateX(-10cqw); } to { transform: translateX(110cqw); } }
 .skyr-floor { left: -30%; right: -30%; bottom: -2%; height: 30%; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(4, 1fr); gap: 0.5vmin; transform: perspective(60vmin) rotateX(55deg); transform-origin: 50% 100%; }
 .skyr .skyr-tile { position: relative; background: var(--c); opacity: 0.25; animation: skyr-tile 0.9s var(--d) steps(1) infinite; }
 @keyframes skyr-tile { 0%, 49% { opacity: 0.9; box-shadow: 0 0 12px var(--c); } 50%, 100% { opacity: 0.2; box-shadow: none; } }
 .skyr-dstring { left: 50%; top: 0; width: 2px; height: 6%; margin-left: -1px; background: #b8b8d0; animation: skyr-dballin 0.8s cubic-bezier(0.3, 1.4, 0.6, 1) both; }
 .skyr-dball { left: 50%; top: 4%; width: 28vmin; height: 28vmin; margin-left: -14vmin; filter: drop-shadow(0 0 16px rgba(220, 220, 255, 0.6)); animation: skyr-dballin 0.8s cubic-bezier(0.3, 1.4, 0.6, 1) both; }
 .skyr-dball svg { width: 100%; height: 100%; }
-@keyframes skyr-dballin { from { transform: translateY(-40vh); } to { transform: translateY(0); } }
-
-/* Holiday lights */
-.skyr-strand { inset: 0; animation: skyr-strand 1.2s var(--d) cubic-bezier(0.3, 1.5, 0.5, 1) both; }
-@keyframes skyr-strand { from { transform: translateY(-30vh); } to { transform: translateY(0); } }
-.skyr-strand-wire { inset: 0; width: 100%; height: 100%; }
-.skyr-bulb { width: 2.6vmin; height: 3.8vmin; margin-left: -1.3vmin; border-radius: 50% 50% 46% 46% / 40% 40% 60% 60%; background: radial-gradient(circle at 40% 35%, #fff 0 12%, var(--c) 40%); transform: rotate(var(--tilt)); transform-origin: 50% 0; animation: skyr-bulb 1.4s var(--d) ease-in-out infinite; }
-.skyr-bulb::before { content: ""; position: absolute; left: 25%; right: 25%; top: -0.9vmin; height: 1vmin; background: #2a3a2a; border-radius: 0.3vmin; }
-@keyframes skyr-bulb { 0%, 100% { box-shadow: 0 0 1.4vmin 0.4vmin var(--c); filter: brightness(1.2); } 50% { box-shadow: 0 0 0.4vmin 0 var(--c); filter: brightness(0.6); } }
-.skyr-xtree { bottom: 4%; }
-.skyr-xlight { animation: skyr-glint2 1.2s var(--d) ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-.skyr-cabin { left: 44%; bottom: 6%; width: 22vmin; height: 16vmin; }
-.skyr-cabin svg { width: 100%; height: 100%; }
-.skyr-cabin-win { filter: drop-shadow(0 0 4px #ffcf6a); }
+@keyframes skyr-dballin { from { transform: translateY(-40cqh); } to { transform: translateY(0); } }
 
 /* Payday */
 .skyr-payrays { left: 50%; top: 40%; width: 180vmax; height: 180vmax; margin: -90vmax 0 0 -90vmax; background: repeating-conic-gradient(rgba(255, 255, 255, 0.35) 0 8deg, transparent 8deg 20deg); animation: skyr-payrays 12s linear infinite; }
@@ -2127,34 +2121,28 @@ html.real-ar body > *:not(.real-ar-layer) {
 
 /* Feeling bubbly */
 .skyr-uwrays { inset: -10% -20%; background: repeating-linear-gradient(100deg, rgba(255, 255, 255, 0.22) 0 4vmin, transparent 4vmin 12vmin); filter: blur(6px); -webkit-mask: linear-gradient(#000, transparent 80%); mask: linear-gradient(#000, transparent 80%); animation: skyr-uw 5.6s ease-in-out both; }
-@keyframes skyr-uw { from { transform: translateX(-6vw) skewX(-6deg); } to { transform: translateX(6vw) skewX(6deg); } }
+@keyframes skyr-uw { from { transform: translateX(-6cqw) skewX(-6deg); } to { transform: translateX(6cqw) skewX(6deg); } }
 .skyr-bub { top: 100%; animation: skyr-bubup var(--t) var(--d) cubic-bezier(0.4, 0, 0.8, 1) both; }
-@keyframes skyr-bubup { from { transform: translateY(10vh); } to { transform: translateY(-125vh); } }
+@keyframes skyr-bubup { from { transform: translateY(10cqh); } to { transform: translateY(-125cqh); } }
 .skyr-bub-in { inset: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.75); background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.95) 0 9%, rgba(255, 255, 255, 0.12) 10% 58%, rgba(255, 255, 255, 0.5) 76%, rgba(190, 240, 255, 0.25)); box-shadow: inset -0.7vmin -0.7vmin 1.2vmin rgba(255, 120, 220, 0.35), inset 0.7vmin 0.7vmin 1.2vmin rgba(120, 230, 255, 0.45); animation: skyr-bubwob var(--sp) ease-in-out infinite alternate; }
 @keyframes skyr-bubwob { from { transform: translateX(calc(var(--sw) * -1)) scale(1, 0.94); } to { transform: translateX(var(--sw)) scale(0.95, 1.03); } }
 .skyr-bubpop { opacity: 0; animation: skyr-bubpop 1.8s var(--d) ease-out both; }
 .skyr-bubpop::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 0.4vmin dashed rgba(255, 255, 255, 0.95); opacity: 0; animation: skyr-bubring 1.8s var(--d) ease-out both; }
-@keyframes skyr-bubpop { 0% { opacity: 0; transform: scale(0.2); } 15% { opacity: 1; transform: scale(1); } 78% { opacity: 1; transform: translateY(-5vh) scale(1.04); } 80%, 100% { opacity: 0; transform: translateY(-5vh) scale(1.3); } }
-@keyframes skyr-bubring { 0%, 78% { opacity: 0; transform: translateY(-5vh) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5vh) scale(1.7); } }
+@keyframes skyr-bubpop { 0% { opacity: 0; transform: scale(0.2); } 15% { opacity: 1; transform: scale(1); } 78% { opacity: 1; transform: translateY(-5cqh) scale(1.04); } 80%, 100% { opacity: 0; transform: translateY(-5cqh) scale(1.3); } }
+@keyframes skyr-bubring { 0%, 78% { opacity: 0; transform: translateY(-5cqh) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5cqh) scale(1.7); } }
 
 /* Need coffee */
 .skyr-winlight { inset: 0; background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.28) 0 10vmin, transparent 10vmin 18vmin); -webkit-mask: linear-gradient(90deg, #000, transparent 70%); mask: linear-gradient(90deg, #000, transparent 70%); }
 .skyr-table { left: 0; right: 0; bottom: 0; height: 22%; background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 14vmin), linear-gradient(#a8703e, #7a4a26); }
 .skyr-mug { left: 50%; bottom: 10%; width: 56vmin; height: 50vmin; margin-left: -26vmin; animation: skyr-mug 0.9s 0.2s cubic-bezier(0.3, 1.4, 0.6, 1) both; }
 .skyr-mug svg { width: 100%; height: 100%; }
-@keyframes skyr-mug { from { transform: translateY(50vh); } to { transform: translateY(0); } }
+@keyframes skyr-mug { from { transform: translateY(50cqh); } to { transform: translateY(0); } }
 .skyr-steam { left: 50%; bottom: calc(10% + 38vmin); width: 40vmin; height: 46vmin; margin-left: -22vmin; overflow: visible; }
 .skyr-steam path { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 3.4; stroke-linecap: round; filter: blur(1px); }
 .skyr-steam-line { stroke-dasharray: 40 160; animation: skyr-steam 1.8s var(--d) linear 3 both; }
 @keyframes skyr-steam { from { stroke-dashoffset: 40; opacity: 0; } 20% { opacity: 1; } to { stroke-dashoffset: -160; opacity: 0; } }
 .skyr-steam-heart { stroke-dasharray: 200; stroke-dashoffset: 200; opacity: 0; animation: skyr-steamheart 2.2s 3.1s ease-out both; }
 @keyframes skyr-steamheart { 0% { opacity: 0; stroke-dashoffset: 200; transform: translateY(6px); } 15% { opacity: 1; } 60% { stroke-dashoffset: 0; } 100% { opacity: 0.85; stroke-dashoffset: 0; transform: translateY(-6px); } }
-
-/* Good luck */
-.skyr-luckrays { left: 50%; top: 42%; width: 180vmax; height: 180vmax; margin: -90vmax 0 0 -90vmax; background: repeating-conic-gradient(rgba(255, 250, 200, 0.4) 0 7deg, transparent 7deg 18deg); -webkit-mask: radial-gradient(closest-side, #000, transparent 60%); mask: radial-gradient(closest-side, #000, transparent 60%); animation: skyr-payrays 16s linear infinite; }
-.skyr-bigclover { left: 50%; top: 42%; width: 44vmin; height: 44vmin; margin: -22vmin 0 0 -22vmin; filter: drop-shadow(0 0 16px rgba(255, 245, 180, 0.9)); animation: skyr-bigclover 5.6s 0.3s cubic-bezier(0.3, 1.3, 0.6, 1) both; }
-.skyr-bigclover svg { width: 100%; height: 100%; overflow: visible; }
-@keyframes skyr-bigclover { 0% { opacity: 0; transform: scale(0) rotate(-200deg); } 25% { opacity: 1; transform: scale(1) rotate(0); } 80% { opacity: 1; transform: scale(1.04) rotate(10deg); } 100% { opacity: 0; transform: scale(1.3) rotate(20deg); } }
 
 /* Lake monster */
 .skyr-lm-sun { left: 56%; bottom: 47%; width: 20vmin; height: 20vmin; border-radius: 50%; background: radial-gradient(circle, #fff2c8, #f6b878 60%, rgba(246, 184, 120, 0) 72%); }
@@ -2175,7 +2163,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 .skyr-deadtree { right: 4%; bottom: 8%; width: 26vmin; height: 36vmin; }
 .skyr-ghost { opacity: 0; animation: skyr-ghost 4.6s var(--d) ease-in-out both; }
 .skyr-ghost svg { width: 100%; height: 100%; filter: drop-shadow(0 0 10px rgba(200, 220, 255, 0.6)); animation: skyr-bob2 var(--sp) ease-in-out infinite alternate; }
-@keyframes skyr-ghost { 0% { opacity: 0; transform: translate(0, 4vh) scale(0.8); } 18% { opacity: 0.9; } 50% { transform: translate(calc(var(--fx) * 0.6), var(--fy)) scale(1); } 82% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--fx), calc(var(--fy) * -1)) scale(0.9); } }
+@keyframes skyr-ghost { 0% { opacity: 0; transform: translate(0, 4cqh) scale(0.8); } 18% { opacity: 0.9; } 50% { transform: translate(calc(var(--fx) * 0.6), var(--fy)) scale(1); } 82% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--fx), calc(var(--fy) * -1)) scale(0.9); } }
 @keyframes skyr-bob2 { from { transform: translateY(-1.6vmin) rotate(-5deg); } to { transform: translateY(1.6vmin) rotate(5deg); } }
 .skyr-ghost-boo { left: 50%; top: 38%; width: 30vmin; height: 34vmin; margin: -17vmin 0 0 -15vmin; opacity: 0; animation: skyr-boo 1.6s 3.4s cubic-bezier(0.2, 1.3, 0.5, 1) both; }
 .skyr-ghost-boo svg { width: 100%; height: 100%; filter: drop-shadow(0 0 20px rgba(220, 230, 255, 0.9)); }
@@ -2183,7 +2171,7 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-boo { 0% { opacity: 0; transform: scale(0.2); } 30% { opacity: 1; transform: scale(1.5); } 70% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(2.4); } }
 .skyr-gh-fog { left: -40%; right: -40%; bottom: 0; height: 22%; background: radial-gradient(ellipse at 25% 70%, rgba(190, 200, 240, 0.35), transparent 55%), radial-gradient(ellipse at 70% 80%, rgba(190, 200, 240, 0.3), transparent 50%); filter: blur(5px); animation: skyr-fogdrift 5.6s linear both; }
 .skyr-gh-fog2 { bottom: 4%; animation-direction: reverse; opacity: 0.7; }
-@keyframes skyr-fogdrift { from { transform: translateX(-10vw); } to { transform: translateX(10vw); } }
+@keyframes skyr-fogdrift { from { transform: translateX(-10cqw); } to { transform: translateX(10cqw); } }
 
 /* Cozy (campfire) */
 .skyr-camp-ground { left: 0; right: 0; bottom: 0; height: 12%; background: linear-gradient(#1a1410, #0c0a08); }
@@ -2200,19 +2188,77 @@ html.real-ar body > *:not(.real-ar-layer) {
 @keyframes skyr-ember { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--up)) scale(0.3); } }
 
 /* Beach day */
-.skyr-beach-sun { left: 10%; top: 9%; width: 18vmin; height: 18vmin; border-radius: 50%; background: #fff4b0; box-shadow: 0 0 0 3vmin rgba(255, 244, 176, 0.35), 0 0 40px 10px rgba(255, 236, 140, 0.6); animation: skyr-glowpulse 1.6s ease-in-out infinite alternate; }
-.skyr-sail { left: 56%; bottom: 47%; width: 12vmin; height: 7vmin; animation: skyr-sail 5.6s linear both; }
-@keyframes skyr-sail { from { transform: translateX(0) rotate(-2deg); } to { transform: translateX(14vw) rotate(2deg); } }
+.skyr-beach-sun { z-index: 1; right: 12%; top: 7%; width: 18vmin; height: 18vmin; border-radius: 50%; background: #fff4b0; box-shadow: 0 0 0 3vmin rgba(255, 244, 176, 0.35), 0 0 40px 10px rgba(255, 236, 140, 0.6); animation: skyr-glowpulse 1.6s ease-in-out infinite alternate; }
+.skyr-sail { left: 30%; bottom: 36.5%; width: 12vmin; height: 7vmin; animation: skyr-sail 5.6s linear both; }
+@keyframes skyr-sail { from { transform: translateX(0) rotate(-2deg); } to { transform: translateX(14cqw) rotate(2deg); } }
 .skyr-gull { left: 0; animation: skyr-gull var(--t) var(--d) linear both; }
-@keyframes skyr-gull { from { transform: translateX(-10vw) translateY(0); } 50% { transform: translateX(50vw) translateY(-3vh); } to { transform: translateX(110vw) translateY(1vh); } }
-.skyr-sea { left: 0; right: 0; bottom: 22%; height: 26%; overflow: hidden; background: #2a8fcf; }
-.skyr-wave { left: 0; width: 200%; height: 100%; animation: skyr-wave var(--sp) linear infinite var(--dir); }
+@keyframes skyr-gull { from { transform: translateX(-10cqw) translateY(0); } 50% { transform: translateX(50cqw) translateY(-3cqh); } to { transform: translateX(110cqw) translateY(1cqh); } }
+.skyr-sea { left: 0; right: 0; bottom: 20%; height: 17%; overflow: hidden; background: linear-gradient(#1f7fc0, #2a8fcf); }
+.skyr-wave { left: 0; width: 200%; animation: skyr-wave var(--sp) linear infinite var(--dir); }
 @keyframes skyr-wave { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.skyr-sand { left: 0; right: 0; bottom: 0; height: 23%; background: radial-gradient(circle, rgba(180, 140, 80, 0.3) 1px, transparent 1.5px) 0 0 / 10px 9px, linear-gradient(#d8c08a, #f4dca4 18%, #f0d498); }
-.skyr-wash { left: 0; width: 100%; bottom: 17.5%; height: 5.5%; transform-origin: 50% 0; animation: skyr-wash 2.6s ease-in-out infinite; }
-@keyframes skyr-wash { 0%, 100% { transform: translateY(0) scaleY(1); opacity: 0.9; } 50% { transform: translateY(3vh) scaleY(1.6); opacity: 1; } }
-.skyr-umbrella { left: 8%; bottom: 6%; width: 26vmin; height: 30vmin; transform-origin: 50% 100%; animation: skyr-ftree 2s ease-in-out infinite alternate; }
+.skyr-sand { left: 0; right: 0; bottom: 0; height: 20.5%; background: radial-gradient(circle, rgba(180, 140, 80, 0.3) 1px, transparent 1.5px) 0 0 / 10px 9px, linear-gradient(#d8c08a, #f4dca4 18%, #f0d498); }
+.skyr-wash { left: 0; width: 100%; bottom: 14.5%; height: 6%; animation: skyr-wash 2.6s ease-in-out infinite; }
+@keyframes skyr-wash { 0%, 100% { transform: translateY(-2.2cqh); opacity: 0.7; } 50% { transform: translateY(0.6cqh); opacity: 1; } }
+.skyr-umbrella { left: 8%; bottom: 4%; width: 26vmin; height: 30vmin; transform-origin: 50% 100%; animation: skyr-ftree 2s ease-in-out infinite alternate; }
 .skyr-bball { left: 70%; bottom: 5%; width: 10vmin; height: 10vmin; animation: skyr-bball 1.1s cubic-bezier(0.3, 0, 0.7, 1) infinite; }
 .skyr-bball svg { width: 100%; height: 100%; animation: skyr-spin360 1.1s linear infinite; }
-@keyframes skyr-bball { 0%, 100% { transform: translateY(0) scale(1.1, 0.9); } 10% { transform: translateY(-2vh) scale(1); } 50% { transform: translateY(-20vh); } 90% { transform: translateY(-2vh) scale(1); } }
+@keyframes skyr-bball { 0%, 100% { transform: translateY(0) scale(1.1, 0.9); } 10% { transform: translateY(-2cqh) scale(1); } 50% { transform: translateY(-20cqh); } 90% { transform: translateY(-2cqh) scale(1); } }
 @keyframes skyr-spin360 { to { transform: rotate(360deg); } }
+
+/* Gone fishing */
+.skyr-fish-sun { left: 50%; top: 30%; width: 56vmin; height: 56vmin; margin-left: -28vmin; }
+.skyr-fish-trees { left: 0; width: 100%; bottom: 40%; height: 7%; }
+.skyr-fish-lake { left: 0; right: 0; bottom: 0; height: 40.5%; overflow: hidden; background: linear-gradient(#8ab4cc, #4a84a8 40%, #2a5a7a); }
+.skyr-dock { left: 0; bottom: 12%; width: 46%; height: 13%; }
+.skyr-dock svg { width: 100%; height: 100%; }
+.skyr-fish-rod, .skyr-fish-line { inset: 0; width: 100%; height: 100%; }
+.skyr-bobber { left: 64%; top: 70.5%; width: 5vmin; height: 6.5vmin; margin-left: -2.5vmin; animation: skyr-bobber 3.6s 0.2s ease-in-out both; }
+.skyr-bobber svg { width: 100%; height: 100%; }
+@keyframes skyr-bobber {
+  0%, 30% { transform: translateY(0); }
+  10%, 22% { transform: translateY(0.8vmin); }
+  36% { transform: translateY(-0.6vmin) rotate(-10deg); } 40% { transform: translateY(0.4vmin) rotate(8deg); }
+  48% { transform: translateY(0); }
+  54% { transform: translateY(4vmin); opacity: 0.25; }
+  72% { transform: translateY(4vmin); opacity: 0.25; }
+  80% { transform: translateY(-0.8vmin); opacity: 1; }
+  90%, 100% { transform: translateY(0); }
+}
+.skyr-fish-ripple { top: 75%; width: 14vmin; height: 2.6vmin; margin-left: -7vmin; border-radius: 50%; border: 0.4vmin solid rgba(255, 255, 255, 0.7); opacity: 0; animation: skyr-lmripple 1.6s var(--d) ease-out 2 both; }
+.skyr-fishjump { left: 72%; top: 75%; width: 20vmin; height: 9vmin; margin: -4.5vmin 0 0 -10vmin; opacity: 0; animation: skyr-fishjump 1.15s 2.3s cubic-bezier(0.3, 0, 0.7, 1) both; }
+.skyr-fishjump svg { width: 100%; height: 100%; }
+@keyframes skyr-fishjump {
+  0% { opacity: 0; transform: translate(0, 2cqh) rotate(50deg); }
+  8% { opacity: 1; }
+  50% { transform: translate(-13cqw, -15cqh) rotate(0deg); }
+  92% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-26cqw, 2cqh) rotate(-55deg); }
+}
+.skyr-fish-drop { top: 75%; width: 1vmin; height: 1.3vmin; border-radius: 50%; background: rgba(230, 246, 255, 0.95); opacity: 0; animation: skyr-fishdrop 0.8s var(--d) ease-out both; }
+@keyframes skyr-fishdrop { 0% { opacity: 1; transform: translate(0, 0); } 50% { transform: translate(calc(var(--dx) * 0.5), var(--up)); } 100% { opacity: 0; transform: translate(var(--dx), 2cqh); } }
+.skyr-reeds { right: 2%; bottom: 3%; width: 26vmin; height: 20vmin; overflow: visible; }
+.skyr-reed { transform-box: fill-box; transform-origin: 50% 100%; animation: skyr-ftree 1.6s var(--d) ease-in-out infinite alternate; }
+
+/* Big hug */
+.skyr-hug-glow { left: 50%; bottom: 8%; width: 110vmin; height: 110vmin; margin-left: -55vmin; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, 0.85), rgba(255, 200, 210, 0.35) 50%, transparent); opacity: 0; animation: skyr-hugglow 4s 1.5s ease-out both; }
+@keyframes skyr-hugglow { 0% { opacity: 0; transform: scale(0.4); } 20% { opacity: 1; } 100% { opacity: 0.7; transform: scale(1); } }
+.skyr-hugpair { left: 50%; bottom: 10%; width: 84vmin; height: 46vmin; margin-left: -42vmin; }
+.skyr-hugger { bottom: 0; width: 46vmin; height: 46vmin; }
+.skyr-hugger-l { left: 0; animation: skyr-hug-l 5.6s linear both; }
+.skyr-hugger-r { right: 0; animation: skyr-hug-r 5.6s linear both; }
+.skyr-hugger-r .skyr-hugger-svg { transform: scaleX(-1); }
+.skyr-hugger-svg { width: 100%; height: 100%; overflow: visible; transform-origin: 50% 100%; animation: skyr-squeeze 0.45s 1.6s ease-in-out 6 alternate both; }
+@keyframes skyr-squeeze { from { scale: 1 1; } to { scale: 1.05 0.94; } }
+@keyframes skyr-hug-l { 0% { transform: translate(-70cqw, 0); } 8% { transform: translate(-48cqw, -5vmin); } 13% { transform: translate(-30cqw, 0); } 18% { transform: translate(-14cqw, -4vmin); } 24% { transform: translate(3vmin, 0); } 100% { transform: translate(3vmin, 0); } }
+@keyframes skyr-hug-r { 0% { transform: translate(70cqw, 0); } 8% { transform: translate(48cqw, -5vmin); } 13% { transform: translate(30cqw, 0); } 18% { transform: translate(14cqw, -4vmin); } 24% { transform: translate(-3vmin, 0); } 100% { transform: translate(-3vmin, 0); } }
+.skyr-hugarm { transform-box: view-box; animation: skyr-hugarm 5.6s ease-in-out both; }
+@keyframes skyr-hugarm { 0%, 20% { transform: rotate(70deg); } 8%, 16% { transform: rotate(40deg); } 27%, 100% { transform: rotate(0deg); } }
+.skyr-hug-open { animation: skyr-hug-open 5.6s steps(1) both; }
+.skyr-hug-shut { opacity: 0; animation: skyr-hug-shut 5.6s steps(1) both; }
+@keyframes skyr-hug-open { 0% { opacity: 1; } 27%, 100% { opacity: 0; } }
+@keyframes skyr-hug-shut { 0% { opacity: 0; } 27%, 100% { opacity: 1; } }
+.skyr-hugburst { left: 50%; top: 24%; width: 6vmin; height: 6vmin; margin: -3vmin 0 0 -3vmin; opacity: 0; animation: skyr-hugburst 1.3s 1.5s cubic-bezier(0.2, 0.8, 0.4, 1) both; }
+.skyr-hugburst svg, .skyr-hugheart svg { width: 100%; height: 100%; }
+@keyframes skyr-hugburst { 0% { opacity: 0; transform: rotate(var(--a)) translateY(0) rotate(calc(var(--a) * -1)) scale(0.2); } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--dist) * -1)) rotate(calc(var(--a) * -1)) scale(1); } }
+.skyr-hugheart { bottom: -8%; opacity: 0; animation: skyr-hugheart var(--t) var(--d) ease-out both; }
+@keyframes skyr-hugheart { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 15% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--dx), -90cqh) scale(1.1); } }

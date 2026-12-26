@@ -1,0 +1,129 @@
+{
+  "id": "lake-holes",
+  "title": "The Holes in Hollow Lake",
+  "blurb": "Every morning there's a new hole in the ice on Hollow Lake: perfectly round, a pile of fish heads beside it, and strange three-pointed tracks leading away.",
+  "start": "2026-12-26",
+  "theories": [
+    { "id": "lake-thing", "label": "The lake thing is back", "line": "Otis says the ice opened like this in 1961. Something under there is coming up to breathe, and to eat." },
+    { "id": "dale", "label": "Dale's faking it again", "line": "Round holes, weird tracks, a town in a tizzy. It has Route 9 written all over it." },
+    { "id": "bernard", "label": "Bernard's selling a monster", "line": "A lake monster is great for business if you've just launched Hollow Lake Monster Tokens." },
+    { "id": "nancy", "label": "Somebody's fishing on her break", "line": "Round holes need an auger, three-point tracks need cleats, and somebody's feeding the truckers fish at 3 AM." }
+  ],
+  "answer": "nancy",
+  "trophy": { "id": "perch-lure", "name": "Nancy's lucky perch lure", "emoji": "🎣", "slot": "desk" },
+  "reward": 25,
+  "allClues": 15,
+  "ending": {
+    "right": "You called it: Nancy, an auger, a pair of cleats and a 3 AM fish fry. She's sent you her lucky perch lure for your station.",
+    "wrong": "It was Nancy, fishing on her break and frying perch for the night truckers. The cleats, the quarters and the receipt paper all pointed to Route 9."
+  },
+  "chapters": [
+    {
+      "day": 0,
+      "title": "Holes in the ice",
+      "headline": "MYSTERY HOLES APPEAR IN HOLLOW LAKE ICE",
+      "clipping": "Early walkers on Hollow Lake found three holes in the ice Friday morning, each one perfectly round and about the size of a dinner plate. Beside each sat a tidy pile of fish heads. A line of strange three-pointed tracks led from the holes toward the Route 9 shore and back. The ice is thick and safe for walking, said retired ranger Bev Calloway, who asked residents not to go poking their arms into anything. Luann's Diner has added a Hole-in-One Donut to the menu. The Courier will follow this story into the new year.",
+      "posts": [
+        { "who": "luann", "min": 4, "text": "Hole-in-One Donut, today only. Unless the holes keep coming. Then it's a regular." },
+        { "who": "otis", "min": 22, "text": "Seen this before. Winter of '61. Nobody listens to me until it's too late, then they all want the story." },
+        { "who": "sue", "min": 47, "text": "Fish heads means something ate fish. That narrows it down to everything." },
+        { "who": "dale", "min": 80, "text": "Before anyone says it: NOT ME. I was home. I have witnesses. The witness is my cat." }
+      ],
+      "clues": [
+        { "id": "round-holes", "title": "The holes", "text": "Eight inches across, perfectly round, the edges smooth as a cake pan. Every one has a neat pile of perch heads beside it, and no blood, no scraps. Nothing with claws cuts ice that cleanly.", "how": { "by": "free" } },
+        { "id": "cleats", "title": "Hal's sales slip", "text": "\"Sold a pair of three-spike ice cleats last week, small, and an eight-inch hand auger. Paid in quarters. A whole roll of them, still warm, like they'd come straight out of a till. Don't ask me who. I don't kiss and tell. I do sell and tell, a little.\"", "how": { "by": "ask", "who": "hal" } }
+      ]
+    },
+    {
+      "day": 2,
+      "title": "More holes, and a light",
+      "headline": "FOUR MORE HOLES; LIGHT SEEN ON LAKE BEFORE DAWN",
+      "clipping": "Four new holes appeared on Hollow Lake over the weekend, bringing the total to seven, each with its pile of fish heads. Several residents reported a small light moving on the ice in the early hours. Dr. Eleanor Halvorsen of the Bureau of Cryptozoology took plaster casts of the tracks with the help of Plaster Pete Kowalski, two of which did not crack. Ponzi Pines Capital announced a new investment product, which the Courier has been asked not to describe as \"made up.\"",
+      "posts": [
+        { "who": "pete", "min": 8, "text": "Two casts survived! A personal best on ice. Three points, no claws. Bringing them to the Doc on Monday like always." },
+        { "who": "bernard", "min": 30, "text": "Introducing HOLLOW LAKE MONSTER TOKENS. Get in early. The monster isn't confirmed. That's what makes it early." },
+        { "who": "vance", "min": 41, "text": "A token for a monster nobody's seen, sold by a man nobody should trust. I'll pour the tea." },
+        { "who": "chip", "min": 75, "text": "MONSTER TOKENS! I'm ALL IN! What's a token? Doesn't matter! BOOYAH!" }
+      ],
+      "clues": [
+        { "id": "stride", "title": "Bev reads the tracks", "text": "\"They come in pairs, a left and a right, about twenty-six inches apart. That's a stride. Somebody short, walking. And the tracks going back to shore sink deeper than the ones going out. Whoever it is carries something heavy home.\"", "how": { "by": "ask", "who": "bev" } },
+        { "id": "lantern", "title": "A light on the ice", "text": "Out after dark yourself, you see it: a lantern bobbing out onto the lake from the Route 9 side around three in the morning. It stops, glows in one spot a while, then goes back the way it came. The whole trip takes about as long as a coffee break.", "how": { "by": "night" } }
+      ]
+    },
+    {
+      "day": 4,
+      "title": "The diner's slow night",
+      "headline": "TRUCKERS SKIP PIE; LUANN \"NOT WORRIED, JUST CURIOUS\"",
+      "clipping": "Luann Pruitt reports that overnight truckers who usually stop for pie have been turning it down, saying they have \"already eaten.\" Pruitt, who does not serve fish, says she is not worried, just curious, and has asked the Courier to print that she is not worried. Meanwhile river man Otis Beaumont has been telling anyone who'll listen about the winter of 1961. A walker found something frozen into the ice beside hole number five and brought it to the Courier office, where it has been placed in the freezer for safekeeping.",
+      "posts": [
+        { "who": "luann", "min": 6, "text": "Three truckers this week: \"No pie, thanks, we ate. The fish was great.\" WHAT fish. I am not worried. I am curious. Big difference." },
+        { "who": "otis", "min": 25, "text": "Come by the river and I'll tell you about '61. Bring something warm. The story's long and the bench is cold." },
+        { "who": "nancy", "min": 58, "text": "Quiet nights on Route 9 this week. Good quiet. The truckers seem happy. Must be the weather." },
+        { "who": "halvorsen", "min": 88, "text": "The casts are under study. The Bureau requests that the public stop calling them \"monster feet.\" They are, for now, \"prints.\"" }
+      ],
+      "clues": [
+        { "id": "receipt-scrap", "title": "Frozen in the ice", "text": "A curl of thin receipt paper frozen into the ice by hole five. Smudged pencil, hard to read: \"perch x 14 (no cod?!) / tartar / lemons / ask H, cleats too big, size 7.\"", "how": { "by": "free" } },
+        { "id": "truckers", "title": "What the truckers said", "text": "\"Bill, the one who hauls potatoes, told me, 'The fish at three in the morning, Luann, it's crispy, it's hot, it's right off the lake.' Right off the lake. I said what lake, Bill. He said 'You know.' I do NOT know. Yet.\"", "how": { "by": "ask", "who": "luann" } },
+        { "id": "sixty-one", "title": "Otis and 1961", "text": "\"Winter of '61 the ice opened up in perfect circles overnight. My father said the lake thing was coming up to breathe. Course, come spring, we found Old Man Abernathy's ice-fishing shanty out there and a hand auger with his initials on it. Make of that what you will.\"", "how": { "by": "ask", "who": "otis" } }
+      ]
+    },
+    {
+      "day": 6,
+      "title": "The Bureau weighs in",
+      "headline": "BUREAU: PRINTS \"CONSISTENT WITH FOOTWEAR\"",
+      "clipping": "Dr. Eleanor Halvorsen released a preliminary finding on the lake prints Wednesday, calling them \"consistent with footwear.\" Asked whether footwear could belong to a cryptid, she said the Bureau \"does not rule anything out, especially on its budget.\" Trail cam enthusiast Terry Vasquez says he has new footage from the Route 9 side of the lake. Ponzi Pines reports that Monster Tokens are up four hundred percent, though no one the Courier spoke to could explain where the money went in or came out.",
+      "posts": [
+        { "who": "halvorsen", "min": 7, "text": "Every print is a matched left and right, women's size seven, with three metal points. The Bureau's conclusion, in full: shoes." },
+        { "who": "terry", "min": 30, "text": "Cam 4 on Route 9 picked up something every night at the same time. Not a deer. 40,001 photos now. Zooming." },
+        { "who": "bernard", "min": 55, "text": "Monster Tokens: up 400%. Shoes are just what a sophisticated monster would wear. Buy the dip." },
+        { "who": "dale", "min": 84, "text": "Size seven. SIZE SEVEN. I'm a twelve. Somebody write that down. Somebody apologize." }
+      ],
+      "clues": [
+        { "id": "footwear", "title": "The Bureau's finding", "text": "\"No toe pads. No claws. Three metal points in a triangle, identical in every print, the kind you'd strap over a boot. Size seven, women's. I'd stake the Bureau's bicycle on it.\"", "how": { "by": "ask", "who": "halvorsen" } },
+        { "id": "back-door", "title": "Cam 4", "text": "\"Cam 4 looks at Route 9. Every night at 3:05 the truck stop's back door opens and a flashlight heads for the lake. Twenty-five minutes later, back it comes. Could be a coincidence. I have forty thousand coincidences. This one's on a schedule.\"", "how": { "by": "ask", "who": "terry" } },
+        { "id": "cam-figure", "title": "Your trail cam", "text": "Your trail cam on the shore catches one clear frame at 3:12 AM: someone small in a puffy coat and a work vest, hood up, carrying a bucket and an auger. A long strip of paper curls out of one pocket.", "how": { "by": "cam" } }
+      ]
+    },
+    {
+      "day": 8,
+      "title": "The town takes sides",
+      "headline": "LAKE THING, DALE OR TOKENS? TOWN SPLIT FOUR WAYS",
+      "clipping": "With holes still appearing nightly, Hollow Creek has divided into camps. The Lake Thing camp meets at the river with Otis Beaumont. The Dale camp meets wherever Dale is, to watch him. The Token camp meets in a pine-green blazer. A smaller fourth camp, mostly people who work nights, has declined to meet at all, saying they are \"too full.\" County clerk Pam Whitlock confirmed she received a permit question this week but would not say from whom.",
+      "theories": true,
+      "posts": [
+        { "who": "pam", "min": 9, "text": "I got a permit question. I can't say who asked. I can say she was wearing her work vest and smelled wonderful. Like a fish fry." },
+        { "who": "sue", "min": 33, "text": "My bet's still on otters. I'll admit otters don't usually wear shoes." },
+        { "who": "vance", "min": 60, "text": "Monster Tokens just paused withdrawals \"for maintenance.\" Sure. Pick your camp, Hollow Creek. Mine's the exit." }
+      ],
+      "clues": [
+        { "id": "permit", "title": "Pam's permit question", "text": "\"She asked what it takes to sell hot food after midnight, 'just a little, just on breaks, just to truckers.' I said there's a form. She asked if the form could be filled out on receipt paper. It cannot. I wanted to say yes.\"", "how": { "by": "ask", "who": "pam" } }
+      ]
+    },
+    {
+      "day": 10,
+      "title": "Fillets, not fish",
+      "headline": "SKEPTIC: \"ANIMALS DON'T FILLET\"",
+      "clipping": "Retired biology teacher Sue Marsh examined a bucket of fish heads collected from the ice and issued a statement the Courier has agreed to print in full: \"Animals don't fillet.\" Marsh, who has blamed owls, bears, raccoons and Dale for every sighting since 1987, said this one \"bothers her professionally.\" A sign reading \"OPEN 3 AM, ASK INSIDE\" was briefly seen taped to a door on Route 9, then removed.",
+      "posts": [
+        { "who": "sue", "min": 5, "text": "Clean cuts behind the gills, every one. Something is taking the fillets home. Something with a knife and a frying pan." },
+        { "who": "nancy", "min": 40, "text": "Busy few nights. Anybody got a good tartar sauce recipe? Asking for a friend. The friend is me." },
+        { "who": "luann", "min": 66, "text": "Nancy Greer, I see you. Come by the diner. We need to talk. Bring the recipe." }
+      ],
+      "clues": [
+        { "id": "fillets", "title": "Sue's verdict", "text": "\"Look at the cuts. Clean, behind the gills, the same angle every time. That's a fillet knife in a practiced hand. Raccoons are messy eaters, I've diagrammed it. Whoever did this is cooking for a crowd.\"", "how": { "by": "ask", "who": "sue" } }
+      ]
+    },
+    {
+      "day": 14,
+      "title": "The 3 AM Fish Fry",
+      "headline": "MYSTERY SOLVED: TRUCK STOP'S SECRET FISH FRY",
+      "clipping": "The holes in Hollow Lake were cut by Nancy Greer, overnight clerk at the Route 9 truck stop, who has been ice fishing on her 3 AM break and frying the perch for hungry truckers. The three-pointed tracks came from a pair of ice cleats bought at Brandt Hardware with a roll of quarters from the register. \"It started with one fish,\" Greer said. Luann Pruitt has offered a partnership: Friday Fish and Pie, Route 9, three in the morning. Monster Tokens have been paused indefinitely.",
+      "posts": [
+        { "who": "nancy", "min": 4, "text": "Okay. It was me. The truckers were hungry and the perch were biting. Friday, 3 AM, fish and pie, Route 9. Bring your own lemon." },
+        { "who": "luann", "min": 20, "text": "Partners. Her fish, my pie, and she's finally learning that receipt paper is not a filing system." },
+        { "who": "bernard", "min": 70, "text": "Monster Tokens are closed for a brief, permanent pause. Introducing: Fish Fry Futures." },
+        { "who": "terry", "min": 2880, "text": "New hole on the lake last night. Not round. Four feet wide, jagged, pushed up from underneath. Nancy says it's not hers. Zooming." }
+      ]
+    }
+  ]
+}

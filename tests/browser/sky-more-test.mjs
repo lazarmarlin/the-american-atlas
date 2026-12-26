@@ -45,7 +45,7 @@ const send = async (P, name) => {
   if (process.env.TRAY) { await P.getByRole("button", { name: "Send Beach day" }).scrollIntoViewIfNeeded(); await P.waitForTimeout(300); await P.screenshot({ path: "tests/browser/.run/fun/sky-tray-new.png" }); }
   const b = P.getByRole("button", { name: `Send ${name}` }); await b.scrollIntoViewIfNeeded(); await b.click();
 };
-const NEW = [["Fall leaves", "autumn"], ["To the moon", "rocket"], ["Happy New Year", "newyear"], ["You did it", "trophy"], ["Dance party", "disco"], ["Holiday lights", "holidays"], ["Payday", "payday"], ["Thank you", "roses"], ["Shook", "shook"], ["Feeling bubbly", "bubbles"], ["Need coffee", "coffee"], ["Good luck", "luck"], ["Lake monster", "lakemonster"], ["Boo", "ghosts"], ["Cozy", "campfire"], ["Beach day", "beach"]];
+const NEW = [["On my way", "onmyway"], ["Fall leaves", "autumn"], ["To the moon", "rocket"], ["Happy New Year", "newyear"], ["You did it", "trophy"], ["Dance party", "disco"], ["Gone fishing", "fishing"], ["Payday", "payday"], ["Thank you", "roses"], ["Shook", "shook"], ["Feeling bubbly", "bubbles"], ["Need coffee", "coffee"], ["Big hug", "hug"], ["Lake monster", "lakemonster"], ["Boo", "ghosts"], ["Cozy", "campfire"], ["Beach day", "beach"]];
 const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
 for (const [name, id] of NEW) {
   if (only && !only.includes(id)) continue;
