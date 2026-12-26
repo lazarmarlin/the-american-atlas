@@ -66,9 +66,20 @@ check("typing turns into Morse on the tape", (await letters()) === "HIBEA", awai
 await P.screenshot({ path: "tests/browser/.run/fun/telegraph-type.png" });
 await panel.getByRole("button", { name: "Use the key" }).click();
 await panel.getByRole("button", { name: "Code chart" }).click(); await P.waitForTimeout(300);
-await panel.getByRole("listitem").filter({ hasText: /^\s*Y/ }).first().click(); await P.waitForTimeout(200);
-check("the chart adds a letter", (await letters()) === "HIBEAY", await letters());
+check("the key stays up with the chart open", await key.isVisible());
+await panel.getByRole("listitem", { name: /^Y:/ }).click(); await P.waitForTimeout(300);
+check("tapping a letter in the chart doesn't key it for you", (await letters()) === "HIBEA", await letters());
+check("it shows as a guide instead", /Now a dash/.test(await panel.locator(".tg-guide").innerText()));
+const kb2 = await key.boundingBox();
+await P.mouse.move(kb2.x + kb2.width * 0.8, kb2.y + kb2.height * 0.4);
+await tapKey(560);
+check("a right mark goes green", (await panel.locator(".tg-g-ok").count()) === 1);
+await tapKey(70);
+check("as you key, the chart narrows to what it could still be", (await panel.locator(".tg-chart-cell:not(.tg-chart-dim)").count()) < 12);
 await P.screenshot({ path: "tests/browser/.run/fun/telegraph-chart.png" });
+for (const m of "--") await tapKey(560);
+await P.waitForTimeout(1100);
+check("keying it yourself puts it on the tape", (await letters()) === "HIBEAY", await letters());
 await panel.getByRole("button", { name: "Rub out the last letter" }).click(); await P.waitForTimeout(200);
 check("rub out takes it off", (await letters()) === "HIBEA", await letters());
 // Bea away from the chat, so it waits unread (as it would for a notification).
@@ -92,7 +103,11 @@ const card = Q.locator(".tg-card").last();
 check("bea gets a telegram, not decoded yet", (await card.count()) === 1 && (await card.getAttribute("aria-label")) === "Telegram" && (await card.getByRole("button", { name: "Decode" }).count()) === 1);
 check("with a play button", (await card.getByRole("button", { name: "Play it" }).count()) === 1);
 await Q.screenshot({ path: "tests/browser/.run/fun/telegram-card.png" });
+await Q.evaluate(() => localStorage.setItem("hollow-sound", "off")); // game sounds off: a telegram still plays
+await Q.evaluate(() => { window.__osc = []; const st = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.__osc.push({ hz: this.frequency.value, state: this.context.state }); return st.apply(this, a); }; });
 await card.getByRole("button", { name: "Play it" }).click(); await Q.waitForTimeout(1200);
+const osc = await Q.evaluate(() => window.__osc);
+check("play actually starts the tone", osc.some((o) => o.hz === 680), osc);
 await Q.screenshot({ path: "tests/browser/.run/fun/telegram-playing.png" });
 await card.getByRole("button", { name: "Stop" }).click().catch(() => {});
 await card.getByRole("button", { name: "Decode" }).click(); await Q.waitForTimeout(300);

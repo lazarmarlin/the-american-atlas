@@ -1,8 +1,9 @@
 /**
  * The chat's telegraph: a brass key in place of the keyboard. Tap it for a dot, hold it for a dash,
  * pause to end a letter (a longer pause ends a word). The paper tape above shows each letter's code
- * and what it reads as. Don't know Morse? Type instead and it's sent as Morse anyway, or open the code
- * chart and tap letters in.
+ * and what it reads as. Don't know Morse? Open the code chart: it stays up above the key, narrows to
+ * the letters your dots and dashes could still become, and tapping a letter plays it and shows it as a
+ * guide to key in (it doesn't key it for you). Or type instead and it's sent as Morse anyway.
  *
  * What arrives is a telegram card (ChatTelegramCard): the dots and dashes, a play button that clicks
  * it out at the sender's speed with the letters appearing as they finish, and Decode for the impatient.
@@ -59,6 +60,24 @@ function savedSpeed() {
   } catch {
     return SPEEDS[0];
   }
+}
+
+/** The letter you picked in the chart, mark by mark: green as you get each one, red if one's wrong. */
+function Guide({ target, keyed }: { target: string; keyed: string }) {
+  const code = MORSE[target] ?? "";
+  const wrong = keyed.length > code.length || [...keyed].some((m, i) => m !== code[i]);
+  return (
+    <div className={"tg-guide" + (wrong ? " tg-guide-wrong" : "")} aria-live="polite">
+      <span className="tg-guide-ch">{target}</span>
+      <span className="flex items-center gap-1.5">
+        {[...code].map((m, i) => {
+          const state = i < keyed.length ? (keyed[i] === m ? "ok" : "bad") : i === keyed.length ? "next" : "todo";
+          return <i key={i} className={(m === "." ? "tg-gdot" : "tg-gdash") + " tg-g-" + state} />;
+        })}
+      </span>
+      <span className="tg-guide-say">{wrong ? "Not quite. Pause and try again." : keyed.length >= code.length ? "That's it." : code[keyed.length] === "." ? "Now a dot: tap" : "Now a dash: hold"}</span>
+    </div>
+  );
 }
 
 /** The brass key itself, drawn. `down` presses the lever onto its contact. */
@@ -126,6 +145,8 @@ export function TelegraphKey({ onSend, onClose }: { onSend: (body: string) => vo
   const [down, setDown] = useState(false);
   const [mode, setMode] = useState<"key" | "type">("key");
   const [chart, setChart] = useState(false);
+  /** The letter picked in the chart to key in next: shown as a guide, ticked off mark by mark. */
+  const [target, setTarget] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const tape = useRef<HTMLDivElement>(null);
   const pressAt = useRef(0);
@@ -152,6 +173,7 @@ export function TelegraphKey({ onSend, onClose }: { onSend: (body: string) => vo
     if (!code) return;
     setMarks((m) => [...m, { code, ch: letterOf(code) }]);
     setCurrent("");
+    setTarget(null);
   }, []);
   const space = useCallback(() => {
     setMarks((m) => (m.length && m[m.length - 1]!.code !== "/" ? [...m, SPACE] : m));
@@ -297,9 +319,20 @@ export function TelegraphKey({ onSend, onClose }: { onSend: (body: string) => vo
             Space
           </button>
         ) : null}
-        <button type="button" aria-label="Code chart" aria-pressed={chart} onClick={() => setChart((c) => !c)} className={"tg-btn" + (chart ? " tg-btn-on" : "")}>
-          <Grid3x3 className="size-[18px]" />
-        </button>
+        {mode === "key" ? (
+          <button
+            type="button"
+            aria-label="Code chart"
+            aria-pressed={chart}
+            onClick={() => {
+              setChart((c) => !c);
+              setTarget(null);
+            }}
+            className={"tg-btn" + (chart ? " tg-btn-on" : "")}
+          >
+            <Grid3x3 className="size-[18px]" />
+          </button>
+        ) : null}
         <button
           type="button"
           aria-label={mode === "key" ? "Type instead" : "Use the key"}
@@ -320,28 +353,37 @@ export function TelegraphKey({ onSend, onClose }: { onSend: (body: string) => vo
           <Send className="size-4" /> Send
         </button>
       </div>
-      {chart ? (
-        <div className="tg-chart" role="list" aria-label="Morse code chart: tap a letter to add it">
-          {CHART.map(([ch, code]) => (
-              <button
-                key={ch}
-                type="button"
-                role="listitem"
-                disabled={full}
-                onClick={() => {
-                  clearTimers();
-                  commit();
-                  setMarks((m) => [...m, { code, ch }]);
-                  void playMorse(code, Math.max(speed.wpm, 14));
-                }}
-                className="tg-chart-cell"
-              >
-                <span className="tg-chart-ch">{ch}</span>
-                <Code code={code} small />
-              </button>
-            ))}
-        </div>
-      ) : mode === "key" ? (
+      {chart && mode === "key" ? (
+        <>
+          {/* The chart: a crib sheet. What you're keying narrows it down; a tap plays a letter and
+              sets it as the guide, but you still key it in yourself. */}
+          <div className="tg-chart" role="list" aria-label="Morse code chart: tap a letter to hear it and see how to key it">
+            {CHART.map(([ch, code]) => {
+              const could = !current || startsOf(current).includes(ch);
+              const is = current !== "" && letterOf(current) === ch;
+              return (
+                <button
+                  key={ch}
+                  type="button"
+                  role="listitem"
+                  aria-label={`${ch}: ${code.replace(/\./g, "dot ").replace(/-/g, "dash ").trim()}`}
+                  aria-pressed={target === ch}
+                  onClick={() => {
+                    setTarget((t) => (t === ch ? null : ch));
+                    void playMorse(code, Math.max(speed.wpm, 14));
+                  }}
+                  className={"tg-chart-cell" + (could ? "" : " tg-chart-dim") + (is ? " tg-chart-is" : "") + (target === ch ? " tg-chart-target" : "")}
+                >
+                  <span className="tg-chart-ch">{ch}</span>
+                  <Code code={code} small />
+                </button>
+              );
+            })}
+          </div>
+          {target ? <Guide target={target} keyed={current} /> : <p className="tg-guide tg-guide-hint">Tap a letter to see how it's keyed.</p>}
+        </>
+      ) : null}
+      {mode === "key" ? (
         <div
           role="button"
           tabIndex={0}
