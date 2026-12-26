@@ -945,71 +945,118 @@ export const SOUND_LIST: { group: string; items: { id: string; label: string; te
 ];
 
 // ---------------------------------------------------------------- the chat's telegraph key
+// A telegram is a message, not a sound effect: it has its own audio, which plays (like a voice note)
+// even with the game's sound effects switched off. Only its own level in the levels list turns it down.
 const TELEGRAPH_HZ = 680;
+let tgCtx: AudioContext | null = null;
+let tgOut: GainNode | null = null;
+function telegraphAudio(): { a: AudioContext; out: GainNode } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    tgCtx ??= new AC();
+    if (!tgOut) {
+      tgOut = tgCtx.createGain();
+      tgOut.connect(tgCtx.destination);
+    }
+    tgOut.gain.value = 0.9 * levelOf("telegraph");
+    if (tgCtx.state !== "running") void tgCtx.resume().catch(() => {});
+    return { a: tgCtx, out: tgOut };
+  } catch {
+    return null;
+  }
+}
+
+/** A tone that sounds like an old oscillator, not a test beep: a sine with a little edge on it. */
+function telegraphVoice(a: AudioContext, out: GainNode) {
+  const g = a.createGain();
+  g.gain.value = 0;
+  g.connect(out);
+  const o = a.createOscillator();
+  o.type = "sine";
+  o.frequency.value = TELEGRAPH_HZ;
+  const edge = a.createOscillator();
+  edge.type = "triangle";
+  edge.frequency.value = TELEGRAPH_HZ * 2;
+  const eg = a.createGain();
+  eg.gain.value = 0.18;
+  o.connect(g);
+  edge.connect(eg).connect(g);
+  return {
+    g,
+    start: (t: number) => {
+      o.start(t);
+      edge.start(t);
+    },
+    stop: (t: number) => {
+      try {
+        o.stop(t);
+        edge.stop(t);
+      } catch {
+        /* already stopped */
+      }
+    },
+  };
+}
 
 /** The brass key's own clack: a short knock, louder going down than coming up. */
-function keyClick(a: AudioContext, vol: number, t = 0) {
-  noise(a, { t, dur: 0.018, vol: 0.22 * vol, freq: 2400, q: 1.4 });
-  noise(a, { t, dur: 0.03, vol: 0.12 * vol, freq: 500, q: 1 });
+function keyClick(a: AudioContext, out: GainNode, vol: number) {
+  const len = Math.floor(a.sampleRate * 0.02);
+  const buf = a.createBuffer(1, len, a.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = a.createBufferSource();
+  src.buffer = buf;
+  const f = a.createBiquadFilter();
+  f.type = "bandpass";
+  f.frequency.value = 1800;
+  const g = a.createGain();
+  g.gain.value = 0.5 * vol;
+  src.connect(f).connect(g).connect(out);
+  src.start();
 }
 
 /** The key held down: a click, then the tone until you let go. Returns the let-go. */
 export function keyDown(): () => void {
-  const a = ac();
-  const lv = levelOf("telegraph");
-  if (!a || lv <= 0) return () => {};
-  const g = a.createGain();
-  g.gain.value = 0;
-  g.connect(master!);
-  const o = a.createOscillator();
-  o.type = "sine";
-  o.frequency.value = TELEGRAPH_HZ;
-  o.connect(g);
+  const au = telegraphAudio();
+  if (!au) return () => {};
+  const { a, out } = au;
+  const v = telegraphVoice(a, out);
   const t = a.currentTime;
-  o.start(t);
-  g.gain.setTargetAtTime(0.16 * lv, t, 0.004);
-  keyClick(a, lv);
+  v.start(t);
+  v.g.gain.setTargetAtTime(0.32, t, 0.004);
+  keyClick(a, out, 1);
   return () => {
     const t2 = a.currentTime;
-    g.gain.cancelScheduledValues(t2);
-    g.gain.setTargetAtTime(0, t2, 0.006);
-    o.stop(t2 + 0.1);
-    keyClick(a, lv * 0.6);
+    v.g.gain.cancelScheduledValues(t2);
+    v.g.gain.setTargetAtTime(0, t2, 0.006);
+    v.stop(t2 + 0.1);
+    keyClick(a, out, 0.6);
   };
 }
 
-/** A telegram played back at its sender's speed. Returns a stop; nothing plays with sound off. */
+/** A telegram played back at its sender's speed. Returns a stop. */
 export function playMorse(morse: string, wpm: number): () => void {
-  const a = ac();
-  const lv = levelOf("telegraph");
-  if (!a || lv <= 0) return () => {};
+  const au = telegraphAudio();
+  if (!au) return () => {};
+  const { a, out } = au;
   const { marks, total } = morseSchedule(morse, wpm);
-  const g = a.createGain();
-  g.gain.value = 0;
-  g.connect(master!);
-  const o = a.createOscillator();
-  o.type = "sine";
-  o.frequency.value = TELEGRAPH_HZ;
-  o.connect(g);
-  const t0 = a.currentTime + 0.05;
+  const v = telegraphVoice(a, out);
+  const t0 = a.currentTime + 0.06;
   for (const m of marks) {
     const s0 = t0 + m.at / 1000;
     const s1 = s0 + m.len / 1000;
-    g.gain.setValueAtTime(0, s0);
-    g.gain.linearRampToValueAtTime(0.15 * lv, s0 + 0.005);
-    g.gain.setValueAtTime(0.15 * lv, s1 - 0.005);
-    g.gain.linearRampToValueAtTime(0, s1);
+    v.g.gain.setValueAtTime(0, s0);
+    v.g.gain.linearRampToValueAtTime(0.32, s0 + 0.005);
+    v.g.gain.setValueAtTime(0.32, s1 - 0.005);
+    v.g.gain.linearRampToValueAtTime(0, s1);
   }
-  o.start(t0);
-  o.stop(t0 + total / 1000 + 0.1);
+  v.start(t0);
+  v.stop(t0 + total / 1000 + 0.1);
   return () => {
     const t = a.currentTime;
-    g.gain.cancelScheduledValues(t);
-    g.gain.setValueAtTime(0, t);
-    try {
-      o.stop(t + 0.02);
-    } catch {
-      /* already stopped */
-    }
+    v.g.gain.cancelScheduledValues(t);
+    v.g.gain.setValueAtTime(0, t);
+    v.stop(t + 0.02);
   };
 }
