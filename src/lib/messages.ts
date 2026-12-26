@@ -6,6 +6,7 @@
  */
 import { isEmoji, markOf } from "@/lib/reaction-emoji";
 import { shownText } from "@/lib/chat-tags";
+import { readTelegram } from "@/lib/morse";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { TripCard } from "@/lib/trips";
@@ -1466,7 +1467,7 @@ export type UnreadSummary = {
   groups: Record<string, number>;
   likes: number;
   /** The newest unread messages, for phone notifications. */
-  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string; picture?: boolean }[];
+  latest: { id: string; thread: Thread; from: string; preview: string; at: number; sealed?: string; kind?: string; picture?: boolean; /** A telegram: the speed it was keyed at, for playing it out loud on the phone. */ wpm?: number }[];
 };
 
 /** A shared Critter post's last line (critter-share.ts) is for drawing its card, not for reading. */
@@ -1671,6 +1672,8 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
       ...(row.kind === "photo" || row.kind === "video" ? { picture: true } : {}),
       // Encrypted: the locked body, for the phone to open (the server can't).
       ...(row.thread.kind === "friend" && isSealedBody(row.body) ? { sealed: row.body, kind: row.kind } : {}),
+      // A telegram (morse.ts): its speed, so the phone can tap it out in the notification.
+      ...(row.kind === "text" && !isSealedBody(row.body) && readTelegram(row.body) ? { wpm: readTelegram(row.body)!.wpm } : {}),
     })),
   };
 }

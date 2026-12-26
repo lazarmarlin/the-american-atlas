@@ -114,6 +114,8 @@
 
     <!-- Permissions -->
 
+    <!-- Telegrams out loud, on vibrate: the Morse buzzed (TelegraphSound). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Saving maps ahead only on Wi-Fi (or another connection that isn't metered). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

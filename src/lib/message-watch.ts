@@ -10,12 +10,13 @@ import { registerPlugin } from "@capacitor/core";
 import { quietList } from "@/lib/chat-look";
 import { apiOrigin, nativeApp } from "@/lib/native";
 
-type Item = { id: string; title: string; body: string; thread?: string };
+type Item = { id: string; title: string; body: string; thread?: string; wpm?: number };
 const Watch = registerPlugin<{
   addListener(event: "openThread", cb: (data: { thread: string }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(event: "poke", cb: (data: { what: string; thread: string }) => void): Promise<{ remove: () => Promise<void> }>;
   configure(options: { url: string; token: string; seen: string[]; quiet?: string[] }): Promise<void>;
   setQuiet(options: { quiet: string[] }): Promise<void>;
+  setTelegraphSound(options: { on: boolean }): Promise<void>;
   show(options: { items: Item[]; seen: string[]; likes: number }): Promise<void>;
   stop(): Promise<void>;
   pushToken(): Promise<{ token: string | null; reason?: string }>;
@@ -127,6 +128,8 @@ export async function startMessageWatch(userId: string, seen: string[]) {
     const token = (delivery.headers?.Authorization ?? "").replace(/^Bearer\s+/i, "");
     if (!token) return;
     await Watch.configure({ url: `${apiOrigin}/api/notify`, token, seen, quiet: quietList(userId) });
+    // The phone keeps its own copy of this switch (for when the app is closed).
+    void Watch.setTelegraphSound({ on: telegraphSoundOn() }).catch(() => undefined);
     ready = true;
     void startPush();
   } catch {
@@ -146,6 +149,29 @@ export async function showThroughWatch(items: Item[], seen: string[], likes: num
   } catch {
     return false;
   }
+}
+
+/**
+ * Telegrams out loud: a telegram's notification taps out its Morse (beeps, or buzzes on vibrate), so
+ * you can read it by ear without opening the phone. Kept on this phone, off unless turned on.
+ */
+const TG_SOUND = "telegraph-notify";
+export function telegraphSoundOn(): boolean {
+  try {
+    return localStorage.getItem(TG_SOUND) === "on";
+  } catch {
+    return false;
+  }
+}
+export async function setTelegraphSound(on: boolean) {
+  try {
+    localStorage.setItem(TG_SOUND, on ? "on" : "off");
+  } catch {
+    /* fine */
+  }
+  if (!nativeApp) return;
+  // An app from before this has no such switch: nothing to tell it.
+  await Watch.setTelegraphSound({ on }).catch(() => undefined);
 }
 
 export async function setQuietThreads(quiet: string[]) {

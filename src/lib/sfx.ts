@@ -7,6 +7,8 @@
  * Custom sounds: a file in public/sounds/ named in its manifest.json (e.g. "door-bell" for
  * door-bell.mp3) plays instead of the made-up one. Until a file is there, the made-up one plays.
  */
+import { schedule as morseSchedule } from "@/lib/morse";
+
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const KEY = "hollow-sound";
@@ -941,3 +943,73 @@ export const SOUND_LIST: { group: string; items: { id: string; label: string; te
     ],
   },
 ];
+
+// ---------------------------------------------------------------- the chat's telegraph key
+const TELEGRAPH_HZ = 680;
+
+/** The brass key's own clack: a short knock, louder going down than coming up. */
+function keyClick(a: AudioContext, vol: number, t = 0) {
+  noise(a, { t, dur: 0.018, vol: 0.22 * vol, freq: 2400, q: 1.4 });
+  noise(a, { t, dur: 0.03, vol: 0.12 * vol, freq: 500, q: 1 });
+}
+
+/** The key held down: a click, then the tone until you let go. Returns the let-go. */
+export function keyDown(): () => void {
+  const a = ac();
+  const lv = levelOf("telegraph");
+  if (!a || lv <= 0) return () => {};
+  const g = a.createGain();
+  g.gain.value = 0;
+  g.connect(master!);
+  const o = a.createOscillator();
+  o.type = "sine";
+  o.frequency.value = TELEGRAPH_HZ;
+  o.connect(g);
+  const t = a.currentTime;
+  o.start(t);
+  g.gain.setTargetAtTime(0.16 * lv, t, 0.004);
+  keyClick(a, lv);
+  return () => {
+    const t2 = a.currentTime;
+    g.gain.cancelScheduledValues(t2);
+    g.gain.setTargetAtTime(0, t2, 0.006);
+    o.stop(t2 + 0.1);
+    keyClick(a, lv * 0.6);
+  };
+}
+
+/** A telegram played back at its sender's speed. Returns a stop; nothing plays with sound off. */
+export function playMorse(morse: string, wpm: number): () => void {
+  const a = ac();
+  const lv = levelOf("telegraph");
+  if (!a || lv <= 0) return () => {};
+  const { marks, total } = morseSchedule(morse, wpm);
+  const g = a.createGain();
+  g.gain.value = 0;
+  g.connect(master!);
+  const o = a.createOscillator();
+  o.type = "sine";
+  o.frequency.value = TELEGRAPH_HZ;
+  o.connect(g);
+  const t0 = a.currentTime + 0.05;
+  for (const m of marks) {
+    const s0 = t0 + m.at / 1000;
+    const s1 = s0 + m.len / 1000;
+    g.gain.setValueAtTime(0, s0);
+    g.gain.linearRampToValueAtTime(0.15 * lv, s0 + 0.005);
+    g.gain.setValueAtTime(0.15 * lv, s1 - 0.005);
+    g.gain.linearRampToValueAtTime(0, s1);
+  }
+  o.start(t0);
+  o.stop(t0 + total / 1000 + 0.1);
+  return () => {
+    const t = a.currentTime;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setValueAtTime(0, t);
+    try {
+      o.stop(t + 0.02);
+    } catch {
+      /* already stopped */
+    }
+  };
+}

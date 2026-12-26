@@ -65,6 +65,25 @@ function MemoriesRow() {
   );
 }
 
+/** Telegrams out loud (message-watch.ts): the notification taps out the Morse. */
+function TelegraphRow() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    void import("@/lib/message-watch").then((m) => setOn(m.telegraphSoundOn()));
+  }, []);
+  return (
+    <Row
+      label="Telegrams out loud"
+      hint="When a telegram comes in, its notification beeps out the Morse, so you can read it by ear without opening your phone. On vibrate, it buzzes it instead."
+      on={on}
+      onChange={(next) => {
+        setOn(next);
+        void import("@/lib/message-watch").then((m) => m.setTelegraphSound(next));
+      }}
+    />
+  );
+}
+
 /** All of them. */
 export function AlertsList() {
   return (
@@ -81,6 +100,7 @@ export function AlertsList() {
         <KindRow kind="friends" label="Friends sharing" hint="When a friend starts sharing their location." />
         <KindRow kind="streak" label="Chat streaks" hint="A few hours before a streak with a friend runs out, if you haven't sent them anything today." />
         <MemoriesRow />
+        {nativeApp ? <TelegraphRow /> : null}
         <p className="text-xs text-muted">Messages and thumbs-up: quiet a chat in Settings › Chats.</p>
       </Group>
       <Group label="Cryptid Hunt">

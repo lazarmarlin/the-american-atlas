@@ -149,6 +149,11 @@ final class MessageWatch {
     }
 
     /** Chats that should not buzz ("friend:<id>", "group:<id>"). */
+    /** Telegrams out loud (TelegraphSound): set from the app's Alerts. */
+    static void setTelegraphSound(Context ctx, boolean on) {
+        prefs(ctx.getApplicationContext()).edit().putBoolean("telegraphSound", on).apply();
+    }
+
     static synchronized void setQuiet(Context ctx, List<String> quiet) {
         prefs(ctx.getApplicationContext()).edit().putString("quiet", String.join("\n", quiet)).apply();
     }
@@ -226,6 +231,8 @@ final class MessageWatch {
                 for (int i = 0; i < list.length(); i++) {
                     JSONObject m = list.getJSONObject(i);
                     String said = m.optString("body");
+                    // A telegram: its speed, for playing it out loud (TelegraphSound).
+                    int wpm = m.optInt("wpm", 0);
                     // Encrypted: opened with this phone's key (ChatKeys), if it has it.
                     JSONObject sealed = m.optJSONObject("sealed");
                     if (sealed != null) {
@@ -234,10 +241,21 @@ final class MessageWatch {
                         // A shared Critter post: its words, not the card's details on the last line.
                         int tag = said.lastIndexOf("\ncritter:{");
                         if (tag >= 0) said = said.substring(0, tag);
+                        // A telegram: the dots and dashes, and its speed from the last line.
+                        int tg = said.lastIndexOf("\ntelegram:{");
+                        if (tg >= 0) {
+                            try {
+                                wpm = new JSONObject(said.substring(tg + 10)).optInt("wpm", 12);
+                            } catch (Exception ignored) {
+                                wpm = 12;
+                            }
+                            said = said.substring(0, tg);
+                        }
                     }
                     items.add(new String[] {
                         m.optString("id"), m.optString("title"), said, m.optString("thread"),
                         m.optBoolean("picture") ? "1" : "", sealed != null ? sealed.toString() : "",
+                        wpm > 0 ? String.valueOf(wpm) : "",
                     });
                     all.add(m.optString("id"));
                 }
@@ -261,16 +279,22 @@ final class MessageWatch {
         LinkedHashSet<String> ids = seenIds(p);
         List<String[]> fresh = new ArrayList<>();
         for (String[] item : items) if (!item[0].isEmpty() && !ids.contains(item[0])) fresh.add(item);
+        // Telegrams out loud: tapped out after the notifications (which then don't ding as well).
+        boolean outLoud = p.getBoolean("telegraphSound", false) && !TelegraphSound.how(app).isEmpty();
+        List<String[]> telegrams = new ArrayList<>();
         for (int i = Math.min(fresh.size(), 3) - 1; i >= 0; i--) {
             String[] item = fresh.get(i);
             String thread = item.length > 3 ? item[3] : "";
             if (quietIds(p).contains(thread)) continue;
             // In that chat already: no banner. Still marked seen below.
             if (foreground && !openThread.isEmpty() && openThread.equals(thread)) continue;
+            boolean telegram = outLoud && item.length > 6 && !item[6].isEmpty() && TelegraphSound.isMorse(item[2]);
+            if (telegram) telegrams.add(new String[] { item[2], item[6] });
             // A photo: its preview in the notification (fetched now, while there's time).
             Bitmap picture = item.length > 4 && "1".equals(item[4]) ? loadPicture(app, thread, item[0], item.length > 5 ? item[5] : "") : null;
-            postChat(app, item[1], item[2], thread, picture);
+            postChat(app, item[1], item[2], thread, picture, !telegram);
         }
+        if (!telegrams.isEmpty()) TelegraphSound.play(app, telegrams);
         for (String[] item : items) ids.add(item[0]);
         ids.addAll(seen);
         SharedPreferences.Editor edit = p.edit().putString("seen", join(ids));
@@ -310,9 +334,9 @@ final class MessageWatch {
      * A text from a chat: added to that chat's notification if it's still up (back-to-back texts
      * read as one conversation, "3 new messages"), else a new one.
      */
-    private static void postChat(Context ctx, String title, String body, String thread, Bitmap picture) {
+    private static void postChat(Context ctx, String title, String body, String thread, Bitmap picture, boolean alert) {
         if (thread == null || thread.isEmpty()) {
-            post(ctx, "m:" + body.hashCode(), title, body, thread);
+            post(ctx, ("m:" + body.hashCode()).hashCode(), title, body, thread, null, 0, null, alert);
             return;
         }
         prefs(ctx).edit().putString("title:" + thread, title).apply();
@@ -337,10 +361,10 @@ final class MessageWatch {
         if (kept.length() <= 1) {
             // A photo on its own: shown big when the notification's opened up.
             NotificationCompat.Style big = picture != null ? new NotificationCompat.BigPictureStyle().bigPicture(picture).setSummaryText(body) : null;
-            post(ctx, id, title, body, thread, big, 0, picture, true);
+            post(ctx, id, title, body, thread, big, 0, picture, alert);
             return;
         }
-        post(ctx, id, title, body, thread, inbox(title, kept, count), count, picture, true);
+        post(ctx, id, title, body, thread, inbox(title, kept, count), count, picture, alert);
     }
 
     private static NotificationCompat.InboxStyle inbox(String title, JSONArray kept, int count) {
