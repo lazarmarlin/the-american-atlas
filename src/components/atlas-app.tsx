@@ -12,7 +12,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Sun, Cloud, CloudFog, CloudRain, CloudLightning, CloudSnow, Snowflake } from "lucide-react";
 import { Ghost } from "lucide-react";
-import { Award, Car, ChartColumn, Check, ChevronDown, SlidersHorizontal, ChevronLeft, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Award, Car, ChartColumn, Check, ChevronDown, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronUp, CircleParking, CirclePlus, Compass, Footprints, GripVertical, Images, Locate, LocateFixed, MapPinned, Navigation, Navigation2, Route as RouteIcon, Search, Settings, Users, Volume2, VolumeX, X } from "lucide-react";
 import { useCurrentUser, useCurrentUserState } from "@/lib/auth/use-current-user";
 import {
   loadMeta,
@@ -51,6 +51,9 @@ import { onMessagePush, onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
 import type { HuntMark } from "@/components/cryptid-hunt";
 import { DOOR_COVER_MS, HuntDoor, doorMotion, type Door } from "@/components/hunt-door";
+/** The test app (Atlas Test) shows Star Route; the real one doesn't have it yet. */
+const TEST_APP = import.meta.env.VITE_UPDATE_CHANNEL === "test";
+const StarRoute = lazy(() => import("@/components/star-route"));
 const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
 import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
 import { FriendFaces } from "@/components/friend-faces";
@@ -474,6 +477,7 @@ function AtlasShell() {
   const [gameMap, setGameMap] = useState(false);
   // Cryptid Hunt: open (watching your location closely) and its tracks on the map.
   const [hunting, setHunting] = useState(false);
+  const [starRoute, setStarRoute] = useState(false);
   // The door between the Atlas and the Hunt, opening from the Hunt badge (or the middle of the screen).
   const [door, setDoor] = useState<Door | null>(null);
   const huntBadge = useRef<HTMLButtonElement>(null);
@@ -3634,6 +3638,11 @@ function AtlasShell() {
         ) : null}
         {/* Going between the Atlas and the Hunt: a door of the other world opens from the badge. */}
         {door ? <HuntDoor door={door} onDone={() => setDoor(null)} /> : null}
+        {starRoute ? (
+          <Suspense fallback={null}>
+            <StarRoute marks={marks} states={meta?.states ?? []} onClose={() => setStarRoute(false)} />
+          </Suspense>
+        ) : null}
         {hunting ? (
           <Suspense fallback={null}>
             <CryptidHunt
@@ -4671,6 +4680,19 @@ function AtlasShell() {
                 </ul>
               ) : null}
             </div>
+          ) : null}
+          {tab === "yours" && TEST_APP ? (
+            <button
+              type="button"
+              onClick={() => setStarRoute(true)}
+              className="mb-3 flex w-full items-center gap-3 rounded-card border border-line bg-elevated px-4 py-3 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block font-serif text-xl leading-tight">Star Route</span>
+                <span className="block text-sm text-muted">Run a freight company on the counties you&apos;ve collected</span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
+            </button>
           ) : null}
           {tab === "yours" ? (
             <Yours

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Star Route</title>
+<meta name="claude:search" content="A playable test of Star Route, a turn-based mail and freight game on a full-screen wall map of real counties and towns. The player loads two horse-drawn wagons each morning, plans trips so they never come home empty, and haggles with moody customers and gives orders to drivers in trouble by tapping real Morse code. After about a week the railroad arrives, and the player leases real railroad lines, chooses stations, loads a train, moves up through four eras from horse wagons to semis and an air mail plane, hires out the planning to crew managers, signs contracts and keeps a ledger. Golden-age travel poster look. A logistics puzzle, like a pocket transport tycoon.">
+<style>
+:root{color-scheme:light;--wall:#17474a;--ink:#17303a;--paper:#f4ead0;--sun:#fbcf6b;--clay:#ee8159;--red:#b3202a;--pale:#fff6dc;--line:#d9cba3}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--wall);color:var(--ink);font:600 16px/1.3 'Barlow Semi Condensed','Arial Narrow',sans-serif;overflow:hidden}
+h1,h2,h3,.go{font-family:'Josefin Sans','Century Gothic',sans-serif;font-weight:700;margin:0;line-height:1.08}
+button{font:inherit;color:var(--ink);cursor:pointer;border:0;border-radius:4px;min-height:44px;padding:6px 14px;background:var(--pale)}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid #2a6fb0;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.go{background:var(--clay);font-size:18px}
+.link{background:none;padding:6px 0;text-decoration:underline}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.ln>span:first-child{flex:1 1 0;min-width:0}.ln>:last-child:not(:first-child){flex:none;margin-left:12px}
+.big{font-size:21px;font-weight:700!important;line-height:1.25;padding-top:12px}.cap{font-size:14px}.week.ten,.week.many{grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;height:118px}.week.many{grid-template-columns:repeat(14,minmax(0,1fr));height:96px}.ten .s i{background:#c8923a}.ten div{white-space:nowrap}
+.cis{margin-top:10px;border-top:1px solid #b9cfd8}.ci{width:100%;display:flex;align-items:center;gap:12px;background:none;border-bottom:1px solid #b9cfd8;border-radius:0;padding:11px 0;text-align:left;color:var(--ink)}.ci span{flex:1}.ci b{font-size:18px;display:block}.ci small{font-size:15px;font-weight:500}.ci i{font-style:normal;font-size:24px;line-height:1}
+.cond{flex:none!important;width:92px;height:14px;align-self:center;background:#e4d9bb;border-radius:7px;overflow:hidden;margin-left:12px}.cond i{display:block;height:100%;background:#c8923a}.cond .pos{background:#1f6b4a}.cond .neg{background:#a81520}
+.sw.three{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0}.sw.three button{line-height:1.1}.sw.three button:not(:first-child):not(:last-child){border-radius:0}
+#bh .bk{padding:2px 0 11px;font-size:16px}#when small{display:block;font-size:13px;font-weight:500;line-height:1.1}#when{line-height:1.15}#cash.red b{color:#ffb3a0}
+#map .wi{stroke:#b3202a;stroke-width:3.5}.load .kn{color:#1f6b4a}#rl li{display:flex;justify-content:space-between}#rl li>span{flex:1 1 0;min-width:0}#rl li>b{flex:none;white-space:nowrap;margin-left:10px}#bpaper .ln{padding:7px 0}#bpaper h2{font-size:32px;line-height:1.05;border-top:3px double var(--ink);border-bottom:3px double var(--ink);padding:10px 0}#bpaper .pd{font-size:14px}#bpaper h3{font-size:19px;padding:10px 0 4px}#bnew{border:2px solid var(--ink)}
+</style>
+</head>
+<body>
+<style>
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f6b23c;padding:9px 16px;border-bottom:6px solid #8a4b2c}
+body.e2{--wall:#14233f;--ink:#14233f;--clay:#f0a04b;--sun:#ffd98a}body.e2 header{background:#e39a5a;border-color:#8a2830}body.e2 #sheet{border-color:#8a2830}body.e3{--wall:#1f4d50;--ink:#3a1c24;--clay:#ee6a55;--sun:#ffdc7c;--paper:#fbf1dc;--pale:#fffaf0}body.e3 header{background:#7cc4bd;border-color:#c23b3b}body.e3 #sheet{border-color:#c23b3b}body.e4{--wall:#33241c;--ink:#33241c;--clay:#e08a2c;--sun:#f3c95c;--paper:#f6ecd6;--pale:#fff8e6}body.e4 header{background:#d3722e;border-color:#6f7a35}body.e4 #sheet{border-color:#6f7a35}
+header h1{font-size:23px}header span{font-size:16px}
+#cash{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:700;background:none;padding:0 0 0 8px;margin:-8px 0}#cash b{font-weight:700;border-bottom:2px solid}
+#mapbox{position:relative;background:var(--paper);overflow:hidden}
+#map{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:manipulation}
+#map text{font:600 13px 'Barlow Semi Condensed','Arial Narrow',sans-serif;fill:var(--ink);paint-order:stroke;stroke:rgba(255,250,235,.85);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.stop{cursor:pointer}
+#hint{position:absolute;left:12px;right:12px;top:12px;margin:auto;width:fit-content;max-width:calc(100% - 24px);background:var(--ink);color:var(--pale);padding:8px 14px;border-radius:4px;pointer-events:none}
+#sheet{background:var(--paper);border-top:6px solid #8a4b2c;height:min(47vh,430px);overflow-y:auto;overscroll-behavior:contain;padding:0 16px 14px}
+.sh{position:sticky;top:0;margin:0 -16px;padding-inline:16px!important;background:var(--paper);display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;z-index:1}
+.sh h2{font-size:22px}
+.load{display:flex;align-items:stretch;border-top:1px solid var(--line)}
+.load.on{background:var(--sun);margin:0 -16px;padding:0 16px}
+.pickb{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;text-align:left;background:none;padding:9px 0;line-height:1.25;border-radius:0}
+.pickb b{font-size:17px;font-weight:700}.pickb b+b{text-align:right}
+.pickb span{font-size:14px;font-weight:500}.pickb span+span{text-align:right}.pickb strong{color:var(--red);font-weight:700}
+.wireb{flex:none;width:52px;margin:8px 0 8px 12px;background:var(--ink);padding:0;display:grid;place-items:center}
+.wireb svg{width:28px}
+.cr{letter-spacing:1px;color:#8a4b2c;font-size:12px;margin-left:6px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.item span{display:block;font-size:15px;font-weight:500}
+.item button{background:var(--ink);color:var(--pale)}
+.note{font-size:14px;font-weight:500;margin:14px 0 0}
+#dock{background:var(--ink);color:var(--pale);padding:10px 16px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px}
+.trip{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#tinfo{min-width:120px}
+#wagons{display:flex;gap:6px;flex-wrap:wrap}
+#wagons small{display:block;font-size:13px;line-height:1;margin-top:1px;font-weight:600}#wagons button.au{background:#3d6b4f;color:#fff;opacity:1}#wagons button{min-width:50px;padding:3px 5px;background:#2f4c57;color:var(--pale);font-size:18px;font-weight:700}
+#wagons button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+#tinfo{flex:1;font-size:15px;line-height:1.25;margin-left:4px}
+#tpay{font-size:22px;color:var(--sun)}
+.act{display:flex;gap:7px}.act button{padding:6px 10px}.e4 .act{gap:5px}.e4 .act button{padding:6px 8px}.e4 .act .go{font-size:16px}.act button{background:#2f4c57;color:var(--pale)}.act button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.act .go{flex:1;background:var(--clay);color:var(--ink)}
+@media(min-width:860px){#app{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto minmax(0,1fr) auto}header{grid-column:1/-1}#mapbox{grid-row:2/4}#sheet{height:auto;border:0;border-left:6px solid #8a4b2c}#dock{border-left:6px solid #8a4b2c;grid-column:2}}
+</style>
+<div id="app">
+<header><h1>Star Route</h1><span id="when"></span><button id="cash" aria-label="Open the ledger"><svg aria-hidden="true" viewBox="0 0 20 18" width="19"><path d="M10 3C7 1 4 1 1 2V15C4 14 7 14 10 16C13 14 16 14 19 15V2C16 1 13 1 10 3ZM10 3V16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><b></b></button></header>
+<div id="mapbox"><svg id="map" role="group" aria-label="Wall map of your counties and stops"></svg><div id="hint" role="status"></div></div>
+<section id="sheet" hidden></section>
+<div id="dock"><div class="trip"><div id="wagons"></div><span id="tinfo"></span><b id="tpay"></b></div>
+<div class="act"><button id="bl" aria-pressed="false">Loads</button><button id="bt" aria-pressed="false" hidden>Train</button><button id="ba" aria-pressed="false" hidden>Air</button><button id="bs" aria-pressed="false">Shop</button><button id="send" class="go">Send</button></div></div>
+</div>
+<style>
+dialog{border:0;padding:0;width:min(420px,calc(100vw - 32px));max-height:88vh;overflow:auto;background:var(--paper);color:var(--ink);border-radius:6px}
+dialog::backdrop{background:rgba(10,30,34,.78)}
+.in{padding:20px;display:grid;gap:12px}
+.in h2{font-size:28px}.in p{margin:0;font-weight:500;font-size:17px;line-height:1.35}
+.homes{display:grid;gap:8px}
+.homes button{text-align:left;border:2px solid var(--ink);line-height:1.2;padding:9px 12px}
+.homes b{font-size:18px;display:block}.homes span{font-weight:500;font-size:15px}
+.in ul{list-style:none;margin:0;padding:0}.in li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+#rails{background:#14233f;color:#fff3cf}#rails svg{display:block;width:100%}#rails h2{font-size:46px}
+#tele{width:min(460px,100vw);height:min(760px,100dvh);max-width:none;max-height:none}
+@media(max-width:500px){#tele{border-radius:0;margin:0;height:100dvh}}
+#tele[open]{display:flex;flex-direction:column}
+.who{position:relative;display:grid;grid-template-columns:clamp(104px,21vh,168px) minmax(0,1fr);gap:12px;align-items:end;padding:14px 16px 0}
+.who svg{display:block;width:100%}.who h2{font-size:25px}.who p{margin:3px 0 12px;font-size:15px;font-weight:500}
+#hang{position:absolute;right:10px;top:4px}
+#tape{background:#fff;padding:13px 16px;min-height:112px;font-size:20px;line-height:1.25;font-weight:700}
+#tape em{display:block;font-style:normal;font-weight:500;font-size:17px;margin-bottom:3px}#tape em:empty{display:none}#tape small{display:flex;flex-wrap:wrap;gap:6px 13px;min-height:14px;margin-top:9px}#tape small span{display:flex;gap:4px}#tape small i{width:12px;height:12px;border-radius:6px;background:#e6e0cf}#tape small i.d{width:29px}#tape small i.x{background:var(--red)}
+#money{padding:13px 16px 0}
+.strip{position:relative;height:14px;border-radius:7px;background:var(--line);margin:7px 0 5px}.strip i{position:absolute;inset:0 auto 0 0;border-radius:7px;background:#2f8f7f;transition:width .5s}.strip u{position:absolute;top:-5px;width:3px;height:24px;background:var(--red)}
+#money div:first-child{display:flex;justify-content:space-between;align-items:baseline}#money b{font-size:27px;font-weight:700}
+#why{padding:0 16px;margin:6px 0 0;min-height:22px;font-size:16px;font-weight:500}
+#desk{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:10px 16px max(16px,env(safe-area-inset-bottom))}
+.say{min-height:52px;display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;text-align:left;border:2px solid var(--ink);padding:6px 14px}
+.say b{font:700 21px/1 'Josefin Sans',sans-serif;padding-top:4px}.say span{font-weight:500}.say.x{text-decoration:line-through;opacity:.45}
+.say small{font-size:14px;color:#8a3a1e;font-weight:600}.col{display:grid;gap:8px}.mini{display:block;width:100%;height:clamp(84px,17vh,140px);border:2px solid var(--line);margin-bottom:12px}.mini text{font-family:'Barlow Semi Condensed',sans-serif;fill:var(--ink);paint-order:stroke;stroke:#fffaeb;stroke-width:3px}.ways .say{background:var(--pale)}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pair .say{grid-template-columns:auto minmax(0,1fr);gap:10px;background:var(--sun)}
+.word{display:flex;justify-content:center;gap:8px}
+.word div{min-width:52px;text-align:center;padding:9px 5px 9px;border-bottom:4px solid var(--line);font:700 32px/1 'Josefin Sans',sans-serif}
+.word div.on{border-color:var(--red);background:var(--pale)}.word div.ok{border-color:#2f8f7f}.word div.bad{border-color:var(--red);opacity:.6}
+.code{display:flex;justify-content:center;gap:4px;margin-top:8px;height:11px}.code i{height:11px;width:11px;border-radius:6px;background:#cbbd97}.code i.d{width:26px}.code i.x{background:var(--ink)}
+#kt{text-align:center;margin:2px 0;font-weight:500}
+#key{width:100%;height:128px;background:none;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#key svg{height:128px;width:100%;pointer-events:none}#key .arm{transform-origin:62px 62px;transition:transform .05s}#key.dn .arm{transform:rotate(6deg)}
+#eras button{border:2px solid var(--ink);font-size:19px;font-weight:700;line-height:1.1}#eras small{font-size:15px;font-weight:600}#eras button[aria-pressed=true]{background:var(--ink);color:var(--pale)}
+</style>
+<dialog id="start" aria-labelledby="sh"><div class="in"><h2 id="sh">Pick an era</h2><div class="pair" id="eras"><button data-e="1" aria-pressed="true">1904<br><small>The Post Road</small></button><button data-e="2" aria-pressed="false">1912<br><small>The Rails</small></button><button data-e="3" aria-pressed="false">1926<br><small>The Highway</small></button><button data-e="4" aria-pressed="false">1956<br><small>The Interstate</small></button></div><p id="hnote"></p><div class="homes" id="homes"></div></div></dialog>
+<dialog id="report" aria-labelledby="rh"><div class="in"><h2 id="rh"></h2><ul id="rl"></ul><p id="rt"></p><button class="go" id="rok">Start the day</button></div></dialog>
+<dialog id="outing" aria-labelledby="oh"><div class="in"><h2 id="oh">You went out</h2><p>In the real game this happens when you actually visit. For the test, choose where you went.</p><div class="homes" id="ol"></div></div></dialog>
+<style>
+#yard{width:min(460px,100vw);height:min(780px,100dvh);max-width:none;max-height:none}
+@media(max-width:500px){#yard{border-radius:0;margin:0;height:100dvh}}
+#yard[open]{display:flex;flex-direction:column;overflow:hidden}
+#yh{background:#14233f;color:#fff3cf;padding:12px 16px 14px}
+#yh .row{display:flex;justify-content:space-between;align-items:center}#yh h2{font-size:25px}#yh .link{color:#ffd98a}.ytabs{display:flex;gap:6px}.ytabs button{background:#22365c;color:#fff3cf;font-size:18px}.ytabs button[aria-pressed=true]{background:#fff3cf;color:#14233f}
+.stns{display:flex;justify-content:space-between;font-size:13px;margin:2px 0 7px;gap:6px}.stns span{flex:1;text-align:center;line-height:1.1;overflow:hidden;text-overflow:ellipsis}.stns span:first-child{text-align:left}.stns span:last-child{text-align:right}
+.run{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:8px;margin-top:8px;font-size:14px}.run>div{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.cars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;padding:4px;border-radius:4px;background:#22365c}.cars i{height:15px;background:#3a4f7a;border-radius:2px}.cars i.f{background:#f0a04b}.cars.full{background:#ffd98a}.cars.full i.f{background:#b3202a}
+#yl{flex:1;overflow-y:auto;padding:0 16px}
+#yf{background:#14233f;color:#fff3cf;padding:11px 16px max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px}#yf span{flex:1;font-size:15px;line-height:1.25}#yf b{font-size:22px;color:#ffd98a}#yf .go{background:#f0a04b}
+</style>
+<style>
+#cash.new b::after{content:' •'}
+#book{width:min(460px,100vw);height:min(780px,100dvh);max-width:none;max-height:none;background:#fbf6e6}
+@media(max-width:500px){#book{border-radius:0;margin:0;height:100dvh}}
+#book[open]{display:flex;flex-direction:column;overflow:hidden}
+#bh{background:#5a2a22;color:#fff6dc;padding:12px 16px 0}#bh .row{display:flex;justify-content:space-between;align-items:center}#bh h2{font-size:27px}#bh .link{color:#fbcf6b}
+.tabs{display:flex;gap:4px;margin-top:8px}.tabs button{flex:1;background:#7a4036;color:#fff6dc;border-radius:6px 6px 0 0;padding:6px 8px}.tabs button[aria-pressed=true]{background:#fbf6e6;color:var(--ink)}
+#bb{flex:1;overflow-y:auto;padding:6px 16px 24px 44px;background:linear-gradient(90deg,transparent 31px,#d98a80 31px 32.500px,transparent 32.500px)}
+#bb h3{font-size:19px;padding:15px 0 6px}#bb p{margin:4px 0;font-weight:500}
+.ln{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #b9cfd8}.ln small{display:block;font-size:14px;font-weight:500}.ln b{font-weight:700;white-space:nowrap}.ln.tot{border-bottom:3px double var(--ink);font-size:18px}
+.neg{color:#a81520}.pos{color:#1f6b4a}
+.deal{border-bottom:1px solid #b9cfd8;padding:11px 0;display:grid;gap:8px}.deal .t{display:flex;justify-content:space-between;gap:12px}.deal small{display:block;font-size:14px;font-weight:500}
+.tick{display:flex;gap:5px}.tick i{width:24px;height:24px;border:2px solid var(--ink);border-radius:3px;display:grid;place-items:center;font:700 15px/1 sans-serif;font-style:normal}.tick .y{background:#1f6b4a;color:#fff}.tick .n{background:#a81520;color:#fff}
+.deal button{background:var(--ink);color:#fff6dc;justify-self:start}.deal button.q{background:none;color:#a81520;text-decoration:underline;padding:0}
+.mg{display:grid;grid-template-columns:62px minmax(0,1fr);gap:8px 12px;align-items:center;padding:13px 0;border-bottom:1px solid #b9cfd8}.mg b{font-size:18px;display:block}.mg small{font-size:14.500px;font-weight:500}.mg .fc svg{display:block;width:62px}.mg .sw,.mg .bs{grid-column:1/-1}.sw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.sw button{background:#e9dfc4;border-radius:0}.sw button:first-child{border-radius:4px 0 0 4px}.sw button:last-child{border-radius:0 4px 4px 0}.sw button[aria-pressed=true]{background:#1f6b4a;color:#fff}.bs{display:flex;gap:16px}.bs button{background:var(--ink);color:#fff6dc}.bs .q{background:none;color:#a81520;text-decoration:underline;padding:0}.tabs button{padding:6px 3px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;height:128px;margin:10px 0 4px}.week div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:13px;gap:3px}.week i{width:100%;background:#1f6b4a;border-radius:3px 3px 0 0;min-height:2px}.week .d i{background:#a81520}
+</style>
+<dialog id="book" aria-labelledby="bk"><div id="bh"></div><div id="bb"></div></dialog>
+<style>
+#sky{width:min(460px,100vw);height:min(780px,100dvh);max-width:none;max-height:none}
+@media(max-width:500px){#sky{border-radius:0;margin:0;height:100dvh}}
+#sky[open]{display:flex;flex-direction:column;overflow:hidden}
+#sh1{background:#2c4a6b;color:#fff8e6;padding:12px 16px}#sh1 .row{display:flex;justify-content:space-between;align-items:center}#sh1 h2{font-size:25px}#sh1 .link{color:#f3c95c}#sh1 p{margin:4px 0 0;font-weight:500;font-size:16px}
+#sm{background:#8fb3b0;width:100%;display:block;touch-action:manipulation}#sm text{font:600 14px 'Barlow Semi Condensed',sans-serif;fill:#33241c;paint-order:stroke;stroke:#fff8e6;stroke-width:3.500px;stroke-linejoin:round;pointer-events:none}#sm g[data-a]{cursor:pointer}
+#sl{flex:1;overflow-y:auto;padding:4px 16px}
+#sf{background:#2c4a6b;color:#fff8e6;padding:11px 16px max(14px,env(safe-area-inset-bottom));display:grid;gap:9px}#sf .fl{height:12px;border-radius:6px;background:#1c3350;overflow:hidden}#sf .fl i{display:block;height:100%;background:#f3c95c}#sf .r2{display:flex;align-items:center;gap:12px}#sf span{flex:1;font-size:16px}#sf b{font-size:22px;color:#f3c95c}
+</style>
+<dialog id="sky" aria-labelledby="sk"><div id="sh1"></div><svg id="sm" viewBox="0 0 460 300" role="group" aria-label="Map of the country"></svg><div id="sl"></div><div id="sf"></div></dialog>
+<dialog id="yard" aria-labelledby="yt"><div id="yh"></div><div id="yl"></div><div id="yf"></div></dialog>
+<dialog id="tele" aria-labelledby="pn"><div class="who"><div id="face"></div><div><h2 id="pn"></h2><p id="pa"></p></div><button id="hang" class="link">Hang up</button></div>
+<div id="tape" role="status"></div><div id="money"></div><p id="why"></p><div id="desk"></div></dialog>
+<dialog id="bust" aria-labelledby="bt2"><div class="in" id="bpaper"></div><div class="in" style="padding-top:0;display:grid;gap:9px"><button class="go" id="bag">Start again, small</button><button id="bnew">Pick another era</button></div></dialog>
+<dialog id="rails" aria-labelledby="lh"><div id="lp"></div><div class="in"><h2 id="lh"></h2><p id="lt"></p><p id="lw"></p><button class="go" id="lok">Unroll the map</button></div></dialog>
+<div id="survey" role="status"><h1>Star Route</h1><p id="svt">Unfolding the map</p><div class="bar"><i id="svb"></i></div><p class="note">The first time takes a moment. It's drawn from your own Atlas.</p></div>
+<style>#survey{position:fixed;inset:0;z-index:9;background:#f4ead0;display:grid;align-content:center;justify-items:center;gap:12px;padding:24px;text-align:center}#survey h1{font-size:34px}#survey .bar{width:min(280px,80vw);height:12px;border-radius:6px;background:#dccfa8;overflow:hidden}#survey i{display:block;height:100%;width:3%;background:#c4552f;transition:width .3s}</style>
+<script src="world.js"></script>
+<script src="geo.js"></script>
+<script src="geo2.js"></script>
+<script src="engine.js"></script>
+<script src="roads.js"></script>
+<script src="telegraph.js"></script>
+<script src="events.js"></script>
+<script src="econ.js"></script>
+<script src="place.js"></script>
+<script src="rail.js"></script>
+<script src="survey.js"></script>
+<script>
+// The Atlas hands over your home and where you've been, then the game starts.
+(async()=>{const go=()=>{const s=document.createElement('script');s.src='game.js';s.onload=()=>document.getElementById('survey').remove();document.body.append(s)};
+let A=null;try{A=window.parent!==window&&window.parent.starRoute?await window.parent.starRoute():null}catch{}
+if(A&&A.home)try{await SURVEY.run(A,(t,p)=>{document.getElementById('svt').textContent=t;document.getElementById('svb').style.width=Math.round(p*100)+'%'});window.ATLAS=A}catch(e){console.error(e);document.getElementById('svt').textContent='The map wouldn\'t draw: '+(e&&e.message||e)+'. Close this and try again.';return}
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||!window.ATLAS)return;try{const B=await window.parent.starRoute();if(B&&B.home){Object.assign(window.ATLAS,{last:B.last,towns:B.towns,air:B.air});window.resync&&window.resync()}}catch{}});
+go()})();
+</script>
+</body>
+</html>
