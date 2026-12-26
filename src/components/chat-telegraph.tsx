@@ -386,6 +386,8 @@ export function TelegraphKey({ onSend, onClose }: { onSend: (body: string) => vo
                     void playMorse(code, Math.max(speed.wpm, 14));
                   }}
                   className={"tg-chart-cell" + (could ? "" : " tg-chart-dim") + (is ? " tg-chart-is" : "") + (target === ch ? " tg-chart-target" : "")}
+                  // A pocket card: 13 letters to a line, 10 numbers to a line, all the same width overall.
+                  style={{ gridColumn: /\d/.test(ch) ? "span 13" : "span 10" }}
                 >
                   <span className="tg-chart-ch">{ch}</span>
                   <Code code={code} small />

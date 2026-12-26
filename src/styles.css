@@ -2302,12 +2302,12 @@ html.real-ar body > *:not(.real-ar-layer) {
 .tg-key { display: grid; place-items: center; padding: 6px 10px 4px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 .tg-key-art { width: 100%; max-width: 420px; height: auto; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45)); }
 .tg-key:focus-visible { outline: 2px solid #e8cf8a; outline-offset: -4px; border-radius: 12px; }
-.tg-chart { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; padding: 10px 12px 2px; }
-.tg-chart-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 0 5px; transition: opacity 0.15s, background 0.15s; border-radius: 6px; background: #f3ead2; color: #2a2118; }
-.tg-chart-cell:active { background: #ffd98a; }
-.tg-chart-dim { opacity: 0.28; }
-.tg-chart-is { box-shadow: 0 0 0 2px #ffb347, 0 0 10px rgba(255, 179, 71, 0.6); }
-.tg-chart-target { background: #ffd98a; box-shadow: 0 0 0 2px #e8cf8a; }
+.tg-chart { display: grid; grid-template-columns: repeat(130, minmax(0, 1fr)); margin: 8px 12px 0; padding: 3px; border-radius: 6px; background: linear-gradient(#f6eed8, #ece0c2); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18); }
+.tg-chart-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px 0 4px; border-radius: 4px; color: #2a2118; transition: opacity 0.15s, background 0.15s; }
+.tg-chart-cell:active { background: rgba(255, 217, 138, 0.8); }
+.tg-chart-dim { opacity: 0.22; }
+.tg-chart-is { background: rgba(255, 179, 71, 0.45); }
+.tg-chart-target { background: #ffd98a; box-shadow: inset 0 0 0 1.5px #b8862e; }
 .tg-panel:has(.tg-chart) .tg-key-art { max-width: 300px; }
 .tg-guide { display: flex; align-items: center; gap: 10px; min-height: 34px; margin: 6px 12px 0; padding: 4px 10px; border-radius: 8px; background: rgba(243, 234, 210, 0.08); border: 1px solid #5a3e26; font-size: 13px; color: #e8d8b8; }
 .tg-guide-ch { font: 700 22px/1 "Courier New", ui-monospace, monospace; color: #f3ead2; }
@@ -2320,7 +2320,10 @@ html.real-ar body > *:not(.real-ar-layer) {
 .tg-g-ok { background: #7ed37a; }
 .tg-g-bad { background: #ff6a5a; }
 .tg-guide-wrong { border-color: #ff6a5a; }
-.tg-chart-ch { font: 700 16px/1.1 "Courier New", ui-monospace, monospace; }
+.tg-chart-ch { font: 700 13px/1 "Courier New", ui-monospace, monospace; }
+.tg-chart .tg-code-sm { gap: 1.5px; height: 6px; }
+.tg-chart .tg-code-sm .tg-dot { width: 3px; height: 3px; }
+.tg-chart .tg-code-sm .tg-dash { width: 6px; height: 2.5px; border-radius: 1px; }
 .tg-type { width: 100%; height: 44px; border-radius: 10px; padding: 0 12px; background: #f3ead2; color: #2a2118; font: 700 17px "Courier New", ui-monospace, monospace; text-transform: uppercase; outline: none; border: 1px solid #c8b890; }
 .tg-type::placeholder { text-transform: none; font-weight: 400; color: #9a8a6a; }
 .tg-card { width: min(78vw, 300px); padding-bottom: 10px; border-radius: 3px; color: #2a2118; background: linear-gradient(#f7efd9, #efe3c4); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.12); border-top: 3px solid #a8452a; }
