@@ -16,6 +16,7 @@ export default tseslint.config(
       "node_modules/**",
       "src/routeTree.gen.ts",
       "android/**",
+      "public/star-route/**",
     ],
   },
   js.configs.recommended,
