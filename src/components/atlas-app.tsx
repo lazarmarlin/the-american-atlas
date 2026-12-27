@@ -51,8 +51,6 @@ import { onMessagePush, onNotificationOpen } from "@/lib/message-watch";
 import { SendPlaceSheet, SendToSheet, SendVideoSheet } from "@/components/chat-send";
 import type { HuntMark } from "@/components/cryptid-hunt";
 import { DOOR_COVER_MS, HuntDoor, doorMotion, type Door } from "@/components/hunt-door";
-/** The test app (Atlas Test) shows Star Route; the real one doesn't have it yet. */
-const TEST_APP = import.meta.env.VITE_UPDATE_CHANNEL === "test";
 const StarRoute = lazy(() => import("@/components/star-route"));
 const CryptidHunt = lazy(() => import("@/components/cryptid-hunt").then((m) => ({ default: m.CryptidHunt })));
 import { AppTabBar, CameraButton, type AppTab } from "@/components/app-tab-bar";
@@ -4681,7 +4679,7 @@ function AtlasShell() {
               ) : null}
             </div>
           ) : null}
-          {tab === "yours" && TEST_APP ? (
+          {tab === "yours" ? (
             <button
               type="button"
               onClick={() => setStarRoute(true)}

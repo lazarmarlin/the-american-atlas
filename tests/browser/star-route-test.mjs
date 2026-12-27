@@ -1,6 +1,5 @@
-// Star Route (test app only): opens from You › Yours, starts at your Atlas home with the counties and
+// Star Route: opens from You › Yours, starts at your Atlas home with the counties and
 // towns you've collected, and notices new ones the next time it opens.
-// The dev server must run as the test app: VITE_UPDATE_CHANNEL=test bash tests/browser/start.sh
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 const BASE = "http://127.0.0.1:8080";
@@ -75,7 +74,7 @@ await page.screenshot({ path: `${OUT}/new-county.png` });
 await page.frames().find((f) => f.url().includes("/star-route/")).evaluate(() => {
   const o = JSON.parse(localStorage["star-route-app"]);
   Object.assign(o, { era: 3, won: true, day: 80, base: 20, cash: 9000, board: [], due: [], trouble: null, wag: o.wag.map((w) => ({ ...w, free: 0, sent: false })) });
-  for (const k of ["air", "rates", "mk", "tn", "cred", "tod"]) delete o[k];
+  for (const k of ["air", "rates", "mk", "tn", "cred", "tod", "riv", "fav", "adv", "rvn"]) delete o[k];
   localStorage["star-route-app"] = JSON.stringify(o);
 });
 await open();

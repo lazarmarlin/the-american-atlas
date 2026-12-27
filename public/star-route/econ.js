@@ -3,7 +3,7 @@ const ECON=[null,
  {small:1,   load:1,   wage:1.75, price:{wagon:170}, gas:0, rail:1, county:40},
  {small:1.15,load:1.15,wage:2.25, price:{wagon:175,tt:600}, gas:.15, rail:2.5, county:50},
  {small:1.9, load:2.15,wage:4.5,    price:{wagon:150,tt:325,semi:3000}, gas:.21, rail:4.5, county:90},
- {small:3.5, load:3.6, wage:17.36,price:{wagon:250,tt:1900,semi:8000,rig:15900}, gas:.30, rail:9, county:250}];
+ {small:3.5, load:4, wage:17.36,price:{wagon:250,tt:1900,semi:8000,rig:15900}, gas:.30, rail:9, county:250}];
 // What a big load pays, against the base rate, by vehicle and era.
 const BIGPAY={tt:[0,1,1.75,2.4,4.2],semi:[0,1,1,3.9,6.9],rig:[0,1,1,1,9.4]};
 // Miles to the gallon, and tires and repairs per mile in 1926 money.

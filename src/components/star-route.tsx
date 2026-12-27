@@ -1,5 +1,5 @@
 /**
- * Star Route, the freight and mail game (test app only for now). The game is a plain page of its own in
+ * Star Route, the freight and mail game. The game is a plain page of its own in
  * public/star-route, shown full screen in a frame. It asks for your home and where you've been through
  * window.starRoute, draws its map from the Atlas's files on the phone, and keeps its own save. Nothing it
  * does changes your Atlas.

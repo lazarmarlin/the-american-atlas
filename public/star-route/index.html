@@ -25,7 +25,7 @@ button:disabled{opacity:.45;cursor:default}
 .cond{flex:none!important;width:92px;height:14px;align-self:center;background:#e4d9bb;border-radius:7px;overflow:hidden;margin-left:12px}.cond i{display:block;height:100%;background:#c8923a}.cond .pos{background:#1f6b4a}.cond .neg{background:#a81520}
 .sw.three{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0}.sw.three button{line-height:1.1}.sw.three button:not(:first-child):not(:last-child){border-radius:0}
 #bh .bk{padding:2px 0 11px;font-size:16px}#when small{display:block;font-size:13px;font-weight:500;line-height:1.1}#when{line-height:1.15}#cash.red b{background:#8e0f18;color:#fff;border:0;border-radius:4px;padding:1px 6px}
-#map .wi{stroke:#b3202a;stroke-width:3.5}.load .kn{color:#1f6b4a}#rl li{display:flex;justify-content:space-between}#rl li>span{flex:1 1 0;min-width:0}#rl li>b{flex:none;white-space:nowrap;margin-left:10px}#bpaper .ln{padding:7px 0}#bpaper h2{font-size:32px;line-height:1.05;border-top:3px double var(--ink);border-bottom:3px double var(--ink);padding:10px 0}#bpaper .pd{font-size:14px}#bpaper h3{font-size:19px;padding:10px 0 4px}#bnew{border:2px solid var(--ink)}
+#map .wi{stroke:#b3202a;stroke-width:3.5}.load .kn{color:#1f6b4a}#rl li{display:flex;justify-content:space-between}#rl li>span{flex:1 1 0;min-width:0}.ra{background:#f3dfae;border-radius:4px;padding:12px;margin:0 0 14px}.ra p{margin:0!important}.ra button{margin-top:10px;width:100%;min-height:44px;border:0;border-radius:4px;background:#17303a;color:#fff6dc;font:inherit;font-weight:700;cursor:pointer}#rl li>b{flex:none;white-space:nowrap;margin-left:10px}#bpaper .ln{padding:7px 0}#bpaper h2{font-size:32px;line-height:1.05;border-top:3px double var(--ink);border-bottom:3px double var(--ink);padding:10px 0}#bpaper .pd{font-size:14px}#bpaper h3{font-size:19px;padding:10px 0 4px}#bnew{border:2px solid var(--ink)}
 </style>
 </head>
 <body>
@@ -109,8 +109,8 @@ dialog::backdrop{background:rgba(10,30,34,.78)}
 #eras button{border:2px solid var(--ink);font-size:19px;font-weight:700;line-height:1.1}#eras small{font-size:15px;font-weight:600}#eras button[aria-pressed=true]{background:var(--ink);color:var(--pale)}
 </style>
 <dialog id="start" aria-labelledby="sh"><div class="in"><h2 id="sh">Pick an era</h2><div class="pair" id="eras"><button data-e="1" aria-pressed="true">1904<br><small>The Post Road</small></button><button data-e="2" aria-pressed="false">1912<br><small>The Rails</small></button><button data-e="3" aria-pressed="false">1926<br><small>The Highway</small></button><button data-e="4" aria-pressed="false">1956<br><small>The Interstate</small></button></div><p id="hnote"></p><div class="homes" id="homes"></div></div></dialog>
-<dialog id="report" aria-labelledby="rh"><div class="in"><h2 id="rh"></h2><ul id="rl"></ul><p id="rt"></p><button class="go" id="rok">Start the day</button></div></dialog>
-<dialog id="outing" aria-labelledby="oh"><div class="in"><h2 id="oh">You went out</h2><p>In the real game this happens when you actually visit. For the test, choose where you went.</p><div class="homes" id="ol"></div></div></dialog>
+<dialog id="report" aria-labelledby="rh"><div class="in"><h2 id="rh"></h2><ul id="rl"></ul><p id="rt"></p><div id="ra" class="ra" hidden></div><button class="go" id="rok">Start the day</button></div></dialog>
+<dialog id="outing" aria-labelledby="oh"><div class="in"><h2 id="oh">You went out</h2><p>These are sample towns, so choose where you went. Once your home is marked in the Atlas, this happens when you really go.</p><div class="homes" id="ol"></div></div></dialog>
 <style>
 #yard{width:min(460px,100vw);height:min(780px,100dvh);max-width:none;max-height:none}
 @media(max-width:500px){#yard{border-radius:0;margin:0;height:100dvh}}
