@@ -8,7 +8,8 @@
  *   gif:{"id":"…","s":"https://media.giphy.com/…/200.webp","w":356,"h":200,"v":"https://…/giphy.mp4","bg":1}
  *
  * "s" is the moving picture shown in the chat, "v" the full-size video, and "bg" means it was sent to
- * play across the chat's background, like a sky reaction.
+ * play across the chat's background, like a sky reaction; "fit" that it plays whole and as wide as the
+ * chat rather than filling it.
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
@@ -32,7 +33,9 @@ export const searchGifs = createServerFn({ method: "GET" })
     const { env } = await import("@/lib/env.server");
     const key = env("GIPHY_API_KEY");
     if (!key) return { ready: false, gifs: [], next: null };
-    const url = new URL(`https://api.giphy.com/v1/gifs/${data.q ? "search" : "trending"}`);
+    // GIPHY_API_URL: only for the tests' stand-in GIPHY.
+    const base = (env("GIPHY_API_URL") || "https://api.giphy.com/v1/gifs").replace(/\/$/, "");
+    const url = new URL(`${base}/${data.q ? "search" : "trending"}`);
     url.searchParams.set("api_key", key);
     if (data.q) url.searchParams.set("q", data.q);
     url.searchParams.set("limit", String(PAGE));
@@ -61,11 +64,11 @@ export const searchGifs = createServerFn({ method: "GET" })
 
 // ---------------------------------------------------------------- in a message
 const TAG = "gif:";
-export type GifMessage = Gif & { bg: boolean };
+export type GifMessage = Gif & { bg: boolean; fit: boolean };
 
-export function gifBody(g: Gif, bg: boolean): string {
+export function gifBody(g: Gif, bg: boolean, fit = false): string {
   const head = g.title ? `GIF · ${g.title}` : "GIF";
-  return `${head.slice(0, 120)}\n${TAG}${JSON.stringify({ id: g.id, s: g.s, w: g.w, h: g.h, v: g.v, ...(bg ? { bg: 1 } : {}) })}`;
+  return `${head.slice(0, 120)}\n${TAG}${JSON.stringify({ id: g.id, s: g.s, w: g.w, h: g.h, v: g.v, ...(bg ? { bg: 1 } : {}), ...(bg && fit ? { fit: 1 } : {}) })}`;
 }
 export const isGifBody = (body: string) => /\ngif:\{[^\n]*\}$/.test(body);
 export function readGif(body: string): GifMessage | null {
@@ -75,7 +78,7 @@ export function readGif(body: string): GifMessage | null {
     const k = JSON.parse(body.slice(end + 1 + TAG.length)) as Record<string, unknown>;
     if (!isGiphyUrl(k.s) || !isGiphyUrl(k.v)) return null;
     const title = body.slice(0, end).replace(/^GIF( · )?/, "");
-    return { id: String(k.id ?? ""), title, s: k.s, v: k.v, w: Number(k.w) || 200, h: Number(k.h) || 200, bg: Boolean(k.bg) };
+    return { id: String(k.id ?? ""), title, s: k.s, v: k.v, w: Number(k.w) || 200, h: Number(k.h) || 200, bg: Boolean(k.bg), fit: Boolean(k.fit) };
   } catch {
     return null;
   }

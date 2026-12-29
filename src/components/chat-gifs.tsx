@@ -14,11 +14,37 @@ import { useBackClose } from "@/lib/sheet-back";
 
 /** Play a GIF across the chat's background (friend-chat.tsx listens). */
 export const GIF_BACKDROP_EVENT = "gif-backdrop";
-export function playGifBackdrop(v: string, s: string) {
-  window.dispatchEvent(new CustomEvent(GIF_BACKDROP_EVENT, { detail: { v, s } }));
+export function playGifBackdrop(v: string, s: string, fit = false) {
+  window.dispatchEvent(new CustomEvent(GIF_BACKDROP_EVENT, { detail: { v, s, fit } }));
 }
 
-export function GifPicker({ onSend, onClose }: { onSend: (gif: Gif, bg: boolean) => void; onClose: () => void }) {
+// How a background GIF plays: filling the chat (cropped to its shape), or whole and as wide as the
+// chat. The last choice is kept on this phone.
+const FIT_KEY = "gif-backdrop-fit";
+function savedFit() {
+  try {
+    return localStorage.getItem(FIT_KEY) !== "fill";
+  } catch {
+    return true;
+  }
+}
+
+/** A little chat-shaped window showing how the GIF will play behind the messages. */
+function BackdropPreview({ gif, fit }: { gif: Gif; fit: boolean }) {
+  return (
+    <div className="gif-preview" aria-label={fit ? "Preview: fits the width" : "Preview: fills the chat"}>
+      <div className={"gif-preview-play" + (fit ? " gif-fit" : "")}>
+        <img src={gif.s} alt="" />
+      </div>
+      <span className="gif-preview-msg" style={{ top: "14%", left: "8%", width: "52%" }} />
+      <span className="gif-preview-msg gif-preview-mine" style={{ top: "30%", right: "8%", width: "44%" }} />
+      <span className="gif-preview-msg" style={{ top: "46%", left: "8%", width: "36%" }} />
+      <span className="gif-preview-bar" />
+    </div>
+  );
+}
+
+export function GifPicker({ onSend, onClose }: { onSend: (gif: Gif, bg: boolean, fit: boolean) => void; onClose: () => void }) {
   useBackClose(onClose);
   const [q, setQ] = useState("");
   const [gifs, setGifs] = useState<Gif[]>([]);
@@ -27,6 +53,15 @@ export function GifPicker({ onSend, onClose }: { onSend: (gif: Gif, bg: boolean)
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<Gif | null>(null);
+  const [fit, setFitState] = useState(savedFit);
+  const setFit = (f: boolean) => {
+    setFitState(f);
+    try {
+      localStorage.setItem(FIT_KEY, f ? "fit" : "fill");
+    } catch {
+      /* fine */
+    }
+  };
   const asked = useRef(0);
 
   const load = async (query: string, offset: number) => {
@@ -106,27 +141,35 @@ export function GifPicker({ onSend, onClose }: { onSend: (gif: Gif, bg: boolean)
         </div>
         {pick ? (
           <div className="gif-pickbar safe-bottom">
-            <img src={pick.s} alt="" className="h-16 rounded-lg object-cover" style={{ aspectRatio: `${pick.w} / ${pick.h}` }} />
+            <BackdropPreview gif={pick} fit={fit} />
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="gif-seg" role="radiogroup" aria-label="In the background">
+                <button type="button" role="radio" aria-checked={!fit} onClick={() => setFit(false)} className={!fit ? "gif-seg-on" : ""}>
+                  Fill
+                </button>
+                <button type="button" role="radio" aria-checked={fit} onClick={() => setFit(true)} className={fit ? "gif-seg-on" : ""}>
+                  Fit width
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
-                  onSend(pick, false);
+                  onSend(pick, true, fit);
                   onClose();
                 }}
                 className="h-10 rounded-full bg-accent px-4 text-sm font-semibold text-white"
               >
-                Send
+                Play in the background
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  onSend(pick, true);
+                  onSend(pick, false, false);
                   onClose();
                 }}
                 className="h-10 rounded-full border border-line px-4 text-sm font-semibold"
               >
-                Play in the background
+                Just send it
               </button>
             </div>
           </div>
@@ -150,7 +193,7 @@ export function ChatGifCard({ body, mine }: { body: string; mine: boolean }) {
         GIF
       </span>
       {g.bg ? (
-        <button type="button" aria-label="Play it in the background" onClick={() => playGifBackdrop(g.v, g.s)} onPointerDown={(e) => e.stopPropagation()} className="gif-replay">
+        <button type="button" aria-label="Play it in the background" onClick={() => playGifBackdrop(g.v, g.s, g.fit)} onPointerDown={(e) => e.stopPropagation()} className="gif-replay">
           <Play className="size-3.5" fill="currentColor" />
         </button>
       ) : null}
@@ -161,7 +204,7 @@ export function ChatGifCard({ body, mine }: { body: string; mine: boolean }) {
 const BACKDROP_MS = 6500;
 
 /** A GIF across the chat's background, behind the messages, for a few seconds. */
-export function GifBackdrop({ v, s, play, floor = 0, onDone }: { v: string; s: string; play: number; floor?: number; onDone: () => void }) {
+export function GifBackdrop({ v, s, fit = false, play, floor = 0, onDone }: { v: string; s: string; fit?: boolean; play: number; floor?: number; onDone: () => void }) {
   const [video, setVideo] = useState(true);
   useEffect(() => {
     const t = window.setTimeout(onDone, BACKDROP_MS);
@@ -169,7 +212,7 @@ export function GifBackdrop({ v, s, play, floor = 0, onDone }: { v: string; s: s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [play]);
   return (
-    <div key={play} aria-hidden className="gif-backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden" style={{ bottom: floor }}>
+    <div key={play} aria-hidden className={"gif-backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden" + (fit ? " gif-fit" : "")} style={{ bottom: floor }}>
       {video ? <video src={v} autoPlay muted loop playsInline onError={() => setVideo(false)} /> : <img src={s} alt="" />}
     </div>
   );

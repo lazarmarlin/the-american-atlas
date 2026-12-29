@@ -47,10 +47,17 @@ await P.getByRole("button", { name: "Send a photo or a place" }).click(); await 
 await P.getByRole("button", { name: "GIF", exact: true }).click(); await P.waitForTimeout(2500);
 const picker = P.getByRole("dialog", { name: "GIFs" });
 check("the GIF picker opens", await picker.isVisible());
-check("with no GIPHY key it says GIF search isn't set up", (await picker.getByText(/isn't set up/).count()) === 1);
+check("it shows GIPHY's GIFs", (await picker.locator(".gif-tile").count()) === 12);
 check("it credits GIPHY", (await picker.getByText("Powered by GIPHY").count()) === 1);
+await picker.locator(".gif-tile").first().click(); await P.waitForTimeout(500);
+check("picking one shows a little preview of how it'll play behind the chat (Fit width to start)", await picker.getByLabel("Preview: fits the width").isVisible());
+await picker.getByRole("radio", { name: "Fill" }).click(); await P.waitForTimeout(300);
+check("Fill changes the preview", await picker.getByLabel("Preview: fills the chat").isVisible());
+await picker.getByRole("radio", { name: "Fit width" }).click(); await P.waitForTimeout(300);
 await P.screenshot({ path: "tests/browser/.run/fun/gif-picker.png" });
-await picker.getByRole("button", { name: "Close" }).click(); await P.waitForTimeout(400);
+await picker.getByRole("button", { name: "Play in the background" }).click(); await P.waitForTimeout(2000);
+check("sent to the background, fitted", (await P.locator(".gif-backdrop.gif-fit").count()) === 1);
+await P.waitForTimeout(7000);
 // Bea away, so they arrive unread.
 await Q.goto(BASE + "/"); await Q.waitForTimeout(2500);
 const gif = { id: "abc", title: "test pattern", s: "https://media2.giphy.com/media/abc/200.webp", w: 356, h: 200, v: "https://media2.giphy.com/media/abc/giphy.mp4" };
@@ -60,20 +67,21 @@ check("only GIPHY's own picture servers are shown", await P.evaluate(async (b) =
 for (const [i, body] of bodies.slice(0, 2).entries()) { const res = await A.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: bId }, id: `m-${stamp}g${i}`, kind: "text", body }); if (res.err) console.log("send", res.err); }
 await P.waitForTimeout(2500);
 await P.screenshot({ path: "tests/browser/.run/fun/gif-ann.png" });
-check("Ann sees both as GIFs, no bubble text", (await P.locator(".gif-card").count()) === 2);
+check("Ann sees all three as GIFs, no bubble text", (await P.locator(".gif-card").count()) === 3);
 check("no link preview with the GIF's name under them", (await P.getByText(/media2\.giphy\.com/).count()) === 0);
 const boxes = await P.locator(".gif-card").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, right: r.right }; }));
 check("Ann's sit on the right", boxes.every((b) => b.right > 360), boxes);
-check("the background one is a small preview", boxes[1].w <= 120 && boxes[0].w > 150, boxes);
+check("the background ones are small previews", boxes[0].w <= 120 && boxes[2].w <= 120 && boxes[1].w > 150, boxes);
 await Q.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await openChat(Q, "ann"); await Q.waitForTimeout(1500);
-check("Bea gets the background one played behind the chat", (await Q.locator(".gif-backdrop video").count()) === 1);
+check("Bea gets the background ones played behind the chat", (await Q.locator(".gif-backdrop video").count()) === 1);
 await Q.waitForTimeout(800);
 await Q.screenshot({ path: "tests/browser/.run/fun/gif-backdrop.png" });
 await Q.waitForTimeout(7000);
-check("and it goes after a few seconds", (await Q.locator(".gif-backdrop").count()) === 0);
-check("the background one has a play button; the plain one doesn't", (await Q.getByRole("button", { name: "Play it in the background" }).count()) === 1);
-await Q.getByRole("button", { name: "Play it in the background" }).click(); await Q.waitForTimeout(800);
+await Q.waitForTimeout(14000);
+check("and they go after a few seconds", (await Q.locator(".gif-backdrop").count()) === 0);
+check("the background ones have a play button; the plain one doesn't", (await Q.getByRole("button", { name: "Play it in the background" }).count()) === 2);
+await Q.getByRole("button", { name: "Play it in the background" }).last().click(); await Q.waitForTimeout(800);
 check("which plays it again", (await Q.locator(".gif-backdrop video").count()) === 1);
 await Q.screenshot({ path: "tests/browser/.run/fun/gif-chat.png" });
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);

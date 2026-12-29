@@ -2072,7 +2072,7 @@ export function ChatThread({
   // Sky reactions (stickers.ts, set "sky"): a new one sent in the chat plays across the background
   // for everyone here; tapping one in the chat plays it again.
   // A GIF sent to the background (chat-gifs.tsx) goes through the same queue, as id "gif".
-  type Backdrop = { v: string; s: string };
+  type Backdrop = { v: string; s: string; fit?: boolean };
   const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs"; double?: boolean; gif?: Backdrop } | null>(null);
   const skyPlayed = useRef<Set<string> | null>(null);
   // Which to play: sky reactions that came in since you last had the chat open (in the order they were
@@ -2086,7 +2086,7 @@ export function ChatThread({
       const recent = now - m.at < 45_000 || (m.fresh && now - m.at < SKY_UNREAD_MS);
       if (m.kind === "text" && recent && isGifBody(m.body)) {
         const g = readGif(m.body);
-        if (g?.bg) due.push({ msg: m.id, id: "gif", side: m.fromId === meId ? "mine" : "theirs", double: false, gif: { v: g.v, s: g.s } });
+        if (g?.bg) due.push({ msg: m.id, id: "gif", side: m.fromId === meId ? "mine" : "theirs", double: false, gif: { v: g.v, s: g.s, fit: g.fit } });
         continue;
       }
       if (m.kind !== "sticker" || !isSkyReaction(m.sticker?.id)) continue;
@@ -2324,7 +2324,7 @@ export function ChatThread({
       {fill ? <GlossSheets onNote={setNote} /> : null}
       {skyReact && fill && skyReact.gif ? (
         <Suspense fallback={null}>
-          <GifBackdrop v={skyReact.gif.v} s={skyReact.gif.s} play={skyReact.play} floor={barH} onDone={skyNext} />
+          <GifBackdrop v={skyReact.gif.v} s={skyReact.gif.s} fit={skyReact.gif.fit} play={skyReact.play} floor={barH} onDone={skyNext} />
         </Suspense>
       ) : skyReact && fill ? (
         <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} floor={barH} onDone={skyNext} />
@@ -2912,7 +2912,7 @@ export function ChatThread({
       {fill && inkDrawing ? <InkToolbar /> : null}
       {gifPicker ? (
         <Suspense fallback={null}>
-          <GifPicker onSend={(g, bg) => void sendBody(gifBody(g, bg))} onClose={() => setGifPicker(false)} />
+          <GifPicker onSend={(g, bg, fit) => void sendBody(gifBody(g, bg, fit))} onClose={() => setGifPicker(false)} />
         </Suspense>
       ) : null}
       {fill && telegraph && !inkDrawing ? (
