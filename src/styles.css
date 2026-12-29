@@ -2335,3 +2335,18 @@ html.real-ar body > *:not(.real-ar-layer) {
 .tg-word { display: inline-flex; flex-wrap: wrap; gap: 3px; }
 .tg-decode { margin: 6px 10px 0; font-size: 13px; font-weight: 600; color: #8a3a1a; text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .tg-caret { animation: none; } }
+
+/* ---- GIFs (chat-gifs.tsx) */
+.gif-tile { position: relative; display: block; width: 100%; overflow: hidden; border-radius: 10px; background: var(--color-elevated); }
+.gif-tile img, .gif-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gif-tile-on { outline: 3px solid var(--color-accent); outline-offset: -3px; }
+.gif-pickbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--color-line); background: var(--color-surface); }
+.gif-card { position: relative; max-width: 70vw; overflow: hidden; border-radius: 16px; background: var(--color-elevated); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); }
+.gif-badge { position: absolute; left: 8px; bottom: 8px; padding: 1px 6px; border-radius: 5px; background: rgba(0, 0, 0, 0.5); color: #fff; font: 700 10px/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.04em; }
+.gif-replay { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 12px; font-weight: 600; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.gif-backdrop { animation: gif-backdrop 6.5s ease-in-out forwards; }
+.gif-backdrop video, .gif-backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* A light wash over it, so the messages on top stay readable. */
+.gif-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.22)); }
+@keyframes gif-backdrop { 0% { opacity: 0; transform: scale(1.04); } 8% { opacity: 1; transform: scale(1); } 88% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gif-backdrop { animation-duration: 6.5s; animation-timing-function: steps(1); } }

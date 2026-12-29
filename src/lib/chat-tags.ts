@@ -6,12 +6,13 @@
  *   doodle:{…}    the old margin doodles (retired): hidden
  *   lyrics:{…}    lines from a song;  critter:{…}  a shared Critter post
  *   telegram:{…}  the words above are Morse code, keyed on the telegraph (morse.ts)
+ *   gif:{…}       a GIF from GIPHY (gifs.ts)
  *   fx:slam       how the message arrives (chat-fx.tsx)
  *   reveal:scratch  on a photo's caption: scratch it to see it (chat-reveal.tsx)
  */
-const TAGS = ["capsule", "doodle", "ink", "lyrics", "critter", "telegram", "fx", "reveal"] as const;
+const TAGS = ["capsule", "doodle", "ink", "lyrics", "critter", "telegram", "gif", "fx", "reveal"] as const;
 // Only well-formed tags count, so someone typing "lyrics: la la" still sees their words.
-const LAST = /(?:^|\n)(?:(capsule|doodle|ink|lyrics|critter|telegram):(\{[^\n]*\})|(fx):([a-z]+)|(reveal):(scratch))$/;
+const LAST = /(?:^|\n)(?:(capsule|doodle|ink|lyrics|critter|telegram|gif):(\{[^\n]*\})|(fx):([a-z]+)|(reveal):(scratch))$/;
 
 export function splitTag(body: string): { text: string; tag: (typeof TAGS)[number] | null; value: string } {
   const m = LAST.exec(body);

@@ -65,8 +65,9 @@ import { WallpaperScreen } from "@/components/chat-wallpaper";
 import { EncryptionLine, EncryptionSheet, useChatSeal } from "@/components/chat-encryption";
 import { ExportSheet, IntoChatSheet } from "@/components/chat-backup";
 import { wallpaperFor } from "@/lib/wallpaper";
-import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, Mail, PenLine, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, RadioTower, Route, Send, Video, Vote } from "lucide-react";
+import { Gamepad2, Music, ArrowDown, ArrowUp, Camera, Check, HelpCircle, Hourglass, ImagePlay, Mail, PenLine, ListTodo, LocateFixed, MapPinned, Mic, Paperclip, Plus, RadioTower, Route, Send, Video, Vote } from "lucide-react";
 import { isTelegramBody } from "@/lib/morse";
+import { gifBody, isGifBody, readGif } from "@/lib/gifs";
 import { FileBubble, UploadBubble, VideoBubble, VideoViewer } from "@/components/chat-media";
 import { sendMedia, useUploads } from "@/lib/chat-media";
 import { openSentFile } from "@/lib/share-file";
@@ -290,10 +291,13 @@ const ChatTicker = lazy(() => import("@/components/chat-ticker"));
 const ChatCritterCard = lazy(() => import("@/components/chat-critter-card"));
 const ChatLyricCard = lazy(() => import("@/components/chat-lyric-card"));
 const ChatCapsuleCard = lazy(() => import("@/components/chat-capsule"));
+const GifPicker = lazy(() => import("@/components/chat-gifs").then((m) => ({ default: m.GifPicker })));
+const ChatGifCard = lazy(() => import("@/components/chat-gifs").then((m) => ({ default: m.ChatGifCard })));
+const GifBackdrop = lazy(() => import("@/components/chat-gifs").then((m) => ({ default: m.GifBackdrop })));
 const TelegraphKey = lazy(() => import("@/components/chat-telegraph").then((m) => ({ default: m.TelegraphKey })));
 const ChatTelegramCard = lazy(() => import("@/components/chat-telegraph").then((m) => ({ default: m.ChatTelegramCard })));
 /** Stickers, AI answers, games and telegrams stand on their own, without a bubble round them. */
-const bubbleFree = (row: ChatMessage) => row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && Boolean(row.board) && isGameKind(row.board!.kind)) || (row.kind === "text" && isTelegramBody(row.body));
+const bubbleFree = (row: ChatMessage) => row.kind === "sticker" || row.kind === "ai" || (row.kind === "board" && Boolean(row.board) && isGameKind(row.board!.kind)) || (row.kind === "text" && (isTelegramBody(row.body) || isGifBody(row.body)));
 const LetterMaker = lazy(() => import("@/components/chat-letter").then((m) => ({ default: m.LetterMaker })));
 const CapsuleMaker = lazy(() => import("@/components/chat-capsule").then((m) => ({ default: m.CapsuleMaker })));
 /** A Critter post sent to the chat (critter-share.ts): drawn as a card. */
@@ -453,6 +457,8 @@ export function ChatThread({
   const [attach, setAttach] = useState(false);
   // The telegraph key in place of the keyboard (chat-telegraph.tsx).
   const [telegraph, setTelegraph] = useState(false);
+  // The GIF picker (chat-gifs.tsx).
+  const [gifPicker, setGifPicker] = useState(false);
   const [sharing, setSharing] = useState(false);
   /** Photos picked to send (several go as one album), waiting for a caption. */
   const [captionFor, setCaptionFor] = useState<File[] | null>(null);
@@ -2065,18 +2071,26 @@ export function ChatThread({
   }, [starKey, skyOn]);
   // Sky reactions (stickers.ts, set "sky"): a new one sent in the chat plays across the background
   // for everyone here; tapping one in the chat plays it again.
-  const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs"; double?: boolean } | null>(null);
+  // A GIF sent to the background (chat-gifs.tsx) goes through the same queue, as id "gif".
+  type Backdrop = { v: string; s: string };
+  const [skyReact, setSkyReact] = useState<{ id: string; play: number; side?: "mine" | "theirs"; double?: boolean; gif?: Backdrop } | null>(null);
   const skyPlayed = useRef<Set<string> | null>(null);
   // Which to play: sky reactions that came in since you last had the chat open (in the order they were
   // sent, so a string of them plays as a string), and any sent in the last 45 seconds (yours included).
   const skyDue = useMemo(() => {
     const now = Date.now();
     const list = rows ?? [];
-    const due: { msg: string; id: string; side: "mine" | "theirs"; double: boolean }[] = [];
+    const due: { msg: string; id: string; side: "mine" | "theirs"; double: boolean; gif?: Backdrop }[] = [];
     for (let i = 0; i < list.length; i++) {
       const m = list[i]!;
+      const recent = now - m.at < 45_000 || (m.fresh && now - m.at < SKY_UNREAD_MS);
+      if (m.kind === "text" && recent && isGifBody(m.body)) {
+        const g = readGif(m.body);
+        if (g?.bg) due.push({ msg: m.id, id: "gif", side: m.fromId === meId ? "mine" : "theirs", double: false, gif: { v: g.v, s: g.s } });
+        continue;
+      }
       if (m.kind !== "sticker" || !isSkyReaction(m.sticker?.id)) continue;
-      if (!(now - m.at < 45_000 || (m.fresh && now - m.at < SKY_UNREAD_MS))) continue;
+      if (!recent) continue;
       // Someone else sent the same one within 10 seconds before it: it plays bigger, for both of you.
       const double = list.slice(Math.max(0, i - 8), i).some((o) => o.kind === "sticker" && o.sticker?.id === m.sticker!.id && o.fromId !== m.fromId && m.at - o.at <= 10_000);
       due.push({ msg: m.id, id: m.sticker!.id, side: m.fromId === meId ? "mine" : "theirs", double });
@@ -2084,7 +2098,7 @@ export function ChatThread({
     return due.slice(-SKY_QUEUE_MAX);
   }, [rows, meId]);
   /** Waiting their turn, oldest first: the next one starts when the one playing is done. */
-  const skyQueue = useRef<{ id: string; side: "mine" | "theirs"; double: boolean }[]>([]);
+  const skyQueue = useRef<{ id: string; side: "mine" | "theirs"; double: boolean; gif?: Backdrop }[]>([]);
   // (Whether one's on screen, outside React's state, so the queue is only ever taken from once.)
   const skyPlaying = useRef(false);
   const skyNext = () => {
@@ -2114,7 +2128,7 @@ export function ChatThread({
     const twin = [...fresh].reverse().find((d) => d.double);
     const rest = fresh.filter((d) => d !== twin && !(twin && d.id === twin.id));
     skyQueue.current = skyQueue.current.filter((q) => !(twin && q.id === twin.id));
-    skyQueue.current.push(...rest.map(({ id, side, double }) => ({ id, side, double })));
+    skyQueue.current.push(...rest.map(({ id, side, double, gif }) => ({ id, side, double, gif })));
     if (twin) {
       skyPlaying.current = true;
       setSkyReact((cur) => ({ id: twin.id, side: twin.side, double: true, play: (cur?.play ?? 0) + 1 }));
@@ -2132,8 +2146,17 @@ export function ChatThread({
       // Tapped to play again: now, ahead of any still waiting.
       if (isSkyReaction(id)) setSkyReact((cur) => ({ id, play: (cur?.play ?? 0) + 1 }));
     };
+    // A background GIF's play button: the same, with the GIF.
+    const gifAgain = (e: Event) => {
+      const gif = (e as CustomEvent<Backdrop>).detail;
+      if (gif?.v) setSkyReact((cur) => ({ id: "gif", gif, play: (cur?.play ?? 0) + 1 }));
+    };
     window.addEventListener("sky-reaction", again);
-    return () => window.removeEventListener("sky-reaction", again);
+    window.addEventListener("gif-backdrop", gifAgain);
+    return () => {
+      window.removeEventListener("sky-reaction", again);
+      window.removeEventListener("gif-backdrop", gifAgain);
+    };
   }, []);
   // The same for everyone in the chat, so the thing on the ridge shows on all their skies at once.
   const skySeed = thread.kind === "group" ? `g:${thread.id}` : [meId, thread.id].sort().join("|");
@@ -2299,7 +2322,13 @@ export function ChatThread({
         />
       ) : null}
       {fill ? <GlossSheets onNote={setNote} /> : null}
-      {skyReact && fill ? <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} floor={barH} onDone={skyNext} /> : null}
+      {skyReact && fill && skyReact.gif ? (
+        <Suspense fallback={null}>
+          <GifBackdrop v={skyReact.gif.v} s={skyReact.gif.s} play={skyReact.play} floor={barH} onDone={skyNext} />
+        </Suspense>
+      ) : skyReact && fill ? (
+        <SkyReaction id={skyReact.id} play={skyReact.play} side={skyReact.side} double={skyReact.double} floor={barH} onDone={skyNext} />
+      ) : null}
       {fill && beats.length && toolSlot ? createPortal(<ChatWeatherChip beats={beats} />, toolSlot) : null}
       {fill ? (
         <ChatInk
@@ -2697,6 +2726,10 @@ export function ChatThread({
                     <Suspense fallback={<p className="break-words">{blurb(row)}</p>}>
                       <ChatCritterCard body={row.body} />
                     </Suspense>
+                  ) : isGifBody(row.body) ? (
+                    <Suspense fallback={<p className="break-words">GIF</p>}>
+                      <ChatGifCard body={row.body} />
+                    </Suspense>
                   ) : isTelegramBody(row.body) ? (
                     <Suspense fallback={<p className="break-words">{shownText(row.body)}</p>}>
                       <ChatTelegramCard id={row.id} body={row.body} mine={mine} />
@@ -2877,6 +2910,11 @@ export function ChatThread({
       {/* One rounded box: + on the left, the text in the middle, and the mic (or
           Send once there's text) on the right, so the text gets nearly the full width. */}
       {fill && inkDrawing ? <InkToolbar /> : null}
+      {gifPicker ? (
+        <Suspense fallback={null}>
+          <GifPicker onSend={(g, bg) => void sendBody(gifBody(g, bg))} onClose={() => setGifPicker(false)} />
+        </Suspense>
+      ) : null}
       {fill && telegraph && !inkDrawing ? (
         <Suspense fallback={null}>
           <TelegraphKey onSend={(body) => void sendBody(body)} onClose={() => setTelegraph(false)} />
@@ -3254,6 +3292,14 @@ export function ChatThread({
                 ],
                 ["Where am I?", <HelpCircle key="i" className="size-5" />, () => void sendWhere()],
                 [
+                  "GIF",
+                  <ImagePlay key="i" className="size-5" />,
+                  () => {
+                    setAttach(false);
+                    setGifPicker(true);
+                  },
+                ],
+                [
                   "Telegraph",
                   <RadioTower key="i" className="size-5" />,
                   () => {
@@ -3486,7 +3532,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) && !isTelegramBody(menu.body) ? (
+            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) && !isTelegramBody(menu.body) && !isGifBody(menu.body) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
@@ -3508,7 +3554,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {(menu.kind === "text" && !isCapsuleBody(menu.body) && !isInkBody(menu.body) && !isTelegramBody(menu.body)) || menu.kind === "link" ? (
+            {(menu.kind === "text" && !isCapsuleBody(menu.body) && !isInkBody(menu.body) && !isTelegramBody(menu.body) && !isGifBody(menu.body)) || menu.kind === "link" ? (
               <MenuRow
                 icon={<BookOpen className="size-[18px]" />}
                 label="Add to glossary"
