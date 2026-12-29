@@ -2728,7 +2728,7 @@ export function ChatThread({
                     </Suspense>
                   ) : isGifBody(row.body) ? (
                     <Suspense fallback={<p className="break-words">GIF</p>}>
-                      <ChatGifCard body={row.body} />
+                      <ChatGifCard body={row.body} mine={mine} />
                     </Suspense>
                   ) : isTelegramBody(row.body) ? (
                     <Suspense fallback={<p className="break-words">{shownText(row.body)}</p>}>
@@ -2744,7 +2744,7 @@ export function ChatThread({
                     <p className="break-words">{linkParts(row.body)}</p>
                   )
                 ) : null}
-                {row.kind === "text" && firstLink(row.body) ? <LinkCard url={firstLink(row.body)!} keep={!row.sealed} /> : null}
+                {row.kind === "text" && !isGifBody(row.body) && !isTelegramBody(row.body) && firstLink(row.body) ? <LinkCard url={firstLink(row.body)!} keep={!row.sealed} /> : null}
                 {row.kind === "sticker" && (row.sticker?.id === "custom" || (!row.sticker && row.thumb)) ? (
                   row.thumb ? (
                     // One of someone's own stickers: the picture, no frame.

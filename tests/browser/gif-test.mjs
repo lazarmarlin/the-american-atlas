@@ -61,6 +61,10 @@ for (const [i, body] of bodies.slice(0, 2).entries()) { const res = await A.call
 await P.waitForTimeout(2500);
 await P.screenshot({ path: "tests/browser/.run/fun/gif-ann.png" });
 check("Ann sees both as GIFs, no bubble text", (await P.locator(".gif-card").count()) === 2);
+check("no link preview with the GIF's name under them", (await P.getByText(/media2\.giphy\.com/).count()) === 0);
+const boxes = await P.locator(".gif-card").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, right: r.right }; }));
+check("Ann's sit on the right", boxes.every((b) => b.right > 360), boxes);
+check("the background one is a small preview", boxes[1].w <= 120 && boxes[0].w > 150, boxes);
 await Q.getByRole("button", { name: "Skip" }).click().catch(() => {});
 await openChat(Q, "ann"); await Q.waitForTimeout(1500);
 check("Bea gets the background one played behind the chat", (await Q.locator(".gif-backdrop video").count()) === 1);
