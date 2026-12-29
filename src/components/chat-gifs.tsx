@@ -138,19 +138,20 @@ export function GifPicker({ onSend, onClose }: { onSend: (gif: Gif, bg: boolean)
 }
 
 /** A GIF in the chat. One sent to the background has a play button to show it there again. */
-export function ChatGifCard({ body }: { body: string }) {
+export function ChatGifCard({ body, mine }: { body: string; mine: boolean }) {
   const g = readGif(body);
-  if (!g) return <p className="break-words">{body.split("\n")[0]}</p>;
-  const w = Math.min(240, g.w);
+  if (!g) return <p className="break-words">GIF</p>;
+  // One sent to the background is a small preview: the real show is behind the chat.
+  const w = Math.min(g.bg ? 120 : 220, g.w);
   return (
-    <div className="gif-card" style={{ width: w, aspectRatio: `${g.w} / ${g.h}` }}>
+    <div className={"gif-card" + (g.bg ? " gif-card-bg" : "") + (mine ? " ml-auto" : "")} style={{ width: w, aspectRatio: `${g.w} / ${g.h}` }}>
       <img src={g.s} alt={g.title || "GIF"} loading="lazy" decoding="async" draggable={false} />
       <span className="gif-badge" aria-hidden>
         GIF
       </span>
       {g.bg ? (
         <button type="button" aria-label="Play it in the background" onClick={() => playGifBackdrop(g.v, g.s)} onPointerDown={(e) => e.stopPropagation()} className="gif-replay">
-          <Play className="size-3.5" fill="currentColor" /> Background
+          <Play className="size-3.5" fill="currentColor" />
         </button>
       ) : null}
     </div>
