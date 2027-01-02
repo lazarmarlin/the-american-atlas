@@ -158,7 +158,10 @@ import {
   vaultVisits,
 } from "@/lib/vault";
 
-import { DriveQuiz, useDriveGames } from "@/components/drive-games";
+import { DriveQuiz, WhoGotThese, useDriveGames } from "@/components/drive-games";
+import { VoiceAsk } from "@/components/voice-ask";
+import { setQuietDriving, tickQuiet, useQuietDrive } from "@/lib/quiet-drive";
+import { cardById } from "@/lib/square-cards";
 // Keeps the Atlas Test build's server functions on the deployed server (see the file).
 import "@/lib/test-build-fns";
 
@@ -1635,6 +1638,16 @@ function AtlasShell() {
   }, [tracker, you, mapsAhead]);
   // Name that county, state trivia, the state line guess (src/components/drive-games.tsx).
   const quiz = useDriveGames({ driving, fix: tracker, states: meta?.states ?? null });
+  // Nothing covers the map or asks for a tap on the move (src/lib/quiet-drive.ts).
+  const onTheMove = useQuietDrive((s) => s.driving && s.moving);
+  const parked = useQuietDrive((s) => s.parked);
+  const holdCards = driving && !parked;
+  useEffect(() => {
+    setQuietDriving(driving);
+    if (!driving) return;
+    const timer = window.setInterval(() => tickQuiet(), 2000);
+    return () => window.clearInterval(timer);
+  }, [driving]);
   const [driveBearing, setDriveBearing] = useState<number | null>(null);
   const [driveZoom, setDriveZoom] = useState<number>(15);
   /** Bumped as fixes come in, so speed-based things update between tracker repaints. */
@@ -1649,6 +1662,9 @@ function AtlasShell() {
       // Only turn the map for a clear change in direction, and not while (nearly) stopped.
       if (going != null && (speed ?? 0) >= 5) setDriveBearing((cur) => (cur == null || turnBetween(cur, going) >= 8 ? Math.round(going) : cur));
     }
+  }, [driving, tracker, motionTick]);
+  useEffect(() => {
+    if (driving) tickQuiet();
   }, [driving, tracker, motionTick]);
 
   // Drive mode on by itself: tracking, the app on screen, and 15 mph or more
@@ -2884,10 +2900,11 @@ function AtlasShell() {
   }, [addedFlash]);
 
   useEffect(() => {
-    if (!pops.length) return;
+    // On the move they wait, and get their time on screen once you've stopped.
+    if (!pops.length || onTheMove) return;
     const timer = window.setTimeout(() => setPops((queue) => queue.slice(1)), 3400);
     return () => window.clearTimeout(timer);
-  }, [pops]);
+  }, [pops, onTheMove]);
 
   // The spotlit place's card closed: back into the chat it came from. Another place picked: just drop it.
   useEffect(() => {
@@ -3375,7 +3392,7 @@ function AtlasShell() {
     );
   }
 
-  const popped = pops[0];
+  const popped = onTheMove ? undefined : pops[0];
 
   return (
     <main
@@ -3623,7 +3640,7 @@ function AtlasShell() {
         {door ? <HuntDoor door={door} onDone={() => setDoor(null)} /> : null}
         {starRoute ? (
           <Suspense fallback={null}>
-            <StarRoute marks={marks} states={meta?.states ?? []} onClose={() => setStarRoute(false)} />
+            <StarRoute marks={marks} states={meta?.states ?? []} meId={user?.id ?? null} onClose={() => setStarRoute(false)} />
           </Suspense>
         ) : null}
         {hunting ? (
@@ -3694,7 +3711,7 @@ function AtlasShell() {
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              {nextUp && quiz.question?.kind !== "county" ? (
+              {nextUp && !quiz.questions.some((q) => q.kind === "county") ? (
                 <div className="flex items-center gap-3 border-t border-line px-4 py-2.5 short:py-1.5">
                   <Navigation2
                     className="size-6 shrink-0 text-accent transition-transform duration-500"
@@ -3714,7 +3731,18 @@ function AtlasShell() {
                 </div>
               ) : null}
               <DriveQuiz {...quiz} />
-              {cars.length ? (
+              {finishedCard || dealtCard ? (
+                // A City squares card waits as one line (it was read aloud); the card itself comes once you've parked.
+                <div className="border-t border-line px-4 py-2" data-testid="drive-card-line">
+                  <p className="text-[10px] tracking-widest text-faint uppercase">{finishedCard ? "Card done" : "City squares card"}</p>
+                  <p className="truncate text-[15px]">
+                    {finishedCard
+                      ? cardById(finishedCard.card)?.name
+                      : `${cardById(dealtCard?.card ?? "")?.name ?? "New card"}: ${dealtCard?.near ? dealtCard.near : (cardById(dealtCard?.card ?? "")?.task ?? "")}`}
+                  </p>
+                </div>
+              ) : null}
+              {cars.length && !(onTheMove && !cars.some((car) => car.driving)) ? (
                 <div className="border-t border-line">
                   <button type="button" onClick={() => setCarMenu((v) => !v)} aria-expanded={carMenu} className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-xs text-muted">
                     <Car className="size-3.5 shrink-0" aria-hidden />
@@ -3957,7 +3985,9 @@ function AtlasShell() {
           onColor={setGhostColor}
           onClose={() => setGhostOpen(false)}
         />
-        {finishedCard ? <DealtCard card={finishedCard.card} done={finishedCard.place} onClose={cardSeen} /> : dealtCard ? <DealtCard card={dealtCard.card} onClose={cardSeen} /> : null}
+        {!driving && quiz.tally.length && user?.id ? <WhoGotThese tally={quiz.tally} games={quiz.games} me={user.id} onDone={quiz.forget} /> : null}
+        <VoiceAsk />
+        {holdCards ? null : finishedCard ? <DealtCard card={finishedCard.card} done={finishedCard.place} onClose={cardSeen} /> : dealtCard ? <DealtCard card={dealtCard.card} onClose={cardSeen} /> : null}
         {linkCode && user?.id ? (
           <FriendLinkSheet
             code={linkCode}

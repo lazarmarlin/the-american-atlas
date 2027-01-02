@@ -8,6 +8,9 @@ import { readdirSync } from "node:fs";
 const CORE = [
   "friends-safe-test",
   "friends-safe-ui-test",
+  "quiet-drive-test",
+  "star-route-save-test",
+  "delete-account-test",
   "theme-test",
   "home-test",
   "notify-tap-test",

@@ -44,3 +44,16 @@ export function speak(text: string) {
 export function pointsText(points: number) {
   return points ? `${points} ${points === 1 ? "point" : "points"}` : "";
 }
+
+const WAYS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+
+/** How far and which way, as said aloud: "2 miles north", "half a mile east", "right here". */
+export function wayText(from: { lat: number; lon: number }, to: { lat: number; lon: number }) {
+  const dy = (to.lat - from.lat) * 69;
+  const dx = (to.lon - from.lon) * 69 * Math.cos((from.lat * Math.PI) / 180);
+  const miles = Math.hypot(dx, dy);
+  if (miles < 0.05) return "right here";
+  const way = WAYS[Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) / 45) % 8];
+  const far = miles < 0.35 ? "a quarter mile" : miles < 0.65 ? "half a mile" : miles < 1.5 ? "1 mile" : `${Math.round(miles)} miles`;
+  return `${far} ${way}`;
+}

@@ -242,6 +242,7 @@ async function playGrid(game: Game, square: number, fix: Fix, run: number[] = []
       game.blocks = game.blocks.map(([s, e]) => [s, e ?? Date.now()] as [number, number | null]);
       for (const n of unpackSquares(("squares" in res && res.squares) || "")) game.mine.add(n);
       cardFinished(game.id, held.id, cardById(held.id)?.name ?? "");
+      void import("@/lib/voice").then((v) => v.announce(`Card done: ${cardById(held.id)?.name ?? "City squares"}. Squares count again.`, "highlights", true)).catch(() => undefined);
       squaresChanged();
     }
   } catch {
@@ -249,6 +250,24 @@ async function playGrid(game: Game, square: number, fix: Fix, run: number[] = []
   } finally {
     game.playing = false;
   }
+}
+
+/** A card's yours: a chime in Drive mode (the full card waits), and what it asks read aloud. */
+function sayCard(board: string, id: string, targets: [string, string, number, number][]) {
+  const card = cardById(id);
+  const here = last;
+  void Promise.all([import("@/lib/voice"), import("@/lib/quiet-drive"), import("@/lib/chime")])
+    .then(([voice, quiet, sound]) => {
+      const nearest = here ? [...targets].sort((a, b) => Math.hypot(a[2] - here.lat, a[3] - here.lon) - Math.hypot(b[2] - here.lat, b[3] - here.lon))[0] : undefined;
+      const near = here && nearest ? voice.wayText(here, { lat: nearest[2], lon: nearest[3] }) : undefined;
+      cardDealt(board, id, near);
+      const driving = quiet.useQuietDrive.getState().driving;
+      if (driving) sound.chime();
+      if (!card || (card.wild && !driving)) return;
+      const say = `${card.name}. ${card.task}${near ? ` The nearest is ${near}.` : ""}`;
+      window.setTimeout(() => voice.announce(say, "highlights", true), driving ? 900 : 0);
+    })
+    .catch(() => cardDealt(board, id));
 }
 
 /** The last fix seen (for "nearest" on a card). */
@@ -323,9 +342,7 @@ export async function flushSquares() {
             // A lucky break: its squares are yours.
             for (const n of unpackSquares(res.dealt.gift ?? "")) game.mine.add(n);
             for (const [n, t] of game.pending) if (t >= res.dealt.at && !res.dealt.wild) game.pending.delete(n);
-            cardDealt(game.id, res.dealt.card);
-            const card = cardById(res.dealt.card);
-            if (card && !card.wild) void import("@/lib/voice").then((v) => v.announce(`City squares card: ${card.name}. ${card.task}`, "highlights", true)).catch(() => undefined);
+            sayCard(game.id, res.dealt.card, res.dealt.targets ?? []);
           }
         } catch {
           // No signal: kept for the next send.

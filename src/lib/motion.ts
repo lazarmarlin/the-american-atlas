@@ -92,3 +92,22 @@ export function zoomForSpeed(mph: number | null, current: number | undefined) {
   return steps[pick][1];
 }
 
+
+/**
+ * Speed right now (mph), straight from where you were about `ms` ago to where you are: GPS that wanders
+ * around a parked car adds up to miles along the path, but goes nowhere. Null when there isn't enough to tell.
+ */
+export function groundMph(ms = 8_000, now = Date.now()): number | null {
+  const span = window(ms);
+  if (span.length < 2) return null;
+  const from = span[0];
+  const to = span[span.length - 1];
+  const hours = (to.t - from.t) / 3_600_000;
+  if (hours <= 0) return null;
+  const mph = milesBetween(from.lat, from.lon, to.lat, to.lon) / hours;
+  // Nothing heard lately: parked phones go quiet, and so do tunnels. Slow when it went quiet means
+  // stopped; quick means a tunnel, until it's been too long for one.
+  const quiet = now - to.t;
+  if (quiet > 3 * 60_000 || (quiet > 15_000 && mph < 10)) return 0;
+  return mph;
+}

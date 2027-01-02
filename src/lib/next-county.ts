@@ -91,7 +91,17 @@ export async function stateAtPoint(lat: number, lon: number, states: StateInfo[]
   return null;
 }
 
-export type CountyQuestion = { id: string; name: string; state: string; choices: string[] };
+/** The county a point is in, and its state. */
+export async function countyAtPoint(lat: number, lon: number, states: StateInfo[]): Promise<{ id: string; name: string; state: string } | null> {
+  for (const state of states.filter((s) => lon >= s.w && lon <= s.e && lat >= s.s && lat <= s.n)) {
+    const hit = countyContaining(lat, lon, (await loadCounties(state.abbr)) as CountyRec[]);
+    if (hit) return { id: hit.id, name: hit.name, state: state.abbr };
+  }
+  return null;
+}
+
+/** `from`: the state you're in now (another one than `state` at a state line). */
+export type CountyQuestion = { id: string; name: string; state: string; from: string; choices: string[] };
 
 /**
  * Name that county: the county about a mile and a half ahead, if it isn't
@@ -108,8 +118,9 @@ export async function countyAhead(lat: number, lon: number, heading: number, sta
     }
     return null;
   };
-  const here = at(lat, lon)?.county;
-  if (!here) return null;
+  const now = at(lat, lon);
+  if (!now) return null;
+  const here = now.county;
   // The first different county within about two miles (looked for every half mile, so a fix can't step over it).
   let ahead: { county: CountyRec; state: string } | null = null;
   for (const miles of [0.5, 1, 1.5, 2]) {
@@ -132,5 +143,5 @@ export async function countyAhead(lat: number, lon: number, heading: number, sta
   if (decoys.length < 2) return null;
   const choices = [...decoys];
   choices.splice(Math.floor(Math.random() * 3), 0, county.name);
-  return { id: county.id, name: county.name, state, choices };
+  return { id: county.id, name: county.name, state, from: now.state, choices };
 }

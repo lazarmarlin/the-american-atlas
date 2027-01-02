@@ -35,6 +35,7 @@ import {
 import { cancelCapture, finishCapture, loadSpots, pauseSquares, playCard, setCardRate as setCardRateFn, setupSquares, skipSquare, squaresState, startCapture, swapCard, type SquaresMode, type SquaresPlace, type SquaresState } from "@/lib/city-squares";
 import { CAPTURE_MS, startSquares, type ChainLayout } from "@/lib/square-chain";
 import { headingTo, nearestGap } from "@/lib/square-legs";
+import { askForVoice } from "@/components/voice-ask";
 import { cardFinished, setSquaresOnMap, squaresChanged, useSquaresOnMap } from "@/lib/squares-map";
 import { refreshSquareGames } from "@/lib/squares-tracker";
 import { Label } from "@/components/board-ui";
@@ -534,7 +535,7 @@ function SquaresSetup({ api, onStarted }: { api: BoardApi; onStarted: () => void
                 ? "Walking or running: squares only count up to 12 mph, so driving through doesn't."
                 : travel === "bike"
                   ? "Squares only count up to 25 mph, so driving through doesn't."
-                  : "Any speed counts, driving included."}
+                  : "Driving counts."}
             </p>
           </Card>
           <Card>
@@ -871,6 +872,7 @@ export function SquaresBoard({ api }: { api: BoardApi }) {
           void load.current().then(() => setSquaresOnMap(id));
           // Tracking starts filling it in straight away.
           void refreshSquareGames(true);
+          askForVoice(id);
         }}
       />
     );

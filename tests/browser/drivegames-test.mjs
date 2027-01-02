@@ -23,10 +23,12 @@ await page.reload(); await page.waitForFunction(() => typeof window.atlasPushFix
 // Drive west at ~60 mph from Grant County, KS, toward Colorado.
 let lon = -101.93;
 const drive = async (n) => { const now = await page.evaluate(() => Date.now()); const f = []; for (let i = 0; i <= n; i++) f.push({ lat: 37.17, lon: lon - i * 0.0015, t: now - (n - i) * 5000 }); lon = f[f.length - 1].lon; await page.evaluate((f) => window.atlasPushFixes(f), f); };
+// A passenger: answer buttons on the move (quiet-drive-test has the driver's side).
+const passenger = () => page.evaluate(async () => { const q = await import("/src/lib/quiet-drive.ts"); if (q.useQuietDrive.getState().driving) q.sayPassenger(true); });
 const hud = () => page.locator("div.rounded-card", { hasText: "mph" }).first();
 let sawCounty = false, answeredCounty = false, sawTrivia = false, answeredTrivia = false;
 for (let k = 0; k < 60 && lon > -102.15; k++) {
-  await drive(3); await page.waitForTimeout(2600);
+  await drive(3); await passenger(); await page.waitForTimeout(2600);
   const text = await hud().innerText().catch(() => "");
   if (/Name that county/i.test(text)) {
     sawCounty = true;
@@ -48,8 +50,10 @@ check("trivia answer counted", tv.doc.items.some((i) => i.meta?.asked === 1), tv
 const gd = (await call(BK, "openBoard", { id: guess.id })).ok;
 check("state line guess settled on crossing", gd.doc.extra?.to === "CO" && gd.doc.extra?.result >= 9, gd.doc.extra);
 const said = await page.evaluate(() => window.__said);
-check("spoken: county question and trivia", said.some((s) => /Name that county/.test(s)) && said.some((s) => /State trivia:/.test(s)), said);
+check("spoken: county question and trivia", said.some((s) => /Name that county/.test(s)) && said.some((s) => /State trivia:.*\?/.test(s)), said);
 console.log("said:", JSON.stringify(said.filter((s) => /county|Trivia|Right|It's|guess/i.test(s))).slice(0, 600));
+await page.getByRole("button", { name: "Done", exact: true }).click().catch(() => {}); await page.waitForTimeout(1000);
+check("answered by tapping: not on the list at the end", (await page.getByTestId("who-got-these").getByRole("listitem").count()) <= 2);
 check("no page errors", !errs.length, errs);
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 await browser.close();

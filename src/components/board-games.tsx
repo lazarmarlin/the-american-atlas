@@ -5,12 +5,13 @@
  * (those two are asked in Drive mode). Each player's moves are their own
  * rows (by = them), so two phones never undo each other.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Minus, Trophy, Undo2 } from "lucide-react";
 import { userTag, type BoardItem } from "@/lib/boards";
 import { STATE_NAMES } from "@/lib/state-names";
 import { Label } from "@/components/board-ui";
 import { KIND_LOOK } from "@/lib/board-look";
+import { askForVoice } from "@/components/voice-ask";
 import { StateTiles } from "@/components/state-tiles";
 import { STATE_TILES as TILES, TILE_NAMES } from "@/lib/state-tiles";
 import { Card, Pill, type BoardApi } from "@/components/board-kinds";
@@ -469,6 +470,7 @@ export function GuessGame({ api, here }: { api: BoardApi; here: () => Promise<st
       return;
     }
     api.setExtra({ roundAt: Date.now(), from: state, result: null, to: null });
+    askForVoice(board.id);
   }
 
   return (
@@ -543,12 +545,14 @@ export function QuizBoard({ api }: { api: BoardApi }) {
   const county = board.kind === "county";
   const rows = board.doc.items.filter((item) => item.id.startsWith("bi-sc") && item.by);
   const mine = rows.find((item) => item.by === api.me);
+  useEffect(() => askForVoice(board.id), [board.id]);
   return (
     <Card>
       <p className="text-sm text-muted">
         {county
-          ? "In Drive mode, just before a county line, the app asks which county you're about to enter. Tap the answer (or have a passenger tap it)."
-          : "In Drive mode, each time you cross into a state the app asks a question about it: its capital or its nickname."}
+          ? "In Drive mode, just before a county line, the app asks out loud which county is next, and says the answer as you cross it."
+          : "In Drive mode, coming up on a state line, the app asks a question about the next state out loud, and says the answer as you cross it."}{" "}
+        When the drive ends, you mark who got them.
       </p>
       {mine ? (
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">

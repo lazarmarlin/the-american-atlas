@@ -17,7 +17,8 @@ function read() {
 export const useSquaresOnMap = create<{
   id: string | null;
   rev: number;
-  dealt: { board: string; card: string } | null;
+  /** `near`: the nearest place for it, when it was dealt ("2 miles north"). */
+  dealt: { board: string; card: string; near?: string } | null;
   finished: { board: string; card: string; place: string } | null;
   /** In a game that isn't paused: tracking takes locations more often. */
   playing: boolean;
@@ -57,15 +58,21 @@ export function squaresChanged() {
 }
 
 /** A modifier card was just dealt to you: the app shows it. */
-export function cardDealt(board: string, card: string) {
-  useSquaresOnMap.setState((state) => ({ dealt: { board, card }, rev: state.rev + 1 }));
+export function cardDealt(board: string, card: string, near?: string) {
+  useSquaresOnMap.setState((state) => ({ dealt: { board, card, near }, rev: state.rev + 1 }));
 }
 
+/** "Got it": the finished card first, then a new one drawn since (both can wait out a drive). */
 export function cardSeen() {
-  useSquaresOnMap.setState({ dealt: null, finished: null });
+  useSquaresOnMap.setState((state) => (state.finished ? { finished: null } : { dealt: null }));
 }
 
 /** You got to a card's place: the app says so. */
 export function cardFinished(board: string, card: string, place: string) {
-  useSquaresOnMap.setState((state) => ({ finished: { board, card, place }, rev: state.rev + 1 }));
+  useSquaresOnMap.setState((state) => ({
+    finished: { board, card, place },
+    // Drawn and done before anyone looked (on a drive): only "done" is news.
+    dealt: state.dealt?.board === board && state.dealt.card === card ? null : state.dealt,
+    rev: state.rev + 1,
+  }));
 }

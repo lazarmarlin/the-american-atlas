@@ -1203,9 +1203,11 @@ async function playable(sql: Sql, me: string, kinds: BoardKind[]) {
   `;
 }
 
+/** `people`: everyone on that game's board (for "Who got these?" after a drive). */
+type QuizGame = { id: string; title: string; people?: { id: string; name: string }[] };
 export type MyGames = {
-  county: { id: string; title: string } | null;
-  trivia: { id: string; title: string } | null;
+  county: QuizGame | null;
+  trivia: QuizGame | null;
   /** State line guess boards with a round on, and the state the round started in. */
   guess: { id: string; title: string; roundAt: number; from: string }[];
 };
@@ -1217,9 +1219,9 @@ export const myGames = createServerFn({ method: "GET" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const rows = await playable(sql, context.userId, ["county", "trivia", "guess"]);
-    const first = (kind: string) => {
+    const first = async (kind: string) => {
       const row = rows.find((r) => r.kind === kind);
-      return row ? { id: row.id, title: row.title } : null;
+      return row ? { id: row.id, title: row.title, people: (await boardPeople(sql, row.id, row.owner_id)).map(({ id, name }) => ({ id, name })) } : null;
     };
     const guess = rows
       .filter((row) => row.kind === "guess")
@@ -1228,7 +1230,61 @@ export const myGames = createServerFn({ method: "GET" })
         const roundAt = Number(doc.extra?.roundAt) || 0;
         return roundAt && doc.extra?.result == null ? [{ id: row.id, title: row.title, roundAt, from: String(doc.extra?.from ?? "") }] : [];
       });
-    return { county: first("county"), trivia: first("trivia"), guess };
+    return { county: await first("county"), trivia: await first("trivia"), guess };
+  });
+
+/** One question's result added to someone's tally (their own row on the board). */
+function scored(items: BoardItem[], who: string, q: string, right: boolean): BoardItem[] {
+  const id = `bi-sc${userTag(who)}`;
+  const was = items.find((item) => item.id === id);
+  const streak = right ? (Number(was?.meta?.streak) || 0) + 1 : 0;
+  const meta = {
+    right: (Number(was?.meta?.right) || 0) + (right ? 1 : 0),
+    asked: (Number(was?.meta?.asked) || 0) + 1,
+    streak,
+    best: Math.max(Number(was?.meta?.best) || 0, streak),
+    last: q,
+    lastRight: right,
+  };
+  const item: BoardItem = { id, text: "score", note: "", done: false, by: who, at: Date.now(), meta };
+  return was ? items.map((it) => (it.id === id ? item : it)) : [...items, item];
+}
+
+/**
+ * "Who got these?", after a drive: each question asked out loud, and who had it right. Everyone you
+ * ticked at least once was playing, so the ones they missed count as asked too; you always were.
+ */
+export const scoreDrive = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const rows = ((input ?? {}) as { rows?: unknown }).rows;
+    if (!Array.isArray(rows)) throw new Error("Nothing to score");
+    return {
+      rows: rows.slice(0, 200).map((raw) => {
+        const row = (raw ?? {}) as Record<string, unknown>;
+        return {
+          kind: row.kind === "trivia" ? ("trivia" as const) : ("county" as const),
+          q: String(row.q ?? "").slice(0, 120),
+          got: Array.isArray(row.got) ? row.got.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
+        };
+      }),
+    };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    for (const kind of ["county", "trivia"] as const) {
+      const asked = data.rows.filter((row) => row.kind === kind);
+      const row = asked.length ? (await playable(sql, context.userId, [kind]))[0] : undefined;
+      if (!row) continue;
+      const on = new Set((await boardPeople(sql, row.id, row.owner_id)).map((p) => p.id));
+      const played = new Set([context.userId, ...asked.flatMap((r) => r.got).filter((id) => on.has(id))]);
+      const doc = readDoc(row.doc);
+      let items = doc.items;
+      for (const r of asked) for (const who of played) items = scored(items, who, r.q, r.got.includes(who));
+      await sql`update boards set doc = ${JSON.stringify({ ...doc, items })}::jsonb, updated_at = now() where id = ${row.id}`;
+    }
+    return { ok: true };
   });
 
 /** A quiz answer from Drive mode: your tally on that game's board goes up. */
@@ -1245,16 +1301,11 @@ export const addGameResult = createServerFn({ method: "POST" })
     const rows = await playable(sql, context.userId, [data.kind]);
     const row = rows[0];
     if (!row) return { ok: false, right: 0, asked: 0 };
-    const doc = readDoc(row.doc);
-    const id = `bi-sc${userTag(context.userId)}`;
-    const mine = doc.items.find((item) => item.id === id);
-    const right = (Number(mine?.meta?.right) || 0) + (data.right ? 1 : 0);
-    const asked = (Number(mine?.meta?.asked) || 0) + 1;
-    const streak = data.right ? (Number(mine?.meta?.streak) || 0) + 1 : 0;
-    const best = Math.max(Number(mine?.meta?.best) || 0, streak);
-    const item: BoardItem = { id, text: "score", note: "", done: false, by: context.userId, at: Date.now(), meta: { right, asked, streak, best, last: data.q, lastRight: data.right } };
-    const items = mine ? doc.items.map((it) => (it.id === id ? item : it)) : [...doc.items, item];
-    await sql`update boards set doc = ${JSON.stringify({ ...doc, items })}::jsonb, updated_at = now() where id = ${row.id}`;
+    const items = scored(readDoc(row.doc).items, context.userId, data.q, data.right);
+    const mine = items.find((item) => item.id === `bi-sc${userTag(context.userId)}`);
+    const right = Number(mine?.meta?.right) || 0;
+    const asked = Number(mine?.meta?.asked) || 0;
+    await sql`update boards set doc = ${JSON.stringify({ ...readDoc(row.doc), items })}::jsonb, updated_at = now() where id = ${row.id}`;
     return { ok: true, right, asked };
   });
 
