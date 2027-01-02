@@ -42,6 +42,16 @@ const his = (await ben.call(BD, "createBoard", { kind: "todo", title: "His list"
 const game = (await ben.call(BD, "createBoard", { kind: "ttt", title: "Tic-tac-toe" })).ok.id; await ben.call(BD, "sendBoardTo", { id: game, thread: to(anaId) });
 await ben.call(P, "playGame", { id: game, move: { t: "cell", i: 0 } }); await ana.call(P, "playGame", { id: game, move: { t: "cell", i: 4 } });
 await ana.call(H, "huntState").catch(() => {});
+// A fund with Ben's money in it, and a game between them with money on it.
+const B = "/src/lib/bounty.ts", FU = "/src/lib/funds.ts";
+await Promise.all([ana, ben].map((p) => p.call(B, "devCash", { cash: 3000 })));
+await ana.call("/src/lib/hunt.ts", "devXp", { xp: 5000 });
+const cash = async () => (await ben.call(B, "devCash", { cash: 0 })).ok.cash;
+const c0 = await cash();
+const fund = (await ana.call(FU, "createFund", { name: "Trace Fund" })).ok?.myFund?.id;
+const put = await ben.call(FU, "investFund", { id: fund, amount: 200 });
+const c1 = await cash();
+check("Ben's $200 is in her fund", !!fund && !put.err && c0 - c1 === 200, [fund, put.err, c0, c1]);
 const before = (await ben.call(D, "devTraces", { id: anaId })).ok;
 check("she's all over the database first", before.length > 15, before);
 const files = async () => (await (await fetch("http://127.0.0.1:8098/__ctl")).json()).keys.map((k) => k.key);
@@ -84,6 +94,7 @@ check("her board's gone, his is still his", !!(await ben.call(BD, "openBoard", {
 const g = (await ben.call(P, "openGame", { id: game })).ok;
 check("their game's called off", !!g?.closed && !g.state.end, g);
 check("she's off his friends list", (await ben.call(F, "listFriends")).ok?.length === 1);
+check("her fund paid Ben back", Math.abs((await cash()) - c0) <= 2, [c0, c1, await cash()]);
 const keysAfter = await files();
 const dropped = keysBefore.filter((k) => !keysAfter.includes(k));
 check("her files are gone from storage", dropped.some((k) => k.startsWith("photo/")) && dropped.some((k) => k.startsWith("chat/")), dropped);
