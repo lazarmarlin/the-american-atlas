@@ -1345,7 +1345,8 @@ export const threadStanding = createServerFn({ method: "POST" })
     const { sql, past } = await readThread(context.userId, thread);
     const asked = past ? await sql`select 1 from friend_requests where from_id = ${context.userId} and to_id = ${thread.id}` : [];
     const blocked = past ? (await blockedBy(sql, context.userId)).has(thread.id) : false;
-    return { past, asked: asked.length > 0, blocked };
+    const gone = past && !(await sql`select 1 from "user" where id = ${thread.id}`).length;
+    return { past, asked: asked.length > 0, blocked, gone };
   });
 
 /** Change the words of a text message you sent. */
@@ -1852,7 +1853,7 @@ export const messageBoard = createServerFn({ method: "GET" })
       }),
       ...past.map((last) => ({
         thread: { kind: "friend" as const, id: last.other_id },
-        title: pastNames.get(last.other_id) ?? "Someone",
+        title: pastNames.get(last.other_id) ?? "Deleted account",
         preview: preview(last.kind, last.body),
         at: toMs(last.created_at),
         photos: [],

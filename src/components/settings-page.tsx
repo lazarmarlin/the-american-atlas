@@ -39,6 +39,7 @@ import type { Thread } from "@/lib/messages";
 import { useBackClose } from "@/lib/sheet-back";
 import { ChatBackups } from "@/components/chat-backup";
 import { AccountBackupSection } from "@/components/account-backup";
+import { DeleteAccount } from "@/components/delete-account";
 
 export function SettingsPage({
   onPickHome,
@@ -388,6 +389,7 @@ export function SettingsPage({
           </button>
         ) : null}
       </section>
+      <DeleteAccount meId={meId} onBackup={() => document.querySelector('[data-testid="account-backup"]')?.scrollIntoView({ behavior: "smooth" })} />
       </>
       ) : null}
 

@@ -20,6 +20,8 @@
 # real one. It's published as a pre-release named test-N, which the real app
 # never sees; the test app updates from those. It has no push notifications
 # (Firebase only knows the real app); it checks for messages on its own.
+# It talks to the test server if the repository variable TEST_API_ORIGIN is set
+# (the test/… branch's Vercel preview), so test play never touches real accounts.
 name: Android APK
 
 on:
@@ -62,7 +64,7 @@ jobs:
 
       - name: Build app assets
         env:
-          VITE_API_ORIGIN: ${{ vars.API_ORIGIN || 'https://americanatlas.app' }}
+          VITE_API_ORIGIN: ${{ (startsWith(github.ref, 'refs/heads/test/') && vars.TEST_API_ORIGIN) || vars.API_ORIGIN || 'https://americanatlas.app' }}
           VITE_UPDATE_CHANNEL: ${{ startsWith(github.ref, 'refs/heads/test/') && 'test' || '' }}
         run: npm run build:app
 

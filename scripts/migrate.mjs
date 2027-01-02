@@ -26,6 +26,16 @@ if (!databaseUrl) {
   process.exit(0);
 }
 
+// A Vercel preview (a test/… branch) must have a database of its own. If its settings were ever
+// left pointing at the real one, this build would change it: stop here, and the preview never goes live.
+// Set TEST_DATABASE=1 next to the test DATABASE_URL (Preview environment only) to say it's safe.
+if (process.env.VERCEL_ENV === "preview" && process.env.TEST_DATABASE !== "1") {
+  console.error(
+    "[migrate] This is a preview, and nothing says DATABASE_URL is a test database. Give the Preview environment its own DATABASE_URL and TEST_DATABASE=1.",
+  );
+  process.exit(1);
+}
+
 /**
  * pg 8 treats `sslmode=require` as verify-full, and that rejects Neon's
  * certificate on some build machines, which fails the whole publish. Encrypt

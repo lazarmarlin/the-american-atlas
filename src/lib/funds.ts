@@ -420,6 +420,20 @@ export const tradeFund = createServerFn({ method: "POST" })
     return boardFor(sql, context.userId);
   });
 
+/** Sell a manager's fund and pay everyone out (also when they delete their account). False: they don't run one. */
+export async function shutFund(sql: Sql, manager: string) {
+  const f = (await sql<{ id: string; manager_id: string }>`select id, manager_id from hunt_pfunds where manager_id = ${manager} and closed_at is null`)[0];
+  if (!f) return false;
+  const w = await worthOf(sql, f.id);
+  await raiseCash(sql, f.id, w.total + 1);
+  const people = await sql<{ user_id: string }>`select user_id from hunt_pfund_units where fund_id = ${f.id} and units > 1e-9`;
+  for (const p of people) await payOut(sql, f.id, f.manager_id, p.user_id);
+  // Anything left over (rounding, a stray share's worth) goes to the manager.
+  const left = (await sql<{ cash_cents: number }>`update hunt_pfunds set closed_at = now(), cash_cents = 0, units = 0 where id = ${f.id} returning (select cash_cents from hunt_pfunds where id = ${f.id}) as cash_cents`)[0];
+  if (left) await credit(sql, f.manager_id, Math.max(0, Number(left.cash_cents)), "pfund-close", f.id);
+  return true;
+}
+
 /** Close your fund: sell everything and pay everyone out (your friends less your cut). */
 export const closeFund = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -427,15 +441,7 @@ export const closeFund = createServerFn({ method: "POST" })
     const sql = await openSql();
     const { guardTrade } = await import("@/lib/bounty");
     await guardTrade(sql, context.userId);
-    const f = (await sql<{ id: string; manager_id: string }>`select id, manager_id from hunt_pfunds where manager_id = ${context.userId} and closed_at is null`)[0];
-    if (!f) throw new Error("You don't run a fund.");
-    const w = await worthOf(sql, f.id);
-    await raiseCash(sql, f.id, w.total + 1);
-    const people = await sql<{ user_id: string }>`select user_id from hunt_pfund_units where fund_id = ${f.id} and units > 1e-9`;
-    for (const p of people) await payOut(sql, f.id, f.manager_id, p.user_id);
-    // Anything left over (rounding, a stray share's worth) goes to the manager.
-    const left = (await sql<{ cash_cents: number }>`update hunt_pfunds set closed_at = now(), cash_cents = 0, units = 0 where id = ${f.id} returning (select cash_cents from hunt_pfunds where id = ${f.id}) as cash_cents`)[0];
-    if (left) await credit(sql, f.manager_id, Math.max(0, Number(left.cash_cents)), "pfund-close", f.id);
+    if (!(await shutFund(sql, context.userId))) throw new Error("You don't run a fund.");
     return boardFor(sql, context.userId);
   });
 

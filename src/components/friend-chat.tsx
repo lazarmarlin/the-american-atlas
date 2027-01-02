@@ -4396,11 +4396,11 @@ export function ChatScreen({
   );
 }
 
-type Standing = { past: boolean; asked: boolean; blocked: boolean; refresh: () => void };
+type Standing = { /** They deleted their account. */ gone?: boolean; past: boolean; asked: boolean; blocked: boolean; refresh: () => void };
 
 /** Whether this chat can be written in. Checked on opening it, on coming back to it, and when the server turns something down. */
 function useStanding(thread: Thread, past: boolean): Standing {
-  const [standing, setStanding] = useState({ past, asked: false, blocked: false });
+  const [standing, setStanding] = useState<Omit<Standing, "refresh">>({ past, asked: false, blocked: false });
   const { kind, id } = thread;
   const refresh = useCallback(() => {
     if (kind !== "friend") return;
@@ -4448,10 +4448,10 @@ function PastNote({ name, id, standing }: { name: string; id: string; standing: 
     <div className="safe-bottom shrink-0 border-t border-line bg-surface px-3 pt-3" data-testid="past-chat">
       <div className="flex items-center gap-3 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{standing.blocked ? `You blocked ${first}` : "You're not friends any more"}</p>
-          <p className="mt-0.5 text-xs text-muted">{note ?? (standing.asked ? `Request sent. You can write again once ${first} accepts.` : "You can still read this chat.")}</p>
+          <p className="text-sm font-medium">{standing.gone ? "This account was deleted" : standing.blocked ? `You blocked ${first}` : "You're not friends any more"}</p>
+          <p className="mt-0.5 text-xs text-muted">{note ?? (standing.asked ? `Request sent. You can write again once ${first} accepts.` : standing.gone ? "What you wrote is still here." : "You can still read this chat.")}</p>
         </div>
-        {standing.asked && !standing.blocked ? null : (
+        {standing.gone || (standing.asked && !standing.blocked) ? null : (
           <button type="button" disabled={busy} onClick={() => void act()} className="h-11 shrink-0 rounded-lg border border-ink bg-elevated px-4 text-sm disabled:opacity-50">
             {standing.blocked ? "Unblock" : "Add again"}
           </button>

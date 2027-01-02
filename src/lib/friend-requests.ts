@@ -156,6 +156,7 @@ export const askAgain = createServerFn({ method: "POST" })
     const { readThread } = await import("@/lib/messages");
     const { sql, past } = await readThread(context.userId, { kind: "friend", id });
     if (!past) return { state: "added" as const };
+    if (!(await sql`select 1 from "user" where id = ${id}`).length) throw new Error("They've deleted their account.");
     if (await hasBlocked(sql, context.userId, id)) throw new Error("You blocked them. Unblock them first, in Settings › Account.");
     return { state: await ask(sql, context.userId, id) };
   });
