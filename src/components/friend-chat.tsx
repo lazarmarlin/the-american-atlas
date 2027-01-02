@@ -51,6 +51,7 @@ import { isRevealed, revealLine, ScratchCover, useReveals } from "@/components/c
 import { guessSpot } from "@/lib/sky";
 import { friendSpot } from "@/lib/friend-spots";
 import { fxOf, isOverlayBody, isInkBody, isRevealBody, shownText, splitTag } from "@/lib/chat-tags";
+import { askAgain, unblockPerson } from "@/lib/friend-requests";
 import { dropFromOutbox, isConnectionError, onOutboxSent, retryFromOutbox, sendOrQueue, useOutbox } from "@/lib/chat-outbox";
 import { THREAD_CACHE_MAX, cacheBoard, cachePhoto, cacheThread, cachedBoard, cachedPhoto, cachedThread, forgetPhoto } from "@/lib/chat-cache";
 import { savePhoto } from "@/lib/save-photo";
@@ -4434,9 +4435,8 @@ function PastNote({ name, id, standing }: { name: string; id: string; standing: 
     setBusy(true);
     setNote(null);
     try {
-      const requests = await import("@/lib/friend-requests");
-      if (standing.blocked) await requests.unblockPerson({ data: { id } });
-      else await requests.askAgain({ data: { id } });
+      if (standing.blocked) await unblockPerson({ data: { id } });
+      else await askAgain({ data: { id } });
       standing.refresh();
     } catch (err) {
       setNote(isConnectionError(err) ? "No connection. Try again with a signal." : err instanceof Error ? err.message : "Couldn't do that.");
