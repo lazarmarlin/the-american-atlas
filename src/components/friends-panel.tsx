@@ -16,6 +16,8 @@ import {
   type FriendRow,
   type FriendTrailInfo,
 } from "@/lib/friends";
+import { BlockSheet, FriendRequests, sharedGroups } from "@/components/friend-links";
+import { newFriendInvite } from "@/lib/friend-requests";
 import { formatMiles, trailLines, type GhostLines } from "@/lib/ghost-trail";
 import type { PackedPoint } from "@/lib/ghost-sync";
 import { apiOrigin, nativeApp } from "@/lib/native";
@@ -295,6 +297,8 @@ export function FriendsPanel({
       })
       .catch(() => setLikes([]));
   }
+  const [inviting, setInviting] = useState(false);
+  const [blocking, setBlocking] = useState(false);
   const [board, setBoard] = useState<LeaderRow[] | null>(null);
   const month = periodRange("month");
 
@@ -423,34 +427,41 @@ export function FriendsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resume, openId]);
 
-  async function sendLink() {
-    if (!code) return;
-    const url = friendUrl(code);
+  /** Hands a link to the phone's share sheet, or copies it. */
+  async function passOn(url: string, text: string, copied: string) {
     setLinkNote(null);
     try {
       if (typeof navigator.share === "function") {
-        await navigator.share({ title: "Add me on The American Atlas", text: "Add me as a friend.", url });
+        await navigator.share({ title: "The American Atlas", text, url });
         return;
       }
-    } catch {
-      return;
+    } catch (err) {
+      // Closed without sending: nothing to say. Not allowed (the link took a moment to make): copy it.
+      if (err instanceof Error && err.name === "AbortError") return;
     }
     try {
       await navigator.clipboard.writeText(url);
-      setLinkNote("Link copied.");
+      setLinkNote(copied);
     } catch {
       setLinkNote(url);
     }
   }
 
-  async function copyLink() {
-    if (!code) return;
+  async function sendInvite() {
+    setInviting(true);
+    setLinkNote(null);
     try {
-      await navigator.clipboard.writeText(friendUrl(code));
-      setLinkNote("Link copied.");
-    } catch {
-      setLinkNote(friendUrl(code));
+      const made = await newFriendInvite();
+      await passOn(friendUrl(made.code), "Be friends with me on The American Atlas. This link works once, for 7 days.", "Invite copied. It works once, for 7 days.");
+    } catch (err) {
+      setLinkNote(err instanceof Error ? err.message : "Couldn't make an invite.");
+    } finally {
+      setInviting(false);
     }
+  }
+
+  async function sendLink() {
+    if (code) await passOn(friendUrl(code), "Add me as a friend on The American Atlas.", "Public link copied.");
   }
 
   async function showTrail(trail: FriendTrailInfo) {
@@ -470,6 +481,15 @@ export function FriendsPanel({
     }
   }
 
+  function reloadFriends() {
+    listFriends()
+      .then((rows) => {
+        setFriends(rows);
+        void cacheFriends(meId, rows);
+      })
+      .catch(() => undefined);
+  }
+
   async function dropFriend() {
     if (!page) return;
     try {
@@ -480,6 +500,9 @@ export function FriendsPanel({
       setError(err instanceof Error ? err.message : "Couldn't remove them.");
     }
   }
+
+  /** The trip chats you're both in, by name. */
+  const together = (id: string) => (groups ?? []).filter((g) => g.members.some((m) => m.id === id)).map((g) => nickOf(meId, "group", g.id, g.name));
 
   if (openId) {
     return (
@@ -720,7 +743,10 @@ export function FriendsPanel({
 
             {drop ? (
               <div className="mt-12 rounded-lg border border-line bg-bg px-3 py-3">
-                <p className="text-sm">Remove {page.name}? They won't see your badges or trails either.</p>
+                <p className="text-sm font-medium">Remove {page.name}?</p>
+                <p className="mt-1 text-sm text-muted">
+                  You'll stop seeing each other's places, photos, live location and boards. You both keep this chat, but can't send new messages. {sharedGroups(together(page.id))}
+                </p>
                 <div className="mt-2 flex gap-2">
                   <button type="button" onClick={() => void dropFriend()} className="h-11 flex-1 rounded-lg border border-ink bg-elevated text-sm">
                     Remove
@@ -731,12 +757,27 @@ export function FriendsPanel({
                 </div>
               </div>
             ) : (
-              <div className="mt-12 border-t border-line pt-4">
+              <div className="mt-12 flex flex-wrap gap-x-4 border-t border-line pt-4">
                 <button type="button" onClick={() => setDrop(true)} className="h-11 px-2 text-sm text-faint">
                   Remove {page.name.split(" ")[0]} as a friend…
                 </button>
+                <button type="button" onClick={() => setBlocking(true)} className="h-11 px-2 text-sm text-faint">
+                  Block {page.name.split(" ")[0]}…
+                </button>
               </div>
             )}
+            {blocking ? (
+              <BlockSheet
+                person={page}
+                groups={together(page.id)}
+                onClose={() => setBlocking(false)}
+                onBlocked={() => {
+                  setBlocking(false);
+                  setFriends((rows) => rows?.filter((row) => row.id !== page.id) ?? rows);
+                  onClose();
+                }}
+              />
+            ) : null}
           </>
         )}
       </div>
@@ -747,24 +788,28 @@ export function FriendsPanel({
     <div className="px-2 pb-4">
       <div className="px-2">
         <h2 className="font-serif text-2xl">Friends</h2>
-        <p className="mt-1 text-sm text-muted">
-          Send a link to add a friend.
-        </p>
       </div>
       {note ? <p className="mt-3 px-2 text-sm text-ink">{note}</p> : null}
       {error ? <p className="mt-2 px-2 text-sm text-accent">{error}</p> : null}
-      <div className="mt-3 flex gap-2 px-2">
-        <button type="button" disabled={!code} onClick={() => void sendLink()} className="h-11 flex-1 rounded-lg border border-ink bg-elevated text-sm disabled:border-line disabled:text-faint">
-          Send link
-        </button>
-        <button type="button" disabled={!code} onClick={() => void copyLink()} className="h-11 flex-1 rounded-lg border border-line text-sm disabled:text-faint">
-          Copy link
-        </button>
+      <FriendRequests onAccepted={reloadFriends} />
+      <div className="mt-3 grid grid-cols-2 gap-2 px-2">
+        <div>
+          <button type="button" disabled={inviting} onClick={() => void sendInvite()} className="h-12 w-full rounded-lg border border-ink bg-elevated px-2 text-sm disabled:border-line disabled:text-faint">
+            Invite a friend
+          </button>
+          <p className="mt-1 text-xs text-muted">Adds one person straight away. Works once, for 7 days.</p>
+        </div>
+        <div>
+          <button type="button" disabled={!code} onClick={() => void sendLink()} className="h-12 w-full rounded-lg border border-line px-2 text-sm disabled:text-faint">
+            My public link
+          </button>
+          <p className="mt-1 text-xs text-muted">Anyone who opens it can ask. You accept or decline.</p>
+        </div>
       </div>
       {linkNote ? <p className="mt-2 px-2 text-sm break-all text-muted">{linkNote}</p> : null}
       {resetAsk ? (
         <div className="mx-2 mt-2 rounded-lg border border-line px-3 py-3">
-          <p className="text-sm">Make a new link? The old one stops working.</p>
+          <p className="text-sm">Make a new public link? The old one stops working.</p>
           <div className="mt-2 flex gap-2">
             <button type="button" onClick={() => void resetLink()} className="h-11 flex-1 rounded-lg border border-ink bg-elevated text-sm">
               New link
@@ -776,14 +821,14 @@ export function FriendsPanel({
         </div>
       ) : (
         <button type="button" disabled={!code} onClick={() => setResetAsk(true)} className="mt-1 h-11 px-2 text-xs text-faint disabled:opacity-50">
-          Reset my link
+          Reset my public link
         </button>
       )}
 
       {friends === null ? (
         <p className="mt-4 px-2 text-sm text-muted">Loading friends…</p>
       ) : friends.length === 0 ? (
-        <p className="mt-4 px-2 text-sm text-muted">No friends yet. The link works for anyone with an account.</p>
+        <p className="mt-4 px-2 text-sm text-muted">No friends yet. Invite someone to start.</p>
       ) : (
         <ul className="mt-4 grid gap-2">
           {friends.map((friend) => (

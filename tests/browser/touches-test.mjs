@@ -19,7 +19,7 @@ async function person(tag) {
 }
 const F = "/src/lib/friends.ts", M = "/src/lib/messages.ts";
 const A = await person("lazar"), B = await person("taylor");
-const code = (await A.call(F, "myFriendCode")).ok.code; await B.call(F, "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call(F, "acceptFriend", { code });
 const toA = { kind: "friend", id: (await B.call(F, "listFriends")).ok[0].id };
 const toB = { kind: "friend", id: (await A.call(F, "listFriends")).ok[0].id };
 // A long thread so it scrolls.

@@ -31,7 +31,7 @@ import {
   BOARD_KINDS,
   PLAYER_KINDS,
   createBoard,
-  deleteBoard,
+  deleteBoard, removeFromBoard,
   setBoardArchived,
   setBoardPinned,
   dropIfUntouched,
@@ -1004,6 +1004,7 @@ function BoardEditor({
       ) : null}
 
       {board.role === "owner" ? <ShareCard board={board} thread={thread} onNote={onNote} onSent={onSent} /> : null}
+      <PeopleCard key={`people-${board.id}`} board={board} onLeft={onGone} />
 
       {board.role === "owner" ? (
         <div className="mx-4 mt-6">
@@ -1179,6 +1180,79 @@ function TripStop(props: RowProps & { last: boolean }) {
         {open && canEdit ? <RowEditor {...props} /> : null}
       </div>
     </li>
+  );
+}
+
+/** Who's on the board. Whoever made it can take people off; everyone else can leave. */
+function PeopleCard({ board, onLeft }: { board: BoardOpen; onLeft: () => void }) {
+  const [gone, setGone] = useState<string[]>([]);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const people = (board.people ?? []).filter((p) => !gone.includes(p.id));
+  if (people.length < 2) return null;
+  const owner = board.role === "owner";
+  const game = isGameKind(board.kind);
+
+  async function take(id: string) {
+    setBusy(true);
+    setNote(null);
+    try {
+      await removeFromBoard({ data: { id: board.id, ...(id === board.me ? {} : { person: id }) } });
+      if (id === board.me) onLeft();
+      else setGone((cur) => [...cur, id]);
+      setAsking(null);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Couldn't do that.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="mx-4 mt-6 rounded-2xl border border-line bg-surface p-4" data-testid="board-people">
+      <p className="text-sm">People</p>
+      <ul className="mt-1 divide-y divide-line">
+        {people.map((p, i) => {
+          const me = p.id === board.me;
+          const can = i > 0 && (owner || me);
+          const first = p.name.split(" ")[0] || p.name;
+          return (
+            <li key={p.id} className="py-1">
+              <div className="flex min-h-11 items-center gap-3">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-elevated text-sm">{p.name.slice(0, 1).toUpperCase()}</span>
+                <span className="min-w-0 flex-1 truncate text-[15px]">
+                  {me ? "You" : p.name}
+                  {i === 0 ? <span className="text-xs text-faint"> · made it</span> : null}
+                </span>
+                {can && asking !== p.id ? (
+                  <button type="button" onClick={() => setAsking(p.id)} className="h-11 px-2 text-sm text-muted">
+                    {me ? "Leave" : "Remove"}
+                  </button>
+                ) : null}
+              </div>
+              {asking === p.id ? (
+                <div className="pb-2">
+                  <p className="text-xs text-muted">
+                    {me ? "You won't be able to open this board any more." : `${first} won't be able to open this board any more.`}
+                    {game ? " A game you're both playing ends with no result." : ""}
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" disabled={busy} onClick={() => void take(p.id)} className="h-11 flex-1 rounded-lg border border-ink bg-elevated text-sm disabled:opacity-50">
+                      {me ? "Leave" : `Remove ${first}`}
+                    </button>
+                    <button type="button" onClick={() => setAsking(null)} className="h-11 flex-1 rounded-lg border border-line text-sm">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {note ? <p className="mt-1 text-sm text-accent">{note}</p> : null}
+    </section>
   );
 }
 

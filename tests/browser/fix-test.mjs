@@ -52,7 +52,7 @@ const ctx2 = await browser.newContext(); const p2 = await ctx2.newPage(); await 
 await p2.evaluate(async (email) => fetch("/api/auth/sign-in/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9" }) }), `second-${stamp}@test.dev`);
 await p2.goto(BASE + "/"); await p2.waitForTimeout(2000);
 const call2 = (mod, fn, data) => p2.evaluate(async ([mod, fn, data]) => { try { const m = await import(mod); return { ok: await m[fn](data === undefined ? undefined : { data }) }; } catch (e) { return { err: String(e?.message ?? e) }; } }, [mod, fn, data]);
-const code = (await call(F, "myFriendCode")).ok.code; await call2(F, "acceptFriend", { code });
+const code = (await call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await call2(F, "acceptFriend", { code });
 const secondId = (await call(F, "listFriends")).ok[0].id; const firstId = (await call2(F, "listFriends")).ok[0].id;
 await call(L, "setLiveViewers", [secondId]);
 const now = Date.now();

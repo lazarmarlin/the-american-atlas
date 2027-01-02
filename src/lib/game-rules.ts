@@ -943,6 +943,13 @@ export function viewFor(state: GameState, me: string): GameState {
 }
 
 /** Whose move it is, if it's one person's (to say "Your turn" and to nudge). */
+/** Whether a game has finished (would-you-rather never does). */
+export function gameOver(state: GameState): boolean {
+  if (isSightings(state)) return state.game?.phase === "over";
+  if (state.k === "madlibs") return state.done;
+  return "end" in state && Boolean(state.end);
+}
+
 export function waitingOn(state: GameState): string[] {
   if (isClassic(state)) return classicWaiting(state);
   if (isSightings(state)) return sightingsWaiting(state);

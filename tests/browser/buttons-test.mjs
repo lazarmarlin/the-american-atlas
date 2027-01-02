@@ -15,7 +15,7 @@ async function person(tag) {
   return { page, call, errs, ctx };
 }
 const A = await person("lazar"), B = await person("taylor");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const tId = (await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 // Both sharing live with each other, A tracking: every chip and button at once.

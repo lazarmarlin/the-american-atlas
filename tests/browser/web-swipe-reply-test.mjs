@@ -20,7 +20,7 @@ async function person(tag, viewport) {
 }
 // A laptop browser: a mouse, a wide window.
 const A = await person("ana", { width: 390, height: 844 }), B = await person("ben", { width: 390, height: 844 });
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: aId }, id: `m-${stamp}a`, kind: "text", body: "Lol" });
 await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: aId }, id: `m-${stamp}b`, kind: "text", body: "Thats allowed?" });

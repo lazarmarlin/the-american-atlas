@@ -16,7 +16,7 @@ async function person(tag, width = 390, height = 844) {
   return { page, call, errs, ctx };
 }
 const A = await person("ana"), B = await person("ben", 1100, 800);
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const p = A.page, q = B.page;
 const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 // A long chat: more than the 120 messages shown at first.

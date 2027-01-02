@@ -30,7 +30,7 @@ check("odd rates snap to a stop (or Normal)", unit.snap === 2.5 && unit.odd === 
 check("five stops, Rare to Lots", unit.stops.join() === "Rare,Fewer,Normal,More,Lots", unit.stops);
 
 // A game picked at Rare, shared with Bea.
-await B.call(F, "acceptFriend", { code: (await A.call(F, "myFriendCode")).ok.code });
+await B.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const bId = (await A.call(F, "listFriends")).ok[0].id;
 const board = await A.page.evaluate(async () => {
   const g = await import("/src/lib/city-grid.ts"); const Bk = await import("/src/lib/boards.ts"); const S = await import("/src/lib/city-squares.ts");

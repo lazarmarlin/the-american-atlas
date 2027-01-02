@@ -17,8 +17,8 @@ async function person(tag, viewport) {
 }
 const F = "/src/lib/friends.ts", L = "/src/lib/live-share.ts";
 const A = await person("lazar"), B = await person("bea"), C = await person("cal");
-const code = (await A.call(F, "myFriendCode")).ok.code;
-await B.call(F, "acceptFriend", { code }); await C.call(F, "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
+await B.call(F, "acceptFriend", { code }); await C.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const ids = async (P) => (await P.call(F, "listFriends")).ok;
 const aFromB = (await ids(B))[0].id, aFromC = (await ids(C))[0].id;
 await B.call(L, "setLiveViewers", [aFromB]); await C.call(L, "setLiveViewers", [aFromC]);

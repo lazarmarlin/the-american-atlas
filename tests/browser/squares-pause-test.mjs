@@ -17,7 +17,7 @@ async function person(tag) {
 }
 const F = "/src/lib/friends.ts", BK = "/src/lib/boards.ts", SQ = "/src/lib/city-squares.ts";
 const A = await person("ann"), B = await person("bea");
-await B.call(F, "acceptFriend", { code: (await A.call(F, "myFriendCode")).ok.code });
+await B.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const tId = (await A.call(F, "listFriends")).ok[0].id;
 // A Columbus race, shared.
 const game = await A.page.evaluate(async () => {

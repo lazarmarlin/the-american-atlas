@@ -5,7 +5,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { GameError, applyMove, gameLine, isGameKind, newGame, nudgesFor, viewFor, type GameKind, type GameMove, type GameState } from "@/lib/game-rules";
+import { GameError, applyMove, gameLine, isGameKind, newGame, nudgesFor, gameOver, viewFor, type GameKind, type GameMove, type GameState } from "@/lib/game-rules";
 import type { BoardPerson } from "@/lib/boards";
 
 const BOARD_RE = /^bd-[a-z0-9]{8,24}$/;
@@ -20,6 +20,8 @@ export type GamePlay = {
   me: string;
   /** A line about how it stands ("Sam to play"). */
   line: string;
+  /** Called off with no result: who left. */
+  closed?: string;
   /** The server's clock when this was sent (a phone's clock can be off: Draw it's minute goes by this). */
   now: number;
 };
@@ -31,10 +33,17 @@ async function load(sql: Sql, me: string, id: string) {
   const { board } = await loadAccess(sql, me, id);
   if (!isGameKind(board.kind)) throw new Error("That board isn't a game.");
   const kind = board.kind;
-  const rows = await sql<{ state: unknown; version: number }>`select state, version from board_play where board_id = ${id}`;
+  const rows = await sql<{ state: unknown; version: number; closed: boolean; closed_by: string | null }>`select state, version, closed_at is not null as closed, closed_by from board_play where board_id = ${id}`;
+  // Called off: as it stood, whoever's left (no new questions made for it either).
+  const closed = rows[0]?.closed ? (rows[0].closed_by ?? "") : null;
   const raw = rows[0]?.state;
   const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as GameState | undefined;
   const people = await boardPeople(sql, id, board.owner_id);
+  if (closed !== null && state) {
+    const { namesFor } = await import("@/lib/messages");
+    const left = (await namesFor(sql, [closed])).get(closed) ?? "Someone";
+    return { kind, title: board.title, owner: board.owner_id, state, version: Number(rows[0]!.version), people, closed: left };
+  }
   // Road trip trivia: a round's questions, made when it starts (and kept, so everyone gets the same ones).
   if (kind === "roadtrivia" && (!state || (state.k === "roadtrivia" && !state.qs.length))) {
     const base = state && state.k === "roadtrivia" ? state : (newGame("roadtrivia", board.owner_id) as Extract<GameState, { k: "roadtrivia" }>);
@@ -47,7 +56,7 @@ async function load(sql: Sql, me: string, id: string) {
         : await sql<{ version: number }>`update board_play set state = ${JSON.stringify(filled)}::jsonb, version = version + 1, updated_at = now() where board_id = ${id} and version = ${version} returning version`;
     // Someone else made them at the same moment: theirs it is.
     if (!saved.length) return load(sql, me, id);
-    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
+    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people, closed: null };
   }
   // General trivia: a topic picked and no questions yet: a round of ten, kept like trivia's.
   if (kind === "quiz" && state && state.k === "quiz" && state.topic && !state.qs.length) {
@@ -57,18 +66,38 @@ async function load(sql: Sql, me: string, id: string) {
     const version = Number(rows[0]?.version ?? -1);
     const saved = await sql<{ version: number }>`update board_play set state = ${JSON.stringify(filled)}::jsonb, version = version + 1, updated_at = now() where board_id = ${id} and version = ${version} returning version`;
     if (!saved.length) return load(sql, me, id);
-    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people };
+    return { kind, title: board.title, owner: board.owner_id, state: filled, version: Number(saved[0]!.version), people, closed: null };
   }
   // Not played yet: the same fresh game every time it's opened (its shuffle from the board's id), so
   // the three things to draw don't change between looking and picking.
   const fresh = () => newGame(kind, board.owner_id, [...id].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7));
-  return { kind, title: board.title, owner: board.owner_id, state: state && state.k === kind ? state : fresh(), version: Number(rows[0]?.version ?? -1), people };
+  return { kind, title: board.title, owner: board.owner_id, state: state && state.k === kind ? state : fresh(), version: Number(rows[0]?.version ?? -1), people, closed: null };
 }
 
 function out(id: string, me: string, game: Awaited<ReturnType<typeof load>>): GamePlay {
   const names = new Map(game.people.map((p) => [p.id, p.name]));
   const name = (who: string) => (who === me ? "You" : names.get(who) ?? "Someone");
-  return { id, kind: game.kind, title: game.title, state: viewFor(game.state, me), version: game.version, people: game.people, me, line: gameLine(game.state, name), now: Date.now() };
+  return { id, kind: game.kind, title: game.title, state: viewFor(game.state, me), version: game.version, people: game.people, me, line: game.closed === null ? gameLine(game.state, name) : "Called off", ...(game.closed === null ? {} : { closed: game.closed }), now: Date.now() };
+}
+
+/**
+ * Someone's coming off a board: a game they're in ends with no result, and stakes go back to both.
+ * A game with others still playing, and no seat of theirs, carries on.
+ */
+export async function callOff(sql: Sql, id: string, person: string) {
+  const rows = await sql<{ state: unknown; owner_id: string }>`
+    select p.state, b.owner_id from board_play p join boards b on b.id = p.board_id where p.board_id = ${id} and p.closed_at is null
+  `;
+  if (!rows[0]) return;
+  const state = (typeof rows[0].state === "string" ? JSON.parse(rows[0].state) : rows[0].state) as GameState;
+  const { boardPeople } = await import("@/lib/boards");
+  const left = (await boardPeople(sql, id, rows[0].owner_id)).filter((p) => p.id !== person);
+  const seated = "seats" in state && state.seats.includes(person);
+  if (gameOver(state) || (!seated && left.length > 1)) return;
+  await sql`update board_play set closed_at = now(), closed_by = ${person}, version = version + 1, updated_at = now() where board_id = ${id}`;
+  await sql`delete from game_nudges where board_id = ${id}`;
+  const { refundFriend } = await import("@/lib/sightings/wagers");
+  await refundFriend(sql, id);
 }
 
 /**
@@ -127,8 +156,9 @@ export const myGameNotices = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const { letterNotices } = await import("@/lib/capsules");
-    const [letters, games] = await Promise.all([letterNotices(context.userId), gameNotices(context.userId)]);
-    return [...letters, ...games];
+    const { requestNotices } = await import("@/lib/friend-requests");
+    const [letters, games, requests] = await Promise.all([letterNotices(context.userId), gameNotices(context.userId), requestNotices(context.userId)]);
+    return [...requests, ...letters, ...games];
   });
 
 const idOf = (input: unknown) => {
@@ -204,6 +234,7 @@ export const playGame = createServerFn({ method: "POST" })
     // Two people moving at once: try again on top of what the other one saved.
     for (let attempt = 0; attempt < 4; attempt++) {
       const game = await load(sql, context.userId, data.id);
+      if (game.closed !== null) return { ...out(data.id, context.userId, game), error: `${game.closed} left, so this game was called off.` };
       // Sightings: if anyone at the table plays without the sacred figures, nobody uses them.
       if (game.state.k === "sightings" && (move.t === "sg-deck" || move.t === "sg-again")) {
         const why = await sacredBlock(sql, game.state, context.userId, move.t === "sg-deck" && Array.isArray(move.cards) ? move.cards.map(String) : null);
@@ -260,7 +291,7 @@ export const playGame = createServerFn({ method: "POST" })
             `
           : await sql<{ version: number }>`
               update board_play set state = ${body}::jsonb, version = version + 1, updated_at = now()
-              where board_id = ${data.id} and version = ${game.version} returning version
+              where board_id = ${data.id} and version = ${game.version} and closed_at is null returning version
             `;
       if (!saved.length) continue;
       await sql`update boards set updated_at = now() where id = ${data.id}`;

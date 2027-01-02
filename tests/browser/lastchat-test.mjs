@@ -14,7 +14,7 @@ async function person(tag) {
   return { page, call, errs };
 }
 const A = await person("ann"), B = await person("bea");
-await B.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friends.ts", "myFriendCode")).code });
+await B.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).code });
 const P = A.page; await P.reload(); await P.waitForTimeout(3500);
 const nav = P.getByRole("navigation", { name: "Main" });
 await nav.getByRole("button", { name: /^Chats/ }).click(); await P.waitForTimeout(1200);

@@ -1,3 +1,4 @@
+import { FriendPrivacy } from "@/components/friend-links";
 import { SKY_FX } from "@/lib/sky-fx";
 import { useEffect, useState } from "react";
 import { PALETTES, useTheme, type ThemePref } from "@/lib/theme";
@@ -311,6 +312,7 @@ export function SettingsPage({
         {syncNote ? <p className="mt-2 text-sm text-muted">{syncNote}</p> : null}
       </section>
       <AccountBackupSection meId={meId} />
+      <FriendPrivacy />
 
       <section className="mt-8">
         <h2 className="font-serif text-2xl">Profile</h2>

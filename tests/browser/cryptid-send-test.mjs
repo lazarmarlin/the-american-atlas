@@ -39,7 +39,7 @@ await friendPage.goto(BASE + "/"); await friendPage.waitForTimeout(2500);
 await friendPage.evaluate(async (email) => fetch("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct-horse-9", name: "Pal" }) }), `pal-${Date.now()}@test.dev`);
 await friendPage.goto(BASE + "/"); await friendPage.waitForTimeout(2500);
 const fcall = (P, mod, fn, data) => P.evaluate(async ([mod, fn, data]) => { const m = await import(mod); return m[fn](data === undefined ? undefined : { data }); }, [mod, fn, data]);
-const code = (await fcall(page, "/src/lib/friends.ts", "myFriendCode")).code;
+const code = (await fcall(page, "/src/lib/friend-requests.ts", "newFriendInvite")).code;
 await fcall(friendPage, "/src/lib/friends.ts", "acceptFriend", { code });
 const meId = (await fcall(friendPage, "/src/lib/friends.ts", "listFriends"))[0].id;
 await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Map" }).click().catch(() => {}); await page.getByRole("button", { name: "Cryptid Hunt" }).click(); await page.waitForTimeout(5000);

@@ -16,7 +16,7 @@ async function person(tag) {
 }
 const F = "/src/lib/friends.ts", L = "/src/lib/live-share.ts";
 const A = await person("lazar"), B = await person("bea");
-await B.call(F, "acceptFriend", { code: (await A.call(F, "myFriendCode")).ok.code });
+await B.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const bId = (await A.call(F, "listFriends")).ok[0].id, aId = (await B.call(F, "listFriends")).ok[0].id;
 const P = A.page;
 await P.evaluate(async () => { const { useSettings } = await import("/src/lib/atlas-settings.ts"); useSettings.getState().setTrackTravel(true); });

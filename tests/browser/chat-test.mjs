@@ -17,8 +17,8 @@ async function person(tag) {
   return { page, call, back, tab, errs };
 }
 const A = await person("ann"), B = await person("bob"), C = await person("cal");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
-await B.call("/src/lib/friends.ts", "acceptFriend", { code }); await C.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
+await B.call("/src/lib/friends.ts", "acceptFriend", { code }); await C.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const ids = Object.fromEntries((await A.call("/src/lib/friends.ts", "listFriends")).ok.map((f) => [f.name, f.id]));
 const annId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const mid = (n) => `m-${stamp}${n}`;
@@ -149,10 +149,10 @@ await p.screenshot({ path: "tests/browser/.run/sc/45-send-place.png" });
 await p.getByRole("dialog", { name: /Send Nicodemus/ }).getByRole("button", { name: /^cal/ }).first().click(); await p.getByRole("dialog", { name: /Send Nicodemus/ }).getByRole("button", { name: /^Send( to \d+)?$/ }).click(); await p.waitForTimeout(1500);
 const cc = (await C.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: annId } })).ok;
 check("place card sent from the place card", cc.some((m) => m.kind === "place" && m.place.name.startsWith("Nicodemus")), cc);
-// 8. Unfriend wipes the conversation and likes
+// 8. Unfriend keeps the conversation (friends-safe-test has the rest)
 await A.call("/src/lib/reactions.ts", "react", { ownerId: ids.cal, target: "badge:mile:places:1", on: true });
 const rm = await A.call("/src/lib/friends.ts", "removeFriend", ids.cal); if (rm.err) console.log("removeFriend", rm.err);
-await C.call("/src/lib/friends.ts", "acceptFriend", { code });
-check("unfriend deletes the conversation and thumbs-up", (await C.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: annId } })).ok?.length === 0 && (await C.call("/src/lib/messages.ts", "unreadSummary")).ok.likes === 0);
+await C.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
+check("unfriend, then friends again: the conversation is still there", (await C.call("/src/lib/messages.ts", "listThread", { thread: { kind: "friend", id: annId } })).ok?.length > 0);
 check("no page errors", !A.errs.length && !B.errs.length && !C.errs.length, [...A.errs, ...B.errs, ...C.errs]);
 await browser.close();

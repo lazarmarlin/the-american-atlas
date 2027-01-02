@@ -14,8 +14,8 @@ async function person(tag) {
   return { page, call, errs };
 }
 const L = await person("lazar"), T = await person("taylor"), S = await person("sam");
-const code = (await L.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
-await T.call("/src/lib/friends.ts", "acceptFriend", { code }); await S.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await L.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
+await T.call("/src/lib/friends.ts", "acceptFriend", { code }); await S.call("/src/lib/friends.ts", "acceptFriend", { code: (await L.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const tId = (await L.call("/src/lib/friends.ts", "listFriends")).ok.find((f) => /taylor/.test(f.name)).id;
 await T.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: (await T.call("/src/lib/friends.ts", "listFriends")).ok[0].id }, id: `m-${stamp}a`, kind: "text", body: "hey" });
 const faces = async () => { await L.page.goto(BASE + "/"); await L.page.waitForTimeout(5000); await L.page.getByRole("button", { name: "Skip" }).click().catch(() => {}); await L.page.waitForTimeout(1500); return L.page.evaluate(() => [...document.querySelectorAll("[aria-label='Friends'] button")].map((b) => b.getAttribute("aria-label") ?? "")); };

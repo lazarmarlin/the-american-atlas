@@ -14,7 +14,7 @@ async function person(tag) {
   return { page, call };
 }
 const A = await person("lazar"), B = await person("taylor");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const token = (await A.call("/src/lib/track-token.ts", "trackToken", { deviceId: "testdevice01" })).ok.token;
 const get = async (t) => { const r = await fetch(BASE + "/api/notify", { headers: { Authorization: `Bearer ${t}` } }); return { status: r.status, body: r.status === 200 ? await r.json() : null }; };

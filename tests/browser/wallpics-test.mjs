@@ -15,7 +15,7 @@ async function person(tag) {
   return { ctx, page, call, errs };
 }
 const A = await person("lazar"), B = await person("taylor");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 await B.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id }, id: `m-${stamp}x`, kind: "text", body: "hi" });
 const p = A.page;
 await A.call("/src/lib/marks.ts", "saveMark", { id: "county:55001", name: "Adams County", category: "county", state: "WI", lat: 43.97, lon: -89.77, sys: "", paths: [], visits: [{ id: "v1", visitedOn: "2026-11-25", note: "", photo: "" }] });

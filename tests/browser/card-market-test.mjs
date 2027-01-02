@@ -198,7 +198,7 @@ const colA = (await A.call(C, "myCollection")).ok;
 check("…counted in the packs", colA.packs.bonus.solo === 1 && colA.packs.bonus.bought === 3); // two at the counter, one from Ben
 
 // A win against a friend counts toward a pack.
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const made = (await A.call("/src/lib/boards.ts", "createBoard", { kind: "sightings" })).ok;
 const bId = (await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 await A.call("/src/lib/boards.ts", "sendBoardTo", { id: made.id, thread: { kind: "friend", id: bId }, role: "check" });

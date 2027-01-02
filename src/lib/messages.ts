@@ -116,6 +116,8 @@ export type ChatMessage = {
   id: string;
   fromId: string;
   fromName: string;
+  /** In a group, from someone you've blocked: folded away. */
+  blocked?: true;
   kind: "text" | "link" | "photo" | "place" | "trip" | "trail" | "here" | "day" | "voice" | "board" | "poll" | "where" | "sticker" | "video" | "file" | "ai";
   body: string;
   thumb: string;
@@ -297,6 +299,29 @@ export async function openThread(userId: string, thread: Thread): Promise<Sql> {
       : await sql<{ ok: boolean }>`select true as ok from friendships where user_id = ${userId} and friend_id = ${thread.id}`;
   if (!rows[0]?.ok) throw new Error(thread.kind === "group" ? "You're not in that chat." : "You can only message a friend.");
   return sql;
+}
+
+/**
+ * For reading only: a chat you're in, or an old one with someone who isn't your friend any more
+ * (`past`): the messages stay for you both, with nothing new going either way. openThread stays
+ * strict for anything that writes.
+ */
+export async function readThread(userId: string, thread: Thread): Promise<{ sql: Sql; past: boolean }> {
+  if (thread.kind === "group") return { sql: await openThread(userId, thread), past: false };
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const rows = await sql<{ friend: boolean; talked: boolean }>`
+    select exists (select 1 from friendships where user_id = ${userId} and friend_id = ${thread.id}) as friend,
+      exists (select 1 from messages where (from_id = ${userId} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${userId})) as talked
+  `;
+  if (rows[0]?.friend) return { sql, past: false };
+  if (!rows[0]?.talked) throw new Error("You can only message a friend.");
+  return { sql, past: true };
+}
+
+/** The people this person has blocked. */
+export async function blockedBy(sql: Sql, me: string): Promise<Set<string>> {
+  return new Set((await sql<{ id: string }>`select blocked_id as id from blocks where user_id = ${me}`).map((row) => row.id));
 }
 
 export async function namesFor(sql: Sql, ids: string[]) {
@@ -748,22 +773,26 @@ export const listThread = createServerFn({ method: "POST" })
     return { thread: parseThread(row.thread), have: new Set(have), media: row.media === true, before, only, around };
   })
   .handler(async ({ context, data: { thread, have, media, before, only, around } }): Promise<ChatMessage[]> => {
-    const sql = await openThread(context.userId, thread);
+    const { sql, past } = await readThread(context.userId, thread);
+    const blocked = thread.kind === "group" ? await blockedBy(sql, context.userId) : new Set<string>();
     const rows = around
       ? [...(await listFrom(sql, context.userId, thread, around)).reverse(), ...(await listRows(sql, context.userId, thread, around))].reverse()
       : (await listRows(sql, context.userId, thread, before, only, [...have])).reverse();
     const names = await namesFor(sql, [...new Set(rows.flatMap((row) => (row.imported_by ? [row.from_id, row.imported_by] : [row.from_id])))]);
     // Where you'd read up to before this look: what came in after it is new to you. (Opening a chat
     // checks a few times in a row, so a read under 20 seconds old doesn't count as having seen it.)
-    const reads = await sql<{ seen_before: unknown }>`
+    // An old chat with someone who's not a friend now: reading it leaves no trace.
+    const reads = past
+      ? []
+      : await sql<{ seen_before: unknown }>`
       insert into message_reads (user_id, thread, read_at, seen_before) values (${context.userId}, ${readKey(thread)}, now(), to_timestamp(0))
       on conflict (user_id, thread) do update set
         seen_before = case when message_reads.read_at < now() - interval '20 seconds' then message_reads.read_at else coalesce(message_reads.seen_before, message_reads.read_at) end,
         read_at = now()
       returning seen_before
     `;
-    const readBefore = reads[0]?.seen_before ? toMs(reads[0].seen_before) : 0;
-    const readThrough = await readThroughAt(sql, context.userId, thread);
+    const readBefore = past ? Date.now() : reads[0]?.seen_before ? toMs(reads[0].seen_before) : 0;
+    const readThrough = past ? 0 : await readThroughAt(sql, context.userId, thread);
     // Previews kept on R2: fetched here and sent as the picture itself, unless the phone has it.
     // (Not a link: the phone would have to fetch it from R2 itself, which a locked one, to be
     // opened, can't do without R2 allowing it, and a kept chat would hold links that go stale.)
@@ -882,6 +911,7 @@ export const listThread = createServerFn({ method: "POST" })
         id: row.id,
         fromId: row.from_id,
         fromName: names.get(row.from_id) ?? "Friend",
+        ...(blocked.has(row.from_id) ? { blocked: true as const } : {}),
         kind,
         body: row.enc ? row.body || "" : kind === "place" || kind === "trip" || kind === "trail" || kind === "here" || kind === "day" || kind === "board" || kind === "poll" || kind === "where" || kind === "sticker" || kind === "video" || kind === "file" || kind === "ai" ? "" : row.body || "",
         sealed: Boolean(row.enc),
@@ -1215,7 +1245,7 @@ export const loadThreadPhoto = createServerFn({ method: "POST" })
     return { thread: parseThread(row.thread), id: parseMessageId(row.id), link: row.link === true };
   })
   .handler(async ({ context, data }) => {
-    const sql = await openThread(context.userId, data.thread);
+    const { sql } = await readThread(context.userId, data.thread);
     const group = data.thread.kind === "group";
     const rows = group
       ? await sql<{ image: string | null; kind: string }>`select image, kind from group_messages where id = ${data.id} and group_id = ${data.thread.id}`
@@ -1267,9 +1297,11 @@ export const deleteMessage = createServerFn({ method: "POST" })
     return { thread: parseThread(row.thread), id: parseMessageId(row.id) };
   })
   .handler(async ({ context, data }) => {
-    const sql = await openThread(context.userId, data.thread);
-    const mine =
-      data.thread.kind === "group"
+    const { sql, past } = await readThread(context.userId, data.thread);
+    // In an old chat, only your own copy: the other person keeps theirs.
+    const mine = past
+      ? []
+      : data.thread.kind === "group"
         ? await sql<{ id: string; image: string | null; thumb: string | null }>`delete from group_messages where id = ${data.id} and group_id = ${data.thread.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) returning id, image, thumb`
         : await sql<{ id: string; image: string | null; thumb: string | null }>`delete from messages where id = ${data.id} and (from_id = ${context.userId} or imported_by = ${context.userId}) and ((from_id = ${context.userId} and to_id = ${data.thread.id}) or (from_id = ${data.thread.id} and to_id = ${context.userId})) returning id, image, thumb`;
     if (mine.length) {
@@ -1284,6 +1316,36 @@ export const deleteMessage = createServerFn({ method: "POST" })
       on conflict do nothing
     `;
     return { removed: "you" as const };
+  });
+
+/** "Delete conversation": everything in it so far, gone for you only. */
+export const clearThread = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => parseThread((input as { thread?: unknown } | null)?.thread))
+  .handler(async ({ context, data: thread }) => {
+    const { sql } = await readThread(context.userId, thread);
+    const me = context.userId;
+    if (thread.kind === "group") {
+      await sql`insert into message_hidden (user_id, message_id) select ${me}, id from group_messages where group_id = ${thread.id} on conflict do nothing`;
+    } else {
+      await sql`
+        insert into message_hidden (user_id, message_id)
+        select ${me}, id from messages where (from_id = ${me} and to_id = ${thread.id}) or (from_id = ${thread.id} and to_id = ${me})
+        on conflict do nothing
+      `;
+    }
+    return { ok: true as const };
+  });
+
+/** Whether you can write in a chat, or only read it (you're not friends any more). */
+export const threadStanding = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => parseThread((input as { thread?: unknown } | null)?.thread))
+  .handler(async ({ context, data: thread }) => {
+    const { sql, past } = await readThread(context.userId, thread);
+    const asked = past ? await sql`select 1 from friend_requests where from_id = ${context.userId} and to_id = ${thread.id}` : [];
+    const blocked = past ? (await blockedBy(sql, context.userId)).has(thread.id) : false;
+    return { past, asked: asked.length > 0, blocked };
   });
 
 /** Change the words of a text message you sent. */
@@ -1551,6 +1613,7 @@ export async function reactionNotices(me: string): Promise<{ id: string; title: 
       left join messages m on m.id = r.message_id and m.from_id = ${me}
       left join group_messages g on g.id = r.message_id and g.from_id = ${me}
       where r.user_id <> ${me}
+        and not exists (select 1 from blocks b where b.user_id = ${me} and b.blocked_id = r.user_id)
         and r.created_at > now() - interval '12 hours'
         and (m.id is not null or g.id is not null)
       order by r.created_at desc
@@ -1573,7 +1636,8 @@ export const markThreadRead = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((data: unknown) => parseThread((data as { thread?: unknown })?.thread))
   .handler(async ({ context, data: thread }) => {
-    const sql = await openThread(context.userId, thread);
+    const { sql, past } = await readThread(context.userId, thread);
+    if (past) return { ok: true };
     await sql`
       insert into message_reads (user_id, thread, read_at) values (${context.userId}, ${readKey(thread)}, now())
       on conflict (user_id, thread) do update set read_at = now()
@@ -1636,6 +1700,7 @@ export async function unreadFor(me: string): Promise<UnreadSummary> {
     join chat_group_members g on g.group_id = m.group_id and g.user_id = ${me}
     left join message_reads r on r.user_id = ${me} and r.thread = 'g:' || m.group_id
     where m.from_id <> ${me}
+      and not exists (select 1 from blocks b where b.user_id = ${me} and b.blocked_id = m.from_id)
       and m.imported_by is null
       and m.created_at > coalesce(r.read_at, to_timestamp(0))
       and not exists (select 1 from message_hidden h where h.user_id = ${me} and h.message_id = m.id)
@@ -1691,6 +1756,8 @@ export type BoardItem = {
   members?: number;
   /** The newest message is encrypted: its locked body, for the phone to open. */
   sealed?: string;
+  /** An old chat with someone who isn't a friend any more: for reading only. */
+  past?: true;
 };
 
 function goodPhoto(photo: string | null | undefined) {
@@ -1723,6 +1790,10 @@ export const messageBoard = createServerFn({ method: "GET" })
       order by other_id, created_at desc
     `;
     const lastDirect = new Map(direct.map((row) => [row.other_id, row]));
+    const friendIds = new Set(friends.map((friend) => friend.id));
+    const past = direct.filter((row) => !friendIds.has(row.other_id));
+    const pastNames = await namesFor(sql, past.map((row) => row.other_id));
+    const blocked = await blockedBy(sql, me);
     const groups = await sql<{ id: string; name: string }>`
       select g.id, g.name from chat_groups g
       join chat_group_members m on m.group_id = g.id and m.user_id = ${me}
@@ -1771,7 +1842,7 @@ export const messageBoard = createServerFn({ method: "GET" })
         return {
           thread: { kind: "group" as const, id: group.id },
           title: group.name,
-          preview: last ? preview(last.kind, last.body) : "No messages yet",
+          preview: last && blocked.has(last.from_id) ? "Blocked message" : last ? preview(last.kind, last.body) : "No messages yet",
           at: last ? toMs(last.created_at) : 0,
           photos: members.get(group.id)?.photos ?? [],
           members: (members.get(group.id)?.count ?? 0) + 1,
@@ -1779,6 +1850,17 @@ export const messageBoard = createServerFn({ method: "GET" })
           kind: last?.kind,
         };
       }),
+      ...past.map((last) => ({
+        thread: { kind: "friend" as const, id: last.other_id },
+        title: pastNames.get(last.other_id) ?? "Someone",
+        preview: preview(last.kind, last.body),
+        at: toMs(last.created_at),
+        photos: [],
+        mine: last.from_id === me,
+        kind: last.kind,
+        past: true as const,
+        ...(isSealedBody(last.body) ? { sealed: last.body } : {}),
+      })),
     ];
     items.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
     return items;
@@ -1791,7 +1873,7 @@ export const listMessages = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => parseThread({ kind: "friend", id: (input as { id?: unknown } | null)?.id }))
   .handler(async ({ context, data: thread }) => {
-    const sql = await openThread(context.userId, thread);
+    const { sql } = await readThread(context.userId, thread);
     const rows = (await listRows(sql, context.userId, thread, null)).reverse().filter((row) => row.kind !== "place");
     return rows.map((row) => ({
       id: row.id,

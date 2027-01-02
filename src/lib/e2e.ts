@@ -149,7 +149,13 @@ const readFriend = (d: unknown) => {
 export const chatSeal = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((d: unknown) => ({ friendId: readFriend(d) }))
-  .handler(async ({ context, data }): Promise<ChatSeal> => sealOf(await friendSql(context.userId, data.friendId), context.userId, data.friendId));
+  .handler(async ({ context, data }): Promise<ChatSeal> => {
+    // Reading an old chat with someone who's not a friend now still needs their keys.
+    const { readThread } = await import("@/lib/messages");
+    const { sql, past } = await readThread(context.userId, { kind: "friend", id: data.friendId });
+    const seal = await sealOf(sql, context.userId, data.friendId);
+    return past ? { ...seal, on: false, waiting: false } : seal;
+  });
 
 /** Turn encryption on (needs your key) or off in a chat with a friend. Either of you can. */
 export const setChatSeal = createServerFn({ method: "POST" })

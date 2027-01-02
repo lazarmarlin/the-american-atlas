@@ -19,7 +19,7 @@ async function person(tag) {
 }
 const H = "/src/lib/hunt.ts";
 const A = await person("ann"), B = await person("bob"), C = await person("cal");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const tile = await A.page.evaluate(async ([lat, lon]) => (await import("/src/lib/cryptids.ts")).huntTile(lat, lon), [HOME.lat, HOME.lon]);
 // Not every spot draws a legendary for a group (GROUP_DRAW): one that does this window, one that doesn't.
@@ -122,7 +122,7 @@ e = await A.call(H, "catchGroup", whereN);
 check("…and can't catch another", /legendary with friends today/.test(e.err ?? ""), e);
 // The minute runs out before everyone shoots: it slips away until the next window.
 const D = await person("dee");
-const codeC = (await C.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+const codeC = (await C.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await D.call("/src/lib/friends.ts", "acceptFriend", { code: codeC });
 const [missId] = await A.page.evaluate(async () => {
   const c = await import("/src/lib/cryptids.ts");

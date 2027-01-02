@@ -333,7 +333,7 @@ export function IntoChatSheet({ meId, source: fixedSource, target: fixedTarget, 
     if (target) return;
     void (async () => {
       const { messageBoard } = await import("@/lib/messages");
-      setTargets((await messageBoard()).map((b) => ({ thread: b.thread as Thread, title: b.title })));
+      setTargets((await messageBoard()).filter((b) => !b.past).map((b) => ({ thread: b.thread as Thread, title: b.title })));
     })().catch(() => setTargets([]));
   }, [target]);
 

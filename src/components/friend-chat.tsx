@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { haptic } from "@/lib/haptic";
 import { useKeyboardArea } from "@/lib/keyboard-area";
 import { ScreenHeader } from "@/components/screen-header";
@@ -9,7 +9,7 @@ import { PUSH_EVENT, pushWorking } from "@/lib/message-watch";
 import { songLink } from "@/lib/song-link";
 import { cachedGame, freshGame } from "@/lib/game-cache";
 import { allowTranscriptDownload, dropTranscript, retryTranscript, useTranscripts, wantTranscript } from "@/lib/transcribe";
-import { PAGE_SIZE, deleteMessage, markAllRead, markThreadRead, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
+import { PAGE_SIZE, clearThread, deleteMessage, markAllRead, markThreadRead, editMessage, emptyReactions, guessWhere, listThread, votePoll, loadThreadPhoto, messageBoard, searchChats, setThreadPin, threadStanding, toggleReaction, type BoardItem, type ChatHere, type ChatHit, type ChatMessage, type ChatPlace, type ChatPoll, type ChatTrail, type ChatWhere, type Thread } from "@/lib/messages";
 import { FIXED_MARKS, isFixedMark, markOf } from "@/lib/reaction-emoji";
 import { StateTiles } from "@/components/state-tiles";
 import { TILE_NAMES } from "@/lib/state-tiles";
@@ -88,7 +88,7 @@ import { ChatStickerView, StickerTray } from "@/components/chat-stickers";
 import { ChatCamera } from "@/components/chat-camera";
 import { YouMarkerFace } from "@/components/you-marker-face";
 import { stickerText, type StickerInfo } from "@/lib/stickers";
-import { loadStreaks, sendSkyStar, useChatPulse, usePulseFor, streakMayHaveChanged } from "@/lib/chat-pulse-live";
+import { THREAD_REFUSED, loadStreaks, sendSkyStar, useChatPulse, usePulseFor, streakMayHaveChanged } from "@/lib/chat-pulse-live";
 import { STREAK_HURRY_MS, STREAK_SHOWS, myZone, type Listening, type Streak } from "@/lib/chat-pulse";
 import { History, Sparkles, Sticker, UserPlus } from "lucide-react";
 import { AddPeopleSheet } from "@/components/chat-add-people";
@@ -398,6 +398,9 @@ function searchPlaces(places: ChatPlaceOption[], query: string) {
  * A conversation with a friend or a trip group. Long-press a message (or tap
  * its ··· button) for what you can do with it; tap a photo to see it full size.
  */
+/** A conversation deleted (your copy): its thread key. */
+const CHAT_CLEARED = "atlas-chat-cleared";
+
 /** The most photos sent together (one album). */
 const MAX_ALBUM = 10;
 
@@ -415,6 +418,7 @@ export function ChatThread({
   look = LOOK_DEFAULT,
   focusId,
   fill = false,
+  past = null,
 }: {
   thread: Thread;
   meId: string;
@@ -434,7 +438,14 @@ export function ChatThread({
   focusId?: string | null;
   /** Fill a full-screen chat: messages take the space, the box sits at the bottom. */
   fill?: boolean;
+  /** An old chat with someone who isn't a friend now: for reading only, with this where the message box was. */
+  past?: ReactNode;
 }) {
+  const readOnly = Boolean(past);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  // Messages from someone you've blocked, in a group: folded until tapped.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   const [rows, setRows] = useState<ChatMessage[] | null>(null);
   // Gone to a message further back than the phone keeps (Show in chat, a search hit): the stretch around
   // it, fetched for the purpose, drawn instead of the newest until "Back to the newest".
@@ -500,7 +511,7 @@ export function ChatThread({
   const composing = useRef(false);
   const sentWord = useRef<{ word: string; until: number } | null>(null);
   // Who else has this chat open (their avatar peeks in the corner), and the streak.
-  const noteDraft = useChatPulse(thread);
+  const noteDraft = useChatPulse(thread, !readOnly);
   /** What's in the message box, set (typed, cleared after sending, an edit's words put in). */
   /** Empties the box after sending, without the keyboard putting its last word back. */
   function clearAfterSend(body: string) {
@@ -647,6 +658,22 @@ export function ChatThread({
       void cacheThread(meId, thread, list.filter((row) => !sending.current.has(row.id)));
     }, 2500);
   }
+  // "Delete conversation": nothing of it stays on this phone either.
+  useEffect(() => {
+    const onCleared = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== threadKeyRef.current) return;
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = 0;
+      savedSig.current = "";
+      rowsRef.current = [];
+      setRows([]);
+      setHistory(null);
+      void cacheThread(meId, thread, []);
+    };
+    window.addEventListener(CHAT_CLEARED, onCleared);
+    return () => window.removeEventListener(CHAT_CLEARED, onCleared);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meId, thread.kind, thread.id]);
   /** The page before the oldest message checked so far: new history, or a fresh look at what's saved. */
   function loadOlder(): Promise<void> {
     if (olderBusy.current) return olderBusy.current;
@@ -1945,6 +1972,8 @@ export function ChatThread({
     }, 480);
     press.current = { timer, x: event.clientX, y: event.clientY };
     pressWord.current = wordAtPoint(event.clientX, event.clientY);
+    // Nothing to reply to in an old chat.
+    if (readOnlyRef.current) return;
     swipeRef.current = { row: message, x: event.clientX, y: event.clientY, on: false, armed: false, timer: 0 };
     // A mouse (on the web): the pointer runs ahead of the message, or is let go off it. Its moves and
     // its letting go are followed on the whole window, so the swipe still slides and finishes (a
@@ -2336,7 +2365,7 @@ export function ChatThread({
           meId={meId}
           rows={inkRows}
           scroller={scroller}
-          toolSlot={toolSlot}
+          toolSlot={readOnly ? null : toolSlot}
           pointers={pointers}
           nameOf={(row) => nickOf(meId, "friend", row.fromId, row.fromName)}
           onErase={(id) => {
@@ -2373,7 +2402,7 @@ export function ChatThread({
               const pinned = rows.find((row) => row.pinned);
               if (pinned) void pinMessage(pinned);
             }}
-            className="shrink-0 text-xs text-faint"
+            className={"shrink-0 text-xs text-faint" + (readOnly ? " hidden" : "")}
           >
             Unpin
           </span>
@@ -2455,11 +2484,22 @@ export function ChatThread({
               look={look}
               textClass={textClass}
               group={group}
-              extra={row.kind === "photo" && row.fromId === meId ? reveals[row.id] : undefined}
+              extra={row.blocked ? unfolded.has(row.id) : row.kind === "photo" && row.fromId === meId ? reveals[row.id] : undefined}
               render={() => {
           // An album (photos sent together): one bubble, drawn at its first photo.
           const album = row.kind === "photo" && row.album ? shownRows.filter((r) => r.album === row.album && r.fromId === row.fromId && r.kind === "photo") : null;
           if (album && album.length > 1 && album[0]!.id !== row.id) return null;
+          if (row.blocked && !unfolded.has(row.id))
+            return (
+              <button
+                type="button"
+                id={`chat-${row.id}`}
+                onClick={() => setUnfolded((cur) => new Set(cur).add(row.id))}
+                className="mt-1 flex min-h-11 items-center gap-2 px-1 text-sm text-faint"
+              >
+                Blocked message <span className="text-xs underline">Show</span>
+              </button>
+            );
           const albumCaption = album && album.length > 1 ? (album.find((r) => r.body)?.body ?? "") : null;
           const mine = row.fromId === meId;
           const lastMine = row.id === lastMineId;
@@ -2920,9 +2960,10 @@ export function ChatThread({
           <TelegraphKey onSend={(body) => void sendBody(body)} onClose={() => setTelegraph(false)} />
         </Suspense>
       ) : null}
+      {past}
       <form
         ref={composerForm}
-        className={"relative flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (fill && (inkDrawing || telegraph) ? " hidden" : "")}
+        className={"relative flex items-end gap-0.5 px-1.5 " + (fill ? "border-t border-line bg-surface pt-1.5 safe-bottom" : "mt-2") + (readOnly || (fill && (inkDrawing || telegraph)) ? " hidden" : "")}
         onSubmit={(event) => {
           event.preventDefault();
           // Let go after holding Send: the effects are open, nothing goes yet.
@@ -3415,6 +3456,8 @@ export function ChatThread({
           </div>
           <div className="overflow-hidden rounded-xl border border-line">
             {/* Your reaction row (Settings → Chats), up to 7 a line. */}
+            {readOnly ? null : (
+            <>
             <div className="grid border-b border-line" style={{ gridTemplateColumns: `repeat(${Math.min(7, reactionRow.length)}, minmax(0, 1fr))` }}>
               {reactionRow.map((glyph) => {
                 const mark = markOf(glyph);
@@ -3458,6 +3501,8 @@ export function ChatThread({
               label={menu.pinned ? "Unpin" : "Pin to the top"}
               onClick={() => void pinMessage(menu)}
             />
+            </>
+            )}
             {menu.kind === "photo" ? (
               <>
                 <MenuRow icon={<Maximize2 className="size-[18px]" />} label="See full size" onClick={() => view(menu)} />
@@ -3532,7 +3577,7 @@ export function ChatThread({
                 }}
               />
             ) : null}
-            {menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) && !isTelegramBody(menu.body) && !isGifBody(menu.body) ? (
+            {!readOnly && menu.kind === "text" && menu.fromId === meId && !waitingHere.has(menu.id) && !isCapsuleBody(menu.body) && !isTelegramBody(menu.body) && !isGifBody(menu.body) ? (
               <MenuRow icon={<Pencil className="size-[18px]" />} label="Edit" onClick={() => startEdit(menu)} />
             ) : null}
             {menu.kind === "sticker" && menu.thumb && (menu.sticker?.id === "custom" || !menu.sticker) ? (
@@ -3578,8 +3623,8 @@ export function ChatThread({
             ) : null}
             <MenuRow
               danger
-              icon={menu.fromId === meId ? <Undo2 className="size-[18px]" /> : <Trash2 className="size-[18px]" />}
-              label={menu.fromId === meId ? "Unsend for everyone" : "Delete for me"}
+              icon={menu.fromId === meId && !readOnly ? <Undo2 className="size-[18px]" /> : <Trash2 className="size-[18px]" />}
+              label={menu.fromId === meId && !readOnly ? "Unsend for everyone" : "Delete for me"}
               onClick={() => void remove(menu)}
             />
           </div>
@@ -4001,6 +4046,7 @@ export function ChatScreen({
   note,
   actions = [],
   onPeopleChanged,
+  past = false,
   onClose,
   ...chat
 }: {
@@ -4010,8 +4056,13 @@ export function ChatScreen({
   actions?: ChatAction[];
   /** A group chat: someone was added (Add people), so its list of who's in it can be loaded again. */
   onPeopleChanged?: () => void;
+  /** Already known to be an old chat (not friends any more). */
+  past?: boolean;
   onClose: () => void;
-} & React.ComponentProps<typeof ChatThread>) {
+} & Omit<React.ComponentProps<typeof ChatThread>, "past">) {
+  const standing = useStanding(chat.thread, past);
+  const [clearing, setClearing] = useState(false);
+  const [clearNote, setClearNote] = useState<string | null>(null);
   const area = useVisibleArea();
   const [more, setMore] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
@@ -4031,7 +4082,7 @@ export function ChatScreen({
   const sealed = useChatSeal(chat.meId, chat.thread);
   // Encryption on (and this phone holds the key): what was said before it gets encrypted too, once.
   const [earlier, setEarlier] = useState<{ done: number; total: number } | null>(null);
-  const sealOn = Boolean(sealed.seal?.on) && sealed.status === "ready";
+  const sealOn = !standing.past && Boolean(sealed.seal?.on) && sealed.status === "ready";
   useEffect(() => {
     if (!sealOn || chat.thread.kind !== "friend") return;
     let dead = false;
@@ -4132,8 +4183,15 @@ export function ChatScreen({
         }
       />
       {note ? <p className="shrink-0 border-b border-line px-3 py-2 text-sm text-muted">{note}</p> : null}
-      {chat.thread.kind === "friend" ? <EncryptionLine name={title} seal={sealed.seal} status={sealed.status} earlier={earlier} onOpen={() => setSealOpen(true)} /> : null}
-      <ChatThread {...chat} focusId={jumpTo ?? chat.focusId} wallpaper={wallpaper} look={look} fill />
+      {chat.thread.kind === "friend" && !standing.past ? <EncryptionLine name={title} seal={sealed.seal} status={sealed.status} earlier={earlier} onOpen={() => setSealOpen(true)} /> : null}
+      <ChatThread
+        {...chat}
+        focusId={jumpTo ?? chat.focusId}
+        wallpaper={wallpaper}
+        look={look}
+        fill
+        past={standing.past ? <PastNote name={title} id={chat.thread.id} standing={standing} /> : null}
+      />
       {more ? (
         <Sheet label={title} onClose={() => setMore(false)}>
           <div className="overflow-hidden rounded-xl border border-line">
@@ -4169,6 +4227,7 @@ export function ChatScreen({
                 setWallOpen(true);
               }}
             />
+            {standing.past ? null : (
             <MenuRow
               icon={<Settings className="size-[18px]" />}
               label="Chat settings"
@@ -4177,7 +4236,8 @@ export function ChatScreen({
                 setSettingsOpen(true);
               }}
             />
-            {chat.thread.kind === "friend" ? (
+            )}
+            {chat.thread.kind === "friend" && !standing.past ? (
               <MenuRow
                 icon={<Lock className="size-[18px]" />}
                 label={sealed.seal?.on ? "Encryption: on" : sealed.seal?.waiting ? "Encryption: waiting" : "Encryption"}
@@ -4187,6 +4247,7 @@ export function ChatScreen({
                 }}
               />
             ) : null}
+            {standing.past ? null : (
             <MenuRow
               icon={<Sticker className="size-[18px]" />}
               label="My stickers"
@@ -4195,6 +4256,7 @@ export function ChatScreen({
                 setMyStickersOpen(true);
               }}
             />
+            )}
             {chat.thread.kind === "group" ? (
               <MenuRow
                 icon={<UserPlus className="size-[18px]" />}
@@ -4213,6 +4275,7 @@ export function ChatScreen({
                 setExportOpen(true);
               }}
             />
+            {standing.past ? null : (
             <MenuRow
               icon={<History className="size-[18px]" />}
               label="Add Signal history"
@@ -4221,10 +4284,20 @@ export function ChatScreen({
                 setSignalOpen(true);
               }}
             />
+            )}
           </div>
-          {actions.length ? (
             <div className="mt-2 overflow-hidden rounded-xl border border-line">
-              {actions.map((action) => (
+              <MenuRow
+                danger
+                icon={<Trash2 className="size-[18px]" />}
+                label="Delete conversation"
+                onClick={() => {
+                  setMore(false);
+                  setClearNote(null);
+                  setClearing(true);
+                }}
+              />
+              {(standing.past ? [] : actions).map((action) => (
                 <MenuRow
                   key={action.label}
                   danger={action.danger}
@@ -4237,7 +4310,29 @@ export function ChatScreen({
                 />
               ))}
             </div>
-          ) : null}
+        </Sheet>
+      ) : null}
+      {clearing ? (
+        <Sheet label="Delete this conversation?" onClose={() => setClearing(false)}>
+          <p className="text-sm text-muted">
+            Everything in it so far goes from your account. {chat.thread.kind === "group" ? "Everyone else keeps" : `${title.split(" ")[0]} keeps`} their copy. You can't undo it.
+          </p>
+          {clearNote ? <p className="mt-2 text-sm text-accent">{clearNote}</p> : null}
+                      <button
+              type="button"
+              onClick={() =>
+                void clearThread({ data: { thread: chat.thread } })
+                  .then(() => {
+                    window.dispatchEvent(new CustomEvent(CHAT_CLEARED, { detail: threadKey }));
+                    setClearing(false);
+                    onClose();
+                  })
+                  .catch(() => setClearNote("Couldn't delete it. Try again with a signal."))
+              }
+              className="mt-3 h-11 w-full rounded-lg border border-ink bg-elevated text-sm text-accent"
+            >
+              Delete
+            </button>
         </Sheet>
       ) : null}
       {sealOpen && chat.thread.kind === "friend" ? (
@@ -4298,6 +4393,71 @@ export function ChatScreen({
     </div>
     </>,
     document.body,
+  );
+}
+
+type Standing = { past: boolean; asked: boolean; blocked: boolean; refresh: () => void };
+
+/** Whether this chat can be written in. Checked on opening it, on coming back to it, and when the server turns something down. */
+function useStanding(thread: Thread, past: boolean): Standing {
+  const [standing, setStanding] = useState({ past, asked: false, blocked: false });
+  const { kind, id } = thread;
+  const refresh = useCallback(() => {
+    if (kind !== "friend") return;
+    threadStanding({ data: { thread: { kind, id } } })
+      .then(setStanding)
+      // No signal, or a server from before this: as it was.
+      .catch(() => undefined);
+  }, [kind, id]);
+  useEffect(() => {
+    setStanding({ past, asked: false, blocked: false });
+    refresh();
+    const seen = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener(THREAD_REFUSED, refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener(THREAD_REFUSED, refresh);
+    };
+  }, [refresh, past]);
+  return { ...standing, refresh };
+}
+
+/** Where the message box was, in an old chat with someone who isn't a friend now. */
+function PastNote({ name, id, standing }: { name: string; id: string; standing: Standing }) {
+  const first = name.split(" ")[0] || name;
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const act = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const requests = await import("@/lib/friend-requests");
+      if (standing.blocked) await requests.unblockPerson({ data: { id } });
+      else await requests.askAgain({ data: { id } });
+      standing.refresh();
+    } catch (err) {
+      setNote(isConnectionError(err) ? "No connection. Try again with a signal." : err instanceof Error ? err.message : "Couldn't do that.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="safe-bottom shrink-0 border-t border-line bg-surface px-3 pt-3" data-testid="past-chat">
+      <div className="flex items-center gap-3 pb-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{standing.blocked ? `You blocked ${first}` : "You're not friends any more"}</p>
+          <p className="mt-0.5 text-xs text-muted">{note ?? (standing.asked ? `Request sent. You can write again once ${first} accepts.` : "You can still read this chat.")}</p>
+        </div>
+        {standing.asked && !standing.blocked ? null : (
+          <button type="button" disabled={busy} onClick={() => void act()} className="h-11 shrink-0 rounded-lg border border-ink bg-elevated px-4 text-sm disabled:opacity-50">
+            {standing.blocked ? "Unblock" : "Add again"}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -4385,7 +4545,9 @@ export function MessageBoard({
   const newestUnread = unread.latest[0]?.id ?? "";
   const anyUnread = Object.values(unread.friends).some((n) => n > 0) || Object.values(unread.groups).some((n) => n > 0) || unread.likes > 0;
   const unreadOf = (row: BoardItem) => (row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id]) ?? 0;
-  const arranged = rows ? arrangeChats(rows, rowKey, (row) => row.at, unreadOf, pins) : null;
+  const listed = rows ? arrangeChats(rows, rowKey, (row) => row.at, unreadOf, pins) : null;
+  // Old chats with people who aren't friends now: under the rest.
+  const arranged = listed ? [...listed.filter((row) => !row.past), ...listed.filter((row) => row.past)] : null;
   useLookVersion();
   // Only while no chat is open on top: a chat opened straight away mounts with this list, so its own
   // back (to the list) has to be the one that answers.
@@ -4465,6 +4627,7 @@ export function MessageBoard({
           setOpen(null);
         }}
         thread={open.thread}
+        past={open.past}
         meId={meId}
         places={places}
         focusId={focusId}
@@ -4573,10 +4736,15 @@ export function MessageBoard({
         {rows === null && !note ? <p className="text-sm text-muted">Loading…</p> : null}
         {rows && rows.length === 0 ? <p className="text-sm text-muted">No friends yet. A chat shows up here once you add one.</p> : null}
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">
-          {arranged?.map((row) => {
+          {arranged?.flatMap((row, index) => {
             const n = row.thread.kind === "friend" ? unread.friends[row.thread.id] : unread.groups[row.thread.id];
             const pinned = pins.pinned.includes(rowKey(row));
-            return (
+            return [
+              row.past && !arranged[index - 1]?.past ? (
+                <li key="past" className="mt-4 px-2.5 pb-1">
+                  <h2 className="text-xs tracking-widest text-faint uppercase">Past chats</h2>
+                </li>
+              ) : null,
               <li key={`${row.thread.kind}:${row.thread.id}`}>
                 <button
                   type="button"
@@ -4627,8 +4795,8 @@ export function MessageBoard({
                     </span>
                   </span>
                 </button>
-              </li>
-            );
+              </li>,
+            ];
           })}
         </ul>
         {rows?.length ? <p className="mt-4 text-center text-xs text-faint">Hold a chat to pin it to the top or remove it.</p> : null}

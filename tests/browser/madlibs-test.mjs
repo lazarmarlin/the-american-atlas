@@ -23,7 +23,7 @@ async function person(tag) {
   return { page, call, errs, openChat };
 }
 const A = await person("ana"), B = await person("ben"), C = await person("cy");
-for (const P of [B, C]) await P.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code });
+for (const P of [B, C]) await P.call("/src/lib/friends.ts", "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const friends = (await A.call("/src/lib/friends.ts", "listFriends")).ok;
 const bId = friends.find((f) => f.name === "ben").id, cId = friends.find((f) => f.name === "cy").id;
 const G = "/src/lib/board-play.ts";

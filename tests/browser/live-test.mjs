@@ -15,7 +15,7 @@ const call = (p, mod, fn, data) => p.page.evaluate(async ([mod, fn, data]) => { 
 const check = (l, c, x) => console.log((c ? "PASS " : "FAIL ") + l, c ? "" : JSON.stringify(x));
 const F = "/src/lib/friends.ts", L = "/src/lib/live-share.ts", S = "/src/lib/account-settings.ts", C = "/src/lib/ghost-cache.ts";
 const A = await person("ann"), B = await person("bob"), X = await person("eve");
-const code = (await call(A, F, "myFriendCode")).ok.code;
+const code = (await call(A, "/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await call(B, F, "acceptFriend", { code });
 const bId = (await call(A, F, "listFriends")).ok[0].id, aId = (await call(B, F, "listFriends")).ok[0].id;
 const xId = await X.page.evaluate(async () => (await (await fetch("/api/auth/get-session")).json())?.user?.id);

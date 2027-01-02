@@ -14,7 +14,7 @@ async function person(tag) {
   return { page, call };
 }
 const A = await person("ann"), B = await person("bob");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const v = { id: "v1", visitedOn: "2026-10-05", note: "", photo: "" };
 await A.call("/src/lib/marks.ts", "saveMark", { id: "county:55001", name: "Adams County", category: "county", state: "WI", lat: 43.97, lon: -89.77, sys: "", paths: [], visits: [v] });
 await A.call("/src/lib/marks.ts", "saveMark", { id: "county:17001", name: "Adams County", category: "county", state: "IL", lat: 39.99, lon: -91.19, sys: "", paths: [], visits: [v] });

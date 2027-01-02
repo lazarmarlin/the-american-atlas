@@ -15,7 +15,7 @@ async function person(tag) {
   return { ctx, page, call, errs };
 }
 const A = await person("lazar"), B = await person("taylor");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 // a photo, so we can see the preview isn't re-sent every check
 const thumb = await B.page.evaluate(() => { const c = document.createElement("canvas"); c.width = 540; c.height = 400; const g = c.getContext("2d"); for (let i = 0; i < 300; i++) { g.fillStyle = `hsl(${i * 7} 70% 50%)`; g.fillRect((i * 37) % 540, (i * 53) % 400, 20, 20); } return c.toDataURL("image/jpeg", 0.75); });

@@ -78,11 +78,14 @@ const DRAWING_MS = 700;
 /** Typing counts for this long after the last key. */
 const TYPING_MS = 5000;
 
+/** The server says this isn't your chat to write in any more (friend-chat.tsx looks again). */
+export const THREAD_REFUSED = "atlas-thread-refused";
+
 /**
  * Keeps the open chat's pulse going. Returns what to call as the message box changes (the box
  * keeps its own text, so typing doesn't redraw the chat).
  */
-export function useChatPulse(thread: Thread): (draft: string) => void {
+export function useChatPulse(thread: Thread, on = true): (draft: string) => void {
   const typedAt = useRef(0);
   const sentTyping = useRef(false);
   const kick = useRef<() => void>(() => undefined);
@@ -101,6 +104,8 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
   }).current;
 
   useEffect(() => {
+    // An old chat, for reading only: nobody's here.
+    if (!on) return;
     let dead = false;
     let inFlight = false;
     let misses = 0;
@@ -148,7 +153,8 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
           const cur = usePulse.getState();
           if (!dead && (cur.key !== key || JSON.stringify(cur.pulse) !== JSON.stringify(pulse))) usePulse.setState({ key, pulse });
         })
-        .catch(() => {
+        .catch((err) => {
+          if (!dead && /only message a friend/.test(err instanceof Error ? err.message : "")) window.dispatchEvent(new Event(THREAD_REFUSED));
           // A server from before this (or no signal): try less and less often.
           misses += 1;
         })
@@ -183,6 +189,6 @@ export function useChatPulse(thread: Thread): (draft: string) => void {
       if (usePulse.getState().key === key) usePulse.setState({ key: null, pulse: null });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, on]);
   return noteDraft;
 }

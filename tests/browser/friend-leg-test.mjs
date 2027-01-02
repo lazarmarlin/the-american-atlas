@@ -23,7 +23,7 @@ const shared = (await A.call(S, "shareLeg", { stops, mode: "foot", gas: 2 })).ok
 check("Ana shares her leg: a code", /^[A-Z0-9]{6}$/.test(shared?.code ?? ""), shared);
 const stranger = await C.call(S, "joinLeg", { code: shared.code });
 check("not a friend: can't join", /not a friend/.test(stranger.err ?? ""), stranger);
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const joined = (await B.call(S, "joinLeg", { code: shared.code })).ok;
 check("Ben joins: the same stops, the same tank", joined?.stops.length === 2 && joined.gas === 2 && /ana/.test(joined.with.join()), joined);
 const added = (await B.call(S, "legGas", { id: shared.id, add: 1 })).ok;

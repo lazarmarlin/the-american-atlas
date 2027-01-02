@@ -17,8 +17,8 @@ async function person(tag) {
 }
 const F = "/src/lib/friends.ts", L = "/src/lib/live-share.ts";
 const A = await person("ann"), B = await person("bea"), C = await person("cal");
-const code = (await A.call(F, "myFriendCode")).ok.code;
-await B.call(F, "acceptFriend", { code }); await C.call(F, "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
+await B.call(F, "acceptFriend", { code }); await C.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const aB = (await B.call(F, "listFriends")).ok[0].id, aC = (await C.call(F, "listFriends")).ok[0].id;
 await B.call(L, "setLiveViewers", [aB]); await C.call(L, "setLiveViewers", [aC]);
 const now = Date.now();

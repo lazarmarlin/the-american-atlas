@@ -17,7 +17,7 @@ async function person(tag) {
   return { page, call, back, tab, errs };
 }
 const A = await person("lazar"), B = await person("dummy");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const bFriends = (await B.call("/src/lib/friends.ts", "listFriends")).ok; const aId = bFriends[0].id;
 const tId = (await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const place = { id: "p:historic:KS:nicodemus", state: "KS", lat: 39.391, lon: -99.617, visitedOn: "2026-11-20" };

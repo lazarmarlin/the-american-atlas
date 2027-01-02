@@ -17,7 +17,7 @@ async function person(tag) {
 const A = await person("ann"), B = await person("bea");
 const F = "/src/lib/friends.ts", G = "/src/lib/chat-groups.ts";
 const C = await person("cal");
-for (const P of [B, C]) await P.call(F, "acceptFriend", { code: (await A.call(F, "myFriendCode")).ok.code });
+for (const P of [B, C]) await P.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const friends = (await A.call(F, "listFriends")).ok;
 const bea = friends.find((f) => f.name === "bea"), cal = friends.find((f) => f.name === "cal");
 const p = A.page;

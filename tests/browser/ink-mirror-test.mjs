@@ -18,7 +18,7 @@ async function person(tag, width) {
   return { page, call, errs };
 }
 const A = await person("ana", 390), B = await person("ben", 360);
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const aId = (await B.call("/src/lib/friends.ts", "listFriends"))[0].id;
 const bId = (await A.call("/src/lib/friends.ts", "listFriends"))[0].id;
 const say = (who, to, id, body) => who.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: to }, id: `m-${id}${stamp}`, kind: "text", body });

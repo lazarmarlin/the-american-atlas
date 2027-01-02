@@ -735,7 +735,12 @@ export async function grantBoard(sql: Sql, me: string, boardId: string, thread: 
     thread.kind === "group"
       ? await sql<{ user_id: string }>`select user_id from chat_group_members where group_id = ${thread.id} and user_id <> ${me}`
       : [{ user_id: thread.id }];
+  // Not to anyone you've blocked, or who's blocked you (you can still be in a group together).
+  const apart = new Set(
+    (await sql<{ id: string }>`select case when user_id = ${me} then blocked_id else user_id end as id from blocks where user_id = ${me} or blocked_id = ${me}`).map((row) => row.id),
+  );
   for (const person of people) {
+    if (apart.has(person.user_id)) continue;
     await sql`
       insert into board_shares (board_id, user_id, role) values (${boardId}, ${person.user_id}, ${role})
       on conflict (board_id, user_id) do update set role = excluded.role
@@ -743,6 +748,50 @@ export async function grantBoard(sql: Sql, me: string, boardId: string, thread: 
   }
   return { id: boardId, title: board.title, kind: kindOf(board.kind) };
 }
+
+/** Takes one person off some boards (never the owner): what's theirs there goes, and a game they were in ends with no result. */
+async function takeOff(sql: Sql, person: string, ids: string[]) {
+  if (!ids.length) return;
+  const { callOff } = await import("@/lib/board-play");
+  // The game first: it needs to know who was playing.
+  for (const id of ids) await callOff(sql, id, person);
+  await sql`delete from board_shares where user_id = ${person} and board_id = any(${ids}::text[])`;
+  await sql`delete from board_pins where user_id = ${person} and board_id = any(${ids}::text[])`;
+  await sql`delete from board_archive where user_id = ${person} and board_id = any(${ids}::text[])`;
+  await sql`delete from game_nudges where user_id = ${person} and board_id = any(${ids}::text[])`;
+}
+
+/** Two people who aren't friends any more: each comes off the boards the other one made. */
+export async function partBoards(sql: Sql, a: string, b: string) {
+  for (const [owner, person] of [[a, b], [b, a]] as const) {
+    const rows = await sql<{ id: string }>`
+      select b.id from boards b join board_shares s on s.board_id = b.id and s.user_id = ${person} where b.owner_id = ${owner}
+    `;
+    await takeOff(sql, person, rows.map((row) => row.id));
+  }
+}
+
+/** Take someone off a board you made, or leave one someone else made (`person` left out). */
+export const removeFromBoard = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as Record<string, unknown>;
+    const id = String(row.id ?? "");
+    if (!BOARD_RE.test(id)) throw new Error("Unknown board");
+    const person = row.person == null ? null : String(row.person);
+    if (person !== null && !USER_RE.test(person)) throw new Error("Unknown person");
+    return { id, person };
+  })
+  .handler(async ({ context, data }) => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const { board, role } = await loadAccess(sql, context.userId, data.id);
+    const person = data.person ?? context.userId;
+    if (person !== context.userId && role !== "owner") throw new Error("Only the person who made the board can take people off it.");
+    if (person === board.owner_id) throw new Error("It's your board. You can delete it instead.");
+    await takeOff(sql, person, [data.id]);
+    return { ok: true as const };
+  });
 
 /** A board as the phone gets it: with who's on it, wish-list ticks, and car miles. */
 async function dressed(
@@ -809,7 +858,8 @@ async function squaresSummary(sql: Sql, boardId: string): Promise<string | null>
 /** A game's line for the list ("Sam to play"). */
 async function gameSummary(sql: Sql, boardId: string, me: string): Promise<string | null> {
   try {
-    const rows = await sql<{ state: unknown }>`select state from board_play where board_id = ${boardId}`;
+    const rows = await sql<{ state: unknown; closed: boolean }>`select state, closed_at is not null as closed from board_play where board_id = ${boardId}`;
+    if (rows[0]?.closed) return "Called off";
     const raw = rows[0]?.state;
     if (!raw) return "Not started";
     const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as GameState;

@@ -12,8 +12,8 @@ async function person(tag) {
   return { page, call, errs };
 }
 const L = await person("lazar"), T = await person("taylor"), S = await person("sam");
-const code = (await L.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
-await T.call("/src/lib/friends.ts", "acceptFriend", { code }); await S.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await L.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
+await T.call("/src/lib/friends.ts", "acceptFriend", { code }); await S.call("/src/lib/friends.ts", "acceptFriend", { code: (await L.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const toL = { kind: "friend", id: (await T.call("/src/lib/friends.ts", "listFriends")).ok[0].id };
 await T.call("/src/lib/messages.ts", "sendToThread", { thread: toL, id: `m-${stamp}a`, kind: "text", body: "hey" });
 console.log("friendFaces:", JSON.stringify((await L.call("/src/lib/chat-pulse.ts", "friendFaces")).ok?.map((f) => f.name) ?? "err"));

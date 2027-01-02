@@ -19,7 +19,7 @@ async function person(tag) {
 }
 const B = "/src/lib/bounty.ts";
 const A = await person("ann"), Bo = await person("bob");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await Bo.call("/src/lib/friends.ts", "acceptFriend", { code });
 const ids = await A.page.evaluate(async ([lat, lon]) => {
   const { catchCryptid } = await import("/src/lib/hunt.ts");

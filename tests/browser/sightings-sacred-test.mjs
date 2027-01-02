@@ -18,7 +18,7 @@ async function person(tag) {
 // Sacred figures: a setting on the account. Off, you don't see or pull their cards, and nobody in your
 // friend games can use them.
 const A = await person("ana"), B = await person("ben");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const P = "/src/lib/sightings/prefs.ts";
 check("on unless turned off", (await A.call(P, "mySightingsPrefs")).ok?.sacred === true);
 await B.call(P, "setSacredFigures", { on: false });

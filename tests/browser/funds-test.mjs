@@ -20,7 +20,7 @@ async function person(tag) {
 const B = "/src/lib/bounty.ts";
 const F = "/src/lib/funds.ts";
 const A = await person("ann"), Bo = await person("bob"), C = await person("cal");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await Bo.call("/src/lib/friends.ts", "acceptFriend", { code });
 for (const p of [A, Bo, C]) await p.call(B, "devCash", { cash: 3000 });
 await A.call("/src/lib/stocks.ts", "devMarket", { open: true });

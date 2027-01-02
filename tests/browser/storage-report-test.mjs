@@ -27,7 +27,7 @@ check("…and Settings shows no Storage", (await P.page.getByLabel("Storage", { 
 
 const A = await person("econ-boss@test.dev");
 // Something on R2: a photo in a chat (its preview and the picture).
-const code = (await P.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await A.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await P.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await A.call("/src/lib/friends.ts", "acceptFriend", { code });
 const friend = (await A.call("/src/lib/friends.ts", "listFriends")).ok.find((f) => f.name?.startsWith("player")) ?? (await A.call("/src/lib/friends.ts", "listFriends")).ok[0];
 const jpeg = await A.page.evaluate(() => { const k = document.createElement("canvas"); k.width = 400; k.height = 300; const g = k.getContext("2d"); g.fillStyle = "#c63"; g.fillRect(0, 0, 400, 300); return k.toDataURL("image/jpeg", 0.9); });
 await A.call("/src/lib/messages.ts", "sendToThread", { thread: { kind: "friend", id: friend.id }, id: `m-${stamp}p1`, kind: "photo", body: "", thumb: jpeg, image: jpeg });

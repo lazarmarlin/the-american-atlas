@@ -130,8 +130,8 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
   const pace = useRef(4000);
   useEffect(() => {
     if (!play) return;
-    const waiting = waitingOn(play.state);
-    const over = "end" in play.state && play.state.end;
+    const waiting = play.closed ? [] : waitingOn(play.state);
+    const over = play.closed || ("end" in play.state && play.state.end);
     pace.current = over ? 9000 : waiting.length && !waiting.includes(play.me) ? 2500 : 3500;
   }, [play]);
 
@@ -179,7 +179,18 @@ export function GameBoard({ id, compact = false, onFull }: { id: string; compact
       ) : null}
       {gone && !play ? <p className="py-6 text-center text-sm text-muted">{gone}</p> : null}
       {!play && !gone ? <p className="py-10 text-center text-sm text-faint">Setting up the board…</p> : null}
-      {ctx ? <Game ctx={ctx} /> : null}
+      {ctx && ctx.play.closed ? (
+        <>
+          <p role="status" className="mb-3 rounded-lg bg-elevated px-3 py-2 text-center text-sm" data-testid="called-off">
+            Called off. {ctx.play.closed} left, so there's no result.
+          </p>
+          <div inert className="opacity-50">
+            <Game ctx={ctx} />
+          </div>
+        </>
+      ) : ctx ? (
+        <Game ctx={ctx} />
+      ) : null}
       {note ? (
         <p role="status" className="mt-2 rounded-lg bg-elevated px-3 py-2 text-center text-sm">
           {note}

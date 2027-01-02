@@ -17,7 +17,7 @@ async function person(tag) {
 }
 const F = "/src/lib/friends.ts", M = "/src/lib/messages.ts", A = "/src/lib/account-settings.ts";
 const L = await person("lazar"), T = await person("taylor");
-const code = (await L.call(F, "myFriendCode")).ok.code; await T.call(F, "acceptFriend", { code });
+const code = (await L.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await T.call(F, "acceptFriend", { code });
 const toL = { kind: "friend", id: (await T.call(F, "listFriends")).ok[0].id };
 const toT = { kind: "friend", id: (await L.call(F, "listFriends")).ok[0].id };
 await T.call(M, "sendToThread", { thread: toL, id: `m-${stamp}a`, kind: "text", body: "Look at this bison" });

@@ -17,7 +17,7 @@ async function person(tag) {
 }
 const B = "/src/lib/bounty.ts";
 const A = await person("ann"), Bo = await person("bob");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await Bo.call("/src/lib/friends.ts", "acceptFriend", { code });
 await A.page.evaluate(async () => { const { catchCryptid } = await import("/src/lib/hunt.ts"); const b = await import("/src/lib/bounty.ts"); for (const k of ["bigfoot", "mothman", "jersey-devil"]) { const sp = await catchCryptid({ data: { lab: true, kind: k, lat: 40, lon: -80, county: "" } }); await b.filePhoto({ data: { id: sp.id, clear: true } }); await b.sellPhoto({ data: { id: sp.id, clear: true, state: "PA", to: k === "bigfoot" ? "paper" : "bureau", paper: "x" } }).catch(() => {}); } });
 let w = (await A.call(B, "myWallet")).ok;

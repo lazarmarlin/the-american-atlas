@@ -16,7 +16,7 @@ async function person(tag, geo) {
   return { page, call, errs };
 }
 const A = await person("lazar", { latitude: 35.19, longitude: -101.85 }), B = await person("taylor", { latitude: 40.7, longitude: -74 });
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const tId = (await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const lId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const A_TO = { kind: "friend", id: tId }, B_AS = { kind: "friend", id: lId };

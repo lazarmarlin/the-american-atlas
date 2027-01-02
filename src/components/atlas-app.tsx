@@ -95,7 +95,8 @@ import { countyContaining, countyToMark, type CountyRec } from "@/lib/counties";
 import { deviceId, flushDriveLog, localDay, logDrive, switchDriveLog, todayMiles } from "@/lib/drive-log";
 import { clearTrackNote, noteTitle, onTrackNote, postNextFix, setTrackNote, stoppedFromNotification } from "@/lib/track-note";
 import { saveMapsAhead } from "@/lib/maps-ahead";
-import { acceptFriend, listFriends } from "@/lib/friends";
+import { listFriends } from "@/lib/friends";
+import { FriendLinkSheet } from "@/components/friend-links";
 import { loadHome, useHome } from "@/lib/home-store";
 import { HOME_FEET } from "@/lib/home";
 import { useSettingsRoute } from "@/lib/settings-route";
@@ -3283,29 +3284,13 @@ function AtlasShell() {
     };
   }, [friendLive]);
 
+  // A friend link opened: who it's from first (friend-links.tsx), then yes or no.
+  const [linkCode, setLinkCode] = useState<string | null>(null);
   useEffect(() => {
     if (!friendCode) return;
-    let dead = false;
-    acceptFriend({ data: friendCode })
-      .then((friend) => {
-        if (dead) return;
-        setFriendNote(friend.already ? `You and ${friend.name} are already friends.` : `${friend.name} is a friend now.`);
-        void askNotifyOnce();
-        setFriendId(friend.id);
-        setTab("friends");
-      })
-      .catch((err) => {
-        if (dead) return;
-        setFriendNote(err instanceof Error ? err.message : "Couldn't add that friend.");
-        setTab("friends");
-      })
-      .finally(() => {
-        if (!dead) void navigate({ to: "/", search: {}, replace: true });
-      });
-    return () => {
-      dead = true;
-    };
-  }, [friendCode, navigate, setTab]);
+    setLinkCode(friendCode);
+    void navigate({ to: "/", search: {}, replace: true });
+  }, [friendCode, navigate]);
 
   const lookVersion = useLookVersion();
   const shownPins = useMemo(() => {
@@ -3973,6 +3958,19 @@ function AtlasShell() {
           onClose={() => setGhostOpen(false)}
         />
         {finishedCard ? <DealtCard card={finishedCard.card} done={finishedCard.place} onClose={cardSeen} /> : dealtCard ? <DealtCard card={dealtCard.card} onClose={cardSeen} /> : null}
+        {linkCode && user?.id ? (
+          <FriendLinkSheet
+            code={linkCode}
+            onClose={() => setLinkCode(null)}
+            onAdded={(friend) => {
+              setLinkCode(null);
+              setFriendNote(`${friend.name} is a friend now.`);
+              void askNotifyOnce();
+              setFriendId(friend.id);
+              setTab("friends");
+            }}
+          />
+        ) : null}
         {mailOpen && user?.id ? (
           <MessageBoard
             key={mailThread ? `${mailThread.kind}:${mailThread.id}` : "board"}

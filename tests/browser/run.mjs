@@ -6,6 +6,8 @@ import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
 
 const CORE = [
+  "friends-safe-test",
+  "friends-safe-ui-test",
   "theme-test",
   "home-test",
   "notify-tap-test",

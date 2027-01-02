@@ -1,6 +1,8 @@
 /**
- * Friends. Each account has one link (`/?friend=CODE`). Opening it while
- * signed in adds both people. A friend can see earned badges and the saved
+ * Friends. Each account has a public link (`/?friend=CODE`): opening it sends a
+ * friend request. An invite link (the same address, its own code) is for one
+ * person: it works once, for 7 days, and adds them straight away. Requests,
+ * invites and blocks are in src/lib/friend-requests.ts. A friend can see earned badges and the saved
  * ghost trails the owner chose to share. A live trail is separate: the owner
  * can show it to at most three friends while tracking (src/lib/live-share.ts).
  * Shared saved trails lose their first and last half kilometer (so
@@ -50,13 +52,13 @@ const USER_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const TRAIL_RE = /^g-[a-z0-9]{1,20}$/;
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
-function parseCode(value: unknown) {
+export function parseCode(value: unknown) {
   const code = String(value ?? "").trim().toLowerCase();
   if (!CODE_RE.test(code)) throw new Error("That friend link isn't valid.");
   return code;
 }
 
-function parseUserId(value: unknown) {
+export function parseUserId(value: unknown) {
   const id = String(value ?? "");
   if (!USER_RE.test(id)) throw new Error("Unknown friend");
   return id;
@@ -68,7 +70,7 @@ function parseTrailId(value: unknown) {
   return id;
 }
 
-function makeCode() {
+export function makeCode() {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   return [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
@@ -117,7 +119,7 @@ function forFriends(points: PackedPoint[], savedAt: number): PackedPoint[] {
 
 type NameRow = { id: string; name: string; photo: string };
 
-async function friendName(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, userId: string): Promise<NameRow> {
+export async function friendName(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, userId: string): Promise<NameRow> {
   const rows = await sql<NameRow>`
     select ${userId} as id,
       coalesce(nullif(p.name, ''), nullif(u.name, ''), 'Friend') as name,
@@ -222,76 +224,58 @@ export const listFriends = createServerFn({ method: "GET" })
     });
   });
 
+/**
+ * Opening a friend link, as the app did it before requests (older apps still call this): an invite
+ * adds you both; someone's public link sends them a request. Older apps show an error's words as
+ * they are, so that's how "Request sent" gets to them.
+ */
 export const acceptFriend = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => parseCode(typeof input === "string" ? input : (input as { code?: unknown } | null)?.code))
   .handler(async ({ context, data: code }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const owner = await sql<{ user_id: string }>`select user_id from friend_links where code = ${code}`;
-    const friendId = owner[0]?.user_id;
-    if (!friendId) throw new Error("That friend link isn't valid.");
-    if (friendId === context.userId) throw new Error("That's your own link.");
-    const prior = await sql<{ ok: boolean }>`
-      select true as ok from friendships where user_id = ${context.userId} and friend_id = ${friendId}
-    `;
-    await sql`
-      insert into friendships (user_id, friend_id)
-      values (${context.userId}, ${friendId}), (${friendId}, ${context.userId})
-      on conflict do nothing
-    `;
-    const friend = await friendName(sql, friendId);
-    return { ...friend, already: Boolean(prior[0]?.ok) };
+    const { useLink } = await import("@/lib/friend-requests");
+    const done = await useLink(sql, context.userId, code);
+    if (done.state === "sent") throw new Error(`Request sent. You'll be friends once ${done.friend.name} accepts.`);
+    return { ...done.friend, already: done.state === "already" };
   });
+
+/**
+ * Ends a friendship, both ways: live location, shared photos and each other's boards go with it.
+ * The chat stays, for both of you to read (messages.ts › readThread).
+ */
+export async function endFriendship(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, me: string, friendId: string) {
+  await sql`
+    delete from friendships
+    where (user_id = ${me} and friend_id = ${friendId})
+       or (user_id = ${friendId} and friend_id = ${me})
+  `;
+  await sql`
+    delete from live_viewers
+    where (user_id = ${me} and friend_id = ${friendId})
+       or (user_id = ${friendId} and friend_id = ${me})
+  `;
+  await sql`
+    delete from photo_shares
+    where (user_id = ${me} and friend_id = ${friendId})
+       or (user_id = ${friendId} and friend_id = ${me})
+  `;
+  await sql`
+    delete from live_trails
+    where user_id in (${me}, ${friendId})
+      and not exists (select 1 from live_viewers v where v.user_id = live_trails.user_id)
+  `;
+  const { partBoards } = await import("@/lib/boards");
+  await partBoards(sql, me, friendId);
+}
 
 export const removeFriend = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => parseUserId(typeof input === "string" ? input : (input as { id?: unknown } | null)?.id))
   .handler(async ({ context, data: friendId }) => {
     const { getSql } = await import("@/lib/db");
-    const sql = await getSql();
-    await sql`
-      delete from friendships
-      where (user_id = ${context.userId} and friend_id = ${friendId})
-         or (user_id = ${friendId} and friend_id = ${context.userId})
-    `;
-    await sql`
-      delete from live_viewers
-      where (user_id = ${context.userId} and friend_id = ${friendId})
-         or (user_id = ${friendId} and friend_id = ${context.userId})
-    `;
-    await sql`
-      delete from photo_shares
-      where (user_id = ${context.userId} and friend_id = ${friendId})
-         or (user_id = ${friendId} and friend_id = ${context.userId})
-    `;
-    // The conversation goes too, and thumbs-up between you.
-    await sql`
-      delete from message_hidden where message_id in (
-        select id from messages
-        where (from_id = ${context.userId} and to_id = ${friendId}) or (from_id = ${friendId} and to_id = ${context.userId})
-      )
-    `;
-    const gone = await sql<{ image: string | null }>`
-      delete from messages
-      where (from_id = ${context.userId} and to_id = ${friendId}) or (from_id = ${friendId} and to_id = ${context.userId})
-      returning image
-    `;
-    // Their photos and voice notes in R2 go too.
-    await (await import("@/lib/files.server")).dropFiles(gone.map((row) => row.image));
-    await sql`
-      delete from message_reads
-      where (user_id = ${context.userId} and thread = ${friendId}) or (user_id = ${friendId} and thread = ${context.userId})
-    `;
-    await sql`
-      delete from reactions
-      where (user_id = ${context.userId} and owner_id = ${friendId}) or (user_id = ${friendId} and owner_id = ${context.userId})
-    `;
-    await sql`
-      delete from live_trails
-      where user_id in (${context.userId}, ${friendId})
-        and not exists (select 1 from live_viewers v where v.user_id = live_trails.user_id)
-    `;
+    await endFriendship(await getSql(), context.userId, friendId);
     return { ok: true as const };
   });
 
@@ -303,6 +287,8 @@ export const loadFriend = createServerFn({ method: "POST" })
     const sql = await getSql();
     await assertFriend(sql, context.userId, friendId);
     const friend = await friendName(sql, friendId);
+    // "Show friends the dates I visited", off: no dated check-ins at all.
+    const hideDates = Boolean((await sql<{ hide: boolean }>`select hide_visit_dates as hide from profiles where user_id = ${friendId}`)[0]?.hide);
     const { canonicalPlace } = await import("@/lib/catalog.server");
     const { readVisits } = await import("@/lib/visits");
     const { badgeViewsFromMarks } = await import("@/lib/badges");
@@ -343,7 +329,7 @@ export const loadFriend = createServerFn({ method: "POST" })
     const badges = badgeViewsFromMarks(rows)
       .filter((badge) => badge.earned)
       .map((badge) => ({ id: badge.id, group: badge.group, name: badge.name, detail: badge.detail }));
-    const recent = rows
+    const recent = (hideDates ? [] : rows)
       .flatMap((row) =>
         row.visits
           .filter((visit) => visit.visitedOn)

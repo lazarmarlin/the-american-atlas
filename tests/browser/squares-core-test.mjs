@@ -79,7 +79,7 @@ check("working out a grid is quick (under 300 ms at tiny)", real.sizes[18].ms < 
 check("downtown is a square; out in the country isn't", real.downtown >= 0 && real.outside === -1, real);
 // ---- The server: a game, two players.
 const F = "/src/lib/friends.ts", BK = "/src/lib/boards.ts", SQ = "/src/lib/city-squares.ts";
-await B.call(F, "acceptFriend", { code: (await A.call(F, "myFriendCode")).ok.code });
+await B.call(F, "acceptFriend", { code: (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code });
 const tId = (await A.call(F, "listFriends")).ok[0].id;
 const board = (await A.call(BK, "createBoard", { kind: "squares" })).ok;
 check("a city squares board", board?.kind === "squares", board);

@@ -34,7 +34,10 @@ const check = (label, cond, extra) => console.log((cond ? "PASS " : "FAIL ") + l
 const A = await person("ann"), B = await person("bob"), C = await person("cy");
 console.log("signups", A.signup, B.signup, C.signup);
 const r1 = await call(A, F, "myFriendCode"); console.log("code call", JSON.stringify(r1)); const code1 = r1.ok.code;
-check("B accepts A", !(await call(B, F, "acceptFriend", { code: code1 })).err);
+await call(B, F, "acceptFriend", { code: code1 });
+const REQ = "/src/lib/friend-requests.ts";
+const asked = (await call(A, REQ, "friendRequests")).ok;
+check("A accepts B's request", asked?.length === 1 && !(await call(A, REQ, "answerRequest", { id: asked[0].id, yes: true })).err, asked);
 
 // Trails: 3.3 km straight line north, one point every ~110 m.
 const now = Date.now();

@@ -17,7 +17,7 @@ async function person(tag, oldServer = false) {
 }
 const P = "/src/lib/pets.ts", B = "/src/lib/bounty.ts";
 const A = await person("ann"), Bo = await person("bob");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code;
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await Bo.call("/src/lib/friends.ts", "acceptFriend", { code });
 // Old server wallet: Money tab must not crash
 await A.page.evaluate(async () => { const { useWallet } = await import("/src/lib/hunt-wallet.ts"); useWallet.getState().set({ cash: 5, film: 36, filmBuy: 9, filmSell: 7, filmChart: [9, 9], paperAt: 0, coupon: false, kit: [], gear: {}, gearCap: 9, prices: {} }); });

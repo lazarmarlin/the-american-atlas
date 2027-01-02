@@ -17,7 +17,7 @@ async function person(tag, geo) {
   return { page, call, errs, ctx };
 }
 const A = await person("ana", { latitude: 40.0, longitude: -105.0 }), B = await person("ben", { latitude: 40.0, longitude: -105.0 });
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 // Ana turns every extra on; Ben keeps the defaults.
 const ALL = ["sunpath", "horizon", "tilt", "wildlife", "seasons", "events", "fireflies", "mood", "stars", "together", "cameo"];

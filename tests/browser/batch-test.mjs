@@ -17,7 +17,7 @@ async function person(tag) {
   return { ctx, page, call, back, tab, errs };
 }
 const A = await person("lazar"), B = await person("taylor");
-const code = (await A.call("/src/lib/friends.ts", "myFriendCode")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call("/src/lib/friends.ts", "acceptFriend", { code });
 const tId = (await A.call("/src/lib/friends.ts", "listFriends")).ok[0].id, aId = (await B.call("/src/lib/friends.ts", "listFriends")).ok[0].id;
 const p = A.page;
 // 1. place cards

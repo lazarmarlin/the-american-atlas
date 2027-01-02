@@ -21,7 +21,7 @@ async function person(tag) {
 }
 const F = "/src/lib/friends.ts";
 const A = await person("ann"), B = await person("bea");
-const code = (await A.call(F, "myFriendCode")).ok.code;
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code;
 await B.call(F, "acceptFriend", { code });
 const aId = (await B.call(F, "listFriends")).ok[0].id;
 const bId = (await A.call(F, "listFriends")).ok[0].id;

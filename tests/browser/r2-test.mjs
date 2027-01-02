@@ -20,7 +20,7 @@ async function person(tag) {
 }
 const A = await person("ann"), B = await person("bea");
 const F = "/src/lib/friends.ts", M = "/src/lib/messages.ts", PH = "/src/lib/photos.ts", W = "/src/lib/wallpaper.ts";
-const code = (await A.call(F, "myFriendCode")).ok.code; await B.call(F, "acceptFriend", { code });
+const code = (await A.call("/src/lib/friend-requests.ts", "newFriendInvite")).ok.code; await B.call(F, "acceptFriend", { code });
 const aId = (await B.call(F, "listFriends")).ok[0].id, bId = (await A.call(F, "listFriends")).ok[0].id;
 // Pictures made in the page: a JPEG (noise, so it's a real size) and a thumbnail.
 const pics = await A.page.evaluate(() => {
@@ -131,10 +131,10 @@ console.log("  imgs:", JSON.stringify(imgs.filter((i) => i.src.startsWith("data:
 const direct1 = (await ctl()).state.direct;
 check("the test app opens chat photos straight from R2 (signed link) and shows them", direct1 > direct0 && shown >= 1, { direct0, direct1, shown });
 
-// 6. Unfriending: the conversation's files go too.
+// 6. Unfriending: the conversation stays for both, so its files do too.
 await A.call(F, "removeFriend", { id: bId }).then((r) => r.err && A.call(F, "unfriend", { id: bId }));
 const left = (await ctl()).keys.filter((k) => (k.key.startsWith("chat/") || k.key.startsWith("voice/")) && !k.key.includes("orphan") && !baseline.has(k.key));
-check("unfriending deletes the chat's photos and voice notes in R2", left.length === 0, left);
+check("unfriending keeps the chat's photos and voice notes in R2", left.length > 0, left);
 check("every R2 call was signed", (await ctl()).state.bad.length === 0, (await ctl()).state.bad);
 check("no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs]);
 console.log(fails ? `${fails} FAILED` : "ALL PASS");

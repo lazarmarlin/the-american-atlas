@@ -29,7 +29,8 @@ export const Route = createFileRoute("/api/notify")({
         await sweepCheckins(sql).catch(() => 0);
         // A letter that's arrived (capsules.ts): ready to open.
         const { letterNotices } = await import("@/lib/capsules");
-        const [summary, reactions, games, letters] = await Promise.all([unreadFor(me), reactionNotices(me), gameNotices(me), letterNotices(me), fileChores(sql, 2000)]);
+        const { requestNotices } = await import("@/lib/friend-requests");
+        const [summary, reactions, games, letters, requests] = await Promise.all([unreadFor(me), reactionNotices(me), gameNotices(me), letterNotices(me), requestNotices(me), fileChores(sql, 2000)]);
         // Encrypted ones: the locked body and both keys' public halves, so the phone (which holds its
         // private key) can say what it says. The server still can't read it.
         const kids = new Set<string>();
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/api/notify")({
           {
             likes: summary.likes,
             messages: [
+              ...requests,
               ...letters,
               ...games,
               ...reactions,
